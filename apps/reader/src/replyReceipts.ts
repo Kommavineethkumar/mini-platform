@@ -87,7 +87,14 @@ export function replyReceiptStore(kv: DraftKv, account: string, workspace: strin
       const rows = before ?? [];
       if (rows.some(r => sameThread(r, reply))) throw new Error("This thread already has an unconfirmed reply. Nothing was sent.");
       if (rows.length >= MAX_PENDING_REPLIES) throw new Error("Check an existing reply before sending another. Nothing was sent.");
-      await replace(before, [...rows, reply]);
+      const next = [...rows, reply];
+      await replace(before, next);
+      return next;
+    },
+    async discardUnsent(reply: PendingReply) {
+      const before = await read();
+      const exact = before?.find(r => sameThread(r, reply) && r.requestId === reply.requestId);
+      if (before && exact) await replace(before, before.filter(r => r !== exact));
     },
     async confirm(reply: PendingReply, receipt: ReplyReceipt | undefined) {
       if (!matchesReply(reply, receipt)) throw new Error("Portal didn't confirm this exact reply. Nothing was sent again.");

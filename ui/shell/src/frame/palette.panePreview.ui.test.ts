@@ -10,13 +10,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ActionInfo } from "@mini/types";
-import { apps, focusedId, layout, paletteOpen, winH, winW } from "../state/store";
+import { activeWorkspaceId, apps, focusedId, layout, paletteOpen, winH, winW } from "../state/store";
 import { emptyLayout, type ViewItem } from "../state/layout";
 import { labBar } from "../state/labs";
 import type { PaletteItem } from "../state/rank";
 import { markReady, registerFrame } from "./bridge";
 import { Palette } from "./Palette";
-import { panePreviewAsk } from "./palette/panePreview";
+import { panePreviewAsk, undoPanePreviewAsk } from "./palette/panePreview";
+import { barUndo, type BarUndo } from "./palette/barUndo";
 import { parseAppMessage } from "../state/bridgeMsg";
 
 const FILES = "dev.mini.files", NOTES = "dev.mini.notes";
@@ -45,6 +46,20 @@ const PLAIN: ActionInfo = {
 const REVEAL: ActionInfo = {
   id: "files.reveal.v1", title: "Reveal a path", sideEffect: "none", handler: "worker", appId: FILES, appName: "Files",
   input: { type: "object", properties: { path: { type: "string" } }, required: ["path"] }, preview: { kind: "text", template: "Shows {path} in Files" },
+};
+// The undos Notes answers with (one undo), each one of its own actions.
+const REVERT: ActionInfo = {
+  id: "notes.revisions.restore.v1", title: "Restore an earlier version of a note", sideEffect: "local", handler: "worker", appId: NOTES, appName: "Notes",
+  input: { type: "object", properties: { id: { type: "string" }, revisionId: { type: "string" }, expectedUpdatedAt: { type: "integer" } }, required: ["id", "revisionId"] },
+  preview: { kind: "text", template: "Puts back version {revisionId} of note {id}" },
+};
+const TRASH: ActionInfo = {
+  id: "notes.delete.v1", title: "Delete a note", sideEffect: "destructive", handler: "worker", appId: NOTES, appName: "Notes",
+  input: { type: "object", properties: { id: { type: "string" }, expectedUpdatedAt: { type: "integer" } } }, preview: { kind: "text", template: "Moves note {id} to Trash" },
+};
+const RESTORE_CP: ActionInfo = {
+  id: "files.checkpoint.restore.v1", title: "Restore a checkpoint", sideEffect: "local", handler: "worker", appId: FILES, appName: "Files",
+  input: { type: "object", properties: { id: { type: "string" }, review: { type: "object" } }, required: ["id"] }, preview: { kind: "text", template: "Puts back checkpoint {id}" },
 };
 const HOST_ACTIONS = [CREATE, SEARCH, SHARE, UNLOCK, PLAIN, REVEAL];
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn(async () => ({ status: "ok" })) }));
@@ -238,6 +253,97 @@ describe("panePreviewAsk", () => {
     expect(panePreviewAsk(row(CREATE), { text: "4111 1111 1111 1111" }, NOTES)).toBeNull();
     expect(panePreviewAsk(row(CREATE), { text: { a: 1 } }, NOTES)).toBeNull();
     expect(panePreviewAsk(row(CREATE), { text: "x".repeat(2001) }, NOTES)).toBeNull();
+  });
+});
+
+describe("the Undo row draws in the pane too", () => {
+  const undo = (action: ActionInfo, input: Record<string, unknown>, extra: Partial<BarUndo> = {}): BarUndo => ({
+    id: "u1", appId: action.appId, appName: action.appName ?? action.appId, workspace: activeWorkspaceId.peek(), from: "Update a note",
+    action: action.id, input, line: "Put back “Ring buffers” as it was", at: Date.now(), ...extra,
+  });
+  beforeEach(() => { HOST_ACTIONS.push(REVERT, TRASH); });
+  afterEach(() => { HOST_ACTIONS.splice(HOST_ACTIONS.indexOf(REVERT), 2); barUndo.value = null; });
+
+  it("asks the pane's app to draw what the undo would put back, says so in the undo's detail, and runs nothing", async () => {
+    const { notesWin, filesWin } = twoPanes();
+    barUndo.value = undo(REVERT, { id: "n_1", revisionId: "r_1", expectedUpdatedAt: 5 });
+    act(() => render(h(Palette, {}), root)); await flush();
+    await select("Undo Update a note");
+    const ask = lastAsk(notesWin);
+    expect(ask).toMatchObject({ type: "bar.preview", action: "notes.revisions.restore.v1", input: { id: "n_1", revisionId: "r_1", expectedUpdatedAt: 5 } });
+    // An undo row draws no ghost line of its own: it has no sentence typed for it.
+    expect(ghostLine()).toBeNull();
+    say(notesWin, { type: "bar.preview.shown", seq: ask.seq, shown: true, label: "“Ring buffers v2” would go back to “Ring buffers”" });
+    await flush();
+    expect(root.querySelector("[data-undo-pane='shown']")?.textContent).toBe("Notes shows what it would put back in its pane: “Ring buffers v2” would go back to “Ring buffers”. Nothing changes until you press Undo.");
+    expect(root.querySelector(".pal-app-preview")).toBeNull();
+    expect(dryRuns(filesWin)).toEqual([]);
+    expect(invoke).not.toHaveBeenCalled();
+    // Moving off it takes the drawing away.
+    await key("ArrowUp");
+    expect(dryRuns(notesWin)).toContainEqual({ mini: 1, type: "bar.preview.end", seq: ask.seq });
+    expect(root.querySelector("[data-undo-pane]")).toBeNull();
+  });
+
+  it("the press that runs the undo takes the drawing away first", async () => {
+    const { notesWin } = twoPanes();
+    const order: string[] = [];
+    notesWin.postMessage.mockImplementation((m: Posted) => { if (m.type.startsWith("bar.preview")) order.push(m.type); });
+    invoke.mockImplementation(async () => { order.push("invoke"); return { status: "ok" }; });
+    barUndo.value = undo(REVERT, { id: "n_1", revisionId: "r_1" });
+    act(() => render(h(Palette, {}), root)); await flush();
+    await select("Undo Update a note");
+    expect(order.at(-1)).toBe("bar.preview");
+    expect(invoke).not.toHaveBeenCalled();
+    await key("Enter");
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(order.slice(-2)).toEqual(["bar.preview.end", "invoke"]);
+  });
+
+  it("never for an undo that deletes (it keeps its confirm step), or with the lab off", async () => {
+    const { notesWin } = twoPanes();
+    barUndo.value = undo(TRASH, { id: "n_1", expectedUpdatedAt: 5 }, { from: "Create a note" });
+    act(() => render(h(Palette, {}), root)); await flush();
+    await select("Undo Create a note");
+    expect(dryRuns(notesWin).filter((m) => m.type === "bar.preview" && m.action === "notes.delete.v1")).toEqual([]);
+    expect(root.querySelector("[data-undo-pane]")).toBeNull();
+    act(() => render(null, root)); await flush();
+    barUndo.value = undo(REVERT, { id: "n_1", revisionId: "r_1" });
+    labBar.value = false;
+    notesWin.postMessage.mockClear();
+    act(() => render(h(Palette, {}), root)); await flush();
+    for (let i = 0; i < 12; i++) await key("ArrowDown");
+    expect(dryRuns(notesWin).filter((m) => m.type === "bar.preview")).toEqual([]);
+  });
+});
+
+describe("undoPanePreviewAsk", () => {
+  const u = (action: ActionInfo, input: Record<string, unknown>) => ({ undo: { appId: action.appId, input }, action });
+  it("sends the undo's own input, its declared plain keys only, leaving out a structured guard", () => {
+    expect(undoPanePreviewAsk(u(REVERT, { id: "n_1", revisionId: "r_1", expectedUpdatedAt: 5, stray: "x" }), NOTES)).toEqual({ actionId: "notes.revisions.restore.v1", appId: NOTES, input: { id: "n_1", revisionId: "r_1", expectedUpdatedAt: 5 } });
+    expect(undoPanePreviewAsk(u(RESTORE_CP, { id: "cp_1", review: { path: "a.md", currentHash: "0123456789abcdef" } }), FILES)).toEqual({ actionId: "files.checkpoint.restore.v1", appId: FILES, input: { id: "cp_1" } });
+  });
+  it("asks the Editor to draw its write undo with the kept copy's id, the path and the written text's hash, and nothing else", () => {
+    // As apps/editor/manifest.json declares it: local, with a preview, and no field that reads as a secret.
+    const EDITOR = "dev.mini.editor";
+    const PUT_BACK: ActionInfo = {
+      id: "editor.write.undo.v1", title: "Put a file back as it was before a write", sideEffect: "local", handler: "worker", appId: EDITOR, appName: "Editor",
+      input: { type: "object", properties: { id: { type: "string" }, path: { type: "string" }, writtenHash: { type: "string" } }, required: ["id", "path", "writtenHash"] },
+      preview: { kind: "text", template: "Puts {path} back as it was before your write from the bar, only while the file still holds what that write left there" },
+    };
+    const input = { id: "uw_3f1c9a2e", path: "src/util.ts", writtenHash: "h0123456789abcdef" };
+    expect(undoPanePreviewAsk(u(PUT_BACK, input), EDITOR)).toEqual({ actionId: "editor.write.undo.v1", appId: EDITOR, input });
+    expect(undoPanePreviewAsk(u(PUT_BACK, input), NOTES)).toBeNull();
+  });
+  it("is null for another pane, no undo, an undo that deletes or reaches out, or a secret", () => {
+    expect(undoPanePreviewAsk(u(REVERT, { id: "n_1", revisionId: "r_1" }), FILES)).toBeNull();
+    expect(undoPanePreviewAsk(null, NOTES)).toBeNull();
+    expect(undoPanePreviewAsk(u(REVERT, { id: "n_1" }), null)).toBeNull();
+    expect(undoPanePreviewAsk(u(TRASH, { id: "n_1" }), NOTES)).toBeNull();
+    expect(undoPanePreviewAsk(u(SHARE, { to: "a@b.c" }), NOTES)).toBeNull();
+    expect(undoPanePreviewAsk(u(UNLOCK, { id: "n_1" }), NOTES)).toBeNull();
+    expect(undoPanePreviewAsk(u(REVERT, { id: "4111 1111 1111 1111", revisionId: "r" }), NOTES)).toBeNull();
+    expect(undoPanePreviewAsk({ undo: { appId: FILES, input: { id: "n_1", revisionId: "r_1" } }, action: REVERT }, NOTES)).toBeNull();
   });
 });
 

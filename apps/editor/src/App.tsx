@@ -29,9 +29,9 @@ import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
 import { createSeamFollow, editorQuoteRefusal, editorSeamRefusal, FileRefs, landSeams, parseSeamQuote, placeQuote, placeSeams, quoteStyleOf, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
 import { SEAM_TAKE_MAX } from "@mini/types/seam";
 import { INK_AT, INK_CUT, INK_PICK, INK_UNCUT, makeEditorInk } from "./ink";
-import { BarDryRunView, useBarDryRun } from "./BarDryRun";
+import { BarDryRunView, useBarDryRun, type KeptSource } from "./BarDryRun";
 import { dryTabMark } from "./barPreview";
-import { sweepKept } from "./undo";
+import { readKept, sweepKept, undoKey } from "./undo";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
 const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
@@ -1439,7 +1439,16 @@ export function App() {
   const pinnedNow = !!tab && pins.has(tab.path);
   // Gravity, Pins as places (placePane.ts): tell the shell which pinned file this pane shows, so going back to it opens here.
   useGravityPlace(pinnedNow && tab ? tab.path : null, gravityLab);
-  // The bar knows the pane: a dry run of a write or an open, drawn from what the view already holds (BarDryRun.tsx).
+  // The bar knows the pane: a dry run of a write, an open or the bar's Undo of a write, drawn from what the view already
+  // holds and, for the Undo, the copies the Editor keeps for it, read from its own storage (BarDryRun.tsx).
+  const keptSource = useMemo<KeptSource>(() => ({
+    workspace: () => wsRef.current,
+    load: async (ws) => {
+      const kv = mini.kv;
+      if (!kv) throw new Error("no storage");
+      return readKept(await kv.get(undoKey(ws), ws), Date.now());
+    },
+  }), []);
   const textOf = (p: string): string | undefined => {
     const st = activeRef.current === p && view.current ? view.current.state : states.current.get(p);
     return st?.doc.toString();
@@ -1447,7 +1456,7 @@ export function App() {
   const dryRun = useBarDryRun(() => ({
     tabs: tabsRef.current, active: activeRef.current, dirs,
     saved: (p) => saved.current.get(p)?.toString(), buffer: textOf,
-  }));
+  }), undefined, keptSource);
   const dryTab = dryTabMark(dryRun);
 
   useEffect(() => {

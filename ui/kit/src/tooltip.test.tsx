@@ -617,9 +617,15 @@ describe("source and styles", () => {
   it("fades opacity only: no transform, no filter, no blur", () => {
     expect(css).not.toMatch(/transform|translate|scale|filter|blur/);
   });
-  it("stays opaque: its surface is the raised colour, not a material", () => {
-    expect(css).toMatch(/background:\s*var\(--raised\)/);
+  it("stays opaque: the raised colour over the solid ground, not a material", () => {
+    // --raised alone is a 6% tint under Liquid Glass; --ground-solid is opaque in every look.
+    expect(css).toMatch(/background-color:\s*var\(--ground-solid\);\s*background-image:\s*linear-gradient\(var\(--raised\), var\(--raised\)\)/);
+    expect(css).not.toMatch(/background:\s*var\(--raised\)/);
     expect(css).not.toMatch(/--mat-|backdrop/);
+    const tokens = readFileSync(join(here, "tokens.css"), "utf8");
+    const liquid = [...tokens.matchAll(/\[data-material="liquid"\][^{]*\{([^}]*)\}/g)].map((m) => m[1] ?? "").filter((b) => b.includes("--raised:"));
+    expect(liquid.length).toBe(2);
+    for (const block of liquid) expect(block).toMatch(/--ground-solid:#[0-9a-f]{6};/);
   });
 });
 

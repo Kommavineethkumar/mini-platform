@@ -12,6 +12,7 @@ import { assertiveText, politeText } from "../state/announce";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
 import { ShareLayoutDialog } from "./ShareLayoutDialog";
 import { PassingPaperMount } from "./PassingPaper";
+import { PaneTouchMount } from "./PaneTouch"; // What it can touch, from a pane's View options (labs.touch)
 import { CairnMount } from "./Cairn";
 import { RewindDeskMount, TapePreviewMount } from "./DeskTape";
 import { RoomAskCardMount } from "./RoomAskCard"; // also answers the bridge message `room.ask` (Customs, labs)
@@ -79,6 +80,7 @@ export function Overlays() {
       <JoinAppsMount />
       <ShareLayoutDialog />
       <PassingPaperMount />
+      <PaneTouchMount />
       <CairnMount />
       <TapePreviewMount />
       <RewindDeskMount />

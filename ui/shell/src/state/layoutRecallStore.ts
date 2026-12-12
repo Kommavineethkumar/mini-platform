@@ -275,7 +275,7 @@ export function unforgetRecalledThing(f: ForgottenThing, now = Date.now()): bool
  * `picks` ("Restore these" in the clue form) brings back only those views, numbered as `viewsOf` numbers them (columns left
  * to right, then the dock), closed up left to right at their remembered widths, through the same undoable path.
  */
-export function restoreRecalled(id: string, now = Date.now(), picks?: readonly number[], presence?: readonly Presence[]): boolean {
+export function restoreRecalled(id: string, now = Date.now(), picks?: readonly number[], presence?: readonly Presence[], why?: string): boolean {
   const whole = recallRecord(now).entries.find((x) => x.id === id);
   if (!whole) { toast("That layout is no longer in your layout history.", { icon: "warn" }); return false; }
   // Is it still there? (`withRecallPresence`): a pane whose note or file is gone, in Trash or kept in another workspace is
@@ -294,7 +294,8 @@ export function restoreRecalled(id: string, now = Date.now(), picks?: readonly n
   const left = r.skipped.length ? ` ${r.skipped.length === 1 ? "One app is" : `${r.skipped.length} apps are`} not installed and ${r.skipped.length === 1 ? "was" : "were"} left out.` : "";
   const part = e !== whole ? ` (${e.panes.length + (e.dock ? 1 : 0)} of ${whole.panes.length + (whole.dock ? 1 : 0)} panes)` : "";
   const lost = gone.length ? ` Left out: ${listed(gone)}.` : "";
-  toast(`Brought back ${recallApps(e, recallAppName)}${part} from ${recallWhen(e.at, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase())}.${left}${lost}`, { icon: r.skipped.length || gone.length ? "warn" : "check", action: "Undo", onAction: () => { undoLayout(); } });
+  // `why`: the sentence saying which clues it fit (state/recallWhy.ts), the same words its result showed.
+  toast(`Brought back ${recallApps(e, recallAppName)}${part} from ${recallWhen(e.at, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase())}.${why ? ` ${why}` : ""}${left}${lost}`, { icon: r.skipped.length || gone.length ? "warn" : "check", action: "Undo", onAction: () => { undoLayout(); } });
   return true;
 }
 
@@ -312,7 +313,7 @@ export type RecallOpenWhere = "beside" | "here";
  * kept alive for a while) and Undo on the toast brings it back. A pane lent to you view only, the dock, or no focused
  * column at all is never replaced: the thing opens beside, and the toast says why when you asked for here.
  */
-export function openRecalledThing(id: string, index: number, now = Date.now(), presence?: readonly Presence[], where: RecallOpenWhere = "beside"): boolean {
+export function openRecalledThing(id: string, index: number, now = Date.now(), presence?: readonly Presence[], where: RecallOpenWhere = "beside", fit?: string): boolean {
   const e = recallRecord(now).entries.find((x) => x.id === id);
   const v = e ? viewsOf(e)[index] : undefined;
   if (!e || !v) { toast("That is no longer in your layout history.", { icon: "warn" }); return false; }
@@ -329,7 +330,7 @@ export function openRecalledThing(id: string, index: number, now = Date.now(), p
   if (where === "here") {
     const r = replaceFocused(v);
     if (r.ok) {
-      toast(`Opened ${label} here, in place of ${r.replaced}, from ${when}.`, { icon: "check", action: "Undo", onAction: () => { undoLayout(); } });
+      toast(`Opened ${label} here, in place of ${r.replaced}, from ${when}.${fit ? ` ${fit}` : ""}`, { icon: "check", action: "Undo", onAction: () => { undoLayout(); } });
       return true;
     }
     instead = ` ${r.why}`;
@@ -339,7 +340,8 @@ export function openRecalledThing(id: string, index: number, now = Date.now(), p
   const opened = openView({ appId: v.appId, viewId: v.viewId, ...(v.params ? { params: { ...v.params } } : {}), placement: "beside", newInstance: true });
   // Nothing changed on screen (it opened in a window of its own, or not at all): take back the undo step just added.
   if (layout.peek() === before) { undoLayout(); return !!opened; }
-  toast(`Opened ${label}, from ${when}.${instead}`, { icon: "check", action: "Undo", onAction: () => { undoLayout(); } });
+  // `fit`: the sentence saying which clues it fit (state/recallWhy.ts), the same words its result showed.
+  toast(`Opened ${label}, from ${when}.${fit ? ` ${fit}` : ""}${instead}`, { icon: "check", action: "Undo", onAction: () => { undoLayout(); } });
   return true;
 }
 

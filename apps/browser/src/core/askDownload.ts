@@ -143,3 +143,39 @@ export function downloadOriginLine(o: Pick<DownloadOrigin, "page" | "from">): st
   if (o.from.agent) return `From ${page}, when the agent used ${quoted(o.from.name)}`;
   return `From ${quoted(o.from.name)} on ${page}`;
 }
+
+// Round sixty-two, a mark on the control that started a download (browse.html#ask-where: "left behind as a small mark, on the
+// button and in the address"; round fifty-eight's and sixty's "Not built: a mark on the download button"). Round fifty-six left a
+// quiet chip on the control that opened a pop-up; the control that started a download showed nothing, so on a page with several
+// Download buttons nothing said which one had been used. Now, when the look as the download arrived found the control pressed, that
+// control keeps round thirty-one's chip in its quiet grey with Mini's download glyph, drawn by the page script at the box found
+// (askDownloadMarks.ts, core/askBeforeMark.ts with `glyphs` and `quiet`). It lasts exactly as long as site information lists the
+// download (the tab still on that page, the switch on), which is where its meaning is spelled out; one chip per control, at most
+// four per tab. Never for a private tab, an embedded frame or when nothing was found. It only shows: nothing is held, blocked,
+// answered, widened or stored, and the chip ignores the pointer.
+
+/** The download glyph, Mini's own `download` icon (kit icons.ts) in the mark's 16 px box. */
+export const DOWNLOAD_GLYPH = "M8 2.4v8M4.6 7.4L8 10.8l3.4-3.4M2.8 13.4h10.4";
+
+/** The id the control's chip is kept under on the page (askBeforeMark.ts prefixes it with "before:"), one per Downloads list row. */
+export const downloadButtonRequest = (rowId: string): string => `download:${rowId}`;
+
+/** The most download chips one tab keeps at once; the oldest goes first. */
+export const DOWNLOAD_BUTTON_MARKS_PER_TAB = 4;
+
+/** Whether a control's chip still says something true: site information still lists its download for that tab and page. */
+export function downloadButtonHolds(list: DownloadFroms, m: { rowId: string; tabId: string; pageUrl: string }): boolean {
+  return list.some((d) => d.rowId === m.rowId && d.tabId === m.tabId && d.pageUrl === m.pageUrl);
+}
+
+/** How close, in CSS pixels, two boxes must be to count as the same control (a second download from the same button). */
+export const SAME_CONTROL_SLACK = 3;
+
+type Box = { x: number; y: number; w: number; h: number };
+
+/** Whether two found boxes are the same control, so the newer chip replaces the older one instead of drawing on top of it. */
+export function sameControlBox(a: Box | undefined, b: Box | undefined): boolean {
+  if (!a || !b) return false;
+  const near = (p: number, q: number) => Math.abs(p - q) <= SAME_CONTROL_SLACK;
+  return near(a.x, b.x) && near(a.y, b.y) && near(a.w, b.w) && near(a.h, b.h);
+}

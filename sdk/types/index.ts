@@ -1005,8 +1005,9 @@ export type BridgeMessage =
   | { mini: 1; type: "toolbar.omnibox"; op: "focus" }
   // App → shell: a context menu at `x`,`y` (iframe coordinates, default 24,24). With an `id` the shell answers `commandResult {re: id, output: {selected: <item id> | null}}`.
   | { mini: 1; type: "contextMenu"; id?: string; items: { id?: string; label?: string; icon?: string; danger?: boolean; disabled?: boolean; separator?: boolean }[]; x?: number; y?: number }
-  // Intents (CONTRACT § 3.8): the shell shows its chooser and answers with intent.result.
-  | { mini: 1; type: "intent.send"; id: string; intent: string; data: unknown; choose?: boolean }
+  // Intents (CONTRACT § 3.8): the shell shows its chooser and answers with intent.result. `place` (Living seams, labs) is where in
+  // the app the send was made, read from `mini.seam.place` (ids only, `./seam` `parseSeamPlace`), for the seam's ledger to lead back to.
+  | { mini: 1; type: "intent.send"; id: string; intent: string; data: unknown; choose?: boolean; place?: Record<string, string | number | boolean> }
   | { mini: 1; type: "intent.result"; re: string; ok: boolean; handler: string | null; output?: unknown; error?: MiniError; status?: string }
   // Microphone bridge (CONTRACT § 5): apps declaring `device.microphone` (and holding an allow grant) record through the shell.
   | { mini: 1; type: "mic.start"; id: string; deviceId?: string; maxMs?: number; levelHz?: number }
@@ -1033,7 +1034,7 @@ export type BridgeMessage =
   | { mini: 1; type: "island.act"; op: "action" | "open" | "dismiss"; key: string; action?: string }
   // Collaborative rooms (`mini.collab`): shell → app `collab.scope` (a push, or the answer to `collab.scope.get` with `re`);
   // `collab.local` both ways (the shell relays it to the app's other frames and windows); app → shell status and mode.
-  | { mini: 1; type: "collab.scope"; re?: string; scope: CollabScope }
+  | { mini: 1; type: "collab.scope"; re?: string; scope: CollabScope; teamScope?: CollabScope }
   | { mini: 1; type: "collab.scope.get"; id: string }
   | { mini: 1; type: "collab.local"; room: string; scopeKey: string; payload: WireLocal }
   | { mini: 1; type: "collab.status"; room: string; status: "loading" | "live" | "offline" | "closed"; readOnly: boolean; peers: { id: string; name: string; role: CollabRole; hue: number; editing?: string }[] }

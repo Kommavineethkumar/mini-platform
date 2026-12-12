@@ -247,6 +247,59 @@ export function setLetThrough(wvId: string, site: string, on: boolean): void {
   void mini.kv.set(KV.xrayLetThrough, letThrough.peek()).catch(() => {});
 }
 
+// ---- Every cut in one place (core/xrayAllCuts.ts): the same changes, made from any page for another page site. In a
+// private tab they change only what private tabs hold, never what is saved, as above.
+
+/** Cut (or lift) `sites` on pages of `page`, a site the person need not be on, on their press in X-ray's list of cuts on
+ *  other sites. Every open page of that site is told at once. */
+export function setCutsOn(page: string, sites: readonly string[], cut: boolean, isPrivate: boolean): void {
+  if (!page || !sites.length || settings.peek().labsXray !== true) return;
+  const apply = (map: Cuts) => sites.reduce((m, site) => withCut(m, page, site, cut), map);
+  if (isPrivate) { privateCuts.value = apply(privateCuts.peek()); return; }
+  cuts.value = apply(cuts.peek());
+  void mini.kv.set(KV.xrayCuts, cuts.peek()).catch(() => {});
+}
+
+/** Let `sites`, cut on every site, through on pages of `page` (or cut them there again), on the person's press. A site
+ *  no longer cut on every site is never let through. */
+export function setLetThroughOn(page: string, sites: readonly string[], on: boolean, isPrivate: boolean): void {
+  if (!page || !sites.length || settings.peek().labsXray !== true) return;
+  const every = [...everywhere.peek(), ...(isPrivate ? privateEverywhere.peek() : [])];
+  const these = on ? sites.filter((s) => every.includes(s)) : sites;
+  if (!these.length) return;
+  const apply = (map: Cuts) => these.reduce((m, site) => withCut(m, page, site, on), map);
+  if (isPrivate) { privateLetThrough.value = apply(privateLetThrough.peek()); return; }
+  letThrough.value = apply(letThrough.peek());
+  void mini.kv.set(KV.xrayLetThrough, letThrough.peek()).catch(() => {});
+}
+
+/** Lift `site`'s every-site cut, on the person's press, and return its Undo, which puts back exactly the cut and the
+ *  sites it was let through on, as they were. In a private tab only the private lists change. */
+export function liftEverywhere(site: string, isPrivate: boolean): () => void {
+  if (settings.peek().labsXray !== true) return () => {};
+  const list = isPrivate ? privateEverywhere : everywhere;
+  const lets = isPrivate ? privateLetThrough : letThrough;
+  if (!list.peek().includes(site)) return () => {};
+  const before = lets.peek();
+  batch(() => {
+    list.value = withEverywhere(list.peek(), site, false);
+    if (!isPrivate) void mini.kv.set(KV.xrayEverywhere, list.peek()).catch(() => {});
+    dropLetThrough(site);
+  });
+  return () => {
+    if (settings.peek().labsXray !== true || list.peek().includes(site)) return;
+    batch(() => {
+      list.value = withEverywhere(list.peek(), site, true);
+      const back = Object.entries(before).filter(([, l]) => l.includes(site)).reduce((m, [page]) => withCut(m, page, site, true), lets.peek());
+      lets.value = back;
+      if (!isPrivate) {
+        void mini.kv.set(KV.xrayEverywhere, list.peek()).catch(() => {});
+        void mini.kv.set(KV.xrayLetThrough, back).catch(() => {});
+      }
+    });
+  };
+}
+
 /** Reload the tab that shows `wvId`, on the person's press, so the page shows what the cuts now let through. */
 export async function reloadPage(wvId: string): Promise<void> {
   const tab = tabOfPage(wvId);

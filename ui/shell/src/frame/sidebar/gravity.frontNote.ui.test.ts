@@ -82,12 +82,9 @@ describe("the note in front makes a sunk tab relevant (lab on, By weight)", () =
     expect(later()?.getAttribute("aria-label")).toBe("Later, 2 sunk tabs");
   });
 
-  it("offers nothing when the Notes pane is not the focused one, or after the note closes", () => {
+  it("offers nothing after the note closes", () => {
     act(() => noteFront("notes-view", audit));
-    act(() => { focusedId.value = "browser-view"; });
     act(() => render(h(Both, {}), root));
-    expect(offer()).toBeNull();
-    act(() => { focusedId.value = "notes-view"; });
     expect(offer()).not.toBeNull();
     act(() => noteFront("notes-view", null));
     expect(offer()).toBeNull();
@@ -109,3 +106,57 @@ describe("the note in front makes a sunk tab relevant (lab on, By weight)", () =
     expect(offer()).toBeNull();
   });
 });
+
+describe("a note open beside the focused pane (lab on, By weight)", () => {
+  beforeEach(() => { focusedId.value = "browser-view"; });
+
+  it("offers the tab with the note named as open in another pane, and moves nothing until pressed", () => {
+    act(() => noteFront("notes-view", audit));
+    act(() => render(h(Both, {}), root));
+    const g = offer();
+    expect(g?.getAttribute("aria-label")).toBe("Sunk tabs related to ADMP audit design");
+    expect(g?.querySelector(".th-rs-t")?.textContent).toBe("“Elasticsearch bulk API” sank to Later and is related to ADMP audit design, which is open in another pane.");
+    expect(later()?.getAttribute("aria-label")).toBe("Later, 2 sunk tabs");
+    expect(localStorage.getItem(STORE)).toBeNull();
+    act(() => button("Bring back")?.click());
+    const key = keyOf({ appId: BROWSER, id: "Bulk" });
+    expect(gravityWeights.value[key]).toBeDefined();
+    const t = toasts.value.at(-1);
+    expect(t?.text).toBe("Brought “Elasticsearch bulk API” back from Later.");
+    act(() => t?.onAction?.());
+    expect(gravityWeights.value[key]).toBeUndefined();
+  });
+
+  it("offers nothing once the Notes pane leaves the screen, and again when it comes back", () => {
+    act(() => noteFront("notes-view", audit));
+    act(() => render(h(Both, {}), root));
+    expect(offer()).not.toBeNull();
+    act(() => { layout.value = { ...layout.value, mode: 1 }; });
+    expect(offer()).toBeNull();
+    act(() => { layout.value = { ...layout.value, mode: 2 }; });
+    expect(offer()).not.toBeNull();
+  });
+
+  it("Not now on the note in front holds for it beside you too", () => {
+    act(() => { focusedId.value = "notes-view"; });
+    act(() => noteFront("notes-view", audit));
+    act(() => render(h(Both, {}), root));
+    act(() => button("Not now")?.click());
+    act(() => { focusedId.value = "browser-view"; });
+    expect(offer()).toBeNull();
+  });
+
+  it("gives way to the row in front's own relatives", () => {
+    act(() => {
+      sidebarEntries.value = [
+        tab("Today", { lastActiveAt: at(14, 40), state: { active: true }, selected: true }),
+        tab("Bulk", { title: "Elasticsearch bulk API", url: "https://www.elastic.co/guide/bulk", lastActiveAt: at(10) - 4 * DAY }),
+        tab("Weather", { url: "https://weather.example/today", lastActiveAt: at(10) - 6 * DAY, from: [{ rel: "opened", id: "Today" }] }),
+      ];
+    });
+    act(() => noteFront("notes-view", audit));
+    act(() => render(h(Both, {}), root));
+    expect(offer()?.getAttribute("aria-label")).toBe("Sunk tabs related to Today");
+  });
+});
+

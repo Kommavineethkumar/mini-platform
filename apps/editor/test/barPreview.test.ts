@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { checkActionPreview } from "@mini/types";
 import manifest from "../manifest.json";
 import { DRY_LINES, changeOf, dryTabMark, editorDryRun, whereIs, type DryTab, type EditorDryContext } from "../src/barPreview";
+import { textHash, UNDO_ACTION, UNDO_TTL_MS, type KeptWrite } from "../src/undo";
 
 const CODE = "export function total(items) {\n  let sum = 0;\n  for (const n of items) sum += n;\n  return sum;\n}\n";
 function ctx(over: Partial<EditorDryContext> & { savedText?: Record<string, string>; edited?: Record<string, string> } = {}): EditorDryContext {
@@ -114,8 +115,63 @@ describe("whereIs", () => {
   });
 });
 
-it("the manifest declares a valid preview on the two actions the Editor dry-runs, and on nothing else", () => {
+describe("editor.write.undo.v1, the bar's Undo of a write", () => {
+  const NOW = 1_800_000_000_000;
+  const WRITTEN = CODE.replace("let sum = 0;", "let sum = 1;");
+  const copy: KeptWrite = { id: "uw_1", path: "src/util.ts", before: CODE, writtenHash: textHash(WRITTEN), at: NOW - 60_000 };
+  const hint = { id: "uw_1", path: "src/util.ts", writtenHash: textHash(WRITTEN) };
+  const undo = (c: EditorDryContext, input: Record<string, string> = hint, now = NOW) => editorDryRun({ action: UNDO_ACTION, input }, c, now);
+  const withKept = (k: KeptWrite | null | undefined, over: Parameters<typeof ctx>[0] = { savedText: { "src/util.ts": WRITTEN } }) => ({ ...ctx(over), kept: (id: string) => (k && k.id === id ? k : k === undefined ? undefined : null) });
+
+  it("draws the lines putting the file back would change against the open tab, and names only the file and counts", () => {
+    const r = undo(withKept(copy));
+    expect(r?.label).toBe("“util.ts” would go back as it was before the write: 1 line added, 1 taken away");
+    expect(r?.run).toMatchObject({ kind: "undo", state: "back", again: false, open: true, dirty: false, lines: 5, change: { added: 1, removed: 1 } });
+    expect(r?.run.kind === "undo" && r.run.change?.lines).toEqual([{ sign: "-", text: "  let sum = 1;" }, { sign: "+", text: "  let sum = 0;" }]);
+    expect(r?.label).not.toContain("sum");
+    expect(dryTabMark(r?.run ?? null)).toEqual({ path: "src/util.ts", ghost: false });
+  });
+
+  it("says a put-back's own undo writes the file again as the write left it", () => {
+    const back: KeptWrite = { id: "uw_2", path: "src/util.ts", before: WRITTEN, writtenHash: textHash(CODE), at: NOW - 1_000, again: true };
+    const r = undo(withKept(back, { savedText: { "src/util.ts": CODE } }), { id: "uw_2", path: "src/util.ts", writtenHash: textHash(CODE) });
+    expect(r?.label).toBe("“util.ts” would be written again as the write left it: 1 line added, 1 taken away");
+    expect(r?.run).toMatchObject({ state: "back", again: true });
+  });
+
+  it("says the file would be left alone when it changed since, as last read here, or the tab is behind the write", () => {
+    expect(undo(withKept(copy, { savedText: { "src/util.ts": "something else\n" } }))?.run).toMatchObject({ state: "changed", change: null });
+    expect(undo(withKept(copy, { savedText: { "src/util.ts": "something else\n" } }))?.label).toBe("“util.ts” changed since the write, as last read here, so Undo would leave it as it is");
+    expect(undo(withKept(copy, { savedText: { "src/util.ts": CODE } }))?.run).toMatchObject({ state: "behind" });
+    const dirty = undo(withKept(copy, { savedText: { "src/util.ts": WRITTEN }, edited: { "src/util.ts": "typing" } }));
+    expect(dirty?.run).toMatchObject({ state: "back", dirty: true });
+  });
+
+  it("says the copy is gone when the Editor keeps none, it is too old, or it is for another file or another write", () => {
+    expect(undo(withKept(null))?.run).toMatchObject({ state: "gone", lines: null });
+    expect(undo(withKept(null))?.label).toBe("The Editor no longer keeps the text from before that write, so “util.ts” would be left as it is");
+    expect(undo(withKept(copy), hint, copy.at + UNDO_TTL_MS)?.run).toMatchObject({ state: "gone" });
+    expect(undo(withKept(copy), { ...hint, path: "src/main.ts" })?.run).toMatchObject({ state: "gone" });
+    expect(undo(withKept(copy), { ...hint, writtenHash: textHash("other") })?.run).toMatchObject({ state: "gone" });
+  });
+
+  it("can't tell before the copies are read, and counts the lines for a file that isn't open", () => {
+    expect(undo(withKept(undefined))?.run).toMatchObject({ state: "unknown" });
+    expect(undo({ ...ctx(), kept: undefined })?.run).toMatchObject({ state: "unknown" });
+    const closed = undo(withKept({ ...copy, path: "src/main.ts" }, { tabs: [] }), { ...hint, path: "src/main.ts" });
+    expect(closed?.run).toMatchObject({ state: "closed", open: false, lines: 5 });
+    expect(closed?.label).toBe("“main.ts” isn't open here; Undo would put back its 5 lines if it still holds what the write left");
+    expect(dryTabMark(closed?.run ?? null)).toBeNull();
+  });
+
+  it("draws nothing for a half-filled hint, and refuses a path outside the workspace", () => {
+    expect(undo(withKept(copy), { id: "uw_1", path: "src/util.ts" })).toBeNull();
+    expect(undo(withKept(copy), { ...hint, path: "../x" })?.run).toMatchObject({ kind: "refused" });
+  });
+});
+
+it("the manifest declares a valid preview on the three actions the Editor dry-runs, and on nothing else", () => {
   const withPreview = manifest.actions.filter((a) => "preview" in a);
-  expect(withPreview.map((a) => a.id).sort()).toEqual(["editor.open.v1", "editor.write.v1"]);
+  expect(withPreview.map((a) => a.id).sort()).toEqual(["editor.open.v1", "editor.write.undo.v1", "editor.write.v1"]);
   for (const a of withPreview) expect(checkActionPreview((a as { preview: unknown }).preview, a.input)).toMatchObject({ ok: true });
 });

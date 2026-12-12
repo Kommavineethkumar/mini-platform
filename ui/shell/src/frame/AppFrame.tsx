@@ -52,7 +52,7 @@ import { pastedHandUp } from "./PastedHand";
 import { ErrorState } from "../pages/common/ui";
 import { reportStarted } from "../state/probation";
 import { faultNote, stoppedAgain, stoppedCard, type LastStop } from "./appStopped";
-import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, scopeFor, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
+import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, frameCollabScopes, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
 
 /** `lifecycle {state}` (CONTRACT § 5, "Frame lifecycle"); "discarding" is sent by state/frames.ts. */
 const lifecycleOf = (hidden: boolean | undefined) => (hidden ? "hidden" : "active");
@@ -274,12 +274,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     let scopeSent = "";
     /** The Room this frame was last told (Customs, labs; the Agent only): "" while it was told none. */
     let roomSent = "";
-    const collabScope = () => {
-      const tree = contexts.value;
-      const mode = appCollabMode.value[app.id];
-      const boundContext = reg.ctx.context;
-      return tree && boundContext ? scopeFor({ ...tree, active: boundContext }, mode) : null;
-    };
+    const scopePayload = () => frameCollabScopes(app.id, contexts.value, reg.ctx.context, appCollabMode.value[app.id]);
     const handler = async (msg: AppMessage) => {
       const { item: it, app: a, hidden: hid } = live.current;
       switch (msg.type) {
@@ -321,8 +316,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             const ho = live.current.handoff;
             // `handoff: 1` with a `doc` token: the SDK completes handoffs explicitly and tells its repeats apart.
             const start = ho ? (thisDoc.start ??= ho.begin(msg.handoff === 1 && msg.doc !== undefined)) : { params: live.current.item.params };
-            const collab = collabScope();
-            scopeSent = collab ? JSON.stringify(collab) : "";
+            const scopes = scopePayload();
+            const collab = scopes?.scope;
+            scopeSent = scopes && !scopes.teamScope ? JSON.stringify(scopes) : "";
             // Where the document stands, read once: `init` carries it (a 1-shot `init`, the SDK's `InitBundle`), so an SDK
             // that reads the bundle paints its first frame with the final values. The separate messages below still go
             // out with the same values: an app built with an older SDK reads only those.
@@ -347,6 +343,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
               ...(msg.id ? { re: msg.id } : {}),
             });
             markReady(reg.ctx);
+            if (scopes?.teamScope) pushScope();
             post(reg.ctx, { type: "events.status", connected: connectedNow });
             ho?.ready(reg.ctx);
             setPhase("ready");
@@ -493,9 +490,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         // Collaborative rooms (docs/design/collaborative-sdk-and-accessibility.md § 4.5).
         case "collab.scope.get": {
-          const scope = collabScope();
+          const scopes = scopePayload();
           // No workspace yet: no answer, and the SDK keeps its fail-closed (read-only) fallback.
-          if (scope) { scopeSent = JSON.stringify(scope); post(reg.ctx, { type: "collab.scope", re: msg.id, scope }); }
+          if (scopes) { scopeSent = JSON.stringify(scopes); post(reg.ctx, { type: "collab.scope", re: msg.id, ...scopes }); }
           break;
         }
         case "collab.local": // to this app's other frames here and in the other windows; never back to the sender
@@ -560,12 +557,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     // Follow role and personal-copy changes within the context the token was issued for.
     wireCollabRelay();
     function pushScope(force = false) {
-      const scope = collabScope();
-      if (!scope || !reg.ctx.ready) return;
-      const wire = JSON.stringify(scope);
+      const scopes = scopePayload();
+      if (!scopes || !reg.ctx.ready) return;
+      const wire = JSON.stringify(scopes);
       if (!force && wire === scopeSent) return;
       scopeSent = wire;
-      post(reg.ctx, { type: "collab.scope", scope });
+      post(reg.ctx, { type: "collab.scope", ...scopes });
     }
     const stopScope = effect(() => pushScope());
     // Customs (labs): the Agent hears when its window's Room changes, and `null` once it leaves one or the lab goes off.

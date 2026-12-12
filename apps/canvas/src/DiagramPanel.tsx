@@ -41,6 +41,7 @@ export interface DiagramPanelProps {
   under?: string | null;
   /** The board is being opened again: nothing can be sent or written until it is, and the dialog says so. */
   paused?: boolean;
+  pausedReason?: string;
   ask: string;
   want: Want;
   /** Null before anything was asked. */
@@ -51,6 +52,8 @@ export interface DiagramPanelProps {
   change: { words: string; problem?: string } | null;
   /** Why a new diagram that was read cannot go on the board, when it cannot. */
   full: string | null;
+  unfinished: boolean;
+  onComposition: (active: boolean) => void;
   onAsk: (text: string) => void;
   onWant: (want: Want) => void;
   onSend: () => void;
@@ -72,7 +75,8 @@ export function DiagramPanel(p: DiagramPanelProps) {
   const { mode, state } = p;
   const asking = state?.step === "asking", ready = state?.step === "ready" ? state : null, failed = state?.step === "failed" ? state : null;
   const blank = !p.ask.trim(), paused = !!p.paused;
-  const wait = paused ? { disabled: true, title: PAUSED, describedBy: PAUSED_ID } : {};
+  const pausedReason = p.pausedReason ?? PAUSED;
+  const wait = paused ? { disabled: true, title: pausedReason, describedBy: PAUSED_ID } : {};
   const sub = mode === "new" ? "Your model writes it as Mermaid; the Canvas turns that into shapes you can edit."
     : mode === "refine" ? `Changes ${p.subject} in place: shapes that stay keep their position and comments.`
       : `Adds a few ideas under ${p.subject}.`;
@@ -85,19 +89,25 @@ export function DiagramPanel(p: DiagramPanelProps) {
     </>
       : failed ? <>
         <Button kind="ghost" onClick={mode === "children" ? p.onClose : p.onBack}>{mode === "children" ? "Close" : "Back"}</Button>
-        <Button kind="primary" {...wait} onClick={p.onSend}>Try again</Button>
+        <Button kind="primary" disabled={p.unfinished} {...wait} onClick={p.onSend}>Try again</Button>
       </>
         : <>
           <Button kind="ghost" onClick={p.onClose}>Cancel</Button>
-          <Button kind="primary" disabled={blank} {...wait} onClick={p.onSend}>{mode === "new" ? "Generate" : "Refine"}</Button>
+          <Button kind="primary" disabled={blank || p.unfinished} {...wait} onClick={p.onSend}>{mode === "new" ? "Generate" : "Refine"}</Button>
         </>;
 
   return (
     <Dialog title={TITLE[mode]} sub={sub} width={560} onClose={p.onClose} class="canvas-diagram" footer={footer}>
-      {paused && <p id={PAUSED_ID} class="canvas-diagram-note" role="status">{PAUSED}</p>}
+      {paused && <p id={PAUSED_ID} class="canvas-diagram-note" role="status">{pausedReason}</p>}
       {mode !== "children" && (
-        <TextArea ariaLabel={mode === "new" ? "Describe the diagram" : "What to change"} rows={4} value={p.ask} onInput={p.onAsk} maxLength={MAX_ASK} disabled={asking || !!ready}
-          placeholder={mode === "new" ? "How a support ticket moves from new to resolved" : "Add an approval step before shipping"} />
+        <div onCompositionStartCapture={() => p.onComposition(true)}
+          onCompositionEndCapture={event => {
+            if (event.target instanceof HTMLTextAreaElement) p.onAsk(event.target.value);
+            p.onComposition(false);
+          }}>
+          <TextArea ariaLabel={mode === "new" ? "Describe the diagram" : "What to change"} rows={4} value={p.ask} onInput={p.onAsk} maxLength={MAX_ASK} disabled={asking || !!ready}
+            placeholder={mode === "new" ? "How a support ticket moves from new to resolved" : "Add an approval step before shipping"} />
+        </div>
       )}
       {mode === "new" && !state && (
         <div class="canvas-diagram-row"><Segmented label="Diagram kind" items={WANTS} value={p.want} onChange={p.onWant} /></div>

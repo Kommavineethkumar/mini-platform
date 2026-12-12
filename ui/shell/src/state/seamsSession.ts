@@ -31,10 +31,15 @@ export function recordSeam(input: { from: SeamEnd; to: SeamEnd; kind: SeamKind; 
   return true;
 }
 
-/** Record an intent the shell delivered: `from` sent it, the handler's app took it. */
-export function recordIntentSeam(from: SeamEnd, toApp: string, intent: string, data: Record<string, unknown>, at?: number): boolean {
+/**
+ * Record an intent the shell delivered: `from` sent it, the handler's app took it. `place` (round sixty-two) is where in the
+ * sending app it was made, the app's own view params (`mini.seam.place`, ids only, checked again by `makeSeam`): from a Lasso
+ * send, the selection's place; from an app's own `intent.send`, the place the SDK read at the send. It is kept only when the
+ * sending pane is known, since only that pane is ever handed it back, on the person's "Go to where it came from".
+ */
+export function recordIntentSeam(from: SeamEnd, toApp: string, intent: string, data: Record<string, unknown>, at?: number, place?: SeamPlace): boolean {
   if (!labSeams.peek()) return false;
-  return recordSeam({ from, to: { app: toApp }, kind: "share", content: contentOfIntent(intent, data) }, at);
+  return recordSeam({ from, to: { app: toApp }, kind: "share", content: contentOfIntent(intent, data), ...(place && from.item ? { place } : {}) }, at);
 }
 
 /**

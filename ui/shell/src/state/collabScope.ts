@@ -50,6 +50,16 @@ export function scopeFor(tree: ContextsTree | null | undefined, mode?: CollabMod
   };
 }
 
+/** The Project Brief is the only frame allowed a second scope while editing a personal copy. */
+export function frameCollabScopes(appId: string, tree: ContextsTree | null, bound: ContextsTree["active"] | undefined, mode?: CollabMode) {
+  if (!tree || !bound) return null;
+  const boundTree = { ...tree, active: bound };
+  const scope = scopeFor(boundTree, mode);
+  if (!scope) return null;
+  const teamScope = appId === "dev.mini.notes" && scope.kind === "personal" && bound.account ? scopeFor(boundTree, "team") : null;
+  return { scope, ...(teamScope && teamScope.kind !== "personal" ? { teamScope } : {}) };
+}
+
 /** The scope `appId` works in right now. Reads signals, so effects and computeds that call it follow context, role and mode. */
 export const resolveCollabScope = (appId: string): CollabScope | null => scopeFor(contexts.value, appCollabMode.value[appId]);
 

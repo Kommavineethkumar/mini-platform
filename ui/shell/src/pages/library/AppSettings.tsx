@@ -7,7 +7,8 @@ import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
 import { agentUse, andList, heldLines, heldSince, lastUsedByAgent } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
-import { labPremended, labTypedFields } from "../../state/labSignals";
+import { labLibRollBack, labPremended, labTypedFields } from "../../state/labSignals";
+import { probation } from "../../state/probation";
 import { appSettingError, planFix } from "../common/fixPlanners";
 import { bytes } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
@@ -26,6 +27,8 @@ import { agentsFor, type AppAgentYes } from "./appAgentYeses";
 import { FourCells } from "./InstallFlow";
 import { installedCells } from "./reviewCells";
 import { DontAllowAll, useDontAllow } from "./DontAllowAll";
+import { recentUpdate, updateNote, withUpdateMarks } from "./trialTouch";
+import { UpdateTrialNote } from "./UpdateTrialNote";
 import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf, sourceText, uninstallSub } from "./logic";
 import { isJsonDef, jsonError, rangeHint, typedBuildSettings, typedInitialValues } from "./typedFields";
 import { appPartCount, appPartDefs, appPartMarksStatus, appPartSays, type AppPartFilter } from "./appPartFilter";
@@ -185,6 +188,11 @@ export function AppSettings(props: {
   const inside = insideApp(m);
   const policy = rich.updatePolicy ? { ...rich.updatePolicy, value: policyValue(rich.updatePolicy.value) } : { value: "click" as const, source: "default" as const, locked: false };
   const history = rich.updateHistory ?? [];
+  // What it can touch, round sixty-one: what the update to this version added, marked on the map while it is recent.
+  const held = labTouch.value ? heldLines(m.capabilities, a.grants) : [];
+  const now = Date.now();
+  const recent = labTouch.value ? recentUpdate(history, a, probation.value, now) : undefined;
+  const trialNote = recent ? updateNote(recent, m.name, held, now, labLibRollBack.value) : undefined;
   const defaultView = m.views.find((v) => v.default) ?? m.views[0];
   const slots = slotsOf(a);
 
@@ -291,11 +299,12 @@ export function AppSettings(props: {
         <div data-app-section="granted"><Section title="Granted" sub="Revoking takes effect immediately.">
           {labTouch.value && (
             <div class="card" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
-              <CapabilityMap lines={heldLines(m.capabilities, a.grants)} appName={m.name} busy={revoke.busy || mapRevoke.busy || dontAllow.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
+              {trialNote && <UpdateTrialNote note={trialNote} />}
+              <CapabilityMap lines={withUpdateMarks(held, recent)} appName={m.name} busy={revoke.busy || mapRevoke.busy || dontAllow.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
                 recent={mapRevoke.recent} lastUsed={lastUse.data?.last} use={lastUse.data?.use} heldSince={heldSince(a.grants)} />
               {/* The Installed view's four cells (portal.html#touch): what a press here does, and what Mini can put back. Only says. */}
               <FourCells testid="installed-cells" label="Revoking here, in four cells" cells={installedCells({
-                lines: heldLines(m.capabilities, a.grants), grants: a.grants, where: scopeLabel(a.scope, props.tree), scopeKind: a.scope.kind,
+                lines: held, grants: a.grants, where: scopeLabel(a.scope, props.tree), scopeKind: a.scope.kind,
                 pending: mapRevoke.recent.filter((r) => r.onUndo && !r.undoing).map((r) => r.id), held: dontAllow.held, heldAgents: dontAllow.heldAgents,
               })} />
               <DontAllowAll appName={m.name} grants={a.grants} agents={agentYeses} state={dontAllow} busy={revoke.busy || mapRevoke.busy} />

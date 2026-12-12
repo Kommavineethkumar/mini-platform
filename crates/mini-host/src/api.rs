@@ -571,7 +571,7 @@ async fn collab_room(
     collab_forward(&s, &c, method, (kind, scope, room, None), q, req).await
 }
 
-/// Room ops/presence and narrowly scoped first-party Browser and Canvas actions.
+/// Room ops/presence and narrowly scoped first-party Browser, Canvas and Notes actions.
 async fn collab_action(
     State(s): State<S>,
     c: Caller,
@@ -595,12 +595,21 @@ async fn collab_action(
         && room == "canvas-workshop";
     let canvas_action = canvas && ((method == Method::POST && action == "workshop-close")
         || (method == Method::GET && action == "workshop-ballot-receipt"));
+    let notes_initialize = c.kind == TokenKind::App
+        && c.app_id.as_deref() == Some("dev.mini.notes")
+        && matches!(kind.as_str(), "workspace" | "project")
+        && room == "notes.brief"
+        && method == Method::POST
+        && action == "notes-brief-initialize-v1";
     let generic = method == Method::POST && matches!(action.as_str(), "ops" | "presence");
-    if !generic && !browser_walkthrough && !walkthrough_receipt && !canvas_action {
+    if !generic && !browser_walkthrough && !walkthrough_receipt && !canvas_action && !notes_initialize {
         return Err(err(ErrorCode::NotFound, "No such endpoint."));
     }
     if canvas_action && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
         return Err(err(ErrorCode::InvalidInput, "The Canvas workspace and account must be explicit."));
+    }
+    if notes_initialize && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
+        return Err(err(ErrorCode::InvalidInput, "The Notes brief account and organization must be explicit."));
     }
     if walkthrough_receipt && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
         return Err(err(ErrorCode::InvalidInput, "The walkthrough receipt account and organization must be explicit."));
@@ -3300,6 +3309,132 @@ mod tests {
         assert!(r(200, None).headers().get("retry-after").is_none());
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn notes_first_brief_converges_through_two_hosts() {
+        notes_first_brief_fixture(None).await;
+    }
+
+    /// Stage an up-to-date Notes .minipkg as dev.mini.notes.minipkg and a Shell build as shell/ in MINI_NOTES_BROWSER_STAGE.
+    /// MINI_NOTES_BROWSER_STAGE=/path/to/stage cargo test --offline --locked -p mini-host --lib notes_first_brief_packaged_in_browser -- --ignored --nocapture
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "requires staged Notes and Shell, Node, Playwright and an installed Chrome"]
+    async fn notes_first_brief_packaged_in_browser() {
+        let stage = std::path::PathBuf::from(std::env::var_os("MINI_NOTES_BROWSER_STAGE").expect("set MINI_NOTES_BROWSER_STAGE"));
+        assert!(stage.is_absolute() && stage.join("shell/index.html").is_file() && stage.join("dev.mini.notes.minipkg").is_file());
+        notes_first_brief_fixture(Some(stage)).await;
+    }
+
+    async fn notes_first_brief_fixture(browser_stage: Option<std::path::PathBuf>) {
+        async fn call(base: &str, method: &str, path: &str, token: &str, body: Option<Value>) -> portal::PortalResponse {
+            let body = body.map(|v| (serde_json::to_vec(&v).unwrap(), "application/json".to_owned()));
+            portal::request(method, format!("{base}{path}"), (!token.is_empty()).then(|| token.to_owned()), body).await.unwrap()
+        }
+        fn ok(response: portal::PortalResponse) -> Value {
+            assert_eq!(response.status, 200);
+            response.json()
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let portal_state = mini_portal::open_state(&dir.path().join("portal"), None, Some(false)).unwrap();
+        let code = portal_state.store.write(|tx| mini_portal::setup_code::issue(tx)).await.unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let portal_url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, mini_portal::http::router(portal_state)).await.unwrap() });
+        let api = format!("{portal_url}/portal/v1");
+        let password = "notes integration fixture only";
+        let owner = ok(call(&api, "POST", "/auth/register", "", Some(json!({
+            "email": "owner@notes.test", "name": "Owner", "password": password, "setupCode": code,
+        }))).await);
+        let owner_token = owner["token"].as_str().unwrap();
+        let org = ok(call(&api, "POST", "/orgs", owner_token, Some(json!({"name": "Notes test", "slug": "notes-brief-test"}))).await);
+        let org = org["org"]["id"].as_str().unwrap();
+        let ws = ok(call(&api, "POST", &format!("/orgs/{org}/workspaces"), owner_token, Some(json!({"name": "Notes workspace"}))).await);
+        let ws = ws["workspace"]["id"].as_str().unwrap();
+        let project = ok(call(&api, "POST", &format!("/workspaces/{ws}/projects"), owner_token, Some(json!({"name": "Launch"}))).await);
+        let project = project["project"]["id"].as_str().unwrap();
+
+        let mut clients = Vec::new();
+        for name in ["alpha", "beta"] {
+            let email = format!("{name}@notes.test");
+            let invite = ok(call(&api, "POST", &format!("/orgs/{org}/invites"), owner_token,
+                Some(json!({"email": email, "role": "member", "workspaceIds": [ws]}))).await);
+            let who = ok(call(&api, "POST", "/auth/register", "", Some(json!({
+                "email": email, "name": name, "password": password, "inviteToken": invite["token"],
+            }))).await);
+            let actor = who["user"]["id"].as_str().unwrap().to_owned();
+            let host = crate::HostBuilder::new(dir.path().join(name)).detect_agents(false).memory_keystore()
+                .capabilities(crate::default_capabilities()).port(0).role("server").dev(browser_stage.is_some())
+                .ui_dir(browser_stage.as_ref().map(|p| p.join("shell"))).build().unwrap().serve().await.unwrap();
+            let base = format!("{}/api/v1", host.url());
+            let account = ok(call(&base, "POST", "/accounts", &host.shell_token, Some(json!({
+                "portalUrl": portal_url, "email": email, "password": password,
+            }))).await);
+            let account = account["id"].as_str().unwrap();
+            if let Some(stage) = &browser_stage {
+                let ws_id = format!("{account}/{ws}");
+                ok(call(&base, "PUT", "/contexts/active", &host.shell_token, Some(json!({
+                    "account": account, "org": org, "workspace": ws_id, "project": project,
+                }))).await);
+                let install = ok(call(&base, "POST", "/apps/install", &host.shell_token, Some(json!({
+                    "source": {"kind": "file", "path": stage.join("dev.mini.notes.minipkg")},
+                }))).await);
+                if install["status"] == "review" {
+                    let grants: Vec<_> = install["review"]["capabilities"].as_array().unwrap().iter()
+                        .filter(|c| c["autoGranted"] != true).map(|c| c["id"].clone()).collect();
+                    ok(call(&base, "POST", "/apps/install/confirm", &host.shell_token, Some(json!({
+                        "reviewId": install["review"]["id"], "grants": grants,
+                    }))).await);
+                }
+            }
+            let (token, _) = host.state.mint_token(TokenKind::App, Some("dev.mini.notes"), None, json!({}), None).unwrap();
+            let path = format!("/collab/project/{project}/notes.brief");
+            let query = format!("account={account}&org={org}");
+            let read = format!("{path}?{query}");
+            let write = format!("{path}/notes-brief-initialize-v1?{query}");
+            assert_eq!(ok(call(&base, "GET", &read, &token, None).await)["head"], 0);
+            clients.push((name, actor, host, base, token, read, write));
+        }
+
+        if browser_stage.is_some() {
+            let urls: Vec<_> = clients.iter().map(|client| client.2.url()).collect();
+            let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let status = tokio::process::Command::new("node").arg(repo.join("tools/e2e/notes-first-brief.browser.mjs"))
+                .args(urls).status().await.unwrap();
+            for (_, _, host, _, _, _, _) in clients { host.stop().await.unwrap(); }
+            server.abort();
+            assert!(status.success());
+            return;
+        }
+        let a = &clients[0];
+        let b = &clients[1];
+        let first_brief = |name: &str| json!({"sections": [
+            {"id": format!("s_{name}_1"), "heading": "Goal", "body": format!("Reviewed by {name}")},
+            {"id": format!("s_{name}_2"), "heading": "Next", "body": "Check the notes"},
+        ]});
+        // Each already read an empty room, and these two app requests travel through independent Hosts.
+        let (left, right) = tokio::join!(
+            call(&a.3, "POST", &a.6, &a.4, Some(first_brief(a.0))),
+            call(&b.3, "POST", &b.6, &b.4, Some(first_brief(b.0))),
+        );
+        let (winner, loser, refused) = match (left.status, right.status) {
+            (200, 409) => (a, b, right),
+            (409, 200) => (b, a, left),
+            statuses => panic!("expected one success and one conflict, got {statuses:?}"),
+        };
+        assert_eq!(refused.json()["error"]["detail"]["code"], "notes_brief_initialized");
+        let doc = ok(call(&winner.3, "GET", &winner.5, &winner.4, None).await);
+        let peer = ok(call(&loser.3, "GET", &loser.5, &loser.4, None).await);
+        assert_eq!(doc["entries"], peer["entries"]);
+        let id = format!("s_{}_1", winner.0);
+        let id2 = format!("s_{}_2", winner.0);
+        assert_eq!(doc["entries"].as_object().unwrap().len(), 2);
+        assert_eq!(doc["entries"][&id]["by"], winner.1);
+        assert_eq!(doc["entries"][&id]["value"]["body"], format!("Reviewed by {}", winner.0));
+        assert_eq!(doc["arrangement"]["order"]["value"], json!([id, id2]));
+        for (_, _, host, _, _, _, _) in clients { host.stop().await.unwrap(); }
+        server.abort();
+    }
+
     /// A portal that signs anyone in, has one workspace with one project, and echoes what reaches its collab routes.
     async fn echo_portal() -> String {
         use axum::http::Uri;
@@ -3402,6 +3537,22 @@ mod tests {
         assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/workspace/ws_1/dev.mini.canvas/canvas-workshop/workshop-close");
         assert_eq!(v["body"], fence);
         assert_eq!(call("GET", close, canvas, None).await.0, 404);
+
+        let (notes, _) = host.state.mint_token(TokenKind::App, Some("dev.mini.notes"), None, json!({}), None).unwrap();
+        let (notes_runner, _) = host.state.mint_token(TokenKind::AgentRun, Some("dev.mini.notes"), None, json!({}), None).unwrap();
+        let brief = "/collab/project/prj_1/notes.brief/notes-brief-initialize-v1";
+        let sections = json!({"sections":[{"id":"first","heading":"First","body":"Reviewed text"}]});
+        let (status, v) = call("POST", format!("{brief}?{identity}"), notes.clone(), Some(sections.clone())).await;
+        assert_eq!(status, 200, "{v}");
+        assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/project/prj_1/dev.mini.notes/notes.brief/notes-brief-initialize-v1");
+        assert_eq!(v["body"], sections);
+        assert_eq!(v["auth"], "Bearer ptok");
+        for wrong in [notes_runner, app.clone(), shell.clone()] {
+            assert_eq!(call("POST", format!("{brief}?{identity}&app_id=dev.mini.notes"), wrong, Some(sections.clone())).await.0, 404);
+        }
+        assert_eq!(call("POST", brief.into(), notes.clone(), Some(sections.clone())).await.0, 400);
+        assert_eq!(call("GET", format!("{brief}?{identity}"), notes.clone(), None).await.0, 404);
+        assert_eq!(call("POST", format!("{}?{identity}", brief.replace("notes.brief", "another-room")), notes, Some(sections)).await.0, 404);
 
         let (browser, _) = host.state.mint_token(TokenKind::App, Some("dev.mini.browser"), None, json!({}), None).unwrap();
         let action = "/collab/project/prj_1/walkthrough-review/walkthrough-end";

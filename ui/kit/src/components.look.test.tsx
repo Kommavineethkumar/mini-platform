@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Theme format 2, K1: the checkbox, badge, tile and segmented fallback draw from classes, not inline styles, and the new
 // Group and the tile's accent tone exist. Their CSS rules carry today's values when no look is set.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ComponentChild, render } from "preact";
 import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
@@ -134,5 +134,29 @@ describe("Segmented before it has measured", () => {
     expect(b?.hasAttribute("data-fallback")).toBe(false);
     expect(a?.getAttribute("style")).toBeNull();
     expect(css).toContain(".mini-seg [data-fallback] { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }");
+  });
+});
+
+describe("Segmented when its items resize", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it("moves the thumb to the selected button's new box without a change of selection", () => {
+    // Text size, font and density all resize the buttons while the value stays the same.
+    const fired: (() => void)[] = [];
+    const seen: Element[] = [];
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { fired.push(cb); } observe(el: Element) { seen.push(el); } disconnect() {} });
+    let size = { x: 2, w: 60 };
+    vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(() => size.x);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(() => size.w);
+    mount(<Segmented items={[{ value: "a", label: "A" }, { value: "b", label: "B" }]} value="b" onChange={() => {}} />);
+    const thumb = () => one<HTMLElement>(".thumb");
+    expect(thumb().style.width).toBe("60px");
+    expect(seen).toContain(one(".mini-seg"));
+    expect(seen).toContain(one('button[aria-selected="true"]'));
+
+    size = { x: 71, w: 84 };
+    act(() => { for (const cb of fired) cb(); });
+    expect(thumb().style.width).toBe("84px");
+    expect(thumb().style.transform).toBe("translateX(71px)");
   });
 });

@@ -21,6 +21,7 @@ Everything is one binary, `mini`, plus an icon and a launcher around it. The UI,
 * **The tag is `v<version>`.** `release.yml` fails when the tag and the Cargo version disagree.
 * The macOS build number (`CFBundleVersion`) is the workflow run number (`MINI_BUILD_NUMBER`).
 * App versions (`manifest.json`) and the contract version are separate numbers with their own rules (APPS.md, CONTRACT.md). A Mini release does not renumber the apps.
+* Check the exact app-package checksum in the trusted distribution channel before starting a pilot. If pilots could already install different bytes under the same app version, use a newer eligible app version. Library only offers strictly newer versions; a clean install or a forced package update does not prove an existing install can get the fix. From the previous install, check the Library offer, choose the normal update, and verify the installed checksum before running the pilot feature. For a first-party app, use its first-party distribution source; a Portal mirror does not deliver the update.
 
 ## Choose where the draft goes
 

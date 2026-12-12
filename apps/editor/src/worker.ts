@@ -163,7 +163,7 @@ export default defineWorker<EditorActions>({
     await ctx.cap("host.fs", "write", { path: toHostPath(rel), content: kept.before });
     ctx.log("put back", rel);
     // One change of the key: the used copy goes and, when it can be kept, what the file held takes its place.
-    const again: KeptWrite | null = keepable(held) && held !== kept.before ? { id: `uw_${crypto.randomUUID()}`, path: rel, before: held, writtenHash: textHash(kept.before), at: Date.now() } : null;
+    const again: KeptWrite | null = keepable(held) && held !== kept.before ? { id: `uw_${crypto.randomUUID()}`, path: rel, before: held, writtenHash: textHash(kept.before), at: Date.now(), again: true } : null;
     const stored = await changeKept(ctx, (list) => (again ? withKept(withoutKept(list, kept.id), again) : withoutKept(list, kept.id)));
     const undo = again && stored ? undoHint(again, true) : undefined;
     return { path: rel, bytes: new TextEncoder().encode(kept.before).length, restored: true, ...(undo ? { undo } : {}) };

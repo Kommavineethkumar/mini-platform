@@ -8,6 +8,7 @@ import { closeApp, closeView, dockSpan, itemTitle, layout, maxPanes, moveDialogF
 import { arrange, arrangeOps } from "./Panes";
 import { PaperMenuItems } from "./PassingPaper";
 import { ChromeMenuItems } from "./ChromeMenu";
+import { PaneTouchMenuItem } from "./PaneTouch";
 
 const MENU_W = 252;
 
@@ -43,6 +44,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
       ))}
       <PaperMenuItems item={item} onClose={onClose} />
       <ChromeMenuItems item={item} onClose={onClose} />
+      <PaneTouchMenuItem item={item} onClose={onClose} />
       <MenuSep />
       <MenuItem icon="move" onClick={run(() => { moveDialogFor.value = item.id; })}>Move to workspace…</MenuItem>
       <MenuSep />

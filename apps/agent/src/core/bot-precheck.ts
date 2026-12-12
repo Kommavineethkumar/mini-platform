@@ -16,6 +16,10 @@ import type { KvStore, PermissionRule } from "./types";
 
 /** `setAt`: when Bot Studio saved this command; a `last` result is shown only against the save it ran under. */
 export interface BotPrecheck { command: string; timeoutSec: number; setAt: number }
+export function sameSavedCheck(left: BotPrecheck | null | undefined, right: BotPrecheck | null | undefined): boolean {
+  if (!left || !right) return !left && !right;
+  return left.setAt === right.setAt && left.command === right.command && left.timeoutSec === right.timeoutSec;
+}
 
 /** `perBot` equals the manifest's cap on a bot's triggers. */
 export const PRECHECK_LIMITS = { command: 2000, defaultTimeoutSec: 10, maxTimeoutSec: 60, detail: 600, perBot: 16 } as const;
@@ -114,9 +118,12 @@ const kept = <T>(record: Record<string, T>, keepIds: readonly string[] | undefin
  * (core/store.ts), which would keep the removed command gating runs. The last result is not touched here: it is hidden by
  * its `checkSetAt` no longer matching (`currentLast`), which also covers a check that was running while this one was saved.
  */
-export async function setPrecheck(kv: KvStore, botId: string, triggerId: string, value: BotPrecheck | undefined, keepIds?: readonly string[], now = Date.now()): Promise<void> {
+export async function setPrecheck(kv: KvStore, botId: string, triggerId: string, value: BotPrecheck | undefined, keepIds?: readonly string[], now = Date.now(), reviewed?: BotPrecheck | null): Promise<void> {
   await updateKvAtomic<Record<string, BotPrecheck>>(kv, botPrecheckKey(botId), (cur) => {
     const was = validChecks(cur);
+    if (reviewed !== undefined && !sameSavedCheck(was[triggerId], reviewed)) {
+      throw new Error("The saved check changed. Review the current check before saving or removing it.");
+    }
     const next = kept(was, keepIds);
     delete next[triggerId];
     if (value) {

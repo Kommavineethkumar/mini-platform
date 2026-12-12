@@ -70,7 +70,7 @@ it("follows the tiles as the person switches one off, and still grants only on I
   expect(confirm).not.toHaveBeenCalled();
 });
 
-it("says what an update adds and that it can't step back from here", () => {
+it("says what an update adds and that Mini keeps the version before for 24 hours", () => {
   labTouch.value = true;
   const upd: InstallReview = {
     ...review, capabilities: [...review.capabilities, { id: "host.process", autoGranted: false }, { id: "model", autoGranted: false }],
@@ -80,8 +80,17 @@ it("says what an update adds and that it can't step back from here", () => {
   expect(cell("what")).toContain("Terminal Buddy 1.0.0");
   expect(cell("what")).toContain("+1 area, 1 reaches further");
   expect(cell("cost")).toContain("Using AI models may cost tokens");
-  expect(cell("undo")).toContain("Can't go back to 0.9.2");
+  // Mini keeps the version before ready for 24 hours (LIB-10), so the cell no longer says it can't go back.
+  expect(cell("undo")).toContain("Keeps 0.9.2 for 24 hours");
+  expect(cell("undo")).toContain("If 1.0.0 fails to start, Mini goes back to 0.9.2");
   expect(cell("undo")).toContain("Revoke the new access any time on its Library page");
+});
+
+it("says a linked dev folder's update can't step back from here", () => {
+  labTouch.value = true;
+  const upd: InstallReview = { ...review, update: { from: "0.9.2", added: [] } };
+  act(() => render(h(ReviewDialog, { target: { source: {}, name: "Terminal Buddy", appId: "dev.test.term", updating: { version: "0.9.2", source: "dev" } as never }, review: upd, lines: reviewLines(upd), tree: undefined, updating: true, busy: false, onChange: () => {}, onConfirm: () => {}, onClose: () => {} }), root));
+  expect(cell("undo")).toContain("Can't go back to 0.9.2");
 });
 
 it("says an update that adds nothing adds nothing", () => {

@@ -541,6 +541,62 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     expect(views[views.length - 1]).toMatchObject({ app: "dev.mini.editor", params: { path: "AGENTS.md" } });
   });
 
+  it("Inspector: leaving a file conflict retires its old approval and the new approval sends once", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ checkpoints: [checkpoint] as never }), [editRun()]);
+    const seen = { path:"src/a.ts", action:"editor.write.v1", sha256:"reviewed-fixture-version" };
+    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockImplementation(async (id, opts) => opts?.reviewed
+      ? { restored:1, errors:[] }
+      : { checkpointId:id, plan:[], restored:0, deleted:0, skipped:1, errors:[], conflicts:[], reviewedFiles:[seen], steps:[] });
+    await show(c);
+    await click(byLabel("Inspector", root.querySelector(".ag-head")!));
+    const pane = () => need(root.querySelector<HTMLElement>("aside.ag-inspector"), "Inspector");
+    const tab = (name: string) => need([...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(t => t.textContent === name), name);
+    await click(tab("Changes"));
+    await click(byLabel("Revert src/a.ts", pane()));
+    await settle();
+    const stale = need(byLabel<HTMLButtonElement>("Revert src/a.ts anyway", pane()), "stale approval");
+    await act(() => { tab("Run").click(); stale.click(); });
+    expect(restore).toHaveBeenCalledExactlyOnceWith("cp_1", { paths:["src/a.ts"] });
+    await click(tab("Changes"));
+    await click(byLabel("Revert src/a.ts", pane()));
+    await settle();
+    const approve = need(byLabel<HTMLButtonElement>("Revert src/a.ts anyway", pane()), "new approval");
+    await act(() => { approve.click(); approve.click(); });
+    await settle();
+    expect(restore.mock.calls.filter(([, opts]) => opts?.reviewed)).toEqual([
+      ["cp_1", { paths:["src/a.ts"], reviewed:[seen] }],
+    ]);
+  });
+
+  it("Inspector: an in-flight bulk restore blocks a file revert on another tab", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ checkpoints: [checkpoint] as never }), [editRun()]);
+    let finish!: () => void;
+    const pending = new Promise<{ restored:number; errors:string[] }>(resolve => {
+      finish = () => resolve({ restored:1, errors:[] });
+    });
+    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockImplementationOnce(() => pending)
+      .mockResolvedValue({ restored:1, errors:[] });
+    await show(c);
+    await click(byLabel("Inspector", root.querySelector(".ag-head")!));
+    const pane = () => need(root.querySelector<HTMLElement>("aside.ag-inspector"), "Inspector");
+    const tab = (name: string) => need([...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(t => t.textContent === name), name);
+    try {
+      await click(byLabel("Restore files of checkpoint Before the edit", pane()));
+      await click(tab("Changes"));
+      const revert = need(byLabel<HTMLButtonElement>("Revert src/a.ts", pane()), "file revert");
+      expect(revert.disabled).toBe(true);
+      await act(() => { revert.dispatchEvent(new MouseEvent("click", { bubbles:true })); });
+      expect(restore).toHaveBeenCalledExactlyOnceWith("cp_1");
+    } finally {
+      await act(async () => { finish(); await pending; });
+    }
+    await vi.waitFor(() => expect(byLabel<HTMLButtonElement>("Revert src/a.ts", pane())?.disabled).toBe(false));
+    await click(byLabel("Revert src/a.ts", pane()));
+    expect(restore.mock.calls).toEqual([["cp_1"], ["cp_1", { paths:["src/a.ts"] }]]);
+  });
+
   it("Context says so when no project instructions are loaded", async () => {
     const { c } = await setup();
     await seed(c, chat(), [run("r1")]);

@@ -158,14 +158,15 @@ function dropSite(host: string): void {
  * field, the site panel) or the Browser's sign-in dialog answered for it. With the switch on, in a tab that is neither private nor
  * the Agent's, the site goes on the signed-in list, nothing more of it is read and what was kept of it, in every profile, is
  * forgotten with its chips. `host` is the host signed in to (the page's, or the dialog's). Answers the site, or null when nothing
- * was noted. Only the host is stored, never the login.
+ * was noted. Only the host is stored, never the login. `by: "page"`: the sign-in was seen on the page's own form instead
+ * (lookAgainPageSignIn.ts), and History says so.
  */
-export async function noteSignedIn(tabId: string, host: string): Promise<string | null> {
+export async function noteSignedIn(tabId: string, host: string, by?: "page"): Promise<string | null> {
   const tab = current(tabId);
   if (!lookAgainOn.peek() || !tab || tab.private || tab.agent) return null;
   const site = signedInSiteOf(host);
   if (!site) return null;
-  await saveSignedIn((sites, now) => withSignedIn(sites, site, now));
+  await saveSignedIn((sites, now) => withSignedIn(sites, site, now, by));
   if (!lookAgainOn.peek()) return null;
   dropSite(site);
   await snapshots().forgetSite(site);

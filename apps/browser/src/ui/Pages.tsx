@@ -71,10 +71,14 @@ function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privat
   const [scope, setScope] = useState<SearchScope>("web");
   const input = useRef<HTMLInputElement>(null);
   const currentScope = useRef<SearchScope>("web");
+  const composing = useRef(false);
+  const [unfinished, setUnfinished] = useState(false);
+  const composition = (next: boolean) => { composing.current = next; setUnfinished(next); };
   const chooseScope = (next: SearchScope) => { currentScope.current = next; setScope(next); };
   const label = SEARCH_SCOPES.find((x) => x.value === scope)!.label;
   const submit = (e: Event) => {
     e.preventDefault();
+    if (composing.current) return;
     const url = resolveStartInput(input.current?.value ?? "", currentScope.current);
     if (url) onOpen(url);
   };
@@ -94,9 +98,11 @@ function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privat
         <span class="start-search-ic" aria-hidden="true"><Icon name={privateTab ? "eyeoff" : "search"} size={16} /></span>
         <input ref={input} type="text" name="q" value={text} aria-label="Search or enter address" autoComplete="off" spellcheck={false}
           placeholder={scope === "web" ? "Search or enter address" : `Search ${label} or enter address`}
-          onInput={(e) => setText((e.target as HTMLInputElement).value)} />
+          onCompositionStart={() => composition(true)}
+          onCompositionEnd={e => { setText(e.currentTarget.value); composition(false); }}
+          onInput={e => { if (e.isComposing) composition(true); setText(e.currentTarget.value); }} />
         {text.trim() && <span class="start-kbd" aria-hidden="true">↵</span>}
-        <button type="submit" class="start-go" aria-label={scope === "web" ? "Go" : `Search ${label}`} disabled={!text.trim()}><Icon name="right" size={14} /></button>
+        <button type="submit" class="start-go" aria-label={scope === "web" ? "Go" : `Search ${label}`} disabled={unfinished || !text.trim()}><Icon name="right" size={14} /></button>
       </form>
       <div role="radiogroup" aria-label="Search with" class="start-scopes" onKeyDown={stepScope}>
         {SEARCH_SCOPES.map((x) => (
@@ -160,13 +166,9 @@ export function ImportBookmarksButton({ size = "sm", kind }: { size?: "" | "sm";
     }
   };
   const doImport = async (imp: BookmarkImport) => {
-    try {
-      let added = 0, foldersAdded = 0;
-      await mutateBookmarks((s) => { const r = mergeBookmarkImport(s, imp, uid); added = r.added; foldersAdded = r.foldersAdded; return r.state; });
-      setStatus(importSummary(added, foldersAdded, imp.skipped.duplicate + imp.items.length - added, imp.skipped.overCap));
-    } catch {
-      setStatus("Couldn't import that file");
-    }
+    let added = 0, foldersAdded = 0;
+    await mutateBookmarks((s) => { const r = mergeBookmarkImport(s, imp, uid); added = r.added; foldersAdded = r.foldersAdded; return r.state; });
+    setStatus(importSummary(added, foldersAdded, imp.skipped.duplicate + imp.items.length - added, imp.skipped.overCap));
     showPreview(null);
   };
   return (

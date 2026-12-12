@@ -39,7 +39,7 @@ vi.mock("./webview", () => ({
   },
 }));
 
-const { startXrayCuts, setCut, setCuts, setPaused, setEverywhere, setEverywhereSites, setEverywhereFromHere, setLetThrough, reloadPage, cutsForPage, cutUnsupported, resetXrayCutsForTests, stopped, noteStopped } = await import("./xrayCuts");
+const { startXrayCuts, setCutsOn, setLetThroughOn, liftEverywhere, setCut, setCuts, setPaused, setEverywhere, setEverywhereSites, setEverywhereFromHere, setLetThrough, reloadPage, cutsForPage, cutUnsupported, resetXrayCutsForTests, stopped, noteStopped } = await import("./xrayCuts");
 const { settings } = (await import("./state")) as unknown as { settings: ReturnType<typeof signal<{ labsXray: boolean }>> };
 const emit = (e: unknown) => { for (const f of new Set(h.listeners)) f(e); };
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -299,6 +299,57 @@ describe("X-ray cuts", () => {
     expect(cutsForPage("w2").everywhere).toEqual([]);
     expect([h.saved.length, h.savedEverywhere.length], "nothing from a private tab is saved").toEqual(saves);
     settings.value = { labsXray: false };
+  });
+
+  it("changes another site's cuts from any page on a press, tells that site's open pages, and lifts an every-site cut with an exact Undo", async () => {
+    resetXrayCutsForTests();
+    h.blocked.length = 0; h.saved.length = 0; h.savedEverywhere.length = 0; h.savedLet.length = 0; h.refuse.clear();
+    h.storedPaused = [];
+    h.storedEverywhere = ["doubleclick.net"];
+    h.storedLet = { "shop.test": ["doubleclick.net"] };
+    settings.value = { labsXray: true };
+    startXrayCuts();
+    await settle();
+    expect(h.blocked.filter(([id]) => id === "w3").at(-1)).toEqual(["w3", []]);
+
+    h.blocked.length = 0;
+    setCutsOn("shop.test", ["px.test"], true, false);
+    expect(h.saved.at(-1)).toEqual({ "news.test": ["ads.test"], "shop.test": ["px.test"] });
+    expect(h.blocked, "only shop.test's pages are told").toEqual([["w3", ["px.test"]]]);
+
+    h.blocked.length = 0;
+    setLetThroughOn("shop.test", ["doubleclick.net"], false, false);
+    expect(h.savedLet.at(-1), "Cut again").toEqual({});
+    expect(h.blocked).toEqual([["w3", ["doubleclick.net", "px.test"]]]);
+    const saves = h.savedLet.length;
+    setLetThroughOn("shop.test", ["not-cut.test"], true, false);
+    expect(h.savedLet.length, "only an every-site cut can be let through").toBe(saves);
+    setLetThroughOn("shop.test", ["doubleclick.net"], true, false);
+    expect(h.savedLet.at(-1)).toEqual({ "shop.test": ["doubleclick.net"] });
+
+    const cutSaves = h.saved.length;
+    setCutsOn("shop.test", ["cdn.test"], true, true);
+    expect(h.saved.length, "a private tab's change is never saved").toBe(cutSaves);
+    expect(cutsForPage("w3").sites, "and holds in private tabs only").toEqual(["px.test"]);
+
+    h.blocked.length = 0;
+    const undo = liftEverywhere("doubleclick.net", false);
+    expect(h.savedEverywhere.at(-1)).toEqual([]);
+    expect(h.savedLet.at(-1), "its exceptions go with it").toEqual({});
+    expect(h.blocked.filter(([id]) => id === "w1")).toEqual([["w1", ["ads.test"]]]);
+    undo();
+    expect(h.savedEverywhere.at(-1)).toEqual(["doubleclick.net"]);
+    expect(h.savedLet.at(-1), "Undo puts the exceptions back as they were").toEqual({ "shop.test": ["doubleclick.net"] });
+    expect(cutsForPage("w1").everywhere).toEqual(["doubleclick.net"]);
+    expect(cutsForPage("w3").letThrough).toEqual(["doubleclick.net"]);
+    const everySaves = h.savedEverywhere.length;
+    liftEverywhere("doubleclick.net", true)();
+    expect(h.savedEverywhere.length, "a private tab can't lift a saved every-site cut").toBe(everySaves);
+
+    settings.value = { labsXray: false };
+    const off = h.saved.length;
+    setCutsOn("shop.test", ["more.test"], true, false);
+    expect(h.saved.length, "nothing changes with the switch off").toBe(off);
   });
 
   it("reads, once a page with cuts has loaded, how many of its requests to the cut hosts didn't go through, for the mark only", async () => {

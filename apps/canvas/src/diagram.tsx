@@ -31,6 +31,7 @@ export interface DiagramHost {
   /** The Labs switch. */
   on: boolean;
   ready: boolean;
+  boardIdentity: () => string | null;
   readOnly: boolean;
   selection: readonly ShapeId[];
   layout: () => World;
@@ -58,17 +59,28 @@ export interface DiagramFeature {
  * `mind` is the map, or the branch of one, a refine is of when the selection is one (and `base` is then null); `node` the
  * mind-map node children are for. `path` is how a refine is sent, which the panel says before it is; `under` names the node above several picked branches.
  */
-interface Open { mode: DiagramMode; base: RefineBase | null; mind: MindBase | null; node: ShapeId | null; subject: string; path: RefinePath | null; under: string | null }
+interface Open { board: string; mode: DiagramMode; base: RefineBase | null; mind: MindBase | null; node: ShapeId | null; subject: string; path: RefinePath | null; under: string | null }
 
 const count = (n: number): string => `${n} ${n === 1 ? "shape" : "shapes"}`;
 /** A node's text as the panel names it: quoted, and cut when long. */
 const quoted = (text: string): string => { const t = text.trim(); return t ? `“${t.length > 40 ? `${t.slice(0, 40)}…` : t}”` : "(no text)"; };
 
 export function useDiagram(host: DiagramHost): DiagramFeature {
-  const [open, setOpen] = useState<Open | null>(null);
-  const [ask, setAsk] = useState("");
-  const [want, setWant] = useState<Want>("auto");
-  const [state, setState] = useState<Ask | null>(null);
+  const [open, paintOpen] = useState<Open | null>(null);
+  const liveOpen = useRef<Open | null>(null);
+  const setOpen = useCallback((next: Open | null) => { liveOpen.current = next; paintOpen(next); }, []);
+  const [ask, paintAsk] = useState("");
+  const askNow = useRef("");
+  const setAsk = useCallback((next: string) => { askNow.current = next; paintAsk(next); }, []);
+  const [want, paintWant] = useState<Want>("auto");
+  const wantNow = useRef<Want>("auto");
+  const setWant = (next: Want) => { wantNow.current = next; paintWant(next); };
+  const composing = useRef(false);
+  const [unfinished, setUnfinished] = useState(false);
+  const composition = useCallback((next: boolean) => { composing.current = next; setUnfinished(next); }, []);
+  const [state, paintState] = useState<Ask | null>(null);
+  const liveState = useRef<Ask | null>(null);
+  const setState = useCallback((next: Ask | null) => { liveState.current = next; paintState(next); }, []);
   const live = useRef(host);
   live.current = host;
   /** Lines of the answer that have streamed in so far, for the wait. */
@@ -79,7 +91,9 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
   const request = useRef<AbortController | null>(null);
   const usable = host.on && host.ready && !host.readOnly;
   /** The board is being opened again (the host settled who the person is, or the board changed): not ready for a moment, and not taken away. */
-  const reopening = host.on && !host.ready;
+  const board = host.boardIdentity();
+  const reopening = host.on && (!host.ready || !board);
+  const changed = !!open && !!board && open.board !== board;
   /** Nothing left to write into: switched off, or the board is open and the person may not edit it. */
   const gone = !host.on || (host.ready && host.readOnly);
 
@@ -88,10 +102,17 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
   useEffect(() => drop, [drop]);
 
   const start = useCallback((at: Open, text: string, kind: Want) => {
+    const allowed = () => {
+      const h = live.current;
+      return h.on && h.ready && !h.readOnly && h.boardIdentity() === at.board;
+    };
+    if (!allowed() || liveOpen.current !== at || composing.current || (at.mode !== "children" && !text.trim()) ||
+        liveState.current?.step === "asking" || liveState.current?.step === "ready") return;
     drop();
     const mine = run.current, abort = new AbortController();
     request.current = abort;
     const send = (prompt: string): Promise<Reply> => {
+      if (!allowed() || abort.signal.aborted) return Promise.reject(new Error("The original board is not ready. Nothing more was sent."));
       setWritten(0);
       return readReply(
         live.current.complete({ messages: [{ role: "user", content: prompt }], maxTokens: MAX_REPLY_TOKENS }, { signal: abort.signal }),
@@ -104,28 +125,34 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
       : childrenPrompt(label);
     // A reply of the wrong kind is sent back once with the parser's words, then refused: a flowchart is never read as a mind map.
     const accept = acceptDiagram(at.mode === "new" ? kind : at.mode === "refine" && !at.mind ? "flowchart" : "mindmap");
-    void runAsk(send, prompt, { accept, live: () => run.current === mine, watch: setState });
-  }, [drop]);
+    const stillOnBoard = () => {
+      const activeBoard = live.current.boardIdentity();
+      return run.current === mine && liveOpen.current === at && (activeBoard === null || activeBoard === at.board);
+    };
+    void runAsk(send, prompt, { accept, live: stillOnBoard, watch: setState });
+  }, [drop, setState]);
 
-  const close = useCallback(() => { drop(); setOpen(null); setState(null); }, [drop]);
+  const close = useCallback(() => { drop(); setOpen(null); setState(null); }, [drop, setOpen, setState]);
   const begin = useCallback((mode: DiagramMode) => {
     const h = live.current;
-    if (!h.on || !h.ready || h.readOnly) return;
+    const board = h.boardIdentity();
+    if (!h.on || !h.ready || h.readOnly || !board) return;
     drop();
     setState(null);
     setAsk("");
-    if (mode === "new") { setOpen({ mode, base: null, mind: null, node: null, subject: "", path: null, under: null }); return; }
+    composition(false);
+    if (mode === "new") { setOpen({ board, mode, base: null, mind: null, node: null, subject: "", path: null, under: null }); return; }
     const world = h.layout();
     const target = mode === "refine" ? mindTarget(world.doc, h.selection) : null, mind = target ? mindBase(world.doc, target.root) : null;
-    if (target && mind) { setOpen({ mode, base: null, mind, node: null, subject: count(mind.nodes), path: target.path, under: target.several ? quoted(mind.tree.label) : null }); return; }
+    if (target && mind) { setOpen({ board, mode, base: null, mind, node: null, subject: count(mind.nodes), path: target.path, under: target.several ? quoted(mind.tree.label) : null }); return; }
     const base = refineBase(world.doc, world.tree, h.selection);
     if (!base) { h.say("Nothing in the selection can be read as a diagram.", false); return; }
     if (mode === "children" && base.graph.nodes.length !== 1) { h.say("Select one shape to suggest children for.", false); return; }
     const label = base.graph.nodes[0]?.label.trim();
-    const at: Open = { mode, base, mind: null, node: mode === "children" ? mindNodeOf(world.doc, h.selection) : null, subject: mode === "children" ? (label ? `“${label}”` : "this shape") : count(base.graph.nodes.length), path: mode === "refine" ? "flowchart" : null, under: null };
+    const at: Open = { board, mode, base, mind: null, node: mode === "children" ? mindNodeOf(world.doc, h.selection) : null, subject: mode === "children" ? (label ? `“${label}”` : "this shape") : count(base.graph.nodes.length), path: mode === "refine" ? "flowchart" : null, under: null };
     setOpen(at);
     if (mode === "children") start(at, "", "mindmap");
-  }, [start, drop]);
+  }, [start, drop, setOpen, setState, setAsk, composition]);
 
   /** The graph a refine's answer asks for, or null when the answer is not one. */
   const wanted = (at: Open, read: Diagram): Graph | null =>
@@ -148,7 +175,7 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
 
   const done = () => {
     const h = live.current;
-    if (!open || state?.step !== "ready" || !h.on || !h.ready || h.readOnly) return;
+    if (!open || liveOpen.current !== open || state?.step !== "ready" || liveState.current !== state || !h.on || !h.ready || h.readOnly || h.boardIdentity() !== open.board) return;
     if (open.mode === "new") { if (h.place(state.read, " from your description")) close(); return; }
     const out = refine(open, state.read, h.nextId);
     if (!out.ok) { h.say(out.message, false); if (out.reason === "changed") close(); return; }
@@ -174,12 +201,17 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
   // Switched off, or access taken away, while open: the ask is dropped and nothing is left to write into. A board that is
   // only being opened again is not that: the dialog stays, and waits (`paused`) rather than vanishing under the person.
   useEffect(() => { if (gone) close(); }, [gone, close]);
+  useEffect(() => {
+    if (!changed) return;
+    drop();
+    if (liveState.current?.step === "asking") setState(null);
+  }, [changed, drop, setState]);
 
   // What applying would do, worked out against the board as it is now with ids that are never written.
   const ready = state?.step === "ready" ? state : null;
-  const doc = host.ready ? host.layout().doc : null, size = doc?.size ?? 0;
+  const doc = host.ready && !changed ? host.layout().doc : null, size = doc?.size ?? 0;
   const change = useMemo(() => {
-    if (!open || !ready || open.mode === "new") return null;
+    if (!open || !ready || !doc || open.mode === "new") return null;
     let n = 0;
     const out = refine(open, ready.read, () => `preview:${++n}` as ShapeId);
     return out.ok ? { words: changeWords(out.changes) } : { words: "", problem: out.message };
@@ -188,10 +220,18 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
   }, [open, ready, doc]);
   const full = ready && open?.mode === "new" ? (refusalFor(size, ready.read.cost.total)?.message ?? null) : null;
 
+  const currentPanel = () => liveOpen.current === open && liveState.current === state;
+  const clearPreview = () => {
+    if (!currentPanel()) return;
+    drop();
+    setState(null);
+  };
   const overlay = open && !gone
-    ? <DiagramPanel paused={reopening} mode={open.mode} subject={open.subject} path={open.path} under={open.under} ask={ask} want={want} state={state} written={written} change={change} full={full}
-        onAsk={setAsk} onWant={setWant} onSend={() => start(open, ask, want)} onCancel={() => { drop(); if (open.mode === "children") close(); else setState(null); }}
-        onDone={done} onBack={() => { drop(); setState(null); }} onClose={close} />
+    ? <DiagramPanel paused={reopening || changed} pausedReason={changed ? "This diagram belongs to another board. Return to it to continue." : undefined} mode={open.mode} subject={open.subject} path={open.path} under={open.under} ask={ask} want={want} state={state} written={written} change={change} full={full}
+        unfinished={unfinished} onComposition={composition} onAsk={setAsk} onWant={setWant}
+        onSend={() => { if (currentPanel()) start(open, askNow.current, wantNow.current); }}
+        onCancel={() => { if (open.mode === "children") { if (currentPanel()) close(); } else clearPreview(); }}
+        onDone={done} onBack={clearPreview} onClose={() => { if (liveOpen.current === open) close(); }} />
     : null;
   return { overlay, open: () => begin("new"), shown: usable };
 }

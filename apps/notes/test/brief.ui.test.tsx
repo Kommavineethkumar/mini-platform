@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import { createCollabRoom, MiniApiError, type CollabHost } from "@mini/sdk";
 import { capabilitiesFor, collabScopeKey, type CollabScope } from "@mini/types";
 import { BriefPanel } from "../src/BriefPanel";
-import { BRIEF_ROOM, orderedSections, shareAsBrief, type BriefRoom, type BriefArrangement, type Section } from "../src/brief";
+import { BRIEF_ROOM, MAX_HEADING, MAX_SECTIONS, initializeSharedBrief, orderedSections, shareAsBrief, type BriefRoom, type BriefArrangement, type Section } from "../src/brief";
 import { briefPortal } from "./brief-portal";
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
@@ -32,7 +32,7 @@ async function mount(user: User, props: Partial<Parameters<typeof BriefPanel>[0]
   document.body.append(host); hosts.push(host);
   let room: BriefRoom | undefined;
   const open = async () => (room = await user.open());
-  await act(async () => { render(<BriefPanel open={open} kv={user.kv} {...props} />, host); });
+  await act(async () => { render(<BriefPanel open={open} kv={user.kv} publishShare={shareAsBrief} {...props} />, host); });
   await settle();
   return { host, room: () => need(room, "room") };
 }
@@ -66,6 +66,59 @@ describe("brief screen", () => {
     expect(host.querySelector(".brief-editor")?.getAttribute("aria-label")).toBe("Editing Decision");
   });
 
+  it("does not add a shared section from the old button after opening a brief editor", async () => {
+    const { ada, ben, portal } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    const before = portal.log.length;
+    const add = button(a.host, "Add section");
+    await act(async () => { button(a.host, "Edit Goal").click(); add.click(); });
+    await settle();
+    expect(portal.log).toHaveLength(before);
+    expect(orderedSections(b.room()).map(section => section.heading)).toEqual(["Goal", "Risks"]);
+    expect(a.host.querySelector(".brief-editor")?.getAttribute("aria-label")).toBe("Editing Goal");
+    await act(() => button(a.host, "Cancel").click());
+    await act(async () => button(a.host, "Add section").click());
+    await vi.waitFor(() => expect(orderedSections(b.room()).filter(section => section.heading === "New section")).toHaveLength(1));
+    await vi.waitFor(() => expect(a.host.querySelector(".brief-editor")?.getAttribute("aria-label")).toBe("Editing New section"));
+  });
+
+  it("does not open a delete review and editor for the same Notes section in one interaction", async () => {
+    const { ada, ben, portal } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    const before = portal.log.length;
+    const edit = () => button(a.host, "Edit Goal"), remove = () => button(a.host, "Delete Goal");
+    await act(() => { edit().click(); remove().click(); });
+    expect(a.host.querySelector(".brief-editor")).not.toBeNull();
+    expect(a.host.querySelector('[role="alertdialog"]')).toBeNull();
+    await act(() => button(a.host, "Cancel").click());
+    const oldEdit = edit();
+    await act(() => { remove().click(); oldEdit.click(); });
+    expect(a.host.querySelector(".brief-editor")).toBeNull();
+    const dialog = must(a.host.querySelector<HTMLElement>('[role="alertdialog"]'));
+    expect(dialog.textContent).toContain("Delete this shared section?");
+    await act(() => button(dialog, "Cancel").click());
+    expect(portal.log).toHaveLength(before);
+    expect(orderedSections(b.room())[0]?.heading).toBe("Goal");
+  });
+
+  it.each(["Edit Goal", "Delete Goal"])("does not move a shared section from an old row after %s", async action => {
+    const { ada, ben, portal } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    const before = portal.log.length;
+    const row = must(a.host.querySelector<HTMLElement>('[data-section][aria-label="Goal"]'));
+    await act(() => {
+      button(a.host, action).click();
+      row.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(portal.log).toHaveLength(before);
+    expect(orderedSections(b.room()).map(s => s.heading)).toEqual(["Goal", "Risks"]);
+    await act(() => button(a.host, "Cancel").click());
+    await key(must(a.host.querySelector('[data-section][aria-label="Goal"]')), "ArrowDown", { altKey: true });
+    await vi.waitFor(() => expect(orderedSections(b.room()).map(s => s.heading)).toEqual(["Risks", "Goal"]));
+    expect(portal.log).toHaveLength(before + 1);
+  });
+
   it("keeps a brief edit private when Back to notes precedes its old Save", async () => {
     const { ada, ben, portal } = await team();
     const onClose = vi.fn();
@@ -87,6 +140,27 @@ describe("brief screen", () => {
     const reopened = await mount(ada, { initialEdit: draft });
     await act(async () => { button(reopened.host, "Save").click(); });
     await vi.waitFor(() => expect(orderedSections(b.room())[0]?.body).toBe(draft.body));
+    expect(portal.log).toHaveLength(before + 1);
+  });
+
+  it("keeps composing brief text private even when the old Save or Cancel is clicked", async () => {
+    const { ada, ben, portal } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    const before = portal.log.length;
+    await act(() => button(a.host, "Edit Goal").click());
+    const heading = must(a.host.querySelector<HTMLInputElement>(".brief-editor input"));
+    const body = must(a.host.querySelector<HTMLTextAreaElement>(".brief-editor textarea"));
+    const fire = (field: HTMLElement, name: string) => field.dispatchEvent(new Event(name, { bubbles: true }));
+    const save = button(a.host, "Save"), cancel = button(a.host, "Cancel");
+    await act(async () => { fire(heading, "compositionstart"); save.click(); cancel.click(); });
+    expect(a.host.querySelector(".brief-editor")).not.toBeNull();
+    expect(portal.log).toHaveLength(before);
+    await act(() => { heading.value = "共同計画"; fire(heading, "compositionend"); });
+    await act(async () => { fire(body, "compositionstart"); save.click(); cancel.click(); });
+    expect(portal.log).toHaveLength(before);
+    await act(() => { body.value = "ベータ版を共有する"; fire(body, "compositionend"); });
+    await act(async () => button(a.host, "Save").click());
+    await vi.waitFor(() => expect(orderedSections(b.room())[0]).toMatchObject({ heading: "共同計画", body: "ベータ版を共有する" }));
     expect(portal.log).toHaveLength(before + 1);
   });
 
@@ -564,6 +638,54 @@ describe("brief screen", () => {
     expect(host.querySelector(".brief-editor")).toBeNull();
   });
 
+  it("identifies the section with an overlong heading before a Notes share", async () => {
+    const portal = briefPortal(), ada = portal.user("usr_ada", "Ada", "member");
+    const text = `# Valid\nText.\n# ${"z".repeat(MAX_HEADING + 1)}\nSecond section.`;
+    const { host } = await mount(ada, { share: { title: "Keep this personal note whole", text } });
+    expect(button(host, "Share with Launch").disabled).toBe(true);
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Section 2’s heading is too long");
+    expect(portal.log).toEqual([]);
+  });
+
+  it("explains an oversized Notes brief rather than silently dropping its last section", async () => {
+    const portal = briefPortal(), ada = portal.user("usr_ada", "Ada", "member");
+    const body = Array.from({ length: MAX_SECTIONS + 1 }, (_, i) => `# Section ${i}\nText.`).join("\n");
+    const done = vi.fn();
+    const { host } = await mount(ada, { share: { title: "Too many sections", text: body }, onShareDone: done });
+    expect(button(host, "Share with Launch").disabled).toBe(true);
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Nothing will be shared");
+    await act(() => button(host, "Keep it personal").click());
+    expect(done).toHaveBeenCalledExactlyOnceWith("cancelled");
+    expect(portal.log).toEqual([]);
+  });
+
+  it("keeps a replacement share review open after an earlier Notes brief share finishes", async () => {
+    const portal = briefPortal(), ada = portal.user("usr_ada", "Ada", "member");
+    const peer = await mount(portal.user("usr_ben", "Ben", "member"));
+    const host = document.createElement("div");
+    document.body.append(host); hosts.push(host);
+    const open = () => ada.open();
+    const completed = vi.fn();
+    const show = (share: { title: string; text: string }) => act(async () => {
+      render(<BriefPanel open={open} kv={ada.kv} publishShare={shareAsBrief} share={share} onShareDone={completed} />, host);
+    });
+    await show({ title: "Original personal note", text: "# Goal\nShare this only." });
+    await settle();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    ada.holdNextSend(held);
+    try {
+      await act(() => button(host, "Share with Launch").click());
+      await show({ title: "Replacement private note", text: "Never sent." });
+      await act(async () => { release(); await held; });
+      await vi.waitFor(() => expect(orderedSections(peer.room())[0]?.body).toBe("Share this only."));
+      await settle();
+      expect(completed).not.toHaveBeenCalled();
+      expect(host.textContent).toContain("Replacement private note");
+      expect(orderedSections(peer.room()).map(section => section.body)).toEqual(["Share this only."]);
+    } finally { release(); }
+  });
+
   it("does not imply a dispatched personal-note share can still be cancelled", async () => {
     const portal = briefPortal();
     const ada = portal.user("usr_ada", "Ada", "member");
@@ -587,27 +709,42 @@ describe("brief screen", () => {
     expect(orderedSections(peer.room()).map(s => s.body)).toEqual(["Share once."]);
   });
 
-  it("does not say an offline brief share reached the project", async () => {
-    const portal = briefPortal();
-    const ada = portal.user("usr_ada", "Ada", "member");
-    const ben = portal.user("usr_ben", "Ben", "member");
+  it("keeps first-brief refusal inside the review and never falls back to queuing", async () => {
+    const portal = briefPortal(), ada = portal.user("usr_ada", "Ada", "member");
+    const request = vi.fn(async () => { throw new MiniApiError("not_found", "Unavailable.", 404); });
     const done = vi.fn();
-    const author = await mount(ada, { share: { title: "Plan", text: "# Goal\nQueued share." }, onShareDone: done });
-    const peer = await mount(ben);
+    const { host } = await mount(ada, {
+      share: { title: "Private plan", text: "# Goal\nNot yet." },
+      publishShare: (room, text) => initializeSharedBrief(room, text, () => room.scope, request),
+      onShareDone: done,
+    });
+    const dialog = must(host.querySelector<HTMLElement>('[role="dialog"]'), "share dialog");
+    await act(() => button(dialog, "Share with Launch").click());
+    await vi.waitFor(() => expect(host.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain("Nothing was shared"));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(portal.log).toEqual([]);
+    expect(done).not.toHaveBeenCalled();
+  });
+
+  it("keeps the first brief private offline, then requires a fresh click after reconnecting", async () => {
+    const portal = briefPortal(), ada = portal.user("usr_ada", "Ada", "member");
+    const publish = vi.fn(async (_room: BriefRoom, _text: string) => ({ count: 1, confirmed: true }));
+    const done = vi.fn();
+    const author = await mount(ada, { share: { title: "Plan", text: "# Goal\nPrivate draft." }, publishShare: publish, onShareDone: done });
+    const review = () => must(author.host.querySelector<HTMLElement>('[role="dialog"]'), "share dialog");
     ada.offline();
     await settle();
-    const dialog = must(author.host.querySelector<HTMLElement>('[role="dialog"]'), "share dialog");
-    await act(() => { button(dialog, "Share with Launch").click(); });
-    await settle();
-    expect(orderedSections(peer.room())).toEqual([]);
-    expect(portal.log).toHaveLength(0);
-    expect(done).toHaveBeenCalledExactlyOnceWith("pending");
-    expect(author.host.textContent).toContain("Sharing is not confirmed yet");
-    expect(author.host.textContent).not.toContain("Shared as the project brief");
+    expect(button(review(), "Share with Launch").disabled).toBe(true);
+    expect(review().textContent).toContain("Go online to share the first brief.");
+    await act(() => { button(review(), "Share with Launch").click(); });
+    expect(publish).not.toHaveBeenCalled();
+    expect(done).not.toHaveBeenCalled();
     await ada.online();
-    await settle();
-    expect(orderedSections(peer.room()).map(s => s.body)).toEqual(["Queued share."]);
-    expect(portal.log.filter(op => op.op === "set")).toHaveLength(1);
+    await vi.waitFor(() => expect(button(review(), "Share with Launch").disabled).toBe(false));
+    expect(publish).not.toHaveBeenCalled();
+    await act(() => button(review(), "Share with Launch").click());
+    expect(publish).toHaveBeenCalledExactlyOnceWith(author.room(), "# Goal\nPrivate draft.");
+    expect(done).toHaveBeenCalledExactlyOnceWith("shared");
   });
 
   it("does not report cancellation if the brief was stored but the response failed", async () => {

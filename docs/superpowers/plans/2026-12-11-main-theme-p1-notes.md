@@ -1091,3 +1091,32 @@ C beyond the seven buttons (the list above), by the eight-file rule. The `UNDIM`
 11. Press a plain button with Reduce Motion on (Settings > Appearance > Motion > Reduced): it should change colour and not shrink.
 12. Rest the pointer on a top-band button with a shortcut ("2 panes", "Edit layout") and look for keycaps in the tooltip; on the sidebar rail or in a layout with the apps row, "All apps" shows `⇧⌘A`.
 13. Hover a disabled icon button (shrink the window until "2 panes" or "3 panes" is disabled): nothing should change.
+
+### Desktop walk (macOS, real window)
+
+Done by driving the debug desktop build (`scripts/build.sh --debug`, a fresh profile) with synthetic pointer and key events and reading screen captures at 2x. Dark scheme throughout, Classic and Liquid Glass; in light, only the tooltip and a held button were looked at.
+
+Checked, nothing to fix:
+
+- 1. A held button's label and icon stay sharp at 2x (Settings buttons, a sidebar pin, top-band buttons, "All apps").
+- 12. Tooltips sit under their button and carry keycaps (`⌘1`, `⌘2`, `⌘3`, `⇧⌘E`, `⇧⌘A` on the rail's "All apps"). The labelled "All apps" row has no tooltip: it has a visible label.
+- 3 (part). With vibrancy on, the tooltips of the top band and the sidebar are opaque (after the fix below). Whether one sits above an open menu or a toast was not looked at.
+- 4. No root zoom exists in the desktop app on macOS, so Text size "Larger" (130%) stood in: tooltips still sit centred under their button.
+- 10. Under Liquid Glass the disabled "Use" and "Clear" buttons measure about 3.2:1 against their background (on a 2x display, not at 1x).
+- 11. With Motion on Reduced a held button changes colour and keeps its width (128 px); on Full it shrinks to 124 px.
+- 13. With the window at 960 pt, hovering the disabled "2 panes" and "3 panes" buttons changes no pixel.
+- 6 (part). Contrast "More" in Settings > Appearance: switches, a held button and the tooltips were captured and showed no defect.
+
+Found and fixed (each confirmed on screen after a rebuild):
+
+- 2. A parked native page (hidden, still in the DOM) made every tooltip fall back to the system one. `nativePageRects` now skips hidden frames (`19dd0f543`).
+- The segmented thumb and the tab bar kept their old width and offset after a text-size, font or density change. `useIndicator` now measures again when the list or the selected item resizes (`4eac1640b`).
+- Under Liquid Glass the tooltip was see-through (`--raised` is a 6% tint there). It now lays `--raised` over `--ground-solid` (`cab90b71e`).
+- The Auto rule form's From and To fields showed blank: the form's width rule still targeted `.al-in`, which is now inside the kit's `TimeField` wrapper (`a10d5e18a`).
+- An Inbox row had no pressed state, and its Done button had neither hover nor press (`9194f81af`, `679a85045`).
+
+Not checked:
+
+- 2 on Windows and Linux; 6 with the macOS system setting and with forced colours on Windows; 7 (the walk ran in WebKit, but hover on a `select.inp` was not looked at); 8 (touch); anything at 1x.
+- 5: the browser suites need Chrome, which is not installed on this machine.
+- 9: the share-layout dialog needs a connected Portal and the voice indicator needs a microphone session; neither was reached. Quick style and the Inbox and Stacks layouts were.

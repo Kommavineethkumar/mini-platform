@@ -178,7 +178,8 @@ describe("Half-remembered: sketch where it was", () => {
     await flush();
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["dev.mini.term"]);
     const bridge = await import("../state/desktopBridge");
-    expect(bridge.dispatchPalettePayload).toHaveBeenCalledWith({ kind: "command", command: "recall:thing:rc1/0" });
+    // The command carries the sentence saying why (state/recallWhy.ts) after a "#".
+    expect(bridge.dispatchPalettePayload).toHaveBeenCalledWith({ kind: "command", command: expect.stringMatching(/^recall:thing:rc1\/0(#|$)/) });
     settings.mockRestore();
   });
 });

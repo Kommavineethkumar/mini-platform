@@ -327,18 +327,23 @@ export function parseMemoryValue(text: string): unknown {
 }
 
 /** Set one key of a bot's working memory (`bot-mem:<id>`). Refused while the bot runs: its run would write over it. */
-export async function setBotMemory(c: Controller, botId: string, key: string, value: unknown, kind?: BotMemoryEntry["kind"]): Promise<BotMemoryDoc> {
+/**
+ * `slot` (Customs, round sixty-three) names which of a key's values the person edits, by the Room it is kept in ("" for the
+ * shared one); the value keeps that Room. Without it, the key's newest value, as before.
+ */
+export async function setBotMemory(c: Controller, botId: string, key: string, value: unknown, kind?: BotMemoryEntry["kind"], slot?: string): Promise<BotMemoryDoc> {
   assertIdle(c, botId);
   const k = key.trim();
   if (!k || k.length > 120) throw new Error("A memory key is 1 to 120 characters.");
   if (value === null || value === undefined) throw new Error("Enter a value, or delete the key.");
   if (bytes(value) > MAX_MEMORY_VALUE_BYTES) throw new Error(`One value holds at most ${MAX_MEMORY_VALUE_BYTES / 1024} KB.`);
-  return c.store.withBotLock(botId, () => setBotMemoryEntry(c.store.kv, botId, k, value, kind ? { kind } : {}), true);
+  return c.store.withBotLock(botId, () => setBotMemoryEntry(c.store.kv, botId, k, value, { ...(kind ? { kind } : {}), ...(slot !== undefined ? { slot } : {}) }), true);
 }
 
-export async function deleteBotMemory(c: Controller, botId: string, key: string, expectedEntry: string): Promise<BotMemoryDoc> {
+/** Delete a key, or with `slot` only its value kept in that Room ("" the shared one); `expectedEntry` is what was shown. */
+export async function deleteBotMemory(c: Controller, botId: string, key: string, expectedEntry: string, slot?: string): Promise<BotMemoryDoc> {
   assertIdle(c, botId);
-  await c.store.withBotLock(botId, () => deleteBotMemoryEntry(c.store.kv, botId, key, undefined, expectedEntry), true);
+  await c.store.withBotLock(botId, () => deleteBotMemoryEntry(c.store.kv, botId, key, undefined, expectedEntry, slot !== undefined ? { slot } : {}), true);
   return readBotMemory(c, botId);
 }
 

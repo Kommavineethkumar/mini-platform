@@ -284,6 +284,8 @@ export interface SketchHit {
 }
 
 const thingKey = (v: RecallView) => `${v.appId}/${v.viewId}/${JSON.stringify(v.params ?? {})}`;
+/** The key a sketch result hides by after Not it (`SketchHit.key`), for a view found another way (a typed "Things I had" row). */
+export const sketchThingKey = thingKey;
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 /**

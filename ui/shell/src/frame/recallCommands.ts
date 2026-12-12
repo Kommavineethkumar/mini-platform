@@ -31,17 +31,23 @@
 // Not it (frame/recallPaletteNotIt.tsx): a "Bring back this layout" row's detail has Not it (also Delete with the caret at
 // the end of the field), which hides it for this search and ranks it lower next time; a line then names the clue the
 // clue form will offer to loosen, and only opens the form.
+// An "Open again" row has Not it too (round sixty-three): hidden for this search only, then a line names what the sketch
+// will offer to loosen (state/recallTypedThingNotIt.ts), and only opens the sketch.
 // Forget (frame/recallPaletteForget.tsx): each "Bring back this layout" row, and each "Open again" row whose pane kept a
 // file, site, note or title, carries what Forget takes off this device (`recallRowForget`); the palette's detail has
 // Forget and Shift+Delete does the same, only on the person's press, with Undo while the palette stays open.
+// The sentence saying why (state/recallWhy.ts): a row's command carries what its line said it fit and missed (`withWhy`),
+// and the toast that says what came back says it too ("Brought back Browser, Notes from yesterday. It fit yesterday, with
+// Browser for sure."). The command runs the same with or without it.
 import type { PaletteItem } from "../state/rank";
 import { labRecall } from "../state/labs";
 import { RECALL_DWELL_MS, clueLine, recallApps } from "../state/layoutRecall";
 import { besideLoosening, besideRecall } from "../state/recallBeside";
 import { clueWords, fuzzyRecall } from "../state/recallMatch";
 import { keepsThing } from "../state/recallForgetThing";
-import { typedWordLoosening } from "../state/recallSketch";
+import { sketchThingKey, typedWordLoosening } from "../state/recallSketch";
 import { typedClueLoosening, typedLoosenLine, typedLoosenTitle } from "../state/recallTypedLoosen";
+import { WHY_MARK, splitWhy, typedWhy, withWhy } from "../state/recallWhy";
 import { shapeLabel } from "../state/savedLayouts";
 import { notItMarks, openRecalledThing, recallAppName, recallRecord, restoreRecalled, withRecallPresence } from "../state/layoutRecallStore";
 import { openOnStage } from "../state/stageMode";
@@ -79,6 +85,15 @@ export function recallRowForget(it: { id: string; data?: unknown } | undefined):
   if (!it || !(it.id.startsWith(`command:${RECALL_PREFIX}`) || it.id.startsWith(`command:${RECALL_THING_PREFIX}`))) return null;
   const f = (it.data as { forget?: RecallRowForget } | undefined)?.forget;
   return f && (f.kind === "layout" || f.kind === "thing") ? f : null;
+}
+
+/** What Not it on a typed "Open again" row hides for this search: the thing, by the sketch's key, and what the row calls it. */
+export interface RecallThingNotIt { key: string; name: string }
+/** The thing a palette row would say Not it to: only a typed "Things I had" ("Open again") row. */
+export function recallThingRowNotIt(it: { id: string; data?: unknown } | undefined): RecallThingNotIt | null {
+  if (!it?.id.startsWith(`command:${RECALL_THING_PREFIX}`)) return null;
+  const n = (it.data as { notIt?: RecallThingNotIt } | undefined)?.notIt;
+  return n && typeof n.key === "string" && typeof n.name === "string" ? n : null;
 }
 
 /**
@@ -126,7 +141,7 @@ export function recallPaletteItems(query: string, now = Date.now(), o: { hidden?
       keywords: ["layouts i had", "layout", "bring back", ...typed],
       icon: "refresh",
       // Forget (Shift+Delete, frame/recallPaletteForget.tsx) takes every kept time of this layout off this device.
-      data: { command: `${RECALL_PREFIX}${e.id}`, forget: { kind: "layout", sig: e.sig, name: recallApps(e, recallAppName) } satisfies RecallRowForget },
+      data: { command: withWhy(`${RECALL_PREFIX}${e.id}`, typedWhy(hit, now)), forget: { kind: "layout", sig: e.sig, name: recallApps(e, recallAppName) } satisfies RecallRowForget },
     };
   });
 }
@@ -164,27 +179,36 @@ export function recallClueItems(query: string, now = Date.now()): PaletteItem[] 
   }];
 }
 
-/** Run `recall:<id>`. False for a name that is not one (or with the lab off). */
-export function runRecallCommand(name: string): boolean {
-  if (!name.startsWith(RECALL_PREFIX) || !labRecall.peek()) return false;
+/** Run `recall:<id>` (with `#` and the sentence saying why, if any). False for a name that is not one (or with the lab off). */
+export function runRecallCommand(full: string): boolean {
+  if (!full.startsWith(RECALL_PREFIX) || !labRecall.peek()) return false;
+  const { command: name, why } = splitWhy(full);
   const rest = name.slice(RECALL_PREFIX.length);
-  if (rest.startsWith(RECALL_SKETCH_THING)) return runRecallThingCommand(`${RECALL_THING_PREFIX}${rest.slice(RECALL_SKETCH_THING.length)}`);
+  if (rest.startsWith(RECALL_SKETCH_THING)) return runRecallThingCommand(withWhy(`${RECALL_THING_PREFIX}${rest.slice(RECALL_SKETCH_THING.length)}`, why ?? ""));
   const [id, pickText] = name.slice(RECALL_PREFIX.length).split("@");
   const picks = pickText !== undefined ? pickText.split(",").filter((x) => /^\d$/.test(x)).map(Number) : undefined;
   paletteOpen.value = false;
   // Each kept note, file and folder is looked up first (state/recallCheck.ts): one that is gone is left out and named.
   const rid = id as string;
-  withRecallPresence(rid, picks, (presence) => openOnStage(() => { restoreRecalled(rid, Date.now(), picks, presence); }));
+  withRecallPresence(rid, picks, (presence) => openOnStage(() => { restoreRecalled(rid, Date.now(), picks, presence, why); }));
   return true;
 }
 
-/** The palette's "Things I had" rows for a query that names what stood beside the thing (none otherwise, or with the lab off). */
-export function recallThingItems(query: string, now = Date.now()): PaletteItem[] {
+/**
+ * The palette's "Things I had" rows for a query that names what stood beside the thing (none otherwise, or with the lab
+ * off). `hidden`: things said Not it on a typed row in this palette (frame/recallPaletteNotIt.tsx), by the sketch's key
+ * (`sketchThingKey`), left out for the rest of this search.
+ */
+export function recallThingItems(query: string, now = Date.now(), o: { hidden?: ReadonlySet<string> } = {}): PaletteItem[] {
   if (!labRecall.value || !query.trim()) return [];
   const record = recallRecord(now);
   if (!record.entries.length) return [];
   const typed = clueWords(query);
-  const hits = besideRecall(record, query, now, { limit: RECALL_THING_ROWS, appName: recallAppName });
+  const hide = o.hidden ?? new Set<string>();
+  const found = besideRecall(record, query, now, { limit: RECALL_THING_ROWS + hide.size, appName: recallAppName });
+  const hits = found.filter((x) => !hide.has(sketchThingKey(x.view))).slice(0, RECALL_THING_ROWS);
+  // Every row said Not it: the palette's Not it line names what the sketch will offer to loosen, not this list.
+  if (!hits.length && found.length) return [];
   if (!hits.length) {
     // Nothing fits what was typed as sure: name the one clue whose loosening brings something back. Nothing is loosened
     // here; the row opens the sketch, seeded with the same levels, where the person's press loosens it.
@@ -223,7 +247,9 @@ export function recallThingItems(query: string, now = Date.now()): PaletteItem[]
     keywords: ["things i had", "beside", "open again", ...typed],
     icon: "history",
     data: {
-      command: `${RECALL_THING_PREFIX}${hit.entry.id}/${hit.index}`,
+      command: withWhy(`${RECALL_THING_PREFIX}${hit.entry.id}/${hit.index}`, typedWhy(hit, now)),
+      // Not it (Delete at the end of the field, frame/recallPaletteNotIt.tsx) hides this thing for the rest of this search.
+      notIt: { key: sketchThingKey(hit.view), name: hit.label } satisfies RecallThingNotIt,
       // Forget takes this one file, site, note or title out of every layout that kept it; a view that kept only its app has none.
       ...(keepsThing(hit.view) ? { forget: { kind: "thing", id: hit.entry.id, index: hit.index, name: hit.label, app: recallAppName(hit.view.appId, hit.view.app) } satisfies RecallRowForget } : {}),
     },
@@ -231,8 +257,9 @@ export function recallThingItems(query: string, now = Date.now()): PaletteItem[]
 }
 
 /** Run `recallThing:<id>/<n>`, or `recallThing:<id>/<n>@here` to open it in the focused pane's place. False for a name that is not one (or with the lab off). */
-export function runRecallThingCommand(name: string): boolean {
-  if (!name.startsWith(RECALL_THING_PREFIX) || !labRecall.peek()) return false;
+export function runRecallThingCommand(full: string): boolean {
+  if (!full.startsWith(RECALL_THING_PREFIX) || !labRecall.peek()) return false;
+  const { command: name, why } = splitWhy(full);
   const m = /^(.+)\/(\d)(@here)?$/.exec(name.slice(RECALL_THING_PREFIX.length));
   const id = m?.[1];
   if (!m || !id) return false;
@@ -240,11 +267,14 @@ export function runRecallThingCommand(name: string): boolean {
   const n = Number(m[2]);
   const where = m[3] ? "here" as const : "beside" as const;
   // A note in Trash, a deleted note or a moved file says so instead of opening an empty pane (state/recallCheck.ts).
-  withRecallPresence(id, [n], (presence) => openOnStage(() => { openRecalledThing(id, n, Date.now(), presence, where); }));
+  withRecallPresence(id, [n], (presence) => openOnStage(() => { openRecalledThing(id, n, Date.now(), presence, where, why); }));
   return true;
 }
 
 /** Is this palette row a "Things I had" row? Shift+Return on it opens the thing here, in the focused pane's place. */
 export const isRecallThingRow = (it: { id: string } | undefined): boolean => !!it && it.id.startsWith(`command:${RECALL_THING_PREFIX}`);
-/** The command that opens a "Things I had" row's thing here instead of beside. */
-export const recallHereCommand = (command: string): string => `${command}${RECALL_HERE}`;
+/** The command that opens a "Things I had" row's thing here instead of beside (before the sentence saying why, if any). */
+export function recallHereCommand(command: string): string {
+  const at = command.indexOf(WHY_MARK);
+  return at < 0 ? `${command}${RECALL_HERE}` : `${command.slice(0, at)}${RECALL_HERE}${command.slice(at)}`;
+}

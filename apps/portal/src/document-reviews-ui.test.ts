@@ -87,7 +87,7 @@ it.each([{ id: "different", projectId: "p1" }, { id: "drv_1", projectId: "differ
 it("does not open a Reader link that points away from the note’s displayed page", async () => {
   world.notePage = 2;
   await open();
-  const note = () => [...root.querySelectorAll("button")].filter(button => button.textContent === "Open in Reader").at(-1)!;
+  const note = () => [...root.querySelectorAll("button")].filter(button => button.textContent === "Open in Reader").at(-1) as HTMLButtonElement;
   await act(async () => { note().click(); });
   expect(world.sent).toEqual([]);
   expect(root.textContent).toContain("This note does not match its Reader link");

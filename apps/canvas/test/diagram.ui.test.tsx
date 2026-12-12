@@ -243,6 +243,63 @@ describe("describing a diagram", () => {
     expect(await shapes()).toHaveLength(0);
   });
 
+  it("dispatches one model call on a rapid double Generate", async () => {
+    const wait = held("flowchart TD\n  a[Start] --> b");
+    call.mockImplementation(wait.stream);
+    await mount();
+    await click(need(wand(), "the diagram button"));
+    await typeInto(field("Describe the diagram"), "A synthetic diagram");
+    const generate = button("Generate", need(panel(), "the dialog"));
+    try {
+      await act(() => { generate.click(); generate.click(); });
+      expect(call).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => { wait.settle("{Ready?}"); });
+      await tick(40);
+    }
+  });
+
+  it("keeps unfinished diagram instructions private and sends the latest completed prompt", async () => {
+    call.mockReturnValue(answer(FLOW));
+    await mount();
+    await click(need(wand(), "the diagram button"));
+    const input = field("Describe the diagram");
+    await typeInto(input, "Older diagram request");
+    const generate = button("Generate", need(panel(), "the dialog"));
+    await act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      input.value = "Unfinished private prompt";
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+      generate.click();
+    });
+    await tick(40);
+    expect(call).not.toHaveBeenCalled();
+    await act(() => {
+      input.value = "Completed diagram request";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    });
+    const deliberate = button("Generate", need(panel(), "the dialog"));
+    await act(() => {
+      input.value = "Latest completed diagram request";
+      input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      deliberate.click();
+    });
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(prompts()).toEqual([expect.stringContaining(JSON.stringify("Latest completed diagram request"))]);
+    expect(await shapes()).toHaveLength(0);
+  });
+
+  it("Back retires the generated preview's Insert button before repaint", async () => {
+    call.mockReturnValueOnce(answer(FLOW));
+    await mount();
+    await describe_("How we ship");
+    const d = need(panel(), "the preview");
+    await act(() => { button("Back", d).click(); button("Insert", d).click(); });
+    await tick(40);
+    expect(await shapes()).toHaveLength(0);
+    expect(field("Describe the diagram").value).toBe("How we ship");
+  });
+
   it("asks once more with the parser's words when the answer cannot be read, and says so", async () => {
     call.mockReturnValueOnce(answer("I would draw three boxes in a row.")).mockReturnValueOnce(answer(FLOW));
     await mount();
@@ -670,6 +727,23 @@ describe("the first press after the switch is turned on", () => {
     scope = { ...OWN, self: { id: "usr_me", name: "Me" } };
     await act(async () => { for (const fn of [...scopeHeard]) fn(scope); });
   };
+
+  it("keeps a generated diagram off a different board when the workspace changes", async () => {
+    call.mockReturnValueOnce(answer(FLOW));
+    await mount();
+    await describe_("How we ship");
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(button("Insert", need(panel(), "the preview")).disabled).toBe(false);
+    scope = personalCollabScope("local:ws_other", { workspace: "Other space" });
+    await act(() => { for (const fn of [...scopeHeard]) fn(scope); });
+    await tick(60);
+    const d = need(panel(), "the preview");
+    expect(d.textContent).toContain("This diagram belongs to another board.");
+    expect(button("Insert", d).disabled).toBe(true);
+    await click(button("Insert", d));
+    expect(await shapes()).toHaveLength(0);
+    expect(call).toHaveBeenCalledTimes(1);
+  });
 
   it("stays open when the board is opened again as the host settles who the person is", async () => {
     await mount();

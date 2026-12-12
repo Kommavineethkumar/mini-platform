@@ -5267,3 +5267,5096 @@ Signed test `1458c0eb6`. Reproduce with `cargo test --offline --locked -p mini-p
 **Acceptance:** Cancel and click the obsolete Save twice: no settings write. From a fresh dialog, delete a profile and click Save twice before repaint: exactly one write omits the removed profile.
 
 **Status:** Signed `6eecac027` on `main`. Both synthetic paths submitted duplicates before the fix. All 13 focused Terminal tests and typecheck passed after rechecking the upstream test formatting. No actual profile changed or program started.
+
+## Prompt 487: Keep a single Project Access confirmation in the Approvals queue
+
+**Task:** Claim one Approve or Deny review while confirmation and its request are pending. Keep it with the account that started it, and ignore late feedback after leaving the view.
+
+**Acceptance:** Immediately press Approve and Deny. Only the first confirmation appears. If the original account stays active, confirming sends one exact decision. If the account changes first, it sends nothing.
+
+**Status:** Signed `02744573e` on `main`. Both confirmations opened before the fix. 13 focused Portal tests and typecheck passed. No real access was changed or deployment performed.
+
+## Prompt 488: Dismiss stale Project Access reviews after a refresh
+
+**Task:** Close a pending Approve or Deny confirmation if a refreshed queue removes the request or changes the person or project shown in the dialog. Do not interrupt an already-submitted decision as the queue updates.
+
+**Acceptance:** Remove or rename the reviewed request while its dialog is open: confirmation closes and sends nothing; a fresh review works. An unchanged request in the refreshed list still confirms once.
+
+**Status:** Signed `f0a7bbe17` on `main`. 19 focused Portal checks passed, one opt-in skipped, and typecheck passed. No live access changed.
+
+## Prompt 489: Delete a recipe only from its active confirmation
+
+**Task:** Cancel must retire the recipe deletion confirmation immediately. Allow only one save or delete at a time, and do not close the editor while an operation is pending. This concerns recipes and their dependent schedules, not the separate routine editor in P367.
+
+**Acceptance:** Cancel and press the old Delete twice: no request. Open a fresh confirmation and press Delete twice: one request and one confirmed completion.
+
+**Status:** Signed `6c16646fc` on `main`. Both regression cases failed before the fix. All 168 Recipes tests and typecheck passed. No real recipes or schedules changed.
+
+## Prompt 490: Send only the first Focus timer action while it is pending
+
+**Task:** Claim one Pause, Resume, Finish early, or Cancel in the current Focus view. A refused request re-enables deliberate controls without replaying ignored presses. Keep P235's existing exact timer precondition.
+
+**Acceptance:** Hold the Pause and Finish early requests in separate trials. In either trial rapidly repeat that action and click Cancel. Only the first request reaches the scripted worker. Refuse it, then a fresh Cancel reaches the worker once.
+
+**Status:** Signed `a23787771` on `main`. Both regressions failed before the fix. All 92 Focus tests and typecheck passed. No real timer or deployment.
+
+## Prompt 491: Keep Team Board milestone saves and deletions deliberate
+
+**Task:** Let only one milestone write proceed at a time. Retire canceled confirmations immediately. Keep the draft and provide a clear retry after refusal.
+
+**Acceptance:** Cancel then click the old Delete: no write. Rapidly confirm Delete twice or press Save twice: one write for the exact displayed milestone, with no competing operation. Refuse that write: the draft stays editable.
+
+**Status:** Signed `990199f1f` on `main`. Three rendered regressions reproduced the issue; 68 Team Board planning checks and typecheck passed. No live milestones changed.
+
+## Prompt 492: Start one Creative session in the intended workspace
+
+**Task:** Claim a single Open session submission immediately. Ignore a previous workspace's reply after the list switches, and preserve the draft on refusal.
+
+**Acceptance:** Two quick submissions cause one request. A held reply from the previous workspace neither opens a session nor clears new typing; a deliberate new submission opens the exact current session once.
+
+**Status:** Signed `bc8ebe1e2` on `main`. Both rendered cases failed before the fix. All 40 Creative tests and typecheck passed; the room was scripted, not a live or deployed Portal.
+
+## Prompt 493: Close a Creative session when leaving its workspace
+
+**Task:** Bind the open session and pending Schedule handoff to the collaboration scope they started in. Switching scope returns to the new session list without reopening or adding the old session there.
+
+**Acceptance:** Switch workspaces with a handoff open, and again while its original index is loading. Neither switch reopens the original room or writes its listing into the new workspace. A fresh handoff adds only its intended session once.
+
+**Status:** Signed `846c5369b` on `main`. Both rendered regressions reproduced the wrong room reopen; all 42 Creative tests and typecheck passed. Scripted room transport only; no deployment.
+
+## Prompt 494: Verify Creative handoffs with a disposable Portal
+
+**Task:** Make P493's workspace boundary observable on real Portal storage. Hold the original index, deliver a handoff, and switch before it settles. Use separate synthetic accounts to verify each workspace.
+
+**Acceptance:** No listing from the stale handoff is written or reopened on switching. A fresh handoff writes exactly one new listing; an independent teammate sees the first index still empty and the second account sees only the intended entry.
+
+**Status:** Signed test `94df2d00f` on `main`. The disposable Portal test, 42 offline tests and typecheck passed. It rendered Creative and used a fixture adapter for room requests, not installed or native Mini. Reuse the pinned binary with `node tools/e2e/portal-channel-scope.e2e.mjs target/debug/mini "$(command -v bun)" creative-scope`.
+
+## Prompt 495: Stop refreshing background tasks from an obsolete Agent run
+
+**Task:** Poll with the latest displayed task state; stop when no task is running. A failed refresh for a run that is no longer displayed must not announce an error in the current view. Leave the process controls and task storage unchanged.
+
+**Acceptance:** Hold a refresh, then finish the only background task on the same run or switch to another run with no active tasks. No further poll runs; a late rejection from the previous run does not raise an error.
+
+**Status:** Signed `2b4fbe610` on `main`. The two regressions reproduced extra polls and a stale error. Ten focused checks and typecheck passed. No actual task or model ran.
+
+## Prompt 496: Keep Reader page entry focused while text is composing
+
+**Task:** Do not navigate or blur the page field for input-method confirmation or held keys. A fresh Enter should read the actual number in the field before repaint, not the previous render's draft. Escape remains normal when composition is finished.
+
+**Acceptance:** Enter while composing, with IME key code 229, or while held: no navigation, focus and text remain. A fresh Enter immediately after typing a new page navigates exactly once to that page.
+
+**Status:** Signed `51c8fc89f` on `main`. Three red/green regressions, 101 Reader chrome and keyboard checks, and typecheck passed. Native input methods were not tested.
+
+## Prompt 497: Verify Agent shows the background result that finished while away
+
+**Task:** Exercise exact chat reopen through the real Agent controller and store. Use a scripted process transport, not a provider or a real process. Keep the genuinely running case as a control.
+
+**Acceptance:** A live task polls while displayed and not while the screen is closed. On reopening the original chat after fixture completion, one read captures its exact exit state and output, and the view no longer polls. No task or model is launched or retried.
+
+**Status:** Signed test `ea4682e9b` on `main`. 11 focused checks and typecheck passed. No actual process, model, or deployment.
+
+## Prompt 498: Retire cancelled Canvas publication retries immediately
+
+**Task:** Cancel must invalidate the exact retry review before the UI redraws. Only a newly opened review can retry the current recorded decision.
+
+**Acceptance:** Simulate a publication that never reached Portal. Check its receipt, open the retry review, then click Cancel and the old Confirm in one event turn. No second request or tasks. A fresh confirmation publishes the same decision and its intended follow-up exactly once.
+
+**Status:** Signed `dae2b4651` on `main`. The rendered regression reproduced the unwanted retry before the fix. All 176 offline Canvas tests and typecheck passed; eight optional installed tests skipped. No live publication.
+
+## Prompt 499: Prove Canvas retry cancellation does not create Portal tasks
+
+**Task:** Reuse the existing two-person disposable Portal scenario and hold the first publication before it reaches Portal. After checking for a receipt, cancel the retry review. Compare the teammate's Team Board before and after a later explicit confirmation.
+
+**Acceptance:** Cancel plus the old Confirm sends nothing, and the teammate sees no new tasks. A fresh reviewed retry publishes the exact original decision and one follow-up, linked to the intended teammate, with no duplicates.
+
+**Status:** Verified and published as P700 (29cc38a94). An isolated test Portal built from matching repository source served the facilitator and teammate; cancel and a stale confirmation left the board empty, and a fresh review created exactly the expected two linked tasks. The old pinned CLI launcher was not used or changed.
+
+## Prompt 500: Save the current Terminal snippet exactly once
+
+**Task:** Cancel clears the active snippet draft synchronously. Save reads the last edits even before repaint and claims the draft once. Saving must never insert or execute the snippet.
+
+**Acceptance:** Cancel and submit the old form twice: no save. In a fresh edit, change name and text then submit twice before repaint: exactly one save of both latest fields and no Terminal input.
+
+**Status:** Signed `96c3839d8` on `main`. Both cases failed before the fix. All 15 focused Terminal checks and typecheck passed. No real command ran.
+
+## Prompt 501: Delete only the note that is still under review
+
+**Task:** Cancel or switching notes retires the open delete confirmation immediately. The button may only act while the note, workspace, room and navigation still match its review.
+
+**Acceptance:** Click Cancel or select another note, then trigger the old Delete before repaint. Both notes remain unchanged. A new review deletes only its intended note; personal notes still move to Trash with Undo.
+
+**Status:** Signed `a271bff5d` on `main`. All 40 focused Notes checks and typecheck passed. Used synthetic data only; no native or live Portal verification.
+
+## Prompt 502: Search the latest Portal project text and drop stale matches
+
+**Task:** Submit exactly the query just typed and accept one action at a time. A changed query retires the older matches, selections and responses. Opening a result or handing it off to Agent still requires the current results and normal verification.
+
+**Acceptance:** Type and press Enter twice before repaint: one search with the exact current text. Hold its response, type something new, and release it: no old matches appear. A new Enter finds only the new query; the existing closed-view Agent handoff guard remains intact.
+
+**Status:** Signed `bbb0bbd19` on `main`. The rendered regression reproduced two stale requests before the fix. All 20 focused search and handoff checks and typecheck passed. No live searches or model calls.
+
+## Prompt 503: Keep Agent recipe conversion with the original run
+
+**Task:** Claim Save as recipe before repaint. When the selected run changes, retire the old controls and suppress its late feedback. Do not cancel an explicit save already sent to Recipes or change any approval rules.
+
+**Acceptance:** Double-click Save as recipe and switch to a second run while the reply is held. One original save, no old success notice or recipe link on the second run, and a deliberate second-run Save still works once.
+
+**Status:** Signed `e5d974b05` on `main`. The rendered regression reproduced duplicate saves before the fix. All 25 focused Agent checks and typecheck passed. No real Recipes, provider, or deployment.
+
+## Prompt 504: Remove only the Browser history visit selected
+
+**Task:** Use the exact Host history ID where present, and a matching profile and actor for an older local or queued mirror. Leave unrelated visits and existing Look Again handling alone.
+
+**Acceptance:** In a fixture with three visits at the same address and timestamp, remove one project visit. Only its Host ID is deleted, the matching local mirror is gone, and the personal visit and second project visit remain visible.
+
+**Status:** Signed `b1be4579a` on `main`. The first run tried to delete all three visits. 68 focused checks and typecheck passed; one older Host opt-in skipped. No actual browsing history changed.
+
+## Prompt 505: Keep the current Files preview when an earlier rename completes
+
+**Task:** Keep a rename scoped to its original workspace. If someone opens another folder or preview while the request or refresh waits, don't move them back. Preserve the existing behavior that keeps unsaved edits with an open file renamed in place.
+
+**Acceptance:** Hold a rename of the first file, then open a different path through Mini. Complete the rename: no reload of the old folder or reopen of the renamed file. In-place rename still preserves the author's unsaved text.
+
+**Status:** Signed `a86470c3c` on `main`. The rendered regression reproduced an old-folder reload; all 91 Files tests and typecheck passed. No user files were renamed.
+
+## Prompt 506: Retry exactly the Weekly Check period selected
+
+**Task:** Pass the saved period from the retry button through to the worker. Resume only an eligible failure or unconfirmed publication for that period. A missing or no-longer-eligible period must not start the current week.
+
+**Acceptance:** In week 49, retry a failed week 48 digest. The worker records and publishes week 48 once, with no week 49 run. Missing and already-published periods start nothing. The existing manual Run this week and scheduler behavior is unchanged.
+
+**Status:** Signed `93f0962e3` on `main`. The service regression previously started week 49. All 118 offline Check-ins tests and typecheck passed; four opt-in tests skipped. No real digest was posted or deployed.
+
+## Prompt 507: Approve only the Weekly Check audience the owner reviewed
+
+**Task:** Send the reviewed audience with each approval. If another pane refreshed the audience, refuse the old approval and show the current readers for a fresh decision.
+
+**Acceptance:** Change the audience and refresh its recorded preview. An approval from a pane still showing the earlier audience must publish nothing. The new list is shown, and a deliberate approval posts once to the reviewed audience.
+
+**Status:** Signed `612c57068` on `main`. The scripted service previously accepted the older approval; the rendered UI now refreshes and waits for an explicit retry. All 119 offline Check-ins tests and typecheck passed; four opt-ins skipped. No actual digest published.
+
+## Prompt 508: Keep the recipient's latest answer when accepting an Agent handoff
+
+**Task:** Accept with the answer and next step just chosen before repaint. Keep one in-flight decision for the reviewed version. Accepting does not start an Agent run.
+
+**Acceptance:** Choose a decision and next step and click Accept twice in the same event turn. Portal receives one request with both choices. Repeat with a freshly typed free-text answer; the recorded decision includes it and the Agent preview still opens by exact scoped ID.
+
+**Status:** Signed `ce38e0994` on `main`. Both rendered regressions dropped answers before the fix. Six focused Portal checks and typecheck passed; one disposable Portal opt-in skipped. No actual handoff, provider, or deployment.
+
+## Prompt 509: Join the intended Schedule occurrence once
+
+**Task:** Claim one Join in Mini action while checking for Creative. If the Schedule scope closes or changes before the lookup returns, do not open the old occurrence. A deliberate click in the new workspace is independent.
+
+**Acceptance:** Double-click Join: one app lookup and one open for that occurrence. In a second run, switch workspaces during the lookup: no stale open. A fresh click opens just the replacement occurrence.
+
+**Status:** Signed `7aef54294` on `main`. Two rendered regressions reproduced both issues. 159 Schedule tests and typecheck passed; one opt-in skipped. This uses the rendered Schedule and a scripted shell adapter, not native Mini.
+
+## Prompt 510: Keep older Only me Schedule events out of shared Creative
+
+**Task:** A legacy private event should follow the same rule as the event editor: it cannot open a shared Creative session. Preserve external join links and normal shared or personal-workspace sessions, and do not rewrite stored events.
+
+**Acceptance:** Render an older Only me event alongside a shared one. Only the shared event can open Creative; the private event still shows its external link and remains unchanged in storage.
+
+**Status:** Signed `864519b38` on `main`. The rendered regression reproduced a stale Creative button. All 160 offline Schedule tests and typecheck passed; one opt-in skipped. No live event opened.
+
+## Prompt 511: Keep text composition separate from Schedule grid shortcuts
+
+**Task:** Do not move or resize a shared event when its keyboard shortcut comes from an input method or has already been handled. Keep deliberate Alt-arrow shortcuts working.
+
+**Acceptance:** On a focused event, dispatch composed resize, legacy composition, and previously handled move shortcuts: no write, no focus loss, and no cancellation of the composing keystroke. A fresh Alt-Down saves exactly one 15-minute move against the reviewed revision.
+
+**Status:** Signed `cedf4538b` on `main`. The rendered regression performed three writes before the fix. All 161 offline Schedule tests and typecheck passed; one opt-in skipped. Native input methods were not tested.
+
+## Prompt 512: Commit only a finished message from Agent Changes
+
+**Task:** Treat the Commit button and keyboard shortcut as the same action. Do not submit during text composition or on repeated shortcut keys, and allow only one commit while the reply is pending. Use the latest completed draft.
+
+**Acceptance:** In a rendered Changes pane with a synthetic repository, compose a message and press the shortcut: no Git request. Type the finished message and fire a fresh shortcut plus form submission before repaint: one request for the exact repository and text.
+
+**Status:** Signed `2542ac5b7` on `main`. The pre-fix regression called the scripted Git adapter during composition. 33 focused Agent tests and typecheck passed. No real repository was mutated by the test, and no native input method was exercised.
+
+## Prompt 513: Keep Browser highlight notes open while composing text
+
+**Task:** Let the input method handle Enter and Escape without saving or closing the note. Ignore held action keys, preserve Shift+Enter for a new line, and save the current finished text on a deliberate Enter or click. Browser Reader's highlight rail and margin notes share this editor.
+
+**Acceptance:** Compose text in a highlight note. Escape and Enter keep the field focused; holding Enter after composition does not save. Type the final text and immediately press Enter: the exact completed note appears and is persisted.
+
+**Status:** Signed `368dfacf3` on `main`. The pre-fix test consumed composing Escape. All 47 focused Highlights and Typeset tests and typecheck passed. Native input methods were not tested.
+
+## Prompt 514: Send Canvas Inspect shape comments once
+
+**Task:** Wait for finished composition in the Inspect comment box, ignore held Enter, and submit the current draft once even if Enter and Comment fire together. A refusal keeps the text and requires another deliberate action.
+
+**Acceptance:** In a rendered Inspect panel, composing or held Enter does not post. Type final text and submit by keyboard and click in one event turn: one request pins the exact words to the selected shape and frame. Refuse the first request; keep the draft and allow one explicit retry.
+
+**Status:** Signed `bd2672ac2` on `main`. The pre-fix regression sent on held Enter. All 28 focused tests and typecheck passed with a scripted room; no actual Portal comment or native input-method test.
+
+## Prompt 515: Submit the latest Portal pilot observations
+
+**Task:** Combine the most recent result, capability status, version and note when submitting a pilot report, including changes just before repaint. Send once for the reviewed rollout and revision; keep the exact confirmation and conflict checks.
+
+**Acceptance:** Replace all four fields and click Submit twice before repaint. Expect one request containing the replacement values and original reviewed revision. Only an exact saved response reports success.
+
+**Status:** Signed `71c677942` on `main`. The pre-fix regression sent the four old values. All 19 offline rollout tests and typecheck passed; one live Portal opt-in skipped. No actual pilot report or deployment.
+
+## Prompt 516: Submit one current Team Board decision suggestion
+
+**Task:** Keep the latest outcome, rationale, owner, date and evidence as one draft. Rapid submissions must send only once against the reviewed version. While the request is pending, Cancel must not discard that draft. If refused, show the reason and preserve the draft for an explicit retry.
+
+**Acceptance:** Replace outcome and rationale, submit twice and click Cancel before repaint. One request contains both edits and the original base version. Refuse the request, retain the draft and visible error, and accept a deliberate retry.
+
+**Status:** Signed `14f8c8a19` on `main`. The pre-fix regression sent the old text and duplicated the request. All 10 focused tests and typecheck passed with a scripted Board API. No live suggestion or deployment.
+
+## Prompt 517: Keep PDF review open when Escape dismisses input composition
+
+**Task:** Let the input method handle Escape before Reader closes the review. Keep the comment or reply field focused and untouched. Ignore held Escape after composition and keep deliberate Escape and the close button available.
+
+**Acceptance:** While editing a review comment, send Escape with input composition tracked or indicated by the event, then held Escape. The panel stays open, focus and draft stay put, and nothing posts. A fresh Escape still closes the panel.
+
+**Status:** Signed `c96e60789` on `main`. The pre-fix regression closed the review on Escape. All 61 focused Reader tests and typecheck passed; two opt-ins skipped. No native input method or actual Portal write.
+
+## Prompt 518: Finish Terminal tab renames without accidental saves
+
+**Task:** Let the input method handle Enter and Escape without saving or cancelling. A deliberate Enter saves the current name for that exact tab at most once, even if the input also blurs. A fresh Escape cancels before any blur can save.
+
+**Acceptance:** Start a rename in a scripted Terminal pane. Composition and held Enter leave it open with no write. Final text followed by Enter and blur sends one rename for that session. Cancelling the next edit plus blur sends nothing.
+
+**Status:** Signed `7fe70fc5d` on `main`. All 253 offline Terminal tests passed. Retargeted after a clean upstream check and passed typecheck using the exact new shared SDK type file without changing the checkout's SDK. No native input method or real terminal session tested.
+
+## Prompt 519: Open the file selected by the latest Quick Open arrow keys
+
+**Task:** Accumulate Arrow Up and Arrow Down even before Quick Open repaints, and open the resulting row on a fresh Enter. Keep the existing protection against stale results while the query changes.
+
+**Acceptance:** With three files, press Down three times, Up and Enter in one event turn. Expect exactly one open for the second file, and that same row becomes the announced active option.
+
+**Status:** Signed `1a724c2ff` on `main`. The pre-fix test opened the first file. All 11 focused search tests and typecheck against the current upstream SDK passed. No native test or deployment.
+
+## Prompt 520: Verify a staged commit leaves later edits in the same file unstaged
+
+**Task:** Exercise the existing staged-only Host Git capability in a disposable repository. Verify the commit records the current Git index, not the latest worktree contents. This is not a selected-path commit or an immutable preview of the index.
+
+**Acceptance:** Stage the intended text in one file, edit that same file again without staging, and request a staged commit. Read the new commit's file and confirm it matches the staged bytes. The working copy retains the newer text and Git still shows that difference as unstaged.
+
+**Status:** Signed test-only commit `d203e3c9f` on `main`. Fourteen focused offline Rust Git tests passed, one measurement ignored. The real capability was exercised in a synthetic repository; no native app, production checkout commit, or deployment.
+
+## Prompt 521: Open the matching line selected by the latest Find in Files arrows
+
+**Task:** Accumulate arrow navigation even before Find in Files repaints. A fresh Enter must open the current line and column, not the previously painted row. Keep old query and case-mode results disabled.
+
+**Acceptance:** With three matching lines in one file, press Down three times, Up and Enter in one event turn. Exactly one open targets the second match at its recorded line and column; that same result is the announced active option.
+
+**Status:** Signed `4a94a2980` on `main`. The old picker returned line 2 instead of line 6. All 12 focused search tests and upstream SDK typecheck passed. No native test or deployment.
+
+## Prompt 522: Honour rapid arrow selections in the Browser address bar
+
+**Task:** When using the in-pane address bar, open or complete the latest selected suggestion, even when arrows and Enter or Tab arrive before the paint. Keep the existing stale-query and focus protections.
+
+**Acceptance:** From a search with several matching history links, press Down twice and Enter immediately. Open only that selected history URL. Repeat with Tab; complete that address without opening it.
+
+**Status:** Signed `14fea0b79` on `main`. Both tests reproduced selecting the wrong URL before the fix. All 14 focused Omnibox tests and typecheck passed, including the check using matching upstream SDK and shell types. This is the in-pane address bar, not a native top-bar test or a deployment.
+
+## Prompt 523: Run only the current Agent command palette selection
+
+**Task:** Do not run a row left over from an earlier query. Accumulate arrow selection before paint and claim only one action per opened palette. Held Enter does not run a command.
+
+**Acceptance:** Change the query and immediately press Enter and click the previous row; neither runs anything. After rendering current results, navigate quickly to Review and send a fresh Enter plus click. Exactly one UI action selects Review.
+
+**Status:** Signed `eae9d7695` on `main`. The pre-fix test invoked the stale action twice. All 48 focused Agent tests and upstream SDK typecheck passed. No model, command execution, or deployment.
+
+## Prompt 524: Refuse a superseded Portal recipient before opening a conversation
+
+**Task:** Do not accept an old recipient option after the input changes. Wait for the new destination to be reflected in the form before opening a conversation. Choosing a recipient alone must not send or open anything.
+
+**Acceptance:** Type a different delegate name and immediately press Enter, click the old row, and click Message. No recipient is added and no conversation opens. Choose the updated person and click Message again: one exact DM creation goes to the new recipient.
+
+**Status:** Signed `4c28bf5b9` on `main`. Before the fix the scripted fixture requested the old recipient. All 33 focused tests and upstream SDK typecheck passed; one opt-in skipped. No actual messages or deployment.
+
+## Prompt 525: Keep Portal's keyboard-selected recipient before repaint
+
+**Task:** Accept the recipient selected by rapid arrows and Enter, not the prior highlighted name. Once one option is chosen for the current query, ignore another click from that old list. Creating a conversation still takes a separate action.
+
+**Acceptance:** With two similar fixture names, press Down and Enter and click the first row before repaint. The chip still identifies the second person and no conversation opens. Deliberately click Message; one synthetic DM request targets only the second person's exact address.
+
+**Status:** Signed `7c1e679d0` on `main`. The old picker kept the first name. All 34 focused tests and upstream SDK typecheck passed, with one opt-in skipped. No actual DM or deployment.
+
+## Prompt 526: Save a finished Team Board organisation template once
+
+**Task:** Keep the board template editor open until the save is confirmed. Ignore composing and held Enter, take the current name and description, and prevent a second submission or Cancel while pending. A refusal leaves the draft available to retry.
+
+**Acceptance:** Compose a name, then enter the finished name and description and press Enter plus click Save and Cancel before repaint. There is one request for the exact source board. Refuse it, retain both fields, then deliberately retry.
+
+**Status:** Signed `51130ff7e` on `main`. All 389 offline Team Board tests and upstream SDK typecheck passed; nine opt-ins skipped. The save fixture created no real organisation template. Nothing deployed.
+
+## Prompt 527: Settle one Notes shared brief draft decision at a time
+
+**Task:** Protect a pending Keep both or Keep mine decision from a second recovery choice or Escape. Leave the private draft and shared comparison visible until the first operation settles.
+
+**Acceptance:** Two rendered members create one conflicting brief section. Hold the author's Keep both write, then click Keep theirs and press Escape before repaint. The original comparison remains. Release the reply: exactly one write combines the reviewed shared text and the private draft.
+
+**Status:** Signed `e968230c7` on `main`. The pre-fix comparison closed while recovery was pending. 38 focused offline tests and upstream SDK typecheck passed; four real Portal opt-ins skipped. No native test or deployment.
+
+## Prompt 528: Attach the chosen Canvas board bot once
+
+**Task:** Add the bot and purpose currently in the Comments form, even if they changed just before submission. Lock competing controls while the add is pending, and keep the form and fields available for explicit retry if it is refused.
+
+**Acceptance:** Change from Reviewer to Critic, type the purpose, then submit twice and click Cancel before repaint. The synthetic adapter receives exactly one call for Critic with the latest purpose. On refusal, both controls keep their values; a fresh submission succeeds. Adding a bot does not start a run.
+
+**Status:** Signed `93d00767b` on `main`. All 26 focused Canvas tests and upstream SDK typecheck passed. No live bot, shared comment, or deployment.
+
+## Prompt 529: Insert the keyboard-selected Canvas bot mention in the draft
+
+**Task:** Use the latest arrow selection when tagging a bot in a Canvas comment. Ignore a later click on the superseded list. Tagging edits the draft only and does not send it.
+
+**Acceptance:** With two similarly named fixture bots, type a partial tag and press Down then Enter before repaint, followed by clicking the first option. The draft contains the second bot exactly once and nothing posts.
+
+**Status:** Signed `d882b44ae` on `main`. The pre-fix test retained the first tag. All 37 focused Canvas tests and upstream SDK typecheck passed. No live comment, bot run, or deployment.
+
+## Prompt 530: Save the Focus preset name and duration just entered
+
+**Task:** Take both current preset inputs at Save, even before controls repaint. Preserve the workspace, reviewed preset list, single-submit guard, and deliberate later preset choice.
+
+**Acceptance:** Replace the name and duration, then click Save twice in the same event turn. Send one request with both new values and the expected original list. The chosen new preset reflects those values after success unless the person deliberately picked another preset.
+
+**Status:** Signed `e1ef678b6` on `main`. The old path saved the old name and duration. All 94 offline Focus tests and upstream SDK typecheck passed. No production settings changed and nothing deployed.
+
+## Prompt 531: Keep Schedule River Undo tied to the block it removes
+
+**Task:** Claim Undo once for the exact recently planned block. If a newer block was planned or the original scope was left while the remove reply was pending, do not clear the newer offer or show the older result there.
+
+**Acceptance:** Double-click Undo for an Only me block while its reply is held. Exactly one remove goes to that block and revision. Plan another block, release the first reply, and verify the second Undo remains actionable. No shared room is modified.
+
+**Status:** Signed `4da43af7a` on `main`. The pre-fix test sent two removes. All 162 offline Schedule tests and upstream SDK typecheck passed, with one real Portal opt-in skipped. No live event or deployment.
+
+## Prompt 532: Commit the current address once in the shell Browser bar
+
+**Task:** Keep the top-band address field aligned with the current text and keyboard selection. A late click from an older query must not navigate. Rapid Enter can commit only once, and input-method keys must not navigate.
+
+**Acceptance:** Type a replacement URL, click the stale suggestion, and press Enter twice before repaint. One request commits only the replacement URL. On the current list, ArrowDown then Enter in one turn uses the selected row. Escape still closes and returns focus as before.
+
+**Status:** Signed `1552d244b` on `main`. All 27 rendered Browser Band tests and shell typecheck passed. This checks the shell top band separately from Browser's in-pane address bar. It does not verify a native webview, physical input method, or deployment.
+
+## Prompt 533: Send the PDF review reply text just entered
+
+**Task:** Take the actual current reply field when submitting, including text entered just before repaint. Keep it tied to the original review and comment, and preserve the existing single-submit and saved-reply checks.
+
+**Acceptance:** Replace a reply and submit twice before repaint. Exactly one request sends the new words to the original comment. A delayed reply still cannot replace text in another review.
+
+**Status:** Signed `f9d3be495` on `main`. All 24 focused Reader tests and upstream SDK typecheck passed; two opt-ins skipped. The independent local test formatting was not committed. No actual message or deployment.
+
+## Prompt 534: Insert only the current Terminal command history selection
+
+**Task:** Ignore stale query rows, composing keys, and held Enter. Read the latest arrow selection and insert that command at most once. Do not execute the inserted text.
+
+**Acceptance:** Change the history filter, activate the previous row, and press composing or held keys: nothing is inserted. Press Down then Enter rapidly with a duplicate activation: the second matching command is inserted once. Use only synthetic command strings in a rendered picker.
+
+**Status:** Signed `4802dc24c` on `main`. All 254 offline Terminal tests and upstream SDK typecheck passed. No live session, real command, or deployment.
+
+## Prompt 535: Lock the inline Agent question reply before repaint
+
+**Task:** Accept the first answer or Cancel for the displayed question immediately, before controls repaint. Ignore another submission while waiting. Preserve the explicit retry after a refusal.
+
+**Acceptance:** In a rendered Agent thread, click Tuesday then Cancel within the same turn. Only the Tuesday answer reaches the fake shell. After a refusal, double-click the answer and observe one deliberate retry and confirmation for the same question.
+
+**Status:** Signed `27e84168a` on `main`. The old card sent both answer and Cancel. All 167 focused Agent tests and typecheck with the upstream SDK type passed. No live agent, native webview, or deployment.
+
+## Prompt 536: Accept only the first decision on an Agent plan card
+
+**Task:** Claim a displayed plan decision before repaint. A later click cannot submit a competing approval mode or revision request for a card whose decision is already being sent.
+
+**Acceptance:** In a rendered draft plan, click Approve & Execute and then Approve (Full auto) before repaint. Only the normal approval callback runs and status never says Full auto. Existing single-click approval and execution tests still pass.
+
+**Status:** Signed `04f1dd6fd` on `main`. The old card invoked both approval modes. All 35 focused Agent tests and exact upstream SDK typecheck passed. No live provider, real run, native webview, or deployment.
+
+## Prompt 537: Bind Inspector plan feedback to the current chat and plan
+
+**Task:** Keep feedback while the same Inspector plan rerenders. When another chat or a replacement plan is selected, open its plan with no inherited feedback, decision, or open revision form.
+
+**Acceptance:** Type an unsent note in the Inspector. Refresh the same plan, then switch chats while reusing the synthetic plan ID, then switch to a replacement plan in that chat. Only the same-plan refresh keeps the draft. Only newly typed feedback reaches the replacement plan.
+
+**Status:** Signed `65ca1a0b5` on `main`. All 36 focused Agent tests and upstream SDK typecheck passed. Published only the Inspector scope line and the new regression, preserving unrelated workspace edits. No native webview, live run, restart persistence, or deployment.
+
+## Prompt 538: Submit the current Browser start-page query and search scope
+
+**Task:** Use the actual query and most recent search scope when entering a search on the new-tab start page. Consecutive arrow keys must each move the selection even before it repaints. Keep ordinary typed addresses independent of search scope.
+
+**Acceptance:** From Web, press Right twice, enter a query, and submit in the same turn. Only MDN receives that query in the mock navigation. Then click GitHub, replace the query and submit immediately; the callback contains only the new GitHub query.
+
+**Status:** Signed `c98e351b2` on `main`. All 31 offline Browser Pages tests and typecheck with upstream SDK and shell types passed. Published only the authored start-search hunks and regression. No actual navigation, native webview, or deployment.
+
+## Prompt 539: Submit Joint Runs with the current order and ceiling
+
+**Task:** Switching the requesting workspace clears the previously accepted order immediately. A click before repaint must not submit the old workspace's order. Read the latest validated sponsorship terms for the current accepted order when the user explicitly submits.
+
+**Acceptance:** In the rendered proposal, switch away from a selected order and click Propose in the same turn. Save no private receipt and make no POST. Select the new workspace's same-title order, edit the ceiling and click immediately: send exactly one synthetic proposal with that order and the new amount. Leave receipt protection unchanged.
+
+**Status:** Signed `5b6378488` on `main`. All 10 focused Portal Joint Runs tests and upstream SDK typecheck passed. No live proposal, reservation, payment, or deployment.
+
+## Prompt 540: Ignore stale Files search rows before repaint
+
+**Task:** If the filter input changed after results were rendered, make those results immediately inert for pointer clicks and keyboard movement. Once the latest search returns, keep normal opening behavior.
+
+**Acceptance:** With a synthetic old result shown, replace the query and click the stale result and press Down before repaint. The mock worker reads neither old result. Resolve the new query and click its match; the mock sees exactly one read of the current file.
+
+**Status:** Signed `9d731013a` on `main`. The former code read the stale result twice. All 94 offline Files tests and matched SDK typecheck passed. Unrelated local changes were not committed. No actual workspace file access, native app check, or deployment.
+
+## Prompt 541: Cancel Canvas geometry before blur can apply it
+
+**Task:** Reset a cancelled shape dimension immediately so blur cannot write the cancelled draft. Do not let an input-method key or held Enter change the shape.
+
+**Acceptance:** Enter a width and press Escape just before blur. The former width stays visible and no shape operation is emitted. Composing Escape/Enter and held Enter do not change a second draft; a fresh Enter followed by blur submits the new width exactly once.
+
+**Status:** Signed `3469eb361` on `main`. The old path wrote the cancelled width. All 19 focused Canvas tests and upstream SDK typecheck passed. No actual shared shape, native keyboard, or deployment.
+
+## Prompt 542: Send Agent plan feedback only after input composition finishes
+
+**Task:** Preserve the revision form while the input method handles Escape, reject submission during composition, and take the actual finished feedback field on explicit submit. Keep the existing one-decision guard.
+
+**Acceptance:** Begin composing over earlier feedback and press Escape or submit while composing. No callback runs and the form stays open. Finish composition, replace the text and submit twice before repaint. Only the final words go to the synthetic callback, once.
+
+**Status:** Signed `4dfce0bc4` on `main`. The former form could submit earlier words during composition. All 37 focused Agent tests and upstream SDK typecheck passed. No live agent, native input-method test, or deployment.
+
+## Prompt 543: Keep the selected Recipe when an earlier editor completes
+
+**Task:** Refresh the recipes when an explicit save or delete finishes. Only the same editor that started it may close or open the result. A newer handoff must keep its panel.
+
+**Acceptance:** Hold a synthetic save from one recipe, then open another through the existing view command. Resolve the save; refresh once, but keep the second recipe visible and never resubmit the save. Normal same-editor completion still takes that editor to its saved recipe.
+
+**Status:** Signed `4a6c67108` on `main`. The former path reopened the old recipe over the new handoff. All 171 offline Recipes tests and upstream SDK typecheck passed. No live recipe, host handoff, or deployment.
+
+## Prompt 544: Request each Agent review finding fix at most once
+
+**Task:** Claim the selected finding's Fix this action before repaint. Repeated clicks for the same finding cannot request another fix, and clicks for different findings must keep their own wording and status.
+
+**Acceptance:** Double-click each of two distinct synthetic review findings before repaint. The handler receives exactly one copy of each finding's prompt. Both buttons reflect the request. The existing single-click Act handoff test still passes.
+
+**Status:** Signed `9c2d5eac1` on `main`. The former path called each request twice. All 37 focused Agent tests and upstream SDK typecheck passed. No live agent, real repository changes from the fixture, or deployment.
+
+## Prompt 545: Edit the Notes brief section that actually has keyboard focus
+
+**Task:** Resolve section shortcuts using the focused row rather than the previous state. Leave nested buttons and composing keys alone, and ignore held keys for edit or move actions.
+
+**Acceptance:** On a three-section fixture brief, press Down twice and Enter without waiting for repaint. The third section opens, not the first. Enter on the Delete button keeps its own browser behavior and does not open Edit. Composing Enter performs no section action.
+
+**Status:** Signed `d90e740e7` on `main`. Both new rendered regressions failed before the fix. 40 focused Notes tests and upstream SDK typecheck passed; four opt-ins were skipped. No native or live Portal verification, no deployment.
+
+## Prompt 546: Save both current Notes brief fields together
+
+**Task:** Keep the latest heading and body in one draft for the selected section. A save to the original reviewed section must use both current values even if they were entered before repaint. Keep duplicate-save and merge protection.
+
+**Acceptance:** With two fixture teammates, change both fields and click Save twice within one turn. The peer sees both new values in exactly one write, and the neighboring section is unchanged.
+
+**Status:** Signed `3521b498f` on `main`. The rendered regression previously left the old values in place. 52 focused Notes tests and upstream SDK typecheck passed; four opt-ins skipped. The full local Notes run had 12 unrelated failures in duplicate/cables/places tests, all reproduced with the unchanged baseline brief panel. No live Portal or deployment.
+
+## Prompt 547: Hand off only the current Portal project search picks
+
+**Task:** At Ask the Agent, read the actual current checked results for the shown query, even before the list repaints. Recheck those exact sources. Do not send anything for an empty or stale selection; keep the existing project and close guards.
+
+**Acceptance:** With two shared synthetic notes returned, uncheck the first, check the second, and click Ask the Agent in one turn. Read and include only the second note in the draft. The old source is not fetched. Closing during a recheck still does not open Agent.
+
+**Status:** Signed `ef9a5ee0b` on `main`. The old path rechecked the deselected note. All 21 focused Portal tests and upstream SDK typecheck passed. No real source, live Agent, or deployment.
+
+## Prompt 548: Create a Team Board task using the current Quick Add fields
+
+**Task:** Before creating a task from a board column, read and validate the latest title and required fields together, not the last rendered values. Keep the selected column and single-submit guard.
+
+**Acceptance:** Change both the title and a required Customer field, then click Add twice within one turn. The fake Portal receives one request with both current values in the selected column.
+
+**Status:** Signed `78cc1e1c4` on `main`. The old path sent both previous values. All 45 focused Team Board tests and upstream SDK typecheck passed. No real task, native client, or deployment.
+
+## Prompt 549: Keep an Editor review ID bound to its original proposal
+
+**Task:** A retry with the exact same review still reopens the read-only panel. Reject different proposal content under an already seen review ID before changing the visible panel or opening another file.
+
+**Acceptance:** Open a synthetic review, then resend its ID with a different file and excerpt. The original remains visible and unchanged, the second file is not read or written, and an exact retry remains a valid duplicate.
+
+**Status:** Signed `3e7b2771d` on `main`. The previous path returned duplicate while replacing the visible proposal. All 20 focused Editor tests and upstream SDK typecheck passed. No real files or deployment.
+
+## Prompt 550: Keep a delayed Editor review from replacing a newer one
+
+**Task:** When another review is chosen or the displayed panel is closed, retire the pending older load. Keep the Editor's read-only behavior and report a superseded request honestly to its caller.
+
+**Acceptance:** Hold one review panel load, open a second proposal, then release the first. The newer review remains visible. If the user closed the newer review, the panel stays closed. The older file is not opened and no file is written.
+
+**Status:** Signed `eb95d9ef0` on `main`. Both orderings previously confirmed the obsolete review as shown. All 22 focused Editor tests and upstream SDK typecheck passed. No real file, native client, or deployment.
+
+## Prompt 551: Send the current Reader comment on its original passage
+
+**Task:** Keep the newest text in the current new-comment draft before repaint. Sending or privately keeping the draft must use that text and preserve its original review, revision, page and passage.
+
+**Acceptance:** Start a comment over the first PDF passage, later select different document text, replace the comment words and submit twice in one turn. One mock POST carries the final words and the original passage, page and revision. Saved-draft and lost-reply tests still pass.
+
+**Status:** Signed `235a0b171` on `main`. The old path sent the previous words. 25 focused Reader tests and upstream SDK typecheck passed; two opt-ins skipped. No real comment, native client, or deployment.
+
+## Prompt 552: Move Browser new-tab search scope focus with its selection
+
+**Task:** Move focus immediately to the new search scope on arrow keys. Do not queue focus movement that could take focus back after a later click.
+
+**Acceptance:** Move twice with Right Arrow on the rendered start-page scope control. Focus follows both choices immediately. Choose Web by pointer before the next animation frame; focus and the selected state both remain on Web.
+
+**Status:** Signed `d183f6964` on `main`. The old path left focus on the previous control until a frame callback. All 43 focused Browser page and address-bar tests and upstream SDK/shell typecheck passed. No native webview or deployment.
+
+## Prompt 553: Confirm the current Terminal snippet placeholders once
+
+**Task:** Expand the currently filled values together when the user confirms a saved snippet. Claim the fill form before submitting; Back must retire it immediately. An ended terminal accepts nothing.
+
+**Acceptance:** Replace two placeholder values and submit twice in one turn. One mock insertion receives the current values and the unchanged insert/run flag. Back followed by two old submits sends nothing. Keep snippet editing and saving separate.
+
+**Status:** Signed `a145ec17c` on `main`. Both fixture cases failed before the fix. All 256 offline Terminal tests and upstream SDK typecheck passed. No actual terminal command or deployment.
+
+## Prompt 554: Choose only the current Terminal snippet once
+
+**Task:** Ignore results from a replaced search and handle Enter only from the current search field. Use the latest keyboard selection and ignore composing or held action keys. Claim each explicit insert or configured run once.
+
+**Acceptance:** Change the filter and click an older result, then press composing or held keys. No callback or close occurs. Quickly press Down then Enter and activate the same row again; one mock insert receives only the second current snippet. The fixture does not execute it.
+
+**Status:** Signed `e9f2ecd77` on `main`. The old path inserted stale text from the abandoned search. Six focused Terminal tests and upstream SDK typecheck passed. No actual command or deployment.
+
+## Prompt 555: Confirm only the current Portal rehearsal decision and note
+
+**Task:** Cancel immediately retires the confirmation. A valid explicit confirmation reads the most recent feedback and sends it to the same reviewed rehearsal once. Preserve exact receipt behavior.
+
+**Acceptance:** Cancel a synthetic request for changes, then click its old Confirm before repaint; the fake Portal receives nothing. Open a fresh decision, replace the feedback and confirm twice in one turn. One POST contains the final note and the original rehearsal ID.
+
+**Status:** Signed `44cb1b8a8` on `main`. The old path posted after cancellation. All six focused Portal tests and upstream SDK typecheck passed. No real review, native client, or deployment.
+
+## Prompt 556: Save the current private Canvas workshop idea
+
+**Task:** Read the current idea field when Add is chosen. Keep the existing single private save and do not share anything before the facilitator opens voting.
+
+**Acceptance:** Change an idea and click Add twice before repaint. The author has exactly one local draft with the final text; the other synthetic teammate and shared workshop have no idea entry.
+
+**Status:** Signed `bde4eab0f` on `main`. The old path saved the previous wording. 27 focused Canvas workshop tests and upstream SDK typecheck passed; five opt-ins skipped. Only the authored panel and test hunks were published. No live Portal, native verification or deployment.
+
+## Prompt 557: Send the Dashboard question the person just typed
+
+**Task:** Take the current Ask field on submit, including a change before repaint. Keep the existing single-send and draft recovery behavior.
+
+**Acceptance:** Replace the question and submit twice in one turn. The fixture receives only the new question once. If the handoff is cancelled and no newer private draft exists, put that exact question back.
+
+**Status:** Signed `89808c162` on `main`. The old composer handed off the previous question. All 19 focused Dashboard tests and upstream SDK typecheck passed. No real Agent handoff, live model, or deployment.
+
+## Prompt 558: Start a Portal pilot with the current version and workspaces
+
+**Task:** Validate and snapshot the current package version, pilot workspace selections and optional note when Start pilot is chosen. Claim the write before repaint and lock the submitted fields until it settles.
+
+**Acceptance:** In the fake Portal create form, uncheck the original workspace, check two others, change the version and click Start twice within one turn. One request contains only the two current workspaces and the current version. No promotion request is made.
+
+**Status:** Signed `97127b202` on `main`. The old path posted twice with the previous workspace and version. 20 focused tests and upstream SDK typecheck passed; one live opt-in skipped. No real rollout or deployment.
+
+## Prompt 559: Retire Portal pilot forms on Cancel or organization change
+
+**Task:** Cancel immediately retires the create form. No old draft is carried into a different account or organization. A late success can refresh the original list when still relevant, but must not close a newer form.
+
+**Acceptance:** Click Cancel and the old Start pilot in the same event turn; make no write. Open a new fixture draft and switch the organization; the old fields and create action are gone. An intentional start still sends only one request.
+
+**Status:** Signed `e264c6ff0` on `main`. The old cancelled form posted a rollout request. 21 focused Portal tests and upstream SDK typecheck passed; one live opt-in skipped. No actual rollout or deployment.
+
+## Prompt 560: Honor Cancel immediately in Browser bookmark creation
+
+**Task:** Retire a dismissed Add bookmark dialog before Save or the name field can act, even if the dialog has not yet repainted. Preserve the existing refusal and composition behavior.
+
+**Acceptance:** Click Cancel twice and activate the old Save button and Enter in the same turn. The panel requests close once and writes no bookmark. Existing deliberate save, input method and unavailable folder checks still pass.
+
+**Status:** Signed `0e8d78a28` on `main`. The cancelled dialog used to issue a save. All 50 focused Browser tests and matched upstream SDK and shell typecheck passed. No actual bookmark or deployment.
+
+## Prompt 561: Share only the final Agent task proposal fields
+
+**Task:** Apply manual edits and omissions to the exact draft before sharing it. Send only the current valid proposal to the reviewed task and revision once. Sharing a proposal does not edit the task.
+
+**Acceptance:** Remove the generated title, replace the notes and click Share twice before repaint. The fake Portal receives one proposal with only the final notes and intended task revision; no task mutation occurs.
+
+**Status:** Signed `b8f35bc15` on `main`. The earlier path posted both raw model fields, including the omitted title. All eight focused Agent tests and upstream SDK typecheck passed. No live provider, actual proposal, or deployment.
+
+
+### Prompt 562: Use the latest model choice for an Agent task proposal
+
+**Why:** Changing between two providers for the same model and clicking Draft edits before repaint can route task context to the previous provider.
+
+**Task:** In Agent's reviewed task proposal panel, use the current selection when Draft edits starts. Preserve the existing project and revision checks, text-only request, and separate explicit share step. Depends on the text-only model catalog already used by the panel.
+
+**Acceptance:** With two scripted providers exposing the same model ID, a same-turn selection change and rapid Draft edits clicks make one text-only, tool-free request to the newly chosen provider. Clearing the choice does not run, and drafting never posts a proposal.
+
+**Status:** Signed `09457e9c2` verified on `main`. Six focused tests and Agent typecheck passed. No real provider, task write, or deployment.
+
+
+### Prompt 563: Save the current new Vault item once
+
+**Why:** If input and repeated submits arrive before repaint, Vault can send two create requests with the previous field values.
+
+**Task:** Snapshot the current new-item form and claim one save before requesting approval through the existing Vault bridge. Preserve the existing pending clear and declined-save restore behavior. Do not change approval policy, storage, or secret visibility.
+
+**Acceptance:** With a synthetic secure note, changing the text and submitting twice in the same turn sends one create request with the latest text. The pending form clears and the existing declined-save test still restores the submitted values.
+
+**Status:** Signed `b5ad4d860` verified on `main`. All 32 offline Vault tests and typecheck passed. No real vault or deployment.
+
+
+### Prompt 564: Keep Vault deletion tied to the exact confirmation
+
+**Why:** Cancel followed immediately by a stale Confirm can still request deletion, and a late success can close a different item's confirmation.
+
+**Task:** Retire a Vault item confirmation immediately on Cancel, navigation, or submission. Claim a single in-flight deletion per item and confine its acknowledgement to the original item. Keep the existing approval bridge and exclude real vaults from tests.
+
+**Acceptance:** In a two-item fixture, Cancel then stale Confirm sends zero requests. Rapid confirmation sends one delete of the reviewed item. The late reply removes only that item and leaves the second item's open review untouched.
+
+**Status:** Signed `7d74947d6` verified on `main`. Seventeen focused Vault UI tests and typecheck passed. No real vault or deployment.
+
+
+### Prompt 565: Add the current release sign-off text
+
+**Why:** Entering text and clicking Add sign-off before repaint can save the previous draft even if the visible field was cleared.
+
+**Task:** Capture the current field when Add sign-off starts. Reject blank input, preserve the existing once-only save and checklist comparison, and clear only the submitted text after confirmation.
+
+**Acceptance:** Clearing and immediately clicking Add leaves the checklist untouched. Typing a replacement and clicking Add twice creates one row with the latest text, leaves the prior review intact, and clears the submitted text.
+
+**Status:** Signed `26be4219f` verified on `main`. Twenty-two focused Check-ins tests and typecheck passed. No live checklist or deployment.
+
+
+### Prompt 566: Post the current check-in and honor the snapshot choice
+
+**Why:** Clicking Post immediately after changing text, health, or the optional snapshot checkbox can submit the previous choices. In particular, unchecking the box must not share an extra snapshot.
+
+**Task:** Capture the latest fields and optional snapshot choice when Post begins in the current project. Preserve one-post protection, receipt recovery and the existing rule that the snapshot is separate from the post.
+
+**Acceptance:** Script both snapshot toggle directions immediately before two Post clicks. Send one check-in with current text and health; send a snapshot only for the checked case, with the exact posted text and project. Earlier text is never sent.
+
+**Status:** Signed `1ec2d560a` verified on `main`. Thirty focused Check-ins tests and typecheck passed; two opt-in tests skipped. No live Portal, account, or deployment.
+
+
+### Prompt 567: Print the current Reader page selection
+
+**Why:** A quick Print click after typing a range can choose all pages or the previous range. A stale range Enter can also print after leaving that choice.
+
+**Task:** Calculate pages from the current selection and range at the request boundary. Keep the existing invalid-range, composition, and job protections.
+
+**Acceptance:** Enter 3–5 and click immediately: the callback receives only pages 3–5. An invalid edit sends nothing, and switching away from Pages suppresses a queued range Enter. A fresh Print uses the selected current page.
+
+**Status:** Signed `225a395e9` verified on `main`. All 124 focused Reader tests and typecheck passed. No actual print, native run, or deployment.
+
+
+### Prompt 568: Save Team Board's current milestone fields
+
+**Why:** Save before repaint can submit older title, description, target date and status values. It can even send an old title after the user clears that field.
+
+**Task:** Capture and validate the current fields when saving the exact milestone, or creating a new one. Keep the existing once-only write and delete-confirmation controls. Retain the typed draft when a write is refused.
+
+**Acceptance:** Clear the required title and click Save immediately: no write. Then make intended changes to all four controls and click twice before repaint: one write to the original milestone with exactly those values. A refusal leaves the new draft intact.
+
+**Status:** Signed `76dbd4334` verified on `main`. Four focused Team Board tests and typecheck passed. No live milestone or deployment.
+
+
+### Prompt 569: Start Focus with the current intention and duration
+
+**Why:** Typing an intention or choosing a preset immediately before Start can launch the previous duration or title.
+
+**Task:** Resolve the latest draft and preset choice for the current workspace at Start, without changing the keyboard, in-flight, or worker workspace guards.
+
+**Acceptance:** Type a synthetic intention, choose a 50-minute preset instead of 25 minutes, and click Start twice before repaint. Observe one start request with the 50-minute duration, exact intention, and original workspace.
+
+**Status:** Signed `a4853c564` verified on `main`. All 95 offline Focus tests and typecheck passed. No actual timer or deployment.
+
+
+### Prompt 570: Record only the current restore receipt review
+
+**Why:** Preview can show a previous JSON paste; editing or cancelling can leave a stale Record button able to send the withdrawn review.
+
+**Task:** Preview the latest pasted JSON, synchronously retire the prior review on edit or Cancel, and record only the exact live reviewed receipt. Preserve the current backup, freshness, and once-only recording checks.
+
+**Acceptance:** Replace one valid synthetic receipt and immediately preview the replacement digest. Editing again or pressing Cancel then clicking a stale Record sends nothing. Fresh explicit preview and Record sends the exact replacement once.
+
+**Status:** Signed `6266af566` verified on `main`. Twenty-three offline Portal health tests and typecheck passed; four opt-ins skipped. No live receipt, restore, or deployment.
+
+
+### Prompt 571: Honor canceled permanent Notes Trash reviews
+
+**Why:** A stale confirmation click after Cancel can still permanently delete a note or empty the reviewed Trash.
+
+**Task:** Retire the exact permanent-delete confirmation on Cancel and existing scope resets before repaint. Preserve the requested note timestamp and full-list review, once-only guard and error handling.
+
+**Acceptance:** With synthetic Trash, Cancel then invoke the old confirmation twice for both Delete permanently and Empty Trash. Neither sends a delete. A fresh explicit review deletes only the matching fixture note once.
+
+**Status:** Signed `ced72ff93` verified on `main` after upstream Notes changes. The exact candidate passed 33 focused tests and typecheck; no user notes or deployment.
+
+
+### Prompt 572: Apply only the current Team Board task edit choices
+
+**Why:** Switching to Keep latest then immediately applying can still send the earlier choice. Going Back can leave a stale Apply action before the review disappears.
+
+**Task:** Resolve the current per-field conflict choices only when someone deliberately applies the review. Retire the review immediately when Back is chosen. Preserve the exact reviewed revision and one in-flight write.
+
+**Acceptance:** With two different versions of the task notes, switch from Use my notes to Keep latest and click stale Apply: zero writes. Back then stale Apply also sends zero. Explicitly reopen, choose the draft and Apply twice: one patch with the original reviewed revision.
+
+**Status:** Signed `52090e4e0` verified on `main`. Eleven offline Team Board tests and typecheck passed. No live task or deployment.
+
+
+### Prompt 573: Apply only the current Team Board proposal comparison
+
+**Why:** Changing the proposal pair before repaint can compare the previous pair or allow Apply to use an obsolete review. A quick conflict choice can also save the prior choice.
+
+**Task:** Capture the current pair for Compare, retire the preview immediately if the pair changes, and resolve latest choices when applying the exact preview. Keep review revision, once-only apply and receipt behavior.
+
+**Acceptance:** Choose a third proposal and compare immediately: preview uses the new pair. Change either proposal and click the old Apply: zero writes. Compare again, change the chosen conflict side and immediately apply: one write with the exact pair, revision and latest choice.
+
+**Status:** Signed `8f17fb6cd` verified on `main`. Twelve offline tests and typecheck passed. No live proposals or deployment.
+
+
+### Prompt 574: Send Agent progress only to the current reviewed recipient
+
+**Why:** Reviewing immediately after selecting between same-named teammates can open the earlier teammate. Changing away from a review can also leave a stale Send button active.
+
+**Task:** Resolve the current selected teammate for review and synchronously retire the exact recipient review on Change recipient, context reset, or send claim. Keep existing Portal membership, plan revision and receipt checks.
+
+**Acceptance:** Pick two same-named synthetic teammates in quick succession. The review shows only the newly selected email and makes no write. Change recipient and click stale Send in the same turn: no send. Existing exact send and lost-reply checks still work.
+
+**Status:** Signed `55c5e1e5d` verified on `main`. All 29 offline Agent graph tests and typecheck passed. No live Portal, provider, or deployment.
+
+
+### Prompt 575: Honor Cancel in Browser's Forget what Mini saw confirmation
+
+**Why:** Cancel then a stale Forget can still clear locally kept page text. Repeated confirmation clicks can also request multiple clears.
+
+**Task:** Make Forget claim the exact currently open confirmation once and retire it immediately on Cancel. Keep the preference list unchanged and leave the ordinary confirmation and success states intact.
+
+**Acceptance:** In a synthetic store with two snapshots, Cancel followed by stale Forget sends no clear and both remain. A fresh confirmation clicked twice clears once. Never-kept site preferences are unaffected.
+
+**Status:** Signed `6bf80d6b9` verified on `main`. Twenty-seven tests with current upstream snapshot modules and Browser typecheck passed. No real history or deployment.
+
+
+### Prompt 576: Keep a Canvas feedback draft when discard is canceled
+
+**Why:** A stale Discard local copy click immediately after Keep draft can still erase an unsent frame comment. Workshop drafts are separate.
+
+**Task:** Bind discard to the currently reviewed feedback draft and retire the review immediately when the user keeps it or edits it. Keep the exact-copy conflict check so an independent newer draft is not erased.
+
+**Acceptance:** In a synthetic shared Canvas, click Keep draft and stale Discard back to back as a view-only reviewer. The private draft stays readable and nothing is posted. Another pane's newer copy still survives; a fresh deliberate discard removes only that exact local copy.
+
+**Status:** Signed `44bb161c4` verified on `main`. Seventy offline Canvas collaboration tests and typecheck passed; three opt-in tests skipped. No live room or deployment.
+
+
+### Prompt 577: Retire a canceled Schedule event editor before saving
+
+**Why:** Clicking Cancel followed by Save or a form submit before the dialog unmounts can still create or update an event.
+
+**Task:** Retire the current editor immediately on actual dismissal or successful save. Keep preview-only delete review navigation separate so Keep and Escape still return to the draft. Preserve the current audience and once-only write guards.
+
+**Acceptance:** In a synthetic editor, click Cancel, then stale Create, form Submit and Cancel again. The dialog closes once without a write. A fresh editor explicitly creates its event once. Existing delete-review, keyboard and audience cases still pass.
+
+**Status:** Signed `7dcef3bf1` verified on `main`. Twenty-seven focused Schedule tests and typecheck passed. No live events or deployment.
+
+
+### Prompt 578: Record the current Portal release decision once
+
+**Why:** A rapid Hold or Proceed can submit an older reason or race another decision. Selecting an earlier evidence version should immediately retire the previous action.
+
+**Task:** Capture the current nonblank reason when recording a single decision against the displayed version and evidence hash. Retire actions immediately on navigation and preserve the existing beta visibility gate. This records evidence only; it must not deploy anything.
+
+**Acceptance:** In a synthetic signed-off release record, clearing the reason before Hold sends nothing. Enter a replacement reason and click Hold then Proceed in the same turn: one exact Hold. Switch to history and invoke the old button: no second write. Navigation and deep-link visibility remain disabled.
+
+**Status:** Signed `f206babd7` verified on `main`. Seven offline Portal tests and typecheck passed; the loopback opt-in was not run. Feature remains hidden. No release or deployment.
+
+
+### Prompt 579: Validate and save the current Portal organisation branding once
+
+**Why:** Editing a branding field and clicking Save before repaint can submit older values, including when the visible color is now invalid. Multiple clicks can send duplicate changes.
+
+**Task:** Validate and snapshot the latest name, colour, and logo when an authorised admin saves. Claim one request immediately and make the form read-only while it is pending. Preserve the existing branding validation rules.
+
+**Acceptance:** In a synthetic organisation, enter an invalid colour immediately before Save: no update. Then edit the three fields and double-click Save: one request with the last valid values and the editor locked until the request settles.
+
+**Status:** Signed `bdf6ba901` verified on `main`. Focused offline regression and Portal typecheck passed. No live organisation or deployment.
+
+
+### Prompt 580: Retire a canceled Recipe editor before saving
+
+**Why:** Clicking Cancel and immediately triggering the old Save can persist the recipe the person just chose to abandon.
+
+**Task:** Retire the editor synchronously when it closes. Old Save and Delete controls must stop working, while Cancel inside the separate deletion review still returns to editing. Keep the existing single-write guard.
+
+**Acceptance:** In a synthetic editor, Cancel then invoke stale Save and Cancel again: no save and one close. A fresh editor saves once on rapid clicks. Existing recipe deletion tests continue to pass.
+
+**Status:** Signed `885ade91c` verified on `main`. Twenty-one offline Recipes tests and typecheck passed after checking updated dependencies. No live recipe, routine or deployment.
+
+
+### Prompt 581: Honor Cancel in Files checkpoint restore
+
+**Why:** A stale Restore file click immediately after Cancel can still replace the current file with the checkpoint.
+
+**Task:** Retire the exact open confirmation synchronously on Cancel or confirmation. Keep the reviewed disk-version check and the separate dirty-editor discard step. A new confirmation must have its own identity.
+
+**Acceptance:** Using a disposable file, cancel the reviewed restore and invoke the old Restore button. Observe no request and unchanged current bytes. Reopen and deliberately restore the exact checkpoint once. Existing stale-disk and safety checkpoint checks still pass.
+
+**Status:** Signed `200174a09` verified on `main`. Five focused Files tests, including disposable file checks through the worker, and typecheck passed. No user files or deployment.
+
+
+### Prompt 582: Save the latest Files draft without losing newer typing
+
+**Why:** Saving before repaint can write the previous text while marking the latest typed draft as saved.
+
+**Task:** Capture the current editor text and corresponding draft revision together when Save begins. Use the same text for the preview of the saved version. Keep the expected disk revision and pending write guard.
+
+**Acceptance:** Change a disposable file draft and click Save twice immediately. The worker writes the latest text once. Keep typing while the reply is held; the newer draft remains private and a fresh explicit Save writes it against the new revision.
+
+**Status:** Signed `bf49795b1` verified on `main`. Six focused Files tests, including real disposable bytes through the worker, and typecheck passed. No user files or deployment.
+
+
+### Prompt 583: Protect the latest unsaved Files edit before discarding
+
+**Why:** An immediate Cancel or navigation after typing can see the previous clean state and drop the draft. Keep editing can also leave a stale Discard action.
+
+**Task:** Mark the current text as dirty at the input boundary so navigation checks it before repaint. Give each discard review its own identity and retire it immediately on Keep editing.
+
+**Acceptance:** Type into a disposable file and immediately Cancel. Review appears with no write. Press Keep editing, then stale Discard: the draft remains private. A fresh deliberate discard closes the edit and keeps the source file unchanged.
+
+**Status:** Signed `782e82504` verified on `main`. Seven focused Files tests and typecheck passed. No user files or deployment.
+
+
+### Prompt 584: Keep Files Save a copy bound to the current draft and workspace
+
+**Why:** Create copy can use an older draft when typing and confirmation happen in one turn. An old copy dialog must not create a file in a different workspace.
+
+**Task:** Check that the copy dialog still belongs to the original workspace and file, then use the latest private draft for the single create-only call. Keep the destination conflict checks and avoid a late refresh in another workspace.
+
+**Acceptance:** Switch the workspace before confirming a synthetic copy: no create. In the original workspace, update the draft and confirm twice: one sibling file with the latest text. Existing destination and source bytes remain unchanged.
+
+**Status:** Signed `ff1efc901` verified on `main`. Seven focused Files tests and typecheck passed using disposable file bytes. No user files or deployment.
+
+
+### Prompt 585: Save the current Portal project details once
+
+**Why:** Save before repaint can submit older project fields or send two updates. Cancel can leave the old Save handler active briefly.
+
+**Task:** Snapshot the current project fields and send only the changed values once for the exact project. Retire the editor immediately on Cancel, and lock its fields while a save is pending. Preserve existing project permissions.
+
+**Acceptance:** In a synthetic Portal project, Cancel and immediately invoke stale Save: zero requests. Reopen, edit the description and double-click Save before repaint: one patch with the latest description for that project.
+
+**Status:** Signed `88cf4e88a` verified on `main`. Seven offline Portal project tests and typecheck passed; one opt-in skipped. No real project or deployment.
+
+
+### Prompt 586: Save the current Portal milestone draft once
+
+**Why:** Cancel can leave a stale Add active, and Enter with an immediate Add click can create two milestones or use the previous fields. This is the Portal project sheet, separate from Team Board's milestone editor.
+
+**Task:** Validate the current name, description, and due date, claim a single write and retire the editor immediately on Cancel. Keep the source project and existing permissions.
+
+**Acceptance:** Cancel then stale Add sends nothing. Clearing the required name and immediately pressing Add also sends nothing. A deliberate Enter followed by Add in the same turn creates exactly one milestone with the latest fields in the selected project.
+
+**Status:** Signed `7d7c8e5c7` verified on `main`. Eight offline Portal tests and typecheck passed; one opt-in skipped. No real milestone or deployment.
+
+
+### Prompt 587: Retire Terminal Find controls immediately on close
+
+**Why:** A stale input or match-step event can still run after closing Find, and the parent can interpret a stale step as a request to reopen.
+
+**Task:** Make close retire the current Find bar immediately. Ignore subsequent query, options and stepping callbacks from that bar. Keep composition behavior and make a fresh Find bar usable.
+
+**Acceptance:** In a rendered fixture, close Find and immediately send text input, Enter, a case toggle, Next and close again. One close and zero search or step callbacks. A fresh Find bar steps once on request.
+
+**Status:** Signed `6c50bd6e9` verified on `main`. Twenty-two offline Terminal tests and typecheck passed. No actual shell, native run or deployment.
+
+
+### Prompt 588: Retire a canceled Browser research packet before sending
+
+**Why:** Closing the packet composer can leave its old Send button briefly active, starting a Portal check or publication after the person chose Cancel.
+
+**Task:** Mark the exact composer closed before dismissal and refuse stale actions from it. A send the author deliberately started first keeps its existing receipt flow; Cancel must not silently discard a pending attempt.
+
+**Acceptance:** In both standalone and versioned fixture routes, cancel a ready packet then click stale Send and Cancel again. Observe one close, no discovery request, no publish and no local hold. Existing confirmed and lost-reply tests pass.
+
+**Status:** Signed `f662d671c` verified on `main`. Thirty-four offline Browser packet tests and typecheck passed. No live Portal, packet or deployment.
+
+
+### Prompt 589: Require a fresh Browser packet preview after editing
+
+**Why:** Turning excerpts off and immediately clicking Send can publish the older preview with an excerpt still included. The same issue applies to destination, page selection, title, and notes.
+
+**Task:** Invalidate the prior preview synchronously when the author edits any field that affects the send. Never submit the older preview or bypass review with unshown content. Keep the existing source, project and send-receipt checks.
+
+**Acceptance:** Turn excerpts off, type a new note, and immediately use the old Send. No Portal check, private hold, or publish occurs. After the new preview shows links and the latest note, a fresh explicit Send publishes just that content once.
+
+**Status:** Signed `8c22de810` verified on `main`. Thirty-five offline Browser packet tests and typecheck passed. No live Portal or deployment.
+
+## Prompt 590: Step through the latest Terminal Find query
+
+**Task:** Apply the latest Find query and case/regex selections immediately, so Enter and match buttons cannot step through the previous query while the Terminal toolbar is repainting.
+
+**Acceptance:** Change the query, toggle Match case and Regular expression, and press Shift+Enter in one turn. The active pane searches the new query with both options and steps backward once. Existing Find close and pane-switch checks still pass.
+
+**Status:** Verified and pushed to main in `501d76e9f`. 259 offline Terminal tests passed; 28 focused tests and Terminal typecheck passed again against the refreshed upstream. No production Terminal or deployment was used.
+
+## Prompt 591: Preserve new Canvas chat text when restoring a saved draft
+
+**Task:** Check the live composer before restoring a private saved draft. A button rendered while the field was empty must not replace text already typed before the UI repaints.
+
+**Acceptance:** Type new text and click the old Use saved draft button in the same turn; keep the new text intact. Clearing the field deliberately enables a fresh restore. Neither action posts a message or changes the saved copy.
+
+**Status:** Signed and verified on main in `a232742d1`. 337 offline Canvas tests passed (8 opt-ins skipped); 9 focused checks and Canvas typecheck passed with the final fixture. No deployment.
+
+## Prompt 592: Keep Portal access previews tied to the chosen change
+
+**Task:** Retire outstanding preview replies when the operator changes the requested action or role. A slow reply must not display a different change under the current choice.
+
+**Acceptance:** Ask for a synthetic removal preview, then change the selection to a role change while it waits. When the old reply arrives, keep Apply disabled and don't show the old summary. An explicit new preview shows the new choice. Neither preview makes any changes.
+
+**Status:** Signed and verified on main in `6855374d0`. 25 focused Portal checks and typecheck passed. Synthetic preview only; no live access change or deployment.
+
+## Prompt 593: Use the current worktree thread form values
+
+**Task:** Take the latest title, branch, and base when submitting a new Agent worktree thread. Validate the live branch, and retire the dialog immediately on Cancel so an old form cannot create anything.
+
+**Acceptance:** Enter valid inputs and submit before repaint: exactly one request carries the current values. A newly invalid branch or a Cancel followed by an outdated submit sends no request. Existing pending and unconfirmed creation behavior still passes.
+
+**Status:** Signed and verified on main in `5c3873893`. 22 focused Agent tests and typecheck passed against the refreshed upstream SDK and UI kit. Tests used fake worktree calls; no real workspace, live provider, or deployment.
+
+## Prompt 594: Protect private packet drafts from outdated controls
+
+**Task:** Retire old private draft actions when the current packet changes before repaint. Do not start account verification, modify local drafts, or publish on an outdated click. Let the author choose the action again on the updated packet.
+
+**Acceptance:** Edit a page note and click the already-rendered Save draft button in one turn. No Portal request or local write occurs. A fresh Save writes the latest note once without publishing; prior draft recovery cases still pass.
+
+**Status:** Signed and verified on main in `01347501b`. 47 focused offline Browser tests and typecheck passed with upstream dependencies supplied to the test and compiler. No live Portal or deployment.
+
+## Prompt 595: Apply one reviewed Team Board template move
+
+**Task:** A template change that would move existing tasks requires confirmation of the original target. Cancel or a change of scope retires that review, and multiple clicks cannot apply it twice.
+
+**Acceptance:** A fixture reports two tasks in an old column. Cancel, switching boards, and changing scope leave the tasks untouched; double confirmation sends one move using the reviewed target. A fresh template choice remains available on the new board.
+
+**Status:** Signed and verified on main in `5a64fd5b1`. 49 focused Team Board tests and typecheck passed with upstream dependencies. No live task moves or deployment.
+
+## Prompt 596: Send the current Portal service request
+
+**Task:** Use the latest objective and acceptance criteria when submitting a cross-team service request. Validate the exact text before reserving a receipt; closing the request must retire all old Send controls.
+
+**Acceptance:** Edit both fields and click Send twice in one UI turn. The selected service receives one request with the latest text. Clearing a required field or closing before a stale click creates no work order or private receipt. Existing exact-retry recovery still passes.
+
+**Status:** Signed and verified on main in `819943cda`. 36 offline Portal tests and typecheck passed. No live requests or deployment.
+
+## Prompt 597: Keep Canvas Inspect comments on the selected shape
+
+**Task:** Within an open Inspector, keep each shape's private draft, pending send, and refusal separate. Do not retarget an unfinished comment when selection changes. A pending send remains locked if you return to its shape.
+
+**Acceptance:** Hold a rectangle comment while typing on a neighboring text shape. Switching back shows the pending original but cannot resend it. When the refusal arrives while the text shape is open, keep that draft and hide the rectangle's error there. Returning shows the original draft and refusal. The other shape's explicit send targets only that shape.
+
+**Status:** Signed and verified on main in `bf53e278f`. 39 offline Canvas tests and typecheck passed again against refreshed upstream. Drafts are for the open Inspector only, not saved across closing or restart. No live comment or deployment.
+
+## Prompt 598: Complete the current Browser address with Tab
+
+**Task:** Read the live address field before completing a suggestion and ignore selections from the previous query. Apply the completion immediately so Enter can use it before the next repaint. Preserve Tab's ordinary focus movement when nothing can complete.
+
+**Acceptance:** With one site's suggestions painted, replace the field with a different history prefix and immediately press Tab then Enter. Complete the new prefix, open that exact URL once, and never open the older suggestion. Existing rapid arrow selection and focus tests still pass.
+
+**Status:** Signed and verified on main in `fd89ad622`. 28 focused Browser tests and typecheck passed against upstream source. No native browser test or deployment.
+
+## Prompt 599: Honor canceled Agent project draft reviews
+
+**Task:** Bind Use this project to the exact open review. Cancel retires it immediately, even if a new review starts before repaint. The current review can prepare a chat only once.
+
+**Acceptance:** Cancel and click the previous confirmation before repaint, both with and without immediately starting a new preview. Neither attempt prepares a chat or sends a draft. A fresh reviewed click prepares exactly one chat, with the original text and Browser attachment intact. Sending remains a separate action.
+
+**Status:** Signed and verified on main in `0babad2c6`. 34 focused offline Agent tests and typecheck passed; two opted-in workflows were not run. No live Portal, model call, or deployment.
+
+## Prompt 600: Keep your place after a delayed Notes restore
+
+**Task:** When a Trash restore finishes after the reader has navigated away, put the note back in the list without opening it over their current view. Keep immediate Restore and Undo behavior when they have not navigated.
+
+**Acceptance:** Start restoring a synthetic note, leave Trash, and release the response. Show one success, update the Notes list, and leave the editor closed. The person can open the restored note deliberately. Existing worker, Undo and parallel restores still pass.
+
+**Status:** Signed and verified on main in `3863a00a2`. 288 offline Notes tests and typecheck passed against upstream files; four opt-ins skipped. No deployment.
+
+## Prompt 601: Keep Schedule drags with the starting pointer
+
+**Task:** Only the pointer that started a move, resize, or draw may update, finish, or cancel it. A second touch must not replace the gesture or create a different event.
+
+**Acceptance:** Drag a synthetic event with one finger. Press and move with a second finger, then lift or cancel that second touch. Nothing opens, changes or is created. The first finger's release moves the original event exactly once to its intended slot. Existing keyboard and stale-teammate edit checks still pass.
+
+**Status:** Signed and verified on main in `c443f3473`. 165 offline Schedule tests and typecheck passed, with one opt-in skipped. Synthetic pointer events only, no native touch or deployment.
+
+## Prompt 602: Keep the next Focus preset draft during a save
+
+**Task:** When a custom preset finishes saving, clear its submitted name only if the form still contains the same input. Do not erase the next name or duration. Keep the existing preset selection and list protections.
+
+**Acceptance:** Hold the first synthetic preset save, type a second title and duration before the controls repaint, and release the first reply. Both new inputs remain and only the first preset was saved. An explicit second Save retains the first preset and adds the new one.
+
+**Status:** Signed and verified on main in `69e3a6c74`. 96 offline Focus tests and typecheck passed. No live timer or deployment.
+
+## Prompt 603: Honor Keep on a pending Portal work-order receipt
+
+**Task:** Bind discard to the exact local receipt and the original open review. Keep receipt retires that review immediately; an old Discard click must not erase the receipt or remove the path to check for a recorded work order.
+
+**Acceptance:** Simulate an unconfirmed work order, open the discard review, then click Keep and the old Discard in one turn. The original receipt remains unchanged and Check request status is available. A new deliberate discard removes only that copy; nothing resends the work order.
+
+**Status:** Signed and verified on main in `1f748b316`. 37 offline Portal tests and typecheck passed. No live order or deployment.
+
+## Prompt 604: Retire closed Recipes routine actions
+
+**Task:** Closing the routine sheet must immediately retire its Save, Run now and Delete controls. Pending mutations retain the existing one-action lock; a newly opened sheet remains usable.
+
+**Acceptance:** Close an editable synthetic routine and press its old Run now, Save and Delete controls before repaint. No mutation or run starts and the close callback runs once. Open a new sheet and explicitly Save; that request still reaches the fixture.
+
+**Status:** Signed and verified on main in `e8296fd5c`. 173 offline Recipes tests and typecheck passed. No live routine or deployment.
+
+## Prompt 605: Cancel a Reader copy when the document changes
+
+**Task:** Abort the original copy before paint when a new PDF replaces it. Ignore any late bytes, progress, or error from the old read. A deliberate save in the replacement document must still work.
+
+**Acceptance:** Hold a synthetic PDF read, render a new PDF, and resolve or reject the old read before passive effects. Its signal is aborted and there are no downloads or notices from it. One fresh Save a copy receives only the new PDF's bytes and filename.
+
+**Status:** Signed and verified on main in `2abaa31cf`. 131 offline Reader tests and typecheck passed against refreshed upstream. No actual download or deployment.
+
+## Prompt 606: Re-review the changed Agent rehearsal record
+
+**Task:** Tie a playbook's synthetic fixture approval to the exact previewed record. Editing the input retires even a preview still loading. Show the record from the immutable preview, and run only its current approved read.
+
+**Acceptance:** Change the record while its preview is pending or immediately before clicking an old Approve. Neither path runs the previous record or offers its approval. A fresh preview and explicit approval read the new fixture once.
+
+**Status:** Signed and verified on main in `ff529e093`. 46 offline Agent tests and typecheck passed; two opt-ins skipped. No model run, live Portal request, or deployment.
+
+## Prompt 607: Keep Terminal snippet deletions cumulative
+
+**Task:** Compose rapid snippet changes against the current list. Ignore repeated deletion of the same row, and stop any old row from inserting a snippet that has already been removed.
+
+**Acceptance:** Delete one saved snippet twice, then delete a different one before repaint. The last save retains only the third snippet, with one write request per unique deletion. Clicking the old first row inserts nothing. Existing save, edit, search and placeholder tests still pass.
+
+**Status:** Signed and verified on main in `a663c22b6`. 260 offline Terminal tests and typecheck passed against refreshed upstream. No shell command or deployment.
+
+## Prompt 608: Record the current Team Board portfolio review once
+
+**Task:** Claim Mark reviewed immediately for the visible portfolio and version. Switching the picker must invalidate the old button before repaint, and a second click while the request is pending must not record another review.
+
+**Acceptance:** Double-click a reviewed synthetic portfolio and observe one request carrying its version. In a second run switch portfolios and click the old button before repaint: no review is recorded. A fresh click sends the new portfolio and version once.
+
+**Status:** Signed and verified on main in `c84a0e875`. 44 offline Team Board tests and typecheck passed; two opt-ins skipped. No live review or deployment.
+
+## Prompt 609: Save an Agent chat schedule only once
+
+**Task:** Claim the first explicit Save in Recipes' Continue a chat sheet. While the save is pending, don't start a duplicate or quietly dismiss the result. An earlier Close retires Save immediately.
+
+**Acceptance:** Double Save and Close before repaint creates one schedule request and keeps its editor open if refused. Close then stale Save creates no request. The prompt remains editable after refusal and nothing fires automatically.
+
+**Status:** Signed and verified on main in `b50ee6ec7`. 175 offline Recipes tests and typecheck passed. No live schedule, model call, or deployment.
+
+## Prompt 610: Save the current Portal workspace team details once
+
+**Task:** Take the latest description and team lead at Save, validate that exact description, and claim one request. Cancel retires the form before repaint; a pending save holds the reviewed inputs.
+
+**Acceptance:** Change both fields and immediately click Save twice. Send one request with the current description and lead. An oversize description or Cancel followed by a stale Save sends nothing.
+
+**Status:** Signed and verified on main in `45b2f8828`. 34 offline Portal tests and typecheck passed against refreshed upstream. No live team update or deployment.
+
+## Prompt 611: Keep rapid Browser Reader appearance changes
+
+**Task:** Compose each font, theme, text size or justification change with the latest preferences, not the previous render's copy.
+
+**Acceptance:** Select Mono and Sepia, set size 24, and turn off justification in one event turn. The last preferences contain all four changes. Reader zoom and highlight regressions still pass.
+
+**Status:** Signed and verified on main in `212bc9a94`. 45 focused offline Browser tests and typecheck passed. No live provider or deployment.
+
+## Prompt 612: Save the latest Portal person details once
+
+**Goal:** Keep edits in the organization chart person sheet accurate when an admin changes a title or reporting manager and saves immediately. An ordinary member can still edit only their own title.
+
+**Verify:** With synthetic people, type a new title and clear a previously selected manager, then press Enter and click Save before repaint. Expect one update for the correct person with the latest title and no manager change. A freshly invalid title or a closed sheet must issue no request. Keep the existing reporting-cycle refusal and self-edit coverage.
+
+**Status:** Source and regressions signed and pushed to main (`ec3d519c0`). Both regressions failed on the original source; 32 offline Portal tests and typecheck passed after the fix. No live organization changes or deployment.
+
+## Prompt 613: Create a Recipes heartbeat Bot only once
+
+**Goal:** A rapid double-click on Create Bot must not create duplicate Bots for a scheduled chat. Closing before clicking a stale Create Bot must not start a creation.
+
+**Verify:** Hold a synthetic create response, click the same control twice before repaint, and check one create request, a pending button, and selection of the returned Bot after confirmation. In a fresh sheet, Close then click the stale create control in the same turn; expect zero create requests. Keep routine Save separate from Bot creation.
+
+**Status:** Source and regressions signed and visible on main (`b896e2485`). Both regressions failed on the original source; all 177 offline Recipes tests and typecheck passed with the fix. No real Bots or routines created; nothing deployed.
+
+## Prompt 614: Keep a pending Agent rehearsal check when dismissal was canceled
+
+**Goal:** Keep a local receipt check available when a person cancels the dismissal review. A stale Confirm must not dismiss it after Keep, and a separately reopened review can authorize only one dismissal.
+
+**Verify:** Mount a pending synthetic playbook rehearsal with no recorded result. Open the dismissal review and click Keep then its old Confirm before repaint; expect no dismissal and the same check still available. Reopen and confirm twice; expect one local dismissal, no preview or run, and no resubmission.
+
+**Status:** Source and regression signed and visible on main (`42b98f0d0`). The regression reproduced one unwanted dismissal, then passed. 47 Agent tests passed, two opt-in tests skipped, and typecheck passed. No model, live Portal action, or deployment.
+
+## Prompt 615: Honor Cancel before creating a linked Note
+
+**Goal:** A missing wiki link in Notes opens a review to create the linked note. If the person cancels, the old Create note control cannot create it or navigate away. Keep confirmation tied to the reviewed link and workspace and consume it once.
+
+**Verify:** From Notes Preview, open a missing link, click Cancel then the old Create note before repaint, and see no create and the original note still visible. Reopen the review and click Create note twice; expect one create for the exact title in the original workspace and open that note.
+
+**Status:** Source and regression signed and visible on main (`203397896`). The regression reproduced an unwanted create and then passed. Full offline Notes suite: 289 passed, four opt-ins skipped; typecheck passed. No deployed change.
+
+## Prompt 616: Save Team Board settings once and honor Keep editing
+
+**Goal:** Prevent rapid Save clicks from writing configuration twice. Keep the sheet open with the original draft when the person cancels a discard review, even if a stale Discard click follows.
+
+**Verify:** With a synthetic board, change the exact-review setting, click Save twice and Cancel before repaint, and expect one configuration write and one close. In a fresh sheet, Cancel while dirty, click the stale Save, then choose Keep editing followed by stale Discard. Expect zero writes, no close, and the changed checkbox retained. A newly reviewed Discard closes once without writing.
+
+**Status:** Signed and visible on main (`a9574a037`). Reproduced duplicate Save and unwanted close, then passed 18 offline Team Board tests plus typecheck. No live board changes or deployment.
+
+## Prompt 617: Ignore stale Terminal profile-row actions
+
+**Goal:** Deleting a profile must not leave a stale Edit control that can reintroduce it. Opening one profile for editing retires the old list controls until the person returns to the list.
+
+**Verify:** Delete a synthetic profile and click its old Edit before repaint; no editor opens. Edit a remaining profile and immediately invoke the other row's Edit and Delete; the first editor stays open and both surviving profiles persist on Save. Retain cumulative list deletions and exact reviewed field values.
+
+**Status:** Signed and visible on main (`1b6fbdae6`). The regression opened the deleted profile on the original source. The fix passed all 261 Terminal tests and typecheck; no real profiles or terminal programs changed, and nothing deployed.
+
+## Prompt 618: Protect Browser Reader highlights from an outdated Remove all review
+
+**Goal:** Keep highlights when the person clicks Keep, even if the old Remove all button is activated before repaint. A review of two highlights must not remove a third saved while that confirmation is open.
+
+**Verify:** With synthetic reading material, choose Keep then click the stale Remove all before repaint; preserve both highlights in storage and on screen. In a fresh review, add a third highlight before confirming; preserve all three, and require a fresh confirmation. A deliberately reviewed Remove all clears only the current page's reviewed set.
+
+**Status:** Signed and verified on main (`f6b12473a`). Both regressions reproduced unwanted deletion on the original source. 78 offline checks and typecheck passed against refreshed upstream dependencies. No private browsing records touched or deployment.
+
+## Prompt 619: Choose the current Canvas chat mention before sending
+
+**Goal:** Enter after typing a new mention should complete the current suggestion instead of prematurely sending. A suggestion from the old query must not replace or truncate new typing.
+
+**Verify:** In synthetic Canvas chat, type a fresh mention prefix and press Enter before repaint; it completes the current teammate and sends nothing. In another draft, change the query and activate the old suggestion; the new draft remains exact. Only a later deliberate Enter sends one message with the selected fixture teammate. Verify keyboard composition and ordinary Send behavior stay intact.
+
+**Status:** Signed and verified on main (`f2668f85a`). The original code sent a partial mention and corrupted the new draft in the two regressions. 340 offline Canvas tests passed (eight opt-ins skipped), then 11 focused tests and typecheck passed after a test-only typing fix. No live chat messages, model call or deployment.
+
+## Prompt 620: Keep unsaved Files edits visible while reviewing folder navigation
+
+**Goal:** Opening a folder from the Files list must not clear the file selection, preview or draft before the person approves discarding it.
+
+**Verify:** Open a synthetic file and edit its text. Click a folder; the exact draft is still visible and no folder read or file write runs while the discard review is open. Keep editing preserves the draft. Reopen the review and deliberately discard; the intended folder is read once and no file is written.
+
+**Status:** Signed and verified on main (`de024c029`). The original code removed the draft editor while the review was open. All 98 Files tests and typecheck passed after the fix. No user files changed or deployment.
+
+## Prompt 621: Remove only the chosen row from a Portal delivery draft
+
+**Goal:** In a work-order delivery report, a rapid repeat click on Remove must not delete the next section, citation or checklist item when it shifts into the same list position.
+
+**Verify:** Use three distinct synthetic rows for each list. Double-click one Remove before repaint and check that only that row is gone, while neighbors retain exact text. Verify no preview, submission or receipt write runs.
+
+**Status:** Signed and verified on main (`f62aa9d21`). All three regressions reproduced loss of an adjacent row on the original code. 22 offline Portal tests and typecheck passed after the fix; no real deliverables or deployment.
+
+## Prompt 622: Retire canceled or outdated Portal delivery confirmations
+
+**Goal:** An old confirmation cannot submit a delivery report after the author cancels it or edits the draft. A fresh preview and deliberate confirmation must still submit the exact reviewed text once.
+
+**Verify:** In a synthetic work order, preview and open confirmation. Cancel or change the report title and activate the old confirm before repaint. Expect zero submission requests or local receipt writes. Preview a fresh title and explicitly confirm; expect one exact report and its confirmed receipt, with no acceptance action.
+
+**Status:** Signed and verified on main (`95d7fd666`). Both original paths submitted the old report in the offline fixture. The fix passed 24 focused Portal tests and typecheck. No live work order or deployment.
+
+## Prompt 623: Bind Editor Save a copy to the current naming dialog
+
+**Goal:** Ignore Create copy or Save draft from a canceled naming dialog. A fresh confirmation must use the latest typed filename, even before repaint, without modifying the original file.
+
+**Verify:** With a mock disk holding a newer version, open Save a copy for the private edit. Click Cancel and the stale Create copy immediately; expect no create, and preserve the old and newer versions. Reopen, change the proposed name and double-click Create; expect only one create with the latest name and exact draft text, and no overwrite.
+
+**Status:** Signed and verified on main (`14143c6a8`). The original regression created the canceled copy. The fix passed 37 offline Editor tests and typecheck. No user files changed or deployment.
+
+## Prompt 624: Honor Cancel before clearing Browser history
+
+**Goal:** After Cancel, an already painted Delete button must not clear browsing history. A fresh review still allows one deliberate deletion and keeps the pending or unconfirmed state visible.
+
+**Verify:** Seed two synthetic history visits. Open Clear history, click Cancel and then its stale Delete before repaint, and observe zero clear requests and both visits intact. Open a fresh review and double-click Delete; one fixture request clears the visits. Keep the existing delayed-response and single-row tests.
+
+**Status:** Signed and verified on main (`34d039e2f`). The regression reproduced a clear-browsing request after Cancel before the fix. 64 focused tests passed, one installed-Host opt-in skipped, and typecheck passed. No real history touched or deployment.
+
+## Prompt 625: Keep Agent repository changes after an outdated discard review
+
+**Goal:** Cancel or switching from Unstaged to Staged must retire the old Discard immediately. A fresh action uses only the exact reviewed file and repository.
+
+**Verify:** With a mocked checkout holding two changed files, open the first discard review, then Cancel or switch scope and activate the stale Discard before repaint. Expect zero requests. Reopen Unstaged, review the second file and double-click Discard; one request names only the second file and original checkout.
+
+**Status:** Signed and verified on main (`184171e9c`). Both original paths sent one unwanted request against the mocked repository. 21 tests and typecheck passed after the fix. No real files discarded or deployment.
+
+## Prompt 626: Honor the current Agent worktree removal review
+
+**Goal:** Cancel must retire the old Remove action. A fresh confirmation must use the current branch checkbox and execute once, so unchecking before Remove keeps the branch.
+
+**Verify:** In a mocked Changes pane, open worktree removal, cancel and immediately activate its old Remove; expect zero requests. Reopen, check then uncheck the branch option and immediately double-click Remove; expect one request for the reviewed chat, with branch deletion off.
+
+**Status:** Signed and verified on main (`b6defa74d`). The original UI sent an unwanted removal after Cancel. 22 Agent tests and typecheck passed after the fix. No real worktree or branch removed, and no deployment.
+
+## Prompt 627: Save the current Browser bookmark-folder name
+
+**Goal:** An immediate Add folder uses the latest typed name. Clearing the field sends no write, and confirming the first folder does not erase typing for the next one.
+
+**Verify:** Start with a synthetic name, clear it and press Add before repaint; expect no folder. Enter a replacement and click Add immediately, then type the next name. Verify only the replacement is saved and the next name remains available for a second deliberate Add.
+
+**Status:** Signed and verified on main (`fbca0fb8a`). The original code saved an obsolete name; 40 focused Browser tests and typecheck passed after the fix. No real bookmarks changed or deployment.
+
+## Prompt 628: Ignore Print after the Reader dialog closes
+
+**Goal:** Closing or canceling Reader's Print dialog immediately retires its Print button and range Enter shortcut, even before the dialog is removed.
+
+**Verify:** In a synthetic PDF dialog, enter a valid range, cancel and immediately activate both the old Print button and range Enter. Expect no request. Open a fresh dialog and verify deliberate Print receives only its reviewed range. Keep preparation, range and keyboard composition tests passing.
+
+**Status:** Signed and verified on main (`bd7a85392`). The original fixture issued two print callbacks after Cancel; 125 focused tests and typecheck passed with the fix. No real print job or deployment.
+
+## Prompt 629: Honor Cancel before sharing a Team Board snapshot
+
+**Goal:** Cancel retires the old Share snapshot button immediately, so a canceled dialog cannot post a board snapshot or its task notes.
+
+**Verify:** In a synthetic project board, open Share a snapshot and click Cancel followed by the old Share before repaint. Expect zero snapshot requests and no success notice. A fresh deliberate Share still posts once even if double-clicked, and Cancel while a legitimate write is pending remains blocked.
+
+**Status:** Signed and verified on main (`f4b4dcf64`). The original code posted one snapshot after Cancel in the mocked Portal fixture. 36 focused tests and typecheck passed after the fix; two opt-ins skipped. No live snapshot or deployment.
+
+## Prompt 630: Require the current Dashboard action confirmation
+
+**Goal:** A canceled or replaced action prompt cannot run a pinned action. An old prompt cannot dismiss a replacement. A deliberate current confirmation runs once.
+
+**Verify:** With a mock tile handler, cancel a synthetic review and immediately activate the old confirmation. Repeat with a replacement review for the same tile. Neither calls the handler or clears the replacement. A double-click on a freshly rendered confirmation calls the handler once.
+
+**Status:** Signed and verified on main (`607987d9a`). Two original paths reached the mocked action handler. 26 focused tests and typecheck passed after the fix. No real tile action or deployment.
+
+## Prompt 631: Bind Dashboard confirmation to the reviewed tile and workspace
+
+**Goal:** A confirmation must not authorize an action from a replacement tile that reuses the visible tile ID, or survive switching workspaces. Ordinary actions also must not switch to another tile while waiting for the action list.
+
+**Verify:** With a mocked action handler, open a confirmation then replace the tile's action and input under the same ID. Confirming the old review must run nothing. Repeat after changing workspaces. Fresh confirmation for the current tile and workspace runs once with the exact reviewed input.
+
+**Status:** Signed and verified on main (`c3c3a2c71`). The original fixture ran the substituted action. 36 focused tests and typecheck passed after the fix. No live tile action or deployment.
+
+## Prompt 632: Open only the current workspace PDF path in Reader
+
+**Goal:** Reader's opening screen uses the path currently in its field, not the previous render's path. Blank input or active input-method composition must not open a PDF.
+
+**Verify:** Enter a synthetic path, then clear it and submit before repaint; no open. Start composition, enter partial text and submit; no open. Finish composing, enter a replacement and submit immediately; one request names the trimmed replacement. Use callbacks only, not real user PDFs.
+
+**Status:** Signed and verified on main (`1240c831f`). The original UI opened the previous path after it was cleared. 72 focused Reader tests and typecheck passed after the fix. No user PDFs opened or deployment.
+
+## Prompt 633: Keep canceled Portal policy publication private
+
+**Goal:** Cancel immediately retires a Publish confirmation. A fresh confirmation submits the latest audit note and cannot publish twice from rapid clicks.
+
+**Verify:** In a mocked Portal org, edit a fixture policy, open Publish, cancel and immediately activate the old Publish. Expect zero draft or publish writes. Reopen, type an audit note and double-click Publish before repaint. Expect one draft update and one publication with the exact note.
+
+**Status:** Signed and verified on main (`0404017aa`). The original dialog issued both writes after Cancel in the mock. 45 focused tests passed using the matching upstream Host policy table, and typecheck passed. No real policy published or deployment.
+
+## Prompt 634: Save the latest Recipe title, description and prompt
+
+**Goal:** Recipes Save uses the most recent edits to these text fields even when Save is clicked before repaint. Starting a save twice must not send two versions.
+
+**Verify:** In the rendered Recipe editor, fill synthetic earlier text, replace the title, description and Agent prompt, then double-click Save before repaint. Expect exactly one saved recipe with the three replacement values. Do not run the recipe or the Agent.
+
+**Status:** Signed and verified on main (`d2daf7cc4`). The original source sent all three obsolete values. All 178 Recipes tests and typecheck passed after the fix. No real recipe or deployment.
+
+## Prompt 635: Remove only the chosen Recipe input or step
+
+**Goal:** A repeated click on an old Remove control cannot delete the neighboring recipe input or workflow step that moves into its old position.
+
+**Verify:** Open a synthetic recipe with three distinct inputs and three steps. Double-click Remove on the first input and second step before repaint. Save once; verify the exact other inputs and steps are retained in order. Do not execute any recipe or Agent action.
+
+**Status:** Signed and verified on main (`40fdf7702`). The original source discarded two neighboring rows. All 179 Recipes tests and typecheck passed after the fix. No real recipe edited or deployment.
+
+## Prompt 636: Remove only the selected Portal group mapping
+
+Keep a stable editor identity for each provider-group mapping so a rapid second click on the removed row cannot remove its neighbor after repaint. Preserve the order of other mappings, keep changes local until Save, and send only the ordinary mapping fields.
+
+Status: fixed and pushed as signed commit `e0b4c1271`. A regression reproduced the neighboring deletion, then confirmed a single mocked save with exactly the two retained rows. 20 offline Portal tests and typecheck passed (2 opt-in tests skipped). No live organization settings changed; not deployed.
+
+## Prompt 637: Keep Focus close-out in its original workspace
+
+Bind the Close out hour in Capital button to the completed timer and workspace generation shown in Focus. If the workspace changes before the old button is repainted, do not open Capital with its old hour. A fresh click in the new workspace can still open that workspace's linked hour.
+
+Status: fixed and pushed as signed commit `d2c12f0fe`. The regression reproduced two stale open requests before the fix, then verified both are suppressed and each workspace can open its own hour. All 97 offline Focus tests and typecheck passed. No live hour changed, no installed app tested, and no deployment.
+
+## Prompt 638: Count every quick Schedule navigation click
+
+Use the latest selected date for each Previous or Next action. Two quick clicks before the view redraws must move two days or weeks, not one. Opposite actions should cancel out, and Today should still reset the view.
+
+Status: fixed and pushed as signed commit `19e94e453`. The Day and Week regressions failed before the fix and passed after it. All 169 offline Schedule tests and typecheck passed; the opt-in Portal test was skipped. No events changed and nothing was deployed.
+
+## Prompt 639: Retire canceled Editor tab-close actions immediately
+
+Bind Save, Don't save and Cancel to the exact unsaved-tab review. Cancel must retire its old buttons immediately, even before the dialog redraws. A fresh explicit Save closes the tab only after success and rapid clicks send one write.
+
+Status: fixed and pushed as signed commit `4f8659130`. The regression showed an old Don't save action closing a canceled tab before the fix. It now preserves the draft and verifies one exact mocked write on a fresh double-click. All 232 offline Editor tests and typecheck passed. No real files written and no deployment.
+
+## Prompt 640: Retire Browser page-menu actions when it is dismissed
+
+Use the same one-use menu guard for dismissal and choosing an action. If Escape dismisses the menu, a late click on an old item must neither open a link nor send the old selection to Agent. A fresh menu still accepts one deliberate action.
+
+Status: fixed and pushed as signed commit `a0bd2cb2e`. Both rendered regressions failed before the fix; both passed afterward. 28 focused offline Browser tests and typecheck passed. No page opened, real agent contacted, or deployment.
+
+## Prompt 641: Create a My Tasks quick-add item using the current title
+
+Read the field on Enter rather than the last rendered draft. Clearing the field before Enter must not recreate the old title. Submit one trimmed, nonblank title and clear it only if it is still the same draft when confirmation arrives.
+
+Status: fixed and pushed as signed commit `475e8e966`. The regression reproduced a stale title after clearing the field, then confirmed one exact mocked create and preserved newer typing. Eight focused Team Board tests and typecheck passed; the opt-in Portal rehearsal was skipped. Nothing deployed.
+
+## Prompt 642: Stop Agent deletion immediately on Cancel
+
+Retire the exact Agent deletion review on Cancel so its old button cannot remove the conversation or request optional cleanup before the controls redraw. A fresh deliberate review must still accept one confirmation. Exercise the inline and dialog-embedded surfaces.
+
+Status: fixed and pushed as signed commit `95ff6dabd`. Both new rendered cases reproduced one unwanted mocked remove call before the fix and none afterward. All 20 focused Agent tests and typecheck passed. No real conversation, memory, file, or provider changed; no deployment.
+
+## Prompt 643: Review the updated set before taking or dropping Agent edits in Notes
+
+Take all and Drop all must act only while the displayed waiting batch and note still match. If another edit arrives before the list redraws, leave all edits waiting and let the user review the updated list. A fresh click still takes or drops the reviewed edits.
+
+Status: fixed and pushed as signed commit `0a78e0fdd`. Both rendered regressions failed before the fix; 30 Notes Baton tests and typecheck passed afterward. The local Notes app lacked the upstream Baton source and contained unrelated changes, so it was left untouched. No real notes changed and nothing deployed.
+
+## Prompt 644: Keep Canvas board bots visible but not editable in view-only mode
+
+Keep bot names visible in Comments, but hide Add, Remove and any open addition form when the board becomes view only. Retire old form and remove actions so they do not ask the board to change. Use a rendered read-only transition with mock callbacks; this is not a server permission change.
+
+Status: fixed and pushed as signed commit `2d6a76390`. The new regression reproduced an editable form after read-only access arrived. After the fix, 38 focused Canvas tests and typecheck passed. No live board or bots changed; nothing deployed.
+
+## Prompt 645: Stop old Editor Quick Open results after dismissal
+
+An Escape or outside click must immediately retire the chooser's keyboard and pointer selection, even before it redraws. Reopening must allow a normal choice. Preserve input-method handling and the ability to dismiss while a file is opening.
+
+Status: fixed and pushed as signed commit `2625f197e`. Both the Escape and outside-click regressions failed before the fix and passed after it. 23 focused offline Editor tests and typecheck passed. No real file opened and nothing deployed.
+
+## Prompt 646: Keep delayed Browser split actions in their source context
+
+Recheck the right-clicked page and workspace after the requested background tab opens. If the source has changed, leave the tab in the background rather than splitting the new workspace. If the source still matches, split the one newly opened tab.
+
+Status: fixed and pushed as signed commit `8a7555e02`. The held-open regression reproduced a split after switching workspaces, then verified no split on switch and one exact split in the normal case. 30 focused offline Browser tests and typecheck passed. No live URLs opened and nothing deployed.
+
+## Prompt 647: Stop a canceled Catalog dialog from publishing an app
+
+Retire the old publish action on Cancel, and claim only one Publish while the request is pending. A stale click after Cancel must not contact the host; Enter and Publish in the same turn must send one request for the reviewed package and audience.
+
+Status: fixed and pushed as signed commit `9537af13d`. The rendered test reproduced one unintended mock request after Cancel, then verified zero after Cancel and one from a fresh confirmation. Five focused Portal tests and typecheck passed. No package uploaded, no listing published, and nothing deployed.
+
+## Prompt 648: Require the reviewed Catalog publication audience
+
+Retire the old Publish action until the changed audience is visible. For a project or workspace, require the user to choose an actual listed target instead of selecting the first entry. Reset the target and required status when switching audience kinds.
+
+Status: fixed and pushed as signed commit `372f4aa4a`. The regression reproduced a stale private publish after switching to project. The fixed dialog sends nothing until a project is explicitly selected and submits only the chosen second project. Six focused offline tests and typecheck passed. No real package or listing and no deployment.
+
+## Prompt 649: Publish only the current Catalog package path
+
+Validate the current text when the user presses Enter or Publish. A just-cleared field must never submit the previous package; a just-edited valid path must submit exactly that file once. Lock the field while the host handles that submission.
+
+Status: fixed and pushed as signed commit `affc47ab4`. The regression reproduced sending the old path after clearing it. Seven focused offline tests and typecheck passed after the fix. No real files read, no uploads, and no deployment.
+
+## Prompt 650: Stop one Agent background task at a time for that row
+
+Bind each stop to the displayed run and exact running task. Rapid clicks must send one stop request, another run's own task must remain actionable, and a late error from the old run must not show in the current one.
+
+Status: fixed and pushed as signed commit `0d59f921e`. The fixture reproduced two mocked stop requests; fixed behavior sends one per chosen task and ignores the old error after a run switch. Six focused tests and typecheck passed. No real process stopped and no deployment.
+
+## Prompt 651: Count every quick Reader Find step in Reflow
+
+Use the current Reflow match, not the previous render's selection, when stepping through results. Two fresh Enter presses move two matches and two Shift+Enter presses move back two. Keep the Page view and input-method handling unchanged.
+
+Status: fixed and pushed as signed commit `d491fffed`. The regression reproduced jumping to match two instead of three, then verified both directions and exact pages after the fix. All 44 focused Reader tests and typecheck passed. No installed desktop tested; nothing deployed.
+
+## Prompt 652: Block a stale Files save during discard review
+
+Once an unsaved edit is under discard review, disable the save control and retire any old action immediately. Confirming discard and clicking an old Save in the same turn must keep existing disk bytes unchanged. After reopening the editor, a fresh explicit Save still writes only the new draft.
+
+Status: fixed and pushed as signed commit `da8b3b711`. The new test reproduced a stale Save calling the worker, then verified zero writes before and after discard and one fresh write on disposable bytes. All 47 focused Files tests and typecheck passed. No user files changed; nothing deployed.
+
+## Prompt 653: Keep Terminal snippets tied to their original pane
+
+Bind the snippet chooser to the terminal pane and live session that opened it. Switching tabs or panes must retire it before a pending click can insert or run anything. A reopened picker can insert into the newly selected pane.
+
+Status: fixed and pushed as signed commit `c62cf4bfd`. A mocked fixture reproduced input reaching the old pane after the tab was changed but before repaint. The fixed sequence reaches neither pane; a fresh picker inserts once into the new pane. All 18 focused Terminal tests and typecheck passed. No real shell input, no deployment.
+
+## Prompt 654: Distinguish same-name Catalog publication audiences
+
+Leave unique labels short. When two workspace names or full project captions match, add their existing workspace or project path so a publisher can tell them apart. Preserve the selected target ID in the submitted request.
+
+Status: fixed and pushed as signed commit `30c3bca95`. A rendered regression showed identical project captions before the fix; it now checks distinct workspace and project paths and one mocked submit to the selected second project only. Seven focused tests and typecheck passed. Recipient-side offer eligibility for the ordinary Portal release pilot remains unverified; no upload or deployment.
+
+## Prompt 655: Keep Terminal history insertions tied to the selected pane
+
+Share the pane identity check between command history and snippets. Switching tabs or panes must close the old history picker immediately, and a stale click must reach neither terminal. Opening history from the selected pane can insert one chosen line without submitting it.
+
+Status: fixed and pushed as signed commit `cef5dcf28`. The mocked regression reproduced insertion into the old terminal before repaint, then verified no insertion after switching and one deliberate insert in a fresh picker. All 20 focused tests and typecheck passed. No real shell input and no deployment.
+
+## Prompt 656: Hand off only the current Check-ins draft to Agent
+
+Use the latest edits for Ask Agent to refine, even before the form redraws. A previous workspace's button must not open Agent or carry over its draft. A new workspace's deliberate click still prepares an unsent draft; never start a run or post from this action.
+
+Status: fixed and pushed as signed commit `d11b37f5f`. The regression reproduced an old title in the mocked handoff, then verified the latest full draft, no handoff during the switch, and a fresh unsent draft afterward. 31 focused tests and typecheck passed; two opt-in fixtures skipped. No real handoff, run, post or deployment.
+
+## Prompt 657: Retire the themed address draft on Browser pane changes
+
+When a themed shell band changes Browser owner, dismiss the old address panel without carrying the draft or committing a navigation. A new opening should show only the newly selected pane's address and a deliberate Enter should reach that pane once.
+
+Status: fixed and pushed as signed commit `fc90c2300`. The rendered regression detected an old draft persisting on pane change before the fix and verified no stale commit plus one exact fresh action afterward. 42 focused Shell tests and typecheck passed. No native click-away verification or deployment.
+
+## Prompt 658: Share one exact Capital draft with Team Board
+
+Close the review on Cancel before a late submit can run. Share only the current title and notes, once while a request is pending. If it fails, keep both fields for a deliberate retry; do not send or broaden the draft automatically.
+
+Status: fixed and pushed as signed commit `ae5c23d57`. The regression reproduced a mocked share after Cancel, then verified no send, one exact current submission, and editable fields after refusal. Four focused Capital tests and typecheck passed. No live Team Board share or deployment.
+
+## Prompt 659: Confirm removal of a recurring Weekly Check
+
+Explain that removal stops the schedule and deletes its run history. Keep check must cancel without deleting anything, even if an old confirmation is clicked before the screen updates. Confirm only the selected check, once, and show success only after a positive worker reply.
+
+Status: fixed and pushed as signed commit `142c16ae9`. A rendered regression reproduced immediate removal on the first click, then verified no removal on Cancel and exactly one after a fresh confirmation. All 51 recurring-check tests and typecheck passed. No live schedule changed or deployment.
+
+## Prompt 660: Show when a Weekly Check saved but the scheduler update failed
+
+Report a saved check separately from a scheduler warning. Show the same distinction for pause and resume. Do not preserve the old scheduling review or submit again automatically.
+
+Status: fixed and pushed as signed commit `85481a178`. A rendered regression reproduced the false Scheduled message under host failure, then verified save and pause warnings and no duplicate save. All 52 recurring-check tests and typecheck passed against the updated main baseline. No live schedule changed or deployment.
+
+## Prompt 661: Confirm a Weekly Check retry only for the selected week
+
+A Retry for an older week already sends the exact period. Only confirm a result for that period, keep the ineligible-run message, and refer to the selected week if it already has a run. Do not start or retry another week to recover a mismatched reply.
+
+Status: fixed and pushed as signed commit `ca4ef7755`. A fixture returned a publication for a different week; the UI now refuses to claim success while exact-week and unavailable results still render correctly. All 54 recurring-check tests and typecheck passed. No live run or deployment.
+
+## Prompt 662: Import only the latest Capital backup picked in the open History view
+
+If the user picks a second file before the first read completes, only the second can start its import. Leaving History invalidates an unread selection; stale reads or errors must not change the current view. Do not undo an import already submitted.
+
+Status: fixed and pushed as signed commit `9f656b69b`. A disposable rendered fixture reproduced two imports after reversed read order, then verified only the current file imports and a read completed after leaving History never submits. All 10 focused UI and worker tests and typecheck passed. No real backups or deployment.
+
+## Prompt 663: Keep Capital JSON export to one request while pending
+
+Rapid Export JSON clicks should create one request and one download. While it is pending, temporarily disable the control. Leaving History before a reply arrives should not start a download or display its error on the new screen.
+
+Status: fixed and pushed as signed commit `f4e5eeef1`. The rendered regression reproduced duplicate export requests, then verified one expected filename and no late download. All 11 focused UI and worker tests and typecheck passed. No user data exported or deployment.
+
+## Prompt 664: Keep unfinished Canvas Inspector text and geometry private
+
+Moving focus while composing text or a numeric value must not publish the unfinished input to a shared board. Keep the field text for the user, and let a completed edit commit once on a fresh blur or the existing numeric Enter shortcut.
+
+Status: fixed and pushed as signed commit `7b25798e0`. Two rendered cases reproduced a partial write on blur and verified no write until a fresh action with completed input. All 28 focused review tests and typecheck passed against updated main. No live board writes, native input-method verification or deployment.
+
+## Prompt 665: Preserve new Canvas chat text after discarding a saved draft
+
+Discard only the stored copy. Clear the message box if it still contains that exact copy and has not been edited since Discard. Never send the saved or current text while discarding.
+
+Status: fixed and pushed as signed commit `001769a14`. A rendered regression reproduced a newer typed message being erased before repaint, then verified it stays private while an unchanged composer clears. All 13 focused chat tests and typecheck passed. No live chat or deployment.
+
+## Prompt 666: Block Canvas room-chat Send while an input method is composing
+
+Keep unfinished text private even if the user clicks the Send button or the key event does not mark itself as composing. When composition ends, a fresh deliberate Send should send the completed text exactly once.
+
+Status: fixed and pushed as signed commit `65882959a`. A rendered regression reproduced the Send button submitting unfinished text, then verified no click or Enter delivery during composition and one exact submission after it ends. All 14 focused chat tests and typecheck passed. No real chat, native input-method test or deployment.
+
+## Prompt 667: Close the hosted Browser address panel on desktop focus signals
+
+Use the desktop's existing native-page click and native-window blur signals when the shell does not see a DOM pointer or blur event. Close suggestions, discard the abandoned address, and do not call navigation or attempt to steal page focus. A fresh opening should show the current address.
+
+Status: fixed and pushed as signed commit `fb3c33827`. Both simulated desktop signals left the panel open before the fix; all 43 focused Shell tests and typecheck passed afterward. The test drove the shell's actual signal handlers but did not drive a physical native Mini click or next keystroke. No deployment.
+
+## Prompt 668: Keep the native page live outside the hosted Browser address box
+
+On desktops that can draw overlays over live pages, the address popup should cover only its measured box rather than replace the underlying Browser page with a snapshot. Keep keyboard focus while editing without making the box modal. Where live overlay placement is unavailable, retain the existing snapshot fallback.
+
+Status: fixed and pushed as signed commit `530359047`. The pre-fix shell chose snapshots for the address hold. Tests now verify bounded nonmodal layout, keyboard ownership, and fallback when a non-liftable overlay joins. All 65 focused Shell tests and typecheck passed. Physical native page hit-testing and next keystroke remain unverified. No deployment.
+
+## Prompt 669: Dismiss the in-pane Browser address when the window loses focus
+
+The Browser app's own address field or focused suggestion must release focus, close suggestions and return to the current address when the window blurs without a document click. An abandoned suggestion must not navigate. Fresh focus and Enter should still navigate deliberately.
+
+Status: fixed and pushed as signed commit `0b7c6c9e3`. A rendered fixture reproduced the field staying focused on window blur. Both focus positions now close without navigation and a fresh Enter works. All 30 focused Browser tests and typecheck passed on updated main. Physical native click and next-key verification remain open. No deployment.
+
+## Prompt 670: Keep in-pane Browser address drafts tied to their exact tab
+
+When another tab opens in the same pane, dismiss the old address field and its suggestions, even if both tabs have the same URL. Key the field to the tab identity, not its address. A deliberate fresh entry should still navigate in the new tab.
+
+Status: fixed and pushed as signed commit `c0adc09db`. A rendered same-URL regression reproduced the old draft appearing on the new tab, then verified it clears, an old row does not navigate, and fresh Enter works. All 31 focused Browser tests and typecheck passed. No native click verification or deployment.
+
+## Prompt 671: Reject hosted address commits explicitly scoped to a different tab
+
+On receiving a scoped toolbar.commit, compare its tab ID to the live tab in this Browser view. Do not resolve the address or navigate if it has changed, even if the two tabs show the same URL. Leave legacy unscoped calls compatible until the shell sends the scope.
+
+Status: Browser-side check pushed as signed commit `1462fab60`. A rendered command test reproduced acceptance of a previous blank tab's ID, then verified no navigation for that ID and one navigation for the current ID. All 47 focused tests and typecheck passed on the updated main. Shell wiring and native click verification remain open. No deployment.
+
+## Prompt 672: Tie the hosted Browser address panel to the exact tab
+
+Publish the exact active tab ID and pass it back on hosted address commit so the Browser-side check can reject a prior tab. Close the old panel and discard its draft if the active tab changes in the same pane, even at the same URL. Keep existing support when an older Browser omits the field.
+
+Status: fixed and pushed as signed commit `78507c3b8`. The rendered Shell reproduced the draft remaining open after a same-URL tab switch, then verified the draft closed and a fresh command carried the exact new tab ID. The Browser wire-format and rejection tests passed as part of 84 focused Shell and Browser tests, plus both typechecks. A tab switch during the optional Look again lookup inside an already accepted command is a separate race; native click and next key remain unverified. No deployment.
+
+## Prompt 673: Stop an accepted hosted address action if the tab changes during a lookup
+
+Recheck which tab is active after the optional local Look again lookup and before opening a page, switching a tab or asking Agent. A prepared address for one tab must not become navigation in the next tab. A deliberate address in the current tab should still work.
+
+Status: fixed and pushed as signed commit `708f04dea`. The rendered regression held local lookup, switched between two blank tabs, and reproduced navigation in the second tab before the fix. It now verifies both stay unchanged until a fresh address. All 50 focused Browser tests and typecheck passed. Local files lacking the asynchronous Look again branch were left unchanged. No native click or deployment.
+
+## Prompt 674: Keep Full output tied to the exact Agent step
+
+Changing the selected step must start its own output read at the beginning and discard the previous step's pages, search and pending reads. An old reply must not appear below a different step title.
+
+Status: fixed and pushed as signed commit `056f72851`. The rendered regression held an older page read during a step change and reproduced old text under the new title. It now verifies the new step loads independently and stays unchanged when the old reply arrives. All 31 Agent workspace tests and typecheck passed. No live provider use or deployment.
+
+## Prompt 675: Count rapid navigation through Agent output search matches
+
+Every quick Previous or Next action must update from the last selection, not the last screen redraw. Enter used to finish composing text must not change selection, including the fallback composition key event. Search remains a read-only action.
+
+Status: fixed and pushed as signed commit `a16af848f`. Separate red checks reproduced a composition key moving the selection and three rapid movements counting as one. All 32 Agent workspace tests and typecheck passed. No provider use, native input test or deployment.
+
+## Prompt 676: Keep a delayed Full output opening tied to the chosen Agent step
+
+If the user leaves a step while the viewer is loading, do not open the replacement step when the component arrives. The new step gets its own explicit View full output action; normal close and focus return stay intact.
+
+Status: fixed and pushed as signed commit `af2640605`. The rendered regression held the module load during a step change, reproduced automatic opening of the new step, then verified its output only opened after a new click. All 33 Agent workspace tests and typecheck passed. No provider use or deployment.
+
+## Prompt 677: Send only the exact still-open Portal partner share review
+
+Editing or closing the share form must retire the old review before a confirmation can send. Accept one in-flight request, preserve the exact previewed recipient, snapshot and note, and check that the account is still current.
+
+Status: fixed and pushed as signed commit `03edf0ee2`. A mocked regression reproduced stale sharing after editing or Cancel and duplicate confirmation on rapid clicks. It now verifies neither stale action sends and one exact reviewed request can proceed. All 24 focused partner tests and typecheck passed. No live cross-Portal share or deployment.
+
+## Prompt 678: Keep opened Portal partner snapshots on their current reference
+
+Selecting a second reference should clear the first snapshot and any stale error. Ignore an older reply after the reference changes and check the account at reply time. Rapid clicks on the same pending open should not read it twice.
+
+Status: fixed and pushed as signed commit `3d5d8d71f`. The mocked fixture returned the previous snapshot after the second one, reproduced the old content replacing the current selection, then verified only the newest continued to display. All 25 focused partner tests and typecheck passed. No live partner Portal requests or deployment.
+
+## Prompt 679: Revoke only the partner share still under review
+
+Changing account, organisation or leaving the list must make an old confirmation harmless. Recheck the exact reviewed share is still listed before revoking. Rapid clicks should open one confirmation and issue at most one request.
+
+Status: fixed and pushed as signed commit `afe273b57`. Mocked tests reproduced revocation after switching account or leaving, and duplicate confirmation. All 28 focused partner tests and typecheck passed. No live revocation or deployment.
+
+## Prompt 680: Confirm a change to organisation-wide Portal partner access
+
+Explain before changing the switch: turning it off stops every partner share from opening without deleting records; turning it on allows eligible shares subject to policy. Cancel or a changed account must not submit. Only one freshly confirmed change may proceed.
+
+Status: fixed and pushed as signed commit `1129afd00`. The mocked disabling flow reproduced immediate duplicate requests, then verified no write on Cancel or an account switch and one confirmed update. All 31 focused partner tests and typecheck passed. No live policy change or deployment.
+
+## Prompt 681: Report only confirmed changes to Portal partner access
+
+After an approved access change, only show success when the returned setting matches the request. On a missing, opposite or failed reply, read the share list again without writing again. Ignore late notices after leaving the current account.
+
+Status: fixed and pushed as signed commit `24cab5cd1`. Mocked tests reproduced a success message even for missing and opposite replies. Matching replies now succeed, unconfirmed replies are called out, and the list is read again once. All 34 focused partner tests and typecheck passed on updated main. No live policy change or deployment.
+
+## Prompt 682: Confirm revocation only for the exact Portal partner share
+
+Report revoked only when the reply identifies the reviewed share, snapshot and recipient and marks it revoked. If the reply is wrong or incomplete, read the sharing record again without revoking a second time.
+
+Status: fixed and pushed as signed commit `486aff27c`. Mocked receipts showed that a different share or a still-live share previously triggered success; only the matching revoked receipt now does. All 37 focused partner tests and typecheck passed. No live revoke or deployment.
+
+## Prompt 683: Confirm the Portal partner share record without claiming delivery
+
+Show success only if Portal returns a live share for the reviewed snapshot and canonical recipient. A missing or incorrect record leaves the form open, keeps the note and directs the user to the sharing record before retrying. A recorded share does not imply delivery.
+
+Status: fixed and pushed as signed commit `9fc0aae79`. Mocked matching, wrong-recipient and missing replies verified the distinct UI outcomes and no repeat submit. All 39 focused partner tests and typecheck passed. No live share or deployment.
+
+## Prompt 684: Check the Portal sharing record after an unconfirmed partner share
+
+Add a read-only Check sharing record action for the reviewed snapshot, named recipient and signed-in author. Show delivery if one matching live share is visible; no result must not imply the original request failed. Preserve the note and never send again while checking.
+
+Status: shipped as signed commit `c5003033b`. The mocked flow ignored another author's share, found the matching record with its queued delivery status, counted one read per check and never submitted another share. All 39 focused partner tests and typecheck passed. No live share or deployment.
+
+## Prompt 685: Honor Keep checking on an unconfirmed Agent handoff
+
+Keep checking must retire the closure review immediately, even if the old Close attempt control fires before repaint. A fresh review may close only the selected attempt once. Never restart the original step from this action.
+
+Status: fixed and pushed as signed commit `10a19f1d9`. The rendered fixture reproduced one unintended closure after Keep checking, then confirmed no write after Keep checking and one deliberate close after fresh review. Fourteen focused handoff tests and typecheck passed; one opt-in fixture was skipped. No live model, Portal action or deployment.
+
+## Prompt 686: Require a fresh model choice for a new Agent handoff step
+
+When a recipient discards a prepared handoff step and prepares a different instruction, do not carry over the old model or enable Start. Confirm the new preparation, load its model choices on request, and require a fresh selection. Preparation and model selection must not start any model.
+
+Verified in 9cbb08421 on main: the regression failed before the fix and passed after it. Ten focused Agent handoff tests and the Agent typecheck passed. The fixture used a mock catalog and Portal, with zero model calls or deployment.
+
+## Prompt 687: Reset Agent handoff drafts and model choice when opening another handoff
+
+Opening a different accepted handoff in the same pane must not carry over the prior draft, model choices, selected provider, or model error. Require the recipient to choose a model for the current step. Navigation and model selection must not start a run or write to Portal.
+
+Verified in a24a92e5d on main: the retained model regression failed before the fix and passed after. Sixteen focused tests and Agent typecheck passed, one opt-in skipped. The test performed read-only mock requests and no model calls.
+
+## Prompt 688: Preserve Agent handoff instructions during a read-only confirmation check
+
+If Portal did not confirm a preparation, checking it must make no new write. When the same handoff has no recorded preparation, preserve its typed instruction for deliberate retry. A different handoff must still start with an empty draft and no selected model.
+
+Verified in 4c6865f57 on main. Before the fix, the draft disappeared on the read-only check. The regression confirms one initial write, one check without resending, no model call, and an editable original draft. Seventeen focused tests and Agent typecheck passed; one opt-in skipped.
+
+## Prompt 689: Explain which shares reopen when Portal partner review is turned back on
+
+Before enabling partner review for an organisation, tell its administrator that previously shared snapshots can reopen if still eligible and allowed by policy, and that explicitly revoked shares stay revoked. Cancel must make no change. Existing isolated server tests cover reopening a live share and permanent revocation separately; the combined two-share ordinary-user browser journey remains to be run with a compatible test build.
+
+Verified in 3740fbcba on main. Forty focused Portal tests and typecheck passed after retesting against the new upstream merge. No live switch or deployment.
+
+## Prompt 690: Verify which partner snapshots reopen across a Portal off/on cycle
+
+Deliver two distinct read-only snapshot references to the ordinary recipient on a second disposable Portal. Revoke one share individually, then turn partner review off and back on. Both references must fail while off. After re-enabling, only the eligible share may reopen, with the authentic share ID, exact content, and read-only status.
+
+Verified at 7411e519c on main. The new regression and two existing companion checks passed using two loopback Portals and exact upstream Portal and contract source. This proves the recipient API and federated open, not the installed browser or deployed Portal.
+
+## Prompt 691: Run the rendered partner proposal acceptance with its own fixture
+
+Limit the P69 rendered two-Portal rehearsal to the matching sender and recipient scenarios. The isolated Portal credentials and proposal must not be reused by result-revision scenarios that require different records. Keep those checks separately runnable with their own fixtures.
+
+Verified at a30f8b954 on main. The previous unfiltered run failed because two unrelated result tests picked up P69's test Portal. The filtered rehearsal passed: three rendered sender cases and two rendered recipient cases against disposable loopback Portals. Exactly one acceptance persisted and nothing started. The broader partner backend suite at P690 also passed all 21 non-opt-in tests. No installed browser or production deployment.
+
+## Prompt 692: Document partner access restoration and verify adjacent collaboration flows
+
+Document that turning partner review back on restores eligible shares only, and leaves permanent revocations and earlier expiry in place. Test the adjacent rendered partner workflows against two disposable Portals: attach an existing result, recover the lost approval reply without another send, recover the counteroffer without changing the original, and reopen a withdrawn proposal read-only.
+
+Documentation signed and pushed in 06875b850. The result attachment and approval, counteroffer, and withdrawal rehearsals passed separately on a30f8b954's exact source, reusing existing dependencies. The installed browser and deployed Portal were not exercised.
+
+## Prompt 693: Dismiss the hosted address field even when the native menu signal is rate-limited
+
+The desktop reports every valid native page press to select its owning view; it rate-limits only the separate popup-menu cleanup notification. Use the existing page-focus callback to close the hosted Browser address panel even when the second notification is omitted. Do not commit the draft or send a new command to focus the page.
+
+Verified in a5380740c on main. Sixty-five focused Shell tests and typecheck passed; the rendered regression substituted the same page-focus callback without the separate menu notification. Actual OS-routed clicking and the following keystroke in native Mini are still pending.
+
+## Prompt 694: Keep a held Escape from closing the hosted Browser address field
+
+If address suggestions are showing, one Escape hides them but keeps the typed address and keyboard focus. A held key cannot also close the address field or shift keyboard focus. A new deliberate Escape can close it and return the keyboard to the Browser page without navigating.
+
+Verified in 0e706bfa2 on main. Forty-seven focused Shell tests and typecheck passed, including rendered evidence that the held key sends no focus or navigation command. The physical native click-away proof is separate.
+
+## Prompt 695: Wait for hosted Browser address text composition before navigation
+
+While the input method is still composing the address, neither a suggestion click nor a Return event without its composing flag may commit navigation. Keep the draft visible. A deliberate Return after composition has ended may submit the final text once.
+
+Verified in c4fbec556 on main. The rendered test reproduced a premature commit, then confirmed zero writes during composition and exactly one commit with the final text afterward. Forty-eight focused Shell tests and typecheck passed. This does not verify native input-method behavior or the native click-away journey.
+
+## Prompt 696: Listen for page presses before focusing the Browser address field
+
+Install the hosted address dismissal handlers before focusing the new input. A page press reported during that first focus must dismiss without navigating or issuing another focus command.
+
+Verified in b0058711e on main. The rendered regression previously left the address panel open on the first focus event. It now closes in that timing case; 68 focused Shell tests and typecheck passed. The click and next key through the physical native Mini window still need separate verification.
+
+## Prompt 697: Preserve the Agent handoff when the same reference is passed again
+
+An unchanged handoff reference in a refreshed pane must not reload Portal or clear the explicitly chosen model. A different handoff, account, organisation or project still needs its own review and model choice. An equivalent reference must never start the model automatically.
+
+Verified in 589bb4b56 on main. The rendered regression previously made a second read on equivalent parameters. It now confirms one read, the same selected model and no model dispatch. Eighteen focused tests and typecheck passed; one opt-in was skipped.
+
+## Prompt 698: Isolate pending Agent operations by handoff reference
+
+Opening a genuinely different handoff must not inherit the previous handoff's pending controls. In particular, the recipient can load model choices in the new handoff while the old catalogue request is still pending. A late old reply must not fill or overwrite the new picker. A refresh with the same reference still preserves the current selection.
+
+Verified in 04c678162 on main after retesting the merged source. Nineteen focused Agent tests and typecheck passed; one opt-in skipped. The rendered regression used two mocked handoff references, two catalogue reads, zero Portal writes and no model dispatch.
+
+## Prompt 699: Let recipients recheck an empty model list without leaving the Agent handoff
+
+When no eligible text model is available, offer a deliberate catalogue retry rather than forcing a reopen. Consecutive clicks must make one read, show any newly available models, and still require explicit model selection. Checking must not write to Portal or start a model.
+
+Verified in 46a4a22ff on main. Twenty focused tests and Agent typecheck passed, one opt-in skipped. The regression verified an empty list followed by one eligible model, one retry after double-click, no extra Portal request and no model dispatch.
+
+## Prompt 700: Run the Canvas retry-cancellation regression against a real disposable Portal
+
+Use the existing Rust Portal workshop integration fixture with two disposable member sessions. Drop the first publication before it reaches Portal, check, and cancel the retry review. The old confirmation must not send and the teammate's board must stay empty. A fresh explicit review must send the exact original payload and create one decision and one follow-up assigned to the intended teammate.
+
+Verified in 29cc38a94 on main, retested after the upstream merge. The guarded loopback rehearsal, 27 offline Canvas tests (5 opt-ins skipped), and typecheck passed. The usual lost-acknowledgment rehearsal passed independently. To rerun the cancel path with installed JS dependencies, set MINI_P499_CANCEL_RETRY=1 for the existing rendered_workshop_publication integration test. Native installed and production flows were not exercised.
+
+## Prompt 701: Expose the Canvas cancellation rehearsal as a named Portal integration test
+
+Run the pre-commit cancellation scenario separately from recovery after a committed but unacknowledged publication. Each scenario must create its own disposable Portal and explicitly select its mode; no manually configured environment flag is necessary.
+
+Verified in 41016eaab on main. Both rendered tests independently passed. With the repository's normal JS dependencies, run `cargo test -p mini-portal --test workshop_publication rendered_workshop_cancelled_retry -- --ignored --exact` for cancellation and use `rendered_workshop_publication` for committed-reply recovery. The older-version transition is a different fixture and still needs its own snapshot.
+
+## Prompt 702: Submit the finished Browser address text even if the final input event arrives late
+
+Read the current field text at the end of input composition. If a deliberate Return arrives before the final input event, it must send the completed text rather than the intermediate draft. No navigation may happen while composition is still active.
+
+Verified in e5fd35331 on main. The rendered regression reproduced the old intermediate text and confirmed one commit with the finished text. Fifty focused Shell tests and typecheck passed. Native typing and the click-away journey still need separate verification.
+
+## Prompt 703: Verify the native Browser address click-away with one page click and the next keystroke
+
+Use the loopback fixture in tools/e2e/fixtures/native-address-focus.html and a matching isolated Mini build, without closing or replacing the live Mini. Start with the test window already active, open either address field, type an unsent draft, then click the fixture input once and type k. Require the panel to lose focus, the page to observe the click and next key, the input to contain k, and the URL not to navigate. Test the hosted and in-pane bars separately.
+
+Fixture and instructions landed in 29ed303a7. Isolated headless Chrome confirmed the fixture rejects synthetic DOM events and records one trusted click and next key. That validates the fixture only, not native Mini. The installed copies examined predate the fix; no eligible native run or deployment was performed.
+
+## Prompt 704: Name the invalid Agent hooks configuration without quoting its contents
+
+When hooks cannot be parsed, identify whether personal hooks or the project's .mini/hooks.json needs correction. Explain invalid JSON without including snippets of settings. Keep the established read-only fallback and any existing personal restrictions; do not silently bypass the configuration.
+
+Verified in d0fd852ed on main. Sixty-six focused tests and Agent typecheck passed, covering invalid personal and project JSON, allowed reads, and blocked writes. No live files, real models, or deployed configuration were changed.
+
+## Prompt 705: Explain invalid project hooks after a read approval
+
+If an approved read of .mini/hooks.json returns malformed JSON, distinguish the invalid file from a failed or unconfirmed read. Keep the Agent read-only, show the safe project diagnostic, and do not request approval or read the hooks file again.
+
+Verified in cbc0ee0c2 on main. The regression saw one project hooks read and one approval, no note write, and a permitted read. Sixty-seven focused tests and Agent typecheck passed. No live hooks or deployed configuration were changed.
+
+## Prompt 706: Show where to repair Agent hooks and when the repair takes effect
+
+When personal hooks are invalid, point to Agent settings > Hooks. For the project source, keep pointing to .mini/hooks.json. Explain that the current turn stays read-only and that the person can start a new turn after correcting the configuration. Do not retry a command or change hooks automatically.
+
+Verified in efab3059e on main. Sixty-seven focused Agent tests and typecheck passed. The change explains the existing behavior; it does not change permissions or touch live settings.
+
+## Prompt 707: Give useful diagnostics when a disposable Mini host stops at startup
+
+Distinguish a process that exits with a signal, a missing executable, and a host that does not report readiness in time. Remove the temporary test profile promptly after failed startup without touching installed Mini or any previous profile.
+
+Verified in c0130d690 on main. The old fixture waited for a timeout after a tool-started process stopped. The new test exercises a fixture-only SIGTERM and a missing executable, verifies both distinct outcomes, and checks its disposable directory is clean. This improves test diagnostics; it does not repair macOS code signing or verify a fix for native WebKit crashes.
+
+## Prompt 708: Clean disposable Mini fixtures when workspace setup is refused
+
+If a test host reports ready but rejects the workspace setup, report the original error, stop only that test host, and remove the temporary profile. Do not leave a shutdown timer running after the child has exited, and never remove a profile from a host that is still using it.
+
+Verified in ae98a8694 on main. The local loopback fixture accepted startup and returned a workspace refusal; before the fix its profile remained, and afterward it was cleaned while the exact refusal was reported. The Node test also preserves coverage for missing and stopped fixtures. No installed app or production data was touched.
+
+## Prompt 709: Stop Mini fixture setup when its test token is missing
+
+A disposable host reporting ready is not enough: require a successful response with a non-empty test token before provisioning its workspace. Report an invalid or refused token exchange without printing a token or the response payload. Stop only the spawned fixture and clean its temporary profile.
+
+Verified in d21dd20a8 on main. The local Node regression reproduced a misleading workspace error after an empty token reply. It now reports the missing token at the correct stage, with cleanup still passing. No production Mini or user credentials were involved.
+
+## Prompt 710: Let Canvas stop waiting for a slow publication receipt
+
+A facilitator can choose Stop checking while the read-only receipt request is pending. This doesn't undo any earlier publication, resend the workshop, or unlock any retry on its own. A later check is fresh, and the stopped check cannot overwrite its result. Once receipt reconciliation starts, keep it atomic rather than offering to stop mid-update.
+
+Verified in 779cd516d on main after an upstream merge. The rendered regression held an old check, stopped it, checked again, and ignored the stale error without posting again. Twenty-eight offline tests and Canvas typecheck passed, and the previously established two-member Portal cancellation rehearsal passed on the same source.
+
+## Prompt 711: Stop a cancelled Canvas publication check before looking up the receipt
+
+When the facilitator stops a check while Portal identity is still loading, do not continue to the separate receipt lookup after the account response arrives. The cancelled check sends no publication, and a fresh check can still make its one matching read.
+
+Verified in 687591938 on main. The rendered regression held the identity read and confirmed zero receipt lookups from the abandoned check, one lookup from a fresh check, and no additional publication. Twenty-nine Canvas tests and typecheck passed; five opt-ins were skipped in this run.
+
+## Prompt 712: Verify stopping a Canvas receipt check with a real Portal and two member sessions
+
+Hold the first real receipt reply, stop waiting, and confirm the teammate's Team Board is still empty. A fresh check must read the same receipt and must not publish. Release the old reply, cancel an old retry confirmation, and require a separate fresh confirmation before exactly one decision and one assigned follow-up appear.
+
+Verified in aee53c28a on main. Both named disposable Portal checks passed after an upstream merge, and Canvas typecheck passed. The new scenario can be run as rendered_workshop_stopped_receipt_check in the workshop_publication integration test. No production Portal or installed Mini was used.
+
+## Prompt 713: Verify a new Agent turn picks up repaired personal hooks
+
+Make clear in Agent settings that invalid personal hooks leave the current turn read-only. A later deliberate turn should load the corrected settings and respect the configured restrictions, not reuse the invalid result or replay the prior turn.
+
+Verified in 189743df5 on main. Two scripted turns against the same fake Agent settings proved that the invalid turn made no mutation, then the new turn loaded repaired settings and still denied the configured action. Sixty-eight focused tests, manifest validation and typecheck passed. No live settings, provider, or deployment was involved.
+
+## Prompt 714: Keep keyboard focus in Canvas after stopping a publication check
+
+When a keyboard user activates Stop checking, return focus to Check publication as the stop control disappears. Do not move focus from another area, start a new check automatically, or send a publication.
+
+Verified in 2ca7dac56 on main. The rendered regression observed the original focus drop and now checks the exact destination. Twenty-nine Canvas tests and typecheck passed; five opt-ins were skipped. No native desktop interaction or deployment.
+
+## Prompt 715: Retire an unfinished publication check when leaving the Canvas workshop
+
+If the facilitator leaves during the initial Portal account check, stop before requesting the receipt. Ignore any stale output from work that was already in flight. Reopening starts no write; the facilitator can deliberately check the saved publication from the current pane.
+
+Verified in a5e425056 on main. The rendered test previously observed one stray receipt read after leaving. It now observes zero stale reads and one deliberate lookup after reopening. Thirty focused tests and Canvas typecheck passed; five opt-ins were skipped.
+
+## Prompt 716: Keep a Canvas decision private until input composition finishes
+
+The workshop decision form must not publish while an input method is composing the decision or any follow-up. Beginning new composition while preflight is pending invalidates the earlier review. Keep the draft editable and let a fresh deliberate publication after composition send the finished text.
+
+Verified in 6eb59440c on main. The rendered test previously created two tasks with an unfinished follow-up. It now confirms zero tasks during composition and exactly the expected decision and finished follow-up after explicit publish. Thirty-one Canvas tests and typecheck passed.
+
+## Prompt 717: Verify Canvas publishes only completed text across two Portal member sessions
+
+Use the named rendered_workshop_waits_for_composition integration check. Trigger submission while composing a follow-up and verify that no request was sent and the teammate's board is still empty. Finish the text and publish explicitly, then verify the teammate sees exactly the completed decision and follow-up. Preserve lost-confirmation recovery.
+
+Verified in 7d2d7493a on main. The composition, ordinary lost-reply recovery, and stopped-check scenarios passed separately against disposable Portal data; Canvas typecheck passed. The composition event was synthetic, not a native input method or production test.
+
+## Prompt 718: Reselect the current Browser address draft on the address shortcut
+
+When the address field is already open, the current pane's address shortcut should select its draft so the next input can replace it. It must not discard the draft, navigate, move a different pane's selection, or interrupt text composition.
+
+Verified in 6abae24d4 on main. The rendered regression reproduced the old unchanged caret and verified one explicit reselection, with no navigation. Fifty-five focused Shell tests and typecheck passed. Physical input in native Mini remains a separate check.
+
+## Prompt 719: Make a Bot confirmation apply once and honor Cancel immediately
+
+The shared Bot confirmation must ignore repeated confirmation while its action is pending. Cancel and Escape retire the current review immediately, before repainting. On refusal, show the error and allow a deliberate retry.
+
+Verified in 33f58f46e on main. Both new regressions reproduced the failure before the fix. Fifty-five focused Agent tests and Agent typecheck passed. Tests used fake Bot actions; no live Bot was changed.
+
+## Prompt 720: Read an archived Bot chat only once per retry
+
+After an archived chat fails to load, rapid Retry clicks should start one read for the open archive. Show loading until that read returns and display the original conversation without writing anything.
+
+Verified in fbbfa24cd on main. The rendered regression previously made two retry reads; it now makes one and shows the expected archived answer. Seventy-six focused Agent tests and typecheck passed using fixture data.
+
+## Prompt 721: Verify Bot Start fresh preserves Cancel and archives exactly once
+
+Prove that Cancel followed by a stale confirmation leaves the current Bot chat and archive unchanged. A fresh review and double-click must invoke Start fresh once, leave an empty current chat, and preserve the original exchange and run in exactly one archived chat.
+
+Verified in 673ed5750 on main. The regression failed with the old confirmation and passed against current main with the real controller and in-memory storage fixture. Seventy-seven focused Agent tests and typecheck passed. No live Bot was changed.
+
+## Prompt 722: Open a reviewed Portal partner artifact once per action
+
+Both original and revised results should start a single read per rendered Open control, ignoring a rapid duplicate or a control whose review was retired. Closing the result must keep late artifact bytes off the screen. Opening never approves the result or starts work.
+
+Verified in 8e3e0240b on main. The rendered regression reproduced two reads before the fix, then observed one exact digest-bound read and no repaint after close. Forty-nine focused tests and Portal typecheck passed; five disposable-Portal opt-ins were skipped.
+
+## Prompt 723: Verify one partner artifact open across two disposable Portals
+
+Exercise the rendered ordinary recipient view of the existing reviewed attachment. Rapidly click Open twice. Assert one exact recipient request, correct read-only content, and that opening did not accept the result. Keep the original proposal visible and preserve the separate revocation check.
+
+Verified in b721e5674 on main. The named two-Portal integration passed all three recipient visits: already accepted, available but not accepted, and revoked. The available visit tested the attachment under agreement revision 2, not a second artifact revision. Portal typecheck passed, and nothing was deployed.
+
+## Prompt 724: Verify a revised partner artifact opens once without approval
+
+In the rendered two-Portal revision rehearsal, double-click Open revised artifact. Require one request for the current version and result digest, only the new read-only bytes, and no approval or change request from opening. Keep the offline same-title predecessor and revoked-version checks.
+
+Verified in c82b215fc on main. The offline regression failed against the old control; the current control passed both the rendered fixture and the named disposable-Portal integration. Forty-nine focused tests and Portal typecheck passed; five other opt-ins were skipped.
+
+## Prompt 725: Wait for completed hosted Browser text before suggesting addresses
+
+Do not ask for suggestions or expose selectable rows while an input method is composing. Retire older results immediately and request suggestions for the completed text even when the final input event has already arrived. Do not navigate automatically.
+
+Verified in 7aaad8fa3 on main. The regression observed an unfinished query before the fix, then zero interim requests and one request for the completed text. Fifty-six focused Shell tests and typecheck passed. This does not verify actual native input or click-away behavior.
+
+## Prompt 726: Keep composing text private to the in-pane Browser address field
+
+Do not suggest or navigate while an input method is composing. Ignore a stale suggestion click and Return even if the key event does not flag composition. After composition ends, an explicit Return uses the finalized text.
+
+Verified in d8f45c7fa on main. The rendered regression reproduced the earlier unwanted navigation, then observed no navigation or suggestions while composing and one navigation to the finalized address. Twenty-nine focused Browser tests and typecheck passed. Real native click-away remains unverified.
+
+## Prompt 727: Keep one held Escape from leaving the in-pane Browser address
+
+The first Escape dismisses address suggestions. Repeats from that same keypress must preserve focus and the draft. A fresh Escape can leave the field without navigating.
+
+Verified in 31c767d23 on main. The regression reproduced the unwanted blur and then confirmed a held key leaves focus and draft intact. Thirty focused Browser tests and typecheck passed. This is rendered keyboard coverage; native click-away is a separate check.
+
+## Prompt 728: Preserve a newer Agent context review when the older view cancels
+
+Cancel closes its own review and forgets only the exact persisted draft it displayed. If another view saved a replacement for the same chat, leave it alone. A reopened review whose recheck failed can still forget its own matching draft. No cancel action starts a run.
+
+Verified in d0d389b09 on main. The two-view regression reproduced loss of the replacement draft before the fix. Thirty-five focused Agent tests and typecheck passed using local fixture data. No production data or model was used.
+
+## Prompt 729: Bind Agent Launch and Cancel to the context review on screen
+
+An older review panel's Launch and Cancel controls must never act on a replacement review, even before the replacement is painted. After the new review appears, a deliberate Launch starts only the exact reviewed message.
+
+Verified in ea7163c32 on main. The rendered regression reproduced an unreviewed launch using the old Launch control. It now records no send until the replacement is shown and explicitly launched. Thirty-six focused Agent tests and typecheck passed; no real model call ran.
+
+## Prompt 730: Bind Agent context-review edits to the displayed review
+
+Remove, Put back, and Review again must apply only to the rendered review, not a replacement that already exists in controller state. Ignore stale clicks without looking up context or saving changes. Current controls should still work normally without launching a run.
+
+Verified in 22e365309 on main. The regression reproduced stale controls changing a newer review before repaint. It now observes no stale edit or read, and one deliberate edit after the new review appears. Thirty-seven focused Agent tests and typecheck passed.
+
+## Prompt 731: Check the attached Portal result once per deliberate action
+
+A rapid double-click on Check attached result starts one request for the exact open agreement, not two. Check alone never opens or approves the artifact. Verify the already accepted, available, and revoked cases across two disposable Portals.
+
+Verified in 0a73bb6a2 on main. The rendered test reproduced duplicate status reads before the fix. The two-Portal fixture then confirmed one exact status request per visit. Forty-nine focused tests and Portal typecheck passed; five opt-ins skipped in that focused run.
+
+## Prompt 732: Wait for confirmed Mini fixture app installation before opening views
+
+Concurrent app opens should share the same pending fixture installation, including any approval step. If confirmation is refused, both callers see the error and a later deliberate retry can install the app. Retain successful installations for the disposable profile.
+
+Verified in 9342fe5ba on main. The local HTTP regression previously let one caller proceed after a refused installation. It now records two failed callers for the same refusal and one successful retry shared by both callers. Both Node runner tests and the JavaScript syntax check passed. Production Mini was not launched, closed, or replaced.
+
+## Prompt 733: Stop an unconfirmed fixture restart without deleting its profile
+
+If the restarted Mini test host does not supply a valid test token, stop only that spawned process and remove the old token from the returned host object. Keep the disposable profile and workspace so a fresh restart can succeed without losing the fixture state.
+
+Verified in f7c917f84 on main. The regression previously found the rejected child still answering on its port. It now verifies that the port stops responding, the fixture file remains, and a fresh restart gets a new valid token. Three Node runner tests and syntax check passed. No native Mini session was touched.
+
+## Prompt 734: Wait for a Mini fixture to stop before deleting its test profile
+
+The test host's close operation must let its own process finish before removing the temporary profile and workspace. If shutdown cannot be verified, fail instead of deleting data from under a running process. Do not send a force-kill.
+
+Verified in c11f45dc7 on main. The old close deleted a synthetic slow host's profile while it was still stopping. The new regression verifies the profile remains during shutdown and is removed afterward. Four Node runner tests and syntax check passed. No installed Mini app was touched.
+
+## Prompt 735: Return keyboard focus after closing Portal partner result details
+
+When the focused Close result details button is activated, move focus to Check attached result, even if an artifact read is pending. Do not start another check or let the late response reopen the artifact or steal focus.
+
+Verified in 340a3053f on main. The rendered regression previously lost focus and now verifies return to the exact Check control, with no additional read before or after the late reply. Forty-nine focused tests and Portal typecheck passed; five opt-ins were skipped.
+
+## Prompt 736: Preserve a fresh Agent review when an older restore finishes
+
+Restoring saved context on chat reopen must yield when the person opens or edits a newer review. Keep both the displayed review and the saved replacement, and do not launch anything while restoring.
+
+Verified in d89c801b9 on main. The delayed restore regression reproduced the old review replacing a new one. It now verifies the newer review remains displayed and survives a subsequent reopen. Thirty-eight focused Agent tests and typecheck passed against the updated main.
+
+## Prompt 737: Keep a delayed blocked-run review from replacing a new Agent draft
+
+Review again from a blocked Agent run is an asynchronous preview, not a retry of the run. If the person starts a newer context review or leaves the chat, the older check must not replace their draft, save over it, or report a late error in the new review.
+
+Verified in 2add82f7c on main. The regression reproduced the older request replacing the new text. It now verifies the new request stays visible and saved after reopening, and neither preview launches a run. Thirty-nine focused Agent tests and typecheck passed.
+
+## Prompt 738: Keep a newly typed invite when an earlier clipboard read finishes
+
+On the Join your organisation screen, Paste invite link may fill both fields only while the same form is unchanged and its clipboard read is still current. Late clipboard responses must not replace an invitation or Portal address typed afterward. Pasting alone never joins a team.
+
+Verified in 6d17f857c on main. The rendered regression reproduced the old clipboard overwriting both fields, then confirmed the typed invitation and its Portal are preserved without a connect request. Forty join and door tests and Shell typecheck passed.
+
+## Prompt 739: Review the current Portal invitation before joining
+
+If the invite form changes after a Portal preview begins, keep the edited form and discard that preview. Accept must join only the invite that produced the current preview. Stopping a pending join keeps the reviewed invitation available for a deliberate retry without fetching it again.
+
+Verified in 43ca1228a on main. The old rendered flow offered acceptance for a stale preview; the updated test verifies a fresh preview and one join request for the exact replacement Portal and token. The stop and retry regression also passed. Forty-two focused onboarding tests and Shell typecheck passed using fixture data.
+
+## Prompt 740: Wait for finished Portal signup text before continuing
+
+The account form must neither preview the invitation nor join while text is composing. Block both Return and the primary button during composition, then use the complete name on a fresh deliberate action.
+
+Verified in f9a3ef7f0 on main. The rendered tests reproduced premature requests with and without the preview enabled. They now observe no request until composition finishes, and one join with the finished name. Forty-four focused tests and Shell typecheck passed. This was synthetic input, not a native input-method test.
+
+## Prompt 741: Check a Portal invitation once and respect Not now
+
+While a team invite preview is pending, repeated Continue clicks must not repeat the request. Not now leaves the typed form unchanged; a late reply cannot open the preview or begin enrollment.
+
+Verified in c9953cc15 on main. The rendered regression observed two requests before the change and one after it, with no join after Not now. Forty-five focused onboarding tests and Shell typecheck passed. No live Portal or invite was touched.
+
+## Prompt 742: Rewind once with the latest file and app exclusions
+
+Rewind to here must honor file and app-step checkboxes even if the confirm is clicked before repaint. A double-click may start only one rewind. Unticked files and app steps must remain untouched while the chat branches as reviewed.
+
+Verified in 73b1fbd9d on main. The old rendered flow did not honor the immediate exclusions or the single-confirm expectation. The real controller with fake Editor and Notes actions now records one rewind, no file or note writes, and the expected chat state. Forty focused Agent tests and typecheck passed.
+
+## Prompt 743: Retire confirmation immediately when an Agent Rewind review closes
+
+Close the exact review instance so Cancel, the opener toggle and popover dismissal make old confirmation controls inert. Reopening starts a fresh review. Do not alter a chat, file or app step after a stale Confirm.
+
+Verified in d4e071525 on main. The rendered regressions reproduced the old activation after Cancel and after closing from the opener. They now verify no requests or writes from either stale control, followed by one deliberate rewind after reopening. Forty-two focused Agent tests and typecheck passed using synthetic state.
+
+## Prompt 744: Retire Agent timeline Rewind on Close or Escape
+
+The Replay scrubber must retire its pending choice immediately when dismissed with Close or Escape. A stale Rewind cannot start after dismissal. A fresh review allows one rewind even on double-click.
+
+Verified in 9763db1ce on main. Both rendered close paths previously let the stale button call the controller. They now leave the file and chat untouched; double-click in a fresh review calls the controller once. Forty-four focused Agent tests and typecheck passed after syncing current main.
+
+## Prompt 745: Rewind only the timeline turn still selected and keep newly excluded files
+
+Changing the selected turn must retire the old turn's Rewind action before repaint. When deliberately confirming the current turn, honor the newest file selections even if a checkbox changed just before confirmation.
+
+Verified in c53dc1b66 on main. The rendered regression reproduced an unwanted rewind after leaving the older turn. It now sees no request or write from the stale control, then one rewind of the reviewed turn that leaves the newly excluded file unchanged. Forty-five focused Agent tests and typecheck passed.
+
+## Prompt 746: Keep composing Canvas feedback private until it is ready
+
+The shared frame comment and reply composer must not post or insert a bot mention while an input method is composing, whether the action comes from Enter, Submit, or a stale mention suggestion. A deliberate send after composition must publish only the finished comment.
+
+Verified in d7d54588d on main. The old rendered test inserted a bot while composition was active. The new test sees no insertion or partial post, followed by one exact completed comment. Eighty-eight focused Canvas tests and typecheck passed; three opt-ins skipped. Composition was synthetic, not native.
+
+## Prompt 747: Verify a second Canvas member receives only completed comments and replies
+
+Use two members on the Canvas collaboration relay. For a comment on a frame and a reply to a thread, exercise Enter and Submit during composition. The teammate must see no partial text and exactly one complete message on the intended frame or thread after explicit send.
+
+Verified in 1cffab2ab on main. Both old-code scenarios wrote a partial record; the current code records one completed message per scenario. Seventy-two Canvas collaboration tests and typecheck passed; three opt-in tests were skipped. The SDK rooms were real, but the transport and composition events were fixtures, not a deployed Portal or native keyboard test.
+
+## Prompt 748: Verify Agent Rewind leaves newer excluded bytes unchanged on disk
+
+Using the real Agent Rewind controller with a disposable filesystem-backed Editor fixture, review two files. Untick one and write newer bytes to it outside the mocked Editor action before confirming. Rewind must restore only the selected file, keep the exact newer bytes in the excluded file, and report one restored file.
+
+Verified in 1a5c12b57 on main. Independent file reads and the Editor write log verified both results. Forty-six focused Agent tests and typecheck passed. This was a temporary-file fixture, not a native Host run or an atomicity guarantee against simultaneous writes.
+
+## Prompt 749: Verify Undo Rewind preserves newer file edits
+
+- Exercise Undo from Agent Replay after restoring two temporary files. Edit one from outside Agent before choosing Undo.
+- Expect the original chat branch back, the externally edited file unchanged, and the untouched file replayed. Report the skipped file by name.
+- Verified: 47 focused Agent tests and upstream typecheck. Real controller and executor with a filesystem-backed fixture Editor, not a native Host run. Signed source commit: `2d7e8277c`.
+
+## Prompt 750: Keep Browser suggestions open while focus moves within the address controls
+
+- Move focus from the in-pane address field to a stable suggestion. The suggestion should stay focused past the old blur timeout.
+- Move focus to a different control. Drop the unsent address, close suggestions immediately, and ignore activation of the old row.
+- Verified failure before the fix and 31 focused tests plus upstream typecheck after it. Signed commit `c4173056a`. This is rendered in-pane focus coverage, not the native macOS click-away test.
+
+## Prompt 751: Return from a focused Browser suggestion without losing the draft
+
+- Move focus to a stable in-pane address suggestion. Escape should close suggestions and return focus to the address field with its unsent draft intact. A held Escape should not leave the field; a second deliberate press can leave it.
+- Verified before/after with 32 focused tests and upstream typecheck. Signed commit `0cd9db24c`. No navigation occurred in the regression. This does not replace the native macOS click-away rehearsal.
+
+## Prompt 752: Keep a Canvas reply open after holding Escape to dismiss bot tags
+
+- In a frame reply, type an unsent draft with a bot mention and press Escape to dismiss the tag list. Repeated events from that same press must not close the reply.
+- A separate press can close it; reopening restores the unsent text and does not post. Verified before/after with 81 Canvas tests, three opt-in skips, and upstream typecheck. Signed commit `4b81e9bed`. Rendered keyboard test; collaboration suite used local fixtures.
+
+## Prompt 753: Keep a Canvas reply unsent if its thread was just resolved
+
+- In the in-memory Canvas reply editor, submit while the rendered thread still looks open but the room has already received a teammate's resolution. Check the room before writing; keep the draft and explain the refusal.
+- After reopening, a deliberate submit posts exactly one reply to the original thread. Verified regression failure before the fix, 82 passing tests, three opt-in skips, and upstream typecheck. Signed commit `472e84f79`. This checks the latest state already received by the client, not an unresolved race before the update arrives.
+
+## Prompt 754: Retire a canceled partner result change draft immediately
+
+- Cancel the partner result change draft, then activate its old Review and send control before the view repaints. Do not open confirmation, read status, reserve a receipt or submit.
+- A fresh draft and explicit confirmation still use the normal receipt path once, including lost-reply recovery. Verified two failures before the fix, 49 Portal tests passing, five opt-in skips and upstream typecheck. Signed commit `eaf26acbf`. The regression uses mocked Portal replies.
+
+## Prompt 755: Show exactly what the partner will receive before a change request is sent
+
+- Confirm the exact note, including line breaks, and explain that the sender will see it. No agreement changes or work starts. If the draft was canceled as confirmation opened, even confirming that old dialog must not check, reserve, or send.
+- Verified two failures before the fix, 49 Portal tests passing, five opt-in skips, and upstream typecheck. Signed commit `10342b7d3`. This verifies rendered confirmation and receipt handling with mocked responses.
+
+## Prompt 756: Verify exact multiline partner feedback survives two Portal restarts
+
+- Send a multiline change request between disposable loopback Portals. After restarting both, the recorded change must match the exact note and agreement and must not start work. The version-two feedback read should return the original note; artifact summaries must not expose its lines.
+- Two Rust integration tests passed with real disposable Portals. Separately, 49 Portal tests and typecheck passed, five opt-in tests skipped. Signed commit `9ee812b9e`. The installed Host scenario was updated for consistency but was not run.
+
+## Prompt 757: Return from a hosted Browser suggestion with Escape
+
+- Focus a suggestion in the hosted top-bar address panel. Escape closes suggestions and returns focus to the existing unsent draft. Holding Escape does not close the panel or request page focus. A separate press closes it and requests focus once, with no navigation.
+- Verified regression red before the fix, 57 passing Shell tests and exact-upstream typecheck. Signed commit `25c2df6b0`. A rendered Shell request to focus the page does not prove that native macOS delivers the next keystroke.
+
+## Prompt 758: Ignore Canvas bot suggestions as soon as they are dismissed
+
+- In frame feedback, press Escape to dismiss a bot suggestion and click the old row before repaint. Keep the exact draft unchanged; do not insert a tag or post. After new typing, a fresh suggestion can be selected deliberately without posting.
+- Verified red before the fix, 83 Canvas tests passing, three opt-in skips, and exact-upstream typecheck. Signed commit `20f9e9cef`. The race is covered in a rendered test, not a native or deployed session.
+
+## Prompt 759: Prevent a dismissed in-pane Browser suggestion from opening
+
+- Press Escape in the address field or on a focused suggestion, then click the old suggestion before repaint. Preserve focus and the exact draft with no navigation. After editing, a fresh suggestion can be chosen once.
+- Verified both failures before the fix. On refreshed upstream: 34 Browser tests and typecheck passed. Signed commit `c6fca264b`. Rendered in-pane behavior, not native click-away verification.
+
+## Prompt 760: Save exactly the Terminal agent command list just reviewed
+
+- Edit a custom command pattern and its agent mapping, then Add and Save back-to-back. The latest mapping must be included once; repeated Save must do nothing. Cancel must ignore a stale Save.
+- Verified both regressions failed before the fix; all 365 Terminal tests and upstream typecheck passed. Signed commit `015db0a6b` on main. The older working checkout does not contain the feature, so no unrelated source was copied into it. Tests use fake callbacks; no coding agent was launched.
+
+## Prompt 761: Wait for finished composition in Terminal agent commands
+
+- Compose a command pattern with an input method. Add and Save must not apply partial text. Once composition ends, an immediate Add uses the finished field value even before the final input event, and a deliberate Save records that mapping once.
+- Verified one failure before the fix, all 366 Terminal tests passing, and upstream typecheck. Signed commit `7c8814a68` on main. The older checkout was not changed. Composition events were simulated; no agent was launched.
+
+## Prompt 762: Preserve current Terminal agent status while older lists finish
+
+- Hold a session-list result, deliver a newer agent status event, and then release the old snapshot. The tab must still show the newer status. A fresh list requested afterward can still update it normally.
+- Verified failure before the fix, all 367 Terminal tests passing and upstream typecheck. Signed commit `f7c1b0fb2` on main. The host was mocked; no agent was launched and the older working checkout was unchanged.
+
+## Prompt 763: Preserve Terminal agent status during the first session restore
+
+- Hold the first Terminal session-list request. Deliver a status event for a session in that list and one for a session absent from the list. When restore finishes, show the newer status only for the existing session. An event alone must never create a tab.
+- Verified failure before the fix, all 368 Terminal tests passing and upstream typecheck. Signed commit `93570c48b` on main. Mocked host, no agent launch or change to the older working checkout.
+
+## Prompt 764: Never edit a blank Terminal agent-command list while saved commands are still loading
+
+- Hold the read of saved commands and open the command manager. Show loading rather than an editable empty list. When storage answers, keep the existing command and add the new one. On read refusal, show Retry without writing anything.
+- Verified the loading regression failed before the fix; all 370 Terminal tests and upstream typecheck passed against refreshed main. Signed commit `93fb8d02f`. Tests used a simulated storage/host; no live agent was launched and the older checkout was unchanged.
+
+## Prompt 765: Preserve Terminal agent command edits until saving is confirmed
+
+- Hold or refuse the storage save. Do not close the editor or update open sessions until storage confirms. Keep edits visible and allow a deliberate retry. Repeated Save while the first attempt is pending must not start another write.
+- Verified failure before the fix; all 371 Terminal tests and upstream typecheck passed. Signed commit `50b59c4cd`. Storage and session updates were simulated and the older checkout was unchanged.
+
+## Prompt 766: Recover an already-recorded Terminal agent command save without rewriting
+
+- Save the command settings, but simulate a lost response after storage recorded them. Read the exact on-disk list once instead of attempting a second write. Apply it to open sessions only upon an exact match. A genuinely unconfirmed save keeps the edit open.
+- Verified failure before the fix; all 372 Terminal tests and upstream typecheck passed. Signed commit `f91133c72`. Storage and sessions were mocked and the older checkout was unchanged.
+
+## Prompt 767: Require text insertion in the macOS Browser click-away fixture
+
+- A real click plus a keydown that is prevented from inserting text must not report success. Require a trusted edit whose exact field value is k; an extra click or key invalidates the check.
+- Verified old false pass and new behavior in isolated headless Chrome with real browser-delivered events and blocked insertion, extra keys and clicks, and rejected scripted events. Signed commit `be9fa8954`; the actual native Mini/WKWebView run remains open. No full build was started.
+
+## Prompt 768: Keep a reusable regression for the Browser click-away fixture
+
+- Run `CHROME=/path/to/chrome node tools/e2e/native-address-focus-fixture.e2e.mjs` using a disposable profile. Check one trusted click and k insertion, reject synthetic events, suppressed key insertion, and extra key or click.
+- The same runner failed against the previous fixture and passed against the current fixture in isolated headless Chrome. Signed commit `34571d5e0`. This checks the fixture logic only; the actual native Mini/WKWebView run remains open.
+
+## Prompt 769: Search saved Agent output only after text composition finishes
+
+- Type a search through an input method in Full output. Do not read or display matches for partial text, and leave Enter to the input method. When composition ends, search the finished value exactly once, even before the final input event.
+- Verified prior code read partial text, followed by 39 passing Agent tests and upstream typecheck. Signed source commit `e36c7d46b`. This is a rendered test over saved fixture output; no provider was called.
+
+## Prompt 770: Keep the newest Agent output search when an old match is clicked
+
+- Change the saved-output search then click a match from the old query before repaint. The new search must stay intact, and the old match must not jump to a line. A deliberate choice from the latest results still opens and highlights its exact line.
+- Verified the old behavior failed; 40 focused Agent tests and typecheck passed against refreshed main. Signed commit `d0ee55d4c`. No provider was called.
+
+## Prompt 771: Keep Agent comparison on a branch that is still available
+
+- Remove the selected fork while its comparison read is pending. Compare a remaining branch instead, and never display the removed fork if its reply arrives late. If no branches remain, show an empty comparison.
+- Verified failure before the fix, 41 focused Agent tests and upstream typecheck. Signed source commit `ba2f3ff4b`. Rendered with a delayed fixture read; did not launch an agent or change the older working checkout.
+
+## Prompt 772: Recover an unfinished Agent run after it ages out of recent activity
+
+- Save a waiting approval, add 500 newer runs, and reopen Agent storage. Find the exact unfinished run through its retained chat without expanding the recent list. A second recovery scan does not fence it twice. Resume through the same approval request without sending a second request.
+- Reproduced the missed run before the fix; 72 Agent tests and typecheck passed with a recreated in-memory store and scripted provider. Signed commit `682947e97`. Installed Host recovery and completed-answer retention are separate and not covered.
+
+## Prompt 773: Keep saved Agent answers readable beyond the recent-run limit
+
+- Complete a run in a retained chat, add 500 newer runs, and reopen storage. The old answer and full tool output must still be readable while recent activity stays at 500 entries. An old run without a retained chat can still be pruned. Explicit deletion removes the retained run and its output.
+- Reproduced the lost record before the fix. All 73 focused Agent tests and upstream typecheck passed. Signed commit `83a6d5f28`. This used a recreated Agent store in memory, not installed Host or mixed-version clients; it does not restore records already evicted.
+
+## Prompt 774: Verify old Agent runs across a real disposable Host restart
+
+- Use the checksum-pinned provider-disabled rehearsal Host and installed Agent capability identity. Seed two old runs and 498 synthetic recent summaries, then save two more through real AgentStore. Restart the Host and verify the exact old answer and full output, the waiting checkpoint's single transition to interrupted, and a 500-entry recent list.
+- Verified the opt-in actual Host test and all 74 focused tests plus typecheck. Signed commit `10a99980d`. Current source exercised installed Agent storage, not the package's UI bundle. No provider or native desktop was started or deployed; approval replay remains covered separately by P772's scripted test.
+
+## Prompt 775: Resume the original Agent approval after the Host restarts
+
+- Extend the guarded Host test with an approval checkpoint produced by a scripted Agent run. After 500 newer runs and a real Host restart, resume the old run through its original approval ID, verify exactly one fixture action, and refuse another resume once complete.
+- All 74 focused tests and typecheck passed, including the opt-in Host restart. Signed commit `380ffbfe0`. Real installed storage, scripted provider and approval adapter; not a real provider approval or packaged desktop UI run.
+
+## Prompt 776: Leave the current Agent chat open when a recovery read finishes late
+
+- Recover an interrupted run while the person switches away from its chat. Update the recovered run and sidebar when still current, but do not reopen the old chat or replace newer state. Ignore completion entirely after workspace departure or disposal.
+- Reproduced surprise navigation before the fix. 195 Agent tests and typecheck passed, with one opt-in Host test skipped for this rendered run. Signed commit `12f4ad64c`. No provider was called.
+
+## Prompt 777: Show older interrupted Agent runs under Tasks' Needs attention
+
+- Open Tasks after a retained chat's interrupted run falls outside recent activity. Show the exact run in Needs attention with Resume and Discard, without displacing the 20 completed recent rows or changing stored usage history.
+- The old UI missed the run; 196 focused tests and upstream typecheck passed after the fix. One opt-in Host test skipped. Signed commit `3325738c2` on main; the older checkout's differing Tasks UI was left intact. Resume was intercepted in the rendered test, with no provider call.
+
+## Prompt 778: Verify that simultaneous recovery resumes an Agent run only once
+
+After restarting the disposable provider-disabled Host, open two storage clients for the same workspace. Let both clients read the same interrupted run and reach the atomic claim before either proceeds. Verify that only one client claims the exact run, reuses its original approval, and invokes the scripted action once. The other client should receive the ownership error and make no approval, action, or model requests. A later attempt should refuse the completed run.
+
+Verified in `395bedfbd`: 74 focused tests and Agent typecheck passed. The storage and restart are real; the model and action are scripted. This does not verify a real provider or a deployed environment.
+
+## Prompt 779: Prevent competing recovery actions in Agent Tasks
+
+While Resume or Discard is pending for an interrupted run, give the action visible progress and block both controls for that row. Repeated or competing clicks before the view updates must not dispatch another action. Restore the controls after settlement if the row is still interrupted.
+
+Verified in `0bce3aad6`: the rendered regression reproduced the duplicate Resume before the fix; 197 focused tests and typecheck then passed. The test uses a controlled delayed action, not native desktop or a real provider.
+
+## Prompt 780: Keep the last loaded Agent Tasks when a refresh fails
+
+Distinguish an unreadable run list from an empty one. Show a retry notice, keep the last loaded list for the same workspace, and replace it only when a read succeeds. Retry must refresh the list without resuming or discarding a run.
+
+Verified in `15308dde8`: the rendered test failed before the fix, then passed with 197 other focused tests and typechecking on the updated main. The storage rejection was simulated.
+
+## Prompt 781: Keep older interrupted Agent Tasks visible when details cannot be read
+
+Treat a failed read of a retained interrupted run as unavailable rather than missing. Keep the prior Tasks view and show Retry. On a successful retry that confirms the run is missing, remove its row; never resume or discard it during the read.
+
+Verified in `7299c33c5`: the rendered test reproduced a vanished row before the fix. Then 199 focused tests and typechecking passed, with one opt-in test skipped. Storage refusal was simulated.
+
+## Prompt 782: Ignore stale Canvas room-chat controls once it closes
+
+Retire the room-chat controls as soon as Close is accepted. A Send click from the old panel before it unmounts must not post its text, and another Close click must not invoke the dismissal twice. Keep the existing guard that prevents dismissal during an in-progress draft write.
+
+Verified in `8a1f8640f`: the rendered regression observed an unwanted send before the fix. Then 81 focused Canvas chat and collaboration tests plus typechecking passed, with three opt-in skips. No live Portal or native desktop was used.
+
+## Prompt 783: Keep Canvas room chat open when Escape repeats after dismissing mentions
+
+In the Canvas chat composer, a deliberate Escape should dismiss open mention suggestions. Holding Escape must not also close the chat and lose the working context. A fresh Escape can still close it. Verify that the draft stays unchanged and nothing sends.
+
+Verified in `88c349e0e`: the rendered regression reproduced an unexpected close, then 82 focused tests and typechecking passed with three opt-in skips.
+
+## Prompt 784: Distinguish Canvas chat delivery from failed local cleanup
+
+When Portal confirms the exact send but the local hold cannot be cleared, say that delivery was confirmed and offer another read-only check. Keep the held message recoverable and the newer private draft intact. If another view has already cleared the hold, retire it without posting again.
+
+Verified in `61b2fc0ea`: the rendered collaboration regression forced a refused local clear, then retried without another post. 82 focused tests and typechecking passed with three opt-in skips. Portal and local storage were controlled test fixtures.
+
+## Prompt 785: Retry local Canvas cleanup without rechecking confirmed delivery
+
+Once the open Canvas chat has matched a Portal receipt to the exact attempt, show only confirmed delivery and offer Retry cleanup. Retry should finish the local write without asking Portal again or posting another message. Keep newer draft text intact.
+
+Verified in `7c329a834`: the rendered test showed conflicting labels before the fix. Afterward 82 focused tests and typechecking passed, three opt-in skips. A strengthened targeted check proved that cleanup adds no receipt lookup or post.
+
+## Prompt 786: Keep the original Canvas send confirmation if local cleanup fails
+
+When the original Send call acknowledges the exact delivered message, keep Canvas on Confirmed even if removing the local copy fails. Retry that local cleanup without another Portal receipt read or post. Distinguish an initial send error from a later cleanup error.
+
+Verified in `4e4dd2f45`: the regression saw a lost confirmation before the fix and then observed one message, one post, no receipt lookup and successful cleanup retry. 83 focused tests and typechecking passed, three opt-in skips. This was a rendered test with a Portal fixture.
+
+## Prompt 787: Retire a Portal result attachment confirmation when its review closes
+
+Close result attachment must invalidate its review immediately. A click on the old confirmation before the panel unmounts must not attach anything. Keep the separate check that switching accounts also invalidates the review, and confirm a fresh review can still attach the exact share once.
+
+Verified in `91ae0fb06`: the rendered test captured an unwanted attachment request before the fix; 40 focused tests and typechecking then passed with five opt-in skips. No live Portal was used.
+
+## Prompt 788: Require a fresh Portal attachment review after changing the selected share
+
+Changing the selected share must immediately retire the previous review. Clicking the old Attach button before the screen updates must not open a confirmation. A fresh preview must use the new share and attach that exact share once after confirmation.
+
+Verified in `b608bcc6e`: the rendered regression opened a stale confirmation before the fix. Then 40 focused tests and typechecking passed on current main, with five opt-in skips. No live Portal was used.
+
+## Prompt 789: Require a fresh private-revision review when its share changes
+
+Picking a different share must retire the previous private revision review immediately. Clicking the old Save revised result privately button before the screen updates must not open a confirmation or submit a save. Verify a fresh review still uses the newly selected share and writes once.
+
+Verified in `b9fd42164`: the rendered test showed the stale confirmation before the fix. Then 40 focused tests and typechecking passed on the updated main; five opt-in tests were skipped. No live Portal was used.
+
+## Prompt 790: Stop revised-result actions when the Portal attachment review closes
+
+An open private revision confirmation must not publish after the parent result review is closed, even if the old confirmation is clicked before the screen updates. Keep the private result available on reopening; a fresh confirmation can publish it once.
+
+Verified in `4fcfb4d37`: the rendered regression observed the stale publish request before the fix. Then 40 focused tests and typechecking passed; five opt-in tests were skipped. No live Portal was used.
+
+## Prompt 791: Honor Cancel immediately when clearing a Browser project profile
+
+Closing the confirmation must disable its old Clear profile action before the dialog disappears. Verify Cancel followed by the old action clears nothing, a repeated Cancel does not dismiss twice, and a freshly opened review can still clear the exact selected project profile once.
+
+Verified in `1ad03ba31`: the rendered test called the mocked clear before the fix, then 28 focused tests and typechecking passed. No real profile, cookie, or browsing data was touched.
+
+## Prompt 792: Cancel project-link profile choices immediately in Browser
+
+When Browser asks where to open a project link, Cancel must retire both old choices immediately. Before repaint, stale clicks must neither open the link in Personal nor create a project profile. A freshly opened review can still open the chosen link once.
+
+Verified in `5c2dbada7`: the rendered regression attempted to open a link after Cancel before the fix; 29 focused tests and typechecking then passed. No real navigation or profile creation was used.
+
+## Prompt 793: Block project profile creation after closing the Browser review
+
+Closing Add a project profile must immediately invalidate its old choices. Verify that a late Add click does not create a profile, Close only dismisses once, and a freshly opened review can create the newly chosen project profile once.
+
+Verified in `3a138b098`: the rendered test called the mocked profile creation after Close before the fix. Then all 30 focused tests and typechecking passed. No real profile was created.
+
+## Prompt 794: Submit one Canvas comment-thread resolution at a time
+
+A repeat click on Resolve or Reopen must not send another update while that thread already has one pending. Preserve the exact reviewed revision check and keep other threads and rooms independent.
+
+Verified in `266502f55`: the rendered regression submitted two requests before the fix and exactly one afterward. 85 focused tests and typechecking passed on current main; three opt-in tests were skipped. No live Portal was used.
+
+## Prompt 795: Show when a Canvas comment-thread resolution is pending
+
+Say that the selected thread is waiting for confirmation immediately after Resolve or Reopen. Keep its action disabled while that update is pending, and only show the resulting state from the collaboration record. Other threads must remain independent.
+
+Verified in `1ed8460ea`: the rendered regression held a reply and observed one request, a disabled button and a pending notice until it settled. 85 focused tests and typechecking passed; three opt-in tests were skipped.
+
+## Prompt 796: Ignore thread resolution after closing Canvas Comments
+
+Close Comments must immediately retire old Resolve and Reopen controls, even before the panel disappears. Verify a stale click sends no update and a deliberately reopened panel can resolve the same current thread once.
+
+Verified in `edf067675`: the rendered regression observed the unexpected update before the fix, then passed. 86 focused tests and typechecking passed on updated main; three opt-in tests were skipped. No live Portal was used.
+
+## Prompt 797: Verify Mini's native WebKit page-container lifecycle on macOS
+
+Reuse the signed `webkit_lifecycle` example in two hidden AppKit windows. Verify native page creation, movement and sizing, visibility, and teardown, without focusing either window or touching installed Mini. Do not treat this as a packaged Mini startup or Browser address-bar click-away check.
+
+Verified on macOS: the existing example completed all 24 cycles, exit 0. The fixture and page-container source matched main; executable SHA-256 was `8dd762dfe92732765736f6b5c7786824ca05eded7e5c9c277a13bb0ddd502818`. WebKit emitted sandbox/font diagnostics; this checks the native container lifecycle only, not content loading or the original crash end to end. No product source changed.
+
+## Prompt 798: Tell invalid Terminal Find patterns apart from searches with no matches
+
+In regex mode, show Invalid regular expression, mark the input invalid, and block Next and Previous while the pattern cannot be parsed. A corrected regex with no matches should say No results and allow match stepping again.
+
+Verified in `1b65a4cc0`: the rendered regression saw No results for an invalid regex before the fix. Then all 382 Terminal tests across 39 files and typechecking passed. No terminal commands ran.
+
+## Prompt 799: Ignore stale Terminal searches while Find loads
+
+If the search engine is still opening, run only the newest search after it loads. If Find was closed or cleared, drop pending searches entirely. Ensure no old search takes the selection or triggers a match count.
+
+Verified in `6b86fb694`: both late-response cases failed before the fix and passed afterward. All 384 Terminal tests across 39 files and typechecking passed on updated main. No commands were run.
+
+## Prompt 800: Clear stale highlights when Terminal Find sees an invalid pattern
+
+Use the same regex validity rule in the Find bar and search engine. An invalid regex must clear earlier highlights without running a search. The same text must still be searchable with regex mode off.
+
+Verified in `8714f891a`: the test called the search engine for an invalid pattern before the fix. Then all 385 Terminal tests across 39 files and typechecking passed. No commands ran.
+
+## Prompt 801: Honor the current Include unstaged setting when committing from Agent Changes
+
+Read the exact current staging choice before issuing Commit, even when the person unchecks Include unstaged and submits before repaint. Keep the current typed message and exact repo, and refuse actions from an obsolete scope or unmounted view.
+
+Verified in `4f9aade97`: the fixture previously requested Commit all after Include unstaged was unchecked. The updated test requested only the staged commit. 22 focused rendered tests and Agent typechecking passed. The Git operations in the test were simulated.
+
+## Prompt 802: Ignore stale staging controls after switching Agent Changes views
+
+Switching the Changes scope must retire its previous Stage and Unstage controls immediately, including batch and hunk actions. Verify that old stage controls do nothing before repaint and a current file selection still stages exactly once.
+
+Verified in `2aab3fa25`: the rendered regression made two staged requests from the old scope before the fix and zero afterward. 23 focused Agent tests and typechecking passed. Git operations in the test were simulated.
+
+## Prompt 803: Prevent concurrent operations in the Agent Changes pane
+
+If one Changes action is in progress, refuse competing clicks immediately instead of starting another repository operation before the loading state paints. Re-enable the controls after the first action settles and the current view refreshes.
+
+Verified in `449d1d78c`: the rendered test reproduced competing Stage file and Stage all calls, then proved only the first runs until a fresh click after settlement. All 24 focused tests and typechecking passed. Repository operations in the test were simulated.
+
+## Prompt 804: Cancel Portal invitation creation before the composer disappears
+
+Cancel must retire the invitation composer immediately. A stale Create invite click before repaint must not begin an identity check, save a batch, or submit invitations. Existing safeguards for a deliberately started batch should still work.
+
+Verified in `66d57e7f3`: the rendered regression started an unwanted identity check before the fix, then observed no request or saved batch. All 17 focused invitation and recovery tests and typechecking passed. No real invitation was sent.
+
+## Prompt 805: Use the latest selected role for a Portal invitation
+
+Creating an invitation immediately after changing role must use the new role, even before the screen repaints. Verify a change from Admin to Guest submits Guest, and still lock the choice once the batch starts.
+
+Verified in `15ca6e9f1`: the rendered regression sent Admin before the fix and exactly one Guest request afterward. All 18 focused invitation tests and typechecking passed. The requests were simulated.
+
+## Prompt 806: Keep unticked workspaces and projects out of Portal invitations
+
+Create invite must snapshot the latest workspace and project selections before sending. Unticking a workspace immediately removes any of its previously selected projects. Verify a same-frame Create sends the remaining workspace only.
+
+Verified in `a4b27be53`: the rendered regression included the removed workspace before the fix and excluded it and its project afterward. All 19 focused tests and typechecking passed. No real invitations were sent.
+
+## Prompt 807: Use the latest recipient list when creating a Portal invitation
+
+Create invite must read the current recipient chips and the latest text. If someone removes one address and types another immediately before Create, send only to the new address. Don't change a batch that has already started.
+
+Verified in `3e9aac3a1`: the rendered regression sent to the old address before the fix and only to the new address afterward. All 20 focused tests and typechecking passed. No real invitations were sent.
+
+
+## Prompt 808: Honor closing the Reader print fallback
+
+When printing is unavailable, closing the dialog must prevent the old Save a copy control from starting an export. Freshly reopening must allow one deliberate save even on a rapid double-click.
+
+**Verified:** Signed commit `4c6de6d0e` on `main`. The rendered regression failed before the fix, then 64 focused tests and Reader type-checking passed against the updated base. No native print dialog or real export was opened.
+
+
+## Prompt 809: Cancel Reader printing immediately when switching PDFs
+
+Switching or closing a PDF must stop its preparation before the next paint. The old job must not complete against the newly opened PDF; a fresh print uses only that new document.
+
+**Verified:** Signed `83c46805d` on `main`. Regression reproduced the cancellation gap before the fix; 127 focused tests and Reader type-checking passed afterward. No native print dialog or printer was used.
+
+
+## Prompt 810: Release pending print work immediately on Cancel
+
+Canceling print preparation must remove the temporary output and stop waiting for an unfinished page read. Do not report a successful print or dismiss any newer job.
+
+**Verified:** Signed `45dfe230a` on `main`. A real Reader print engine in the rendered test waited on a simulated stalled PDF read; canceling released it. All 128 focused tests and Reader type-checking passed. No printer was used.
+
+
+## Prompt 811: Start Canvas workshop voting once
+
+Opening review and voting twice while the first transition is pending must send one update. A second teammate must keep their draft private until voting actually opens, then see the idea once.
+
+**Verified:** Signed `b4026ea8a` on `main`. The two-participant Canvas fixture reproduced duplicate updates, then showed one transition and one teammate idea. 105 focused tests passed (8 opt-in tests skipped), and Canvas type-checking passed. No deployed Portal was used.
+
+
+## Prompt 812: Keep Canvas voting open if the workshop closes before confirmation
+
+When the facilitator dismisses the workshop during the read-only voting-close check, stop before sending the close request. A teammate must still be able to vote. Leave already-submitted requests unchanged.
+
+**Verified:** Signed `0979de997` on `main`. The two-person Canvas fixture reproduced a late close request; after the fix only the read was made and the teammate could vote. 106 focused tests and Canvas type-checking passed; 8 opt-in tests skipped. No deployed Portal was used.
+
+
+## Prompt 813: Do not queue opening Canvas voting while offline
+
+Keep voting closed and ideas private if the facilitator clicks Open review and vote while disconnected, even before the UI disables the button. Show why the action is unavailable. After reconnecting, require a fresh click, then open voting once.
+
+**Verified:** Signed `89947cb97` on `main`. Reproduced the offline click reaching the update handler; the existing checkout regression then showed no update, no queued transition after reconnect, and one fresh open. 107 focused tests and Canvas type-checking passed; 8 opt-in tests skipped. No deployed Portal was used.
+
+
+## Prompt 814: Stop Agent output clipboard fallback after closing the sheet
+
+If the clipboard API refuses an Agent output copy after the sheet closes or the selected output changes, do not fall back to copying old output. Cancel further copy clicks from the closed control. A deliberate copy in a fresh sheet still works.
+
+**Verified:** Signed `14284b17e` on `main`. The existing checkout regression reproduced the delayed clipboard fallback, then proved no stale fallback and a successful fresh copy. All 40 focused tests and Agent type-checking passed. The clipboard was simulated.
+
+
+## Prompt 815: Stop Agent search pagination after closing output
+
+A search jump may wait for an off-screen page. If the output sheet closes or changes while waiting, let the pending read settle without requesting any further pages or updating the next view. A newly opened sheet must still load normally.
+
+**Verified:** Signed `fd4d58f0e` on `main`. The fixture reproduced an extra storage read after closure, then verified no extra reads and a clean reopen. All 41 focused Agent tests and type-checking passed.
+
+
+## Prompt 816: Keep the latest Agent output match selected
+
+If a user selects a nearby search result while a jump to an off-screen result is still loading, highlight the most recently selected line. Do not let the older jump move the highlight or start more reads.
+
+**Verified:** Signed `d19e8deb7` on `main`. The existing checkout fixture reproduced focus returning to the old far match, then proved the newer match stayed selected. All 42 focused Agent tests and type-checking passed.
+
+
+## Prompt 817: Wait for Browser download cancellation confirmation
+
+Keep the download active while the Host is responding. Block a second cancel for that item, explain an unconfirmed cancellation without falsely marking it complete, and allow a deliberate retry. A late reply must not replace a newer completed or removed item.
+
+**Verified:** Signed `1f7e3e4c8` on `main`. A simulated Host refusal previously showed Cancelled. The regression now verifies pending, refusal, retry and one confirmed cancellation, without persisting private history. 13 focused tests and targeted type-checking passed; 1 opt-in test skipped. Unrelated local address-bar edits prevent the full Browser type-check. No native download was used.
+
+
+## Prompt 818: Open a downloaded PDF in Reader once while it is responding
+
+Treat a downloaded PDF as one pending open across the Browser Downloads list and shelf. Show that it is opening, prevent duplicate intents for that item, and allow a fresh deliberate open after Reader responds. Do not block other files.
+
+**Verified:** Signed `f1894e258` on `main`. The regression captured three identical fixture intents from rapid UI and direct actions before the fix, then only one while responding and one new deliberate request. All 20 focused tests and targeted type-checking passed; 1 opt-in test skipped. Reader itself was simulated.
+
+
+## Prompt 819: Keep cleared Browser downloads gone after older saves finish
+
+Write Browser download history in order so a slow earlier save cannot restore an item after Clear or Remove. Reloaded history must keep unrelated downloads and must never contain private entries.
+
+**Verified:** Signed `095cb4da0` on `main`. The existing checkout regression reproduced a cleared item reappearing in fixture storage. After the fix, reopening the list showed only the retained public item. All 21 focused tests and targeted type-checking passed; 1 opt-in test skipped. Real on-disk Host restart was not exercised.
+
+
+## Prompt 820: Approve a Portal device once from either entry point
+
+Device approval appears in both the table and the waiting list. Disable both controls for the exact device while its approval and refresh are pending. Keep other devices actionable and do not submit twice.
+
+**Verified:** Signed `8fceff74a` on `main`. The current checkout fixture reproduced duplicate POSTs, then proved one pending approval per device and independent approval of the other item. All 19 focused tests and Portal type-checking passed. No real devices were touched.
+
+
+## Prompt 821: Drop an unsent device revocation when Portal scope changes
+
+Bind the device confirmation to its original Portal account, organization, signed-in person and role. Switching scope before the request leaves the pane must dismiss or retire the confirmation, even if the click already resolved it. A fresh review in the new scope can act on its own device only.
+
+**Verified:** Signed `0791164d4` on `main`. Two simulated scopes shared the same device ID. The regression blocked the old POST after switching and allowed one explicit request in the new scope. All 9 focused tests and Portal type-checking passed. No real devices were touched.
+
+
+## Prompt 822: Prevent competing Portal actions while a device denial is pending
+
+Use the existing per-device lock for approval and denial or revocation. Keep all actions for that device unavailable until Portal replies and the view refreshes, while leaving other devices usable. A deliberate later approval remains available.
+
+**Verified:** Signed `986a2caab` on `main`. The fixture reproduced an approval racing a pending denial; afterward the only request in flight was the reviewed denial, then the operator could deliberately approve again. All 10 focused tests and Portal type-checking passed. No real devices were touched.
+
+
+## Prompt 823: Preserve teammates' changes when editing a Team Board milestone
+
+Save only the fields actually changed in the current milestone form, compared with what the editor opened. A title-only edit must not replace a teammate's newer notes, due date or status. Keep deliberate clears and multi-field edits working. Same-field conflicts are a separate case.
+
+**Verified:** Signed `ef1894df0` on `main`. The rendered fixture reproduced the stale fields in the request, then saved only the edited title and preserved the other three fields. 11 focused tests passed, 1 opt-in test skipped, and Team Board type-checking passed. No deployed Portal was used.
+
+
+## Prompt 824: Stop a milestone save when both teammates changed the same field
+
+Compare the editor's original values with the latest milestone shown by the board. If the same field changed to a different value, do not send the save; name the field and keep the draft. Removing the conflicting edit still lets other edits save. This is a client check, not an atomic Portal revision guarantee.
+
+**Verified:** Signed `122881e80` on `main`. The fixture reproduced a stale title write, then verified zero writes and an intact draft until the user left the title unchanged. 12 focused tests and Team Board type-checking passed; 1 opt-in test skipped. No real milestone changed.
+
+
+## Prompt 825: Review a changed milestone again before deleting it
+
+Bind the delete confirmation to the milestone fields reviewed when the dialog opened. If Team Board receives newer values while the dialog is open, block the old deletion and require a fresh confirmation. This client gate does not cover changes Portal has not delivered yet.
+
+**Verified:** Signed `bdf3b9b3e` on `main`. The fixture reproduced a delete after a teammate rename, then verified no request from the old dialog and one request after fresh review. 13 focused tests and Team Board type-checking passed; 1 opt-in test skipped. No real milestone was deleted.
+
+
+## Prompt 826: Retry a failed Files search without retyping
+
+Offer a read-only retry for the current query and folder after a scan fails. Rapid clicks should start one scan, keep the query visible, and show matches only when that scan succeeds. Do not retry automatically or change any file.
+
+**Verified:** Signed `0a6291600` on `main`. The fixture proved one retry of the same query and folder after an error, then rendered the returned match. All 47 focused tests and Files type-checking passed. No native window or real file was used.
+
+
+## Prompt 827: Tell users when Files search results are incomplete
+
+Use the worker's existing limit flag. Show returned matches, identify an incomplete search, and distinguish no matches in the files checked from a complete scan that found none. Suggest trying a smaller folder without automatically scanning again.
+
+**Verified:** Signed `7f98dd2fd` on `main`. The unit-rendered fixture covered incomplete empty, incomplete nonempty, and complete empty results. All 48 focused tests and Files type-checking passed. No real files were scanned.
+
+
+## Prompt 828: Wait for composed text before scanning Files
+
+While an input method is composing search text, keep it visible without starting file scans or navigating the old results. Enter and Escape belong to the input method during composition. Scan the final committed text once.
+
+**Verified:** Signed `00b3c8469` on `main`. The rendered test used synthetic composition events, held intermediate text and confirmed one scan for the final Japanese query. All 49 focused tests and Files type-checking passed. Native input methods were not exercised.
+
+
+## Prompt 829: Report Agent hook read failures without exposing raw diagnostics
+
+When personal settings or the project hooks file cannot be read, point to the correct location without exposing the read provider's raw message. Keep the turn read-only; do not change hooks, retry an action or weaken the fallback.
+
+**Verified:** Signed `96d83e392` on `main`. Three simulated transport errors previously surfaced a fixture marker; afterward it was absent, permitted reads succeeded, and writes remained blocked. 61 focused tests and Agent type-checking passed; 2 opt-in Host tests were skipped. No live settings were read or changed.
+
+
+## Prompt 830: Keep Agent read-only when a hook read returns no readable text
+
+Distinguish a response missing actual file text from a genuinely empty project hooks file. The former must retain the read-only fallback and personal hook restrictions without issuing a second hooks read. Show which file could not be read.
+
+**Verified:** Signed `18e73fba6` on `main`. The fixture reproduced an allowed write after an unreadable result. After the fix, readable empty text kept the normal behavior, unreadable text blocked writes, and personal restrictions remained in both cases. 63 focused tests and Agent type-checking passed; 2 opt-in Host tests skipped. No live hooks changed.
+
+
+## Prompt 831: Read project hooks when Files supplies the file
+
+Handle the Files worker's JSON preview when Editor is not available. Parse raw source rather than rendered text. Keep malformed, binary, over-limit and unreadable results on the existing read-only path; do not request or execute anything again.
+
+**Verified:** Signed `85700adf3` on `main`. Tests used the real Files preview formatter with a fixture Agent run: valid JSON applied the builtin rule and allowed a separate safe action, malformed JSON blocked writes and did not show source text. 65 focused tests and Agent type-checking passed; 2 opt-in Host tests skipped. No live hooks or settings changed.
+
+
+## Prompt 832: Keep a note personal after cancelling the brief share
+
+Clicking Keep it personal must immediately retire that share review, even before the dialog disappears. A stale Share click must send nothing. Opening a fresh review remains possible and shares only after explicit confirmation.
+
+**Verified:** Signed `e2afb8cdc` on `main`. A teammate saw nothing after cancellation and one section after a fresh review. 53 focused tests and Notes type-checking passed; 4 opt-in tests skipped. No real notes or Portal were used.
+
+
+## Prompt 833: Cancel a shared section deletion before it reaches Notes
+
+Retire the reviewed deletion immediately on Cancel. A retained button must do nothing, and a double-click on a fresh confirmation must remove only the reviewed section once. Preserve the server sequence check.
+
+**Verified:** Signed `82a205382` on `main`. With two simulated teammates, the shared sections stayed intact after Cancel and the fresh confirmation removed one section with one delete. 54 focused tests and Notes type-checking passed; 4 opt-in tests skipped. No real notes changed.
+
+
+## Prompt 834: Keep a Notes draft when its comparison closes
+
+Closing the draft comparison must retire its action buttons immediately. A late Keep theirs must not discard the draft. Reopening must show the same text and allow a fresh explicit recovery choice.
+
+**Verified:** Signed `1e5480715` on `main`. A two-person fixture preserved the draft after Escape plus retained Keep theirs, then applied Keep both once after reopening. 54 focused tests and Notes type-checking passed; 4 opt-in tests were skipped. No real notes changed.
+
+
+## Prompt 835: Do not open a live Schedule session if its event changes while joining
+
+Pin the confirmed event revision while Mini checks whether Creative is installed. If the event disappears or changes before the check completes, do not open the old session. Explain that the event changed, and allow a fresh Join on its current version.
+
+**Verified:** Signed `2cda44bc9` on `main`. A simulated teammate stopped the event during the lookup, then a fresh click opened the revised event once. All 20 focused tests and Schedule type-checking passed. No real meeting or Creative session was opened.
+
+
+## Prompt 836: Reject a stale Schedule Join button after a meeting update
+
+Before checking whether Creative is installed, require the clicked occurrence to still exist and match the title, kind, timing, and repeat identity shown. A stale button for a rescheduled or skipped event must do nothing except show a review notice. A fresh click should open the updated session once.
+
+**Verified:** Signed `a517b479c` on `main`. Both new regression cases failed before the change and passed afterward. All 22 focused Schedule tests and type-checking passed. No real meeting was opened.
+
+
+## Prompt 837: Prevent duplicate private task blocks in Schedule River
+
+Keep one Plan here write for the same task in the same room while its result is pending. On refusal, show the error and let the person pick the task again deliberately. Never write to the shared schedule to recover.
+
+**Verified:** Signed `a419b2d19` on `main`. A rapid repeat made two private writes before the fix and one after. Refusal surfaced and a fresh click saved exactly one block without a shared write. 65 focused tests and Schedule type-checking passed with simulated rooms.
+
+
+## Prompt 838: Retire Canvas voting controls when the workshop closes
+
+Close must invalidate voting controls before the next repaint. A retained button must not send a ballot after Close. Reopening the same workshop must permit a deliberate new vote without altering existing rapid voting behavior.
+
+**Verified:** Signed `e0652fa24` on `main`. Two simulated Portal teammates saw no ballot after Close, then one saved ballot and a shared tally update after reopening. 135 focused tests and Canvas type-checking passed; 8 opt-in tests skipped.
+
+
+## Prompt 839: Do not start a Canvas workshop from a closed form
+
+Close must immediately retire the workshop start form. A late submit must leave the title private and send no workshop write. An explicit start in a newly opened panel should still publish the entered title once.
+
+**Verified:** Signed `c3561a05e` on `main`. Two simulated Portal teammates saw no workshop after Close and stale submit. A fresh start made one write and the intended teammate saw it. 136 tests passed, 8 opt-in skipped; Canvas type-check passed.
+
+
+## Prompt 840: Stop an unsent Canvas decision publication when the workshop closes
+
+Close must invalidate the original Publish and receipt controls immediately. If the facilitator closes the workshop while the Portal account check is still running, no Canvas publication claim or Teamboard write may follow. This does not retract an already-sent request.
+
+**Verified:** Signed `6e447c3a6` on `main`. A two-member simulated Portal test held the account check, closed the workshop, and verified no writes in either system. A fresh publication saved the exact decision and one follow-up. 137 focused tests passed, 8 opt-in skipped; Canvas type-check passed.
+
+
+## Prompt 841: Block an old Reader action after a Browser download is cleared
+
+Both the Downloads list and Shelf must require the reviewed item and exact file path to still be present before sending Open in Reader. Clearing a download must prevent an old button from opening it. A fresh item should still open with its current route and private rows must not include the originating tab.
+
+**Verified:** Signed `60c533ff1` on `main`. Clear plus a retained button opened nothing; a new private PDF sent one exact Reader intent. 22 targeted tests and focused Browser type-check passed; 1 opt-in skipped. No file was opened by native Reader.
+
+
+## Prompt 842: Keep old download controls from copying a cleared file path
+
+Downloads and Shelf should copy a path only while the exact completed file shown is still present. Clearing a row invalidates an old Copy control without modifying the clipboard or showing a success toast. Keep the normal copy and failure feedback for current rows.
+
+**Verified:** Signed `6c18dd569` on `main`. The old Shelf card copied the path before the fix; after Clear it does nothing. A new card copied its exact path once. 23 focused tests and focused Browser type-check passed; 1 opt-in skipped. Used a simulated clipboard.
+
+
+## Prompt 843: Prevent dragging a download that was just cleared
+
+Recheck the exact completed file when a Browser Shelf drag actually begins. Cancel an old drag control without exposing its path in any transfer format. The current card must still provide the file location without exposing the original source URL.
+
+**Verified:** Signed `45b6eee7a` on `main`. A retained card no longer writes any transfer data after Clear. The existing fresh-drag regression still returns the file path and no source URL. 35 focused tests and focused Browser type-check passed. No native drag performed.
+
+
+## Prompt 844: Require a fresh device action after its Portal row changes
+
+Before sending an approval, denial, or revocation, require the current list to still show the reviewed device identity, owner, name and status. If the displayed record changed after opening a confirmation, send nothing and ask for a fresh review. This is a client-side check of changes already received, not a server-side revision condition.
+
+**Verified:** Signed `8bc78840d` on `main`. The simulated list refreshed a pending device to approved while Deny was open. The old confirmation sent no request; a fresh Revoke sent one. 11 focused tests and Portal type-check passed. No real device changed.
+
+
+## Prompt 845: Keep delayed device action results in their original Portal account
+
+A sent device change can finish after leaving its account or organisation. Once that scope closes, do not show its success or error in the new account, fetch the old device list with the new account, or refresh its badges. Do not cancel or resend an already-sent mutation.
+
+**Verified:** Signed `ede2c50ad` on `main`. Both delayed success and refusal from the first simulated account show no old device notice and make no extra read after switching. The new account remains usable. 13 focused tests and Portal type-check passed. No real device changed.
+
+
+## Prompt 846: Distinguish denying a pending device from revoking an approved one
+
+A pending device's confirmation should explain that the device stays blocked and offer Deny device. Revoke device remains a separate confirmation for signing an approved device out. Cancel sends nothing in either case; stale reviews still require a fresh action.
+
+**Verified:** Signed `8067d9fca` on `main`. The pending-device test checked the specific confirmation, no request on Cancel, one deliberate denial, and the stale-review and approval flows. 13 focused tests and Portal type-check passed. No real devices changed.
+
+
+## Prompt 847: Stop manual Agent output reads after Close
+
+Closing Full output must immediately retire its Load more and Retry output controls so they cannot start another read of the old step. Opening another output and deliberately loading its next page must still work.
+
+**Verified:** Signed `a404fdcdb` on `main`. The stale Load more control started an extra read before the fix. After Close it starts none, and the newly opened step loads exactly one additional page on request. 43 focused tests and Agent type-check passed with a mock store. No model run started.
+
+
+## Prompt 848: Stop copying a stale Agent output page after storage says it is gone
+
+When a page read confirms the saved step output is gone, clear the old buffered text and leave Copy disabled. An old Copy control must not copy the cleared data. A temporary read refusal still preserves confirmed text for retry.
+
+**Verified:** Signed `700f20211` on `main`. After simulated retention removed the output, Copy touched no clipboard and a fresh output copied just its new text. 44 focused tests and Agent type-check passed, including a rerun after the upstream tip moved to `2484e2a1d`.
+
+
+## Prompt 849: Show that saved Agent output is gone instead of offering search retries
+
+If a search or page read finds no saved output, stop searching that step, drop its old matches, and show that the output is no longer kept. A temporary read failure must still offer Retry. A different step with saved output must remain searchable.
+
+**Verified:** Signed `edb321824` on `main`. The simulated retention case now gives the correct message and disables search; a fresh step finds its exact saved text. All 50 focused tests and Agent type-check passed. No model run started.
+
+
+## Prompt 850: Block a citation copy from a dismissed Reader menu
+
+Tie Copy citation to the exact opening of More. Closing it with Escape ends those controls immediately. Reopening makes a fresh copy possible; a rapid repeat from the same menu must not write twice.
+
+**Verified:** Signed `de5393dce` on `main`. A rendered Reader fixture with a synthetic PDF copied nothing from the old menu after Escape and copied the current citation once after reopening. 61 focused tests and Reader type-check passed. No native clipboard used.
+
+
+## Prompt 851: Keep Reader text private after dismissing a handoff menu
+
+Ask the Agent and Save to Notes must require the current More menu and page. Escape or a menu replacement must retire those controls, so an old button cannot send PDF text. A current deliberate click can send one handoff without a duplicate.
+
+**Verified:** Signed `9e39cf8f5` on `main`. Both old controls sent a handoff before the fix and neither did afterward. A fresh control sends once to the correct simulated destination. 63 focused tests and Reader type-check passed. No live model or Notes writer ran.
+
+
+## Prompt 852: Stop an old Reader Close button from closing the current PDF
+
+Bind Close PDF to its More menu opening and the currently reviewed document. Escape must retire the old button. After opening a different PDF, an old Close button must not close the replacement. A current Close still returns to the start screen.
+
+**Verified:** Signed `d14bc6300` on `main`. Both stale paths closed the document before the fix; both leave it open now. A deliberate current Close still works. 65 focused tests and Reader type-check passed with synthetic PDFs.
+
+
+## Prompt 853: Retire Team Board milestone writes when leaving the editor
+
+Back and Close must immediately invalidate the old milestone editor's Save and Delete actions. An unsent draft should not write after leaving. Reopening the milestone allows a fresh intentional save.
+
+**Verified:** Signed `59014994a` on `main`. A retained Save sent an unintended request before the change; after Back it sends none and a fresh save submits exactly the current title. 29 focused tests and Team Board type-check passed. The wider planning suite has one confirmed pre-existing assertion that still expects an unchanged date in the PATCH.
+
+
+## Prompt 854: Prove a Team Board milestone edit keeps a teammate's newer date
+
+Update the wider planning rehearsal to require one PATCH with only the changed title and status. In the simulated Portal, let another teammate move the due date after the editor opened. Verify the saved date is still the teammate's newer value.
+
+**Verified:** Signed test-only `0cd1c199e` on `main`. The old expectation that unchanged dates must be sent was removed; the stronger check now verifies the stored date is preserved. All 74 tests across the planning UI, milestone operations and planning API passed, along with Team Board type-checking. No production code changed.
+
+
+## Prompt 855: Keep a newer Team Board milestone draft when an older write settles
+
+A saved or deleted milestone can disappear from the current list while its response is pending. Once its editor unmounts, the late response must not re-route the viewer or close a newer milestone editor. A current editor still refreshes and returns to the list on success.
+
+**Verified:** Signed `c5a137830` on `main`. The simulated earlier save used to close a second milestone's draft. It now leaves that draft intact, and the new title can still be saved deliberately. All 75 targeted tests and Team Board type-checking passed. No real board changed.
+
+
+## Prompt 856: Retire Files search rows immediately after clearing the query
+
+Escape and quick filters must invalidate an older search before repaint. A stale result or retry must not open a file or start an outdated scan after clearing. A fresh search should still open its current result.
+
+**Verified:** Signed `7fc9b611a` on `main`. Both simulated clear actions let a retained result read a file before the fix and now send no file read. The new search opens exactly its result. All 51 targeted tests and Files type-checking passed.
+
+
+## Prompt 857: Require fresh Files results when the text changes away and back
+
+Treat two edits that return to the same search text as a new query, even if both happen before repaint. Old results and retries cannot become current again. Run one new scan and show its results rather than waiting indefinitely.
+
+**Verified:** Signed `2019b8185` on `main`. A simulated same-text return previously let a retained row open the wrong result. It now does nothing, then one fresh scan returns and opens the exact current match. All 52 targeted tests and Files type-checking passed.
+
+
+## Prompt 858: Hide old Files search results while moving to another folder
+
+When a folder listing is pending, pause content searches and retire old result controls. Keep the query text and search the confirmed destination after navigation. Ordinary folder browsing must still permit choosing another folder while an earlier list request is pending.
+
+**Verified:** Signed `3a7411406` on `main`. A retained search row could open a file from the prior folder before the fix. It now opens nothing, and a fresh scan uses the exact destination. The fast/slow ordinary navigation regression still passes. All 53 targeted tests and Files type-checking passed.
+
+
+## Prompt 859: Retire original partner result approvals when details close
+
+The original result's Review result acceptance button must match the current open review. Closing details immediately invalidates it, before any confirmation, local receipt or Portal write. A fresh open still permits intentional approval of the exact result.
+
+**Verified:** Signed `19935d59c` on `main`. The retained button previously opened a confirmation after Close. It now opens nothing, creates no local receipt, and sends no acceptance; a fresh review makes one explicit mock request. 41 focused tests and Portal type-checking passed; 5 opt-in tests skipped. No live result approved.
+
+
+## Prompt 860: Retire revised partner result approval controls when details close
+
+Version 2 approval and its receipt controls must match the active review before they can open a confirmation, read a receipt, or start a write. An old review must not become actionable again after closing. A fresh review must accept only the opened version and exact digest.
+
+**Verified:** Signed `468130e79` on `main`. The retained version 2 control previously reopened approval after Close. It now creates no marker and sends nothing. A fresh review sent exactly one approval for that digest and showed the confirmed receipt. 42 focused tests and Portal type-check passed; 5 opt-in tests skipped. No live result approved.
+
+
+## Prompt 861: Keep closed Portal feedback from reading again
+
+Read original feedback must match the open version 2 review. Closing details must invalidate its old button before any feedback lookup. A fresh check should still show original feedback independently of whether the revised artifact is available.
+
+**Verified:** Signed `38f7690ed` on `main`. The old feedback control issued a request after Close before the fix. It now sends nothing; a fresh fixture review shows the exact original feedback even with the revised artifact revoked. 42 focused tests and Portal type-check passed; 5 opt-in tests skipped.
+
+
+## Prompt 862: Keep private drafts hidden after dismissing the Canvas removed-frame list
+
+Hide and Close must immediately invalidate old pagination and retry actions for removed-frame drafts. A stale control must not read another private page or reopen the list. A fresh View drafts action may read the author's saved drafts again.
+
+**Verified:** Signed `4072b1f91` on `main`. With 25 synthetic drafts, Hide plus an old More button caused no local read, and deliberate reopen fetched the first page once. 84 focused tests passed, 3 opt-in skipped, and Canvas type-checking passed. No real drafts were used.
+
+
+## Prompt 863: Keep unsent Canvas comments private when the panel closes during reservation
+
+Before sending a comment or reply, confirm the comments panel, room and frame are still current. If Close happens while Mini is only reserving a local draft, remove that reservation, keep the comment private and do not send it. An already-sent comment keeps its existing confirmation path.
+
+**Verified:** Signed `3126b51b2` on `main`. A simulated teammate previously received a comment when the local reservation finished after Close. The fix sends nothing until the author reopens the saved draft and deliberately posts it once. 85 focused tests passed, 3 opt-in skipped, and Canvas type-checking passed.
+
+
+## Prompt 864: Keep a Canvas reply private across closing and reopening the same editor
+
+A reply must match the exact opening of that thread's editor before sending. Closing it while the draft is only being reserved keeps the text private, even if the editor reopens on the same thread before the reservation finishes. A fresh deliberate send must still post once.
+
+**Verified:** Signed `a0354c4bd` on `main`. The old reply appeared on the simulated shared board before the fix. It now stays private across Close and reopen, and the fresh Send posts only the exact reply to its original thread. 86 focused tests passed, 3 opt-in skipped, and Canvas type-checking passed.
+
+
+## Prompt 865: Retire old Browser Bookmark dialogs when they are replaced
+
+Removing or replacing Add bookmark must invalidate its old Save and Cancel controls. A retained old button must not save an unintended page or affect the new dialog. The new dialog can still save the current page once.
+
+**Verified:** Signed `fe93e2dd7` on `main`. A removed dialog's retained button called Save before the fix. It now sends nothing, while the replacement saves its exact title once. All 8 dialog tests and focused Browser type-checking passed. Native address focus was not tested.
+
+
+## Prompt 866: Keep a Browser bookmark visible until removal is confirmed
+
+Allow one pending removal per bookmark. Keep the row visible while storage answers. A refusal must tell the person the removal was not confirmed, leave the bookmark intact, and allow a fresh deliberate retry.
+
+**Verified:** Signed `59e8d3ccd` on `main`. The fixture held a storage write, confirmed a rapid repeat was blocked, and refused the first write. The exact bookmark stayed visible and a fresh click removed it once. All 42 targeted tests and focused Browser type-check passed.
+
+
+## Prompt 867: Report bookmarks already saved in another Browser view
+
+Count duplicates against the final storage read, not just the list displayed when the import started. If every imported URL is already present, tell the person so and leave storage untouched, including existing titles and folders.
+
+**Verified:** Signed `773cbe239` on `main`. The initially stale Browser view learned the other view's exact saved bookmark, reported that it was already present, and issued no storage write. 43 targeted tests and focused Browser type-checking passed.
+
+
+## Prompt 868: Require a current scheduled-run queue before starting or dismissing
+
+Starting a queue check must immediately retire Start and Dismiss from the previous list, even before the screen redraws. Wait for the new list, then honor only a fresh selection without running the scheduled item twice.
+
+**Verified:** Signed `5a752d630` on `main`. A same-turn click used to start the old run while the refresh was pending; now neither old action calls the controller, and Start targets the new run exactly once. Eight focused tests and Agent type-checking passed. This used a local UI fixture, not a live provider.
+
+
+## Prompt 869: Let Agent Work retry the first Team Board queue failure
+
+Distinguish a failed first read from an empty roster, even before any bot rows are available. Keep the error and Check now visible alongside the independent scheduled queue. Check now should reload the team queue without starting, dismissing or posting any task.
+
+**Verified:** Signed `6b3050d7c` on `main`. The rendered Work view previously showed No bots yet on a queue error. It now shows the error, and one read-only check restores the exact task and clears the error. 73 related tests and Agent type-checking passed. No live provider or deployed Portal was used.
+
+
+## Prompt 870: Read the Agent scheduled queue once per deliberate check
+
+Rapid repeated clicks on Check scheduled runs or Retry should issue only one read while the first is pending. Preserve the newest returned queue, allow a fresh check after it settles, and never start or dismiss a run by checking.
+
+**Verified:** Signed `8b2dcf31b` on `main`. Rapid retry sent two reads before the fix. The recovered list now appears from a single retry, a fresh check reads once, and neither action starts or dismisses a run. 74 related tests and Agent type-check passed on the Mac checkout.
+
+
+## Prompt 871: Resolve only the Canvas comment whose frame is still shown
+
+An old Resolve or Reopen button must not change a thread after the comments panel moves to a different frame. A fresh control on the displayed frame may still submit the exact reviewed revision.
+
+**Verified:** Signed `14947db0b` on `main`. In a two-member fixture, the old button added a shared write before the fix. It now makes none, and the fresh button resolves the second frame's thread once. Focused regression and Canvas type-check passed; full Canvas suite and native UI were not verified.
+
+
+## Prompt 872: Distinguish an empty page from an empty Canvas draft list
+
+A page without a readable saved draft must not say there are no removed-frame drafts when the person can still check more pages. Keep More available to recover the next private draft without changing local storage or posting to the board.
+
+**Verified:** Signed `066a06155` on `main`. In a seeded 25-entry fixture, the initial empty page no longer reports the whole list as empty. More found the exact later draft without local changes or a shared write. Four focused tests and Canvas type-check passed.
+
+
+## Prompt 873: Cancel a Mini environment pairing form before it submits
+
+Cancel or Escape must retire the open Add environment form immediately. An old Submit event should start no pairing, and an already-sent request must not close a newer form when it finishes. A fresh form can submit its reviewed name and link once.
+
+**Verified:** Signed `c146fd76f` on `main`. Cancel and the old Submit in the same event turn previously passed the old synthetic link to the controller. Now nothing is sent, and a fresh form submits the new fixture exactly once. All 21 Environment menu tests and Shell type-check passed. No live pairing was performed.
+
+
+## Prompt 874: Retire a Portal invitation-check retry after recovery
+
+A retry belongs to the account check that failed. Retire the old control as soon as a retry begins so it cannot start another check after the account recovers. A fresh failure still offers its own read-only retry; this screen must never send invitations.
+
+**Verified:** Signed `84e39464d` on `main`. The old button previously made a third account read. Now the error and successful recovery produce two reads total and no invite creation. All 17 invitation recovery tests and Portal type-check passed.
+
+
+## Prompt 875: Retire Portal saved-invitation controls on Close
+
+Closing the saved batch must immediately retire its Check recipient and Forget controls. A dismissed review must not trigger a read or delete the local recovery record. A fresh review can deliberately forget the exact batch without revoking or creating invitations.
+
+**Verified:** Signed `ebcadf30e` on `main`. A stale click previously made an account read. Now Close followed by old Forget and Check leaves the exact journal untouched and makes no requests. Fresh Forget removes only the local batch. All 18 invitation recovery tests and Portal type-check passed.
+
+
+## Prompt 876: Open each Browser Reader article at full length
+
+A previous article's Short or One line choice must not shorten the next article before the user asks. The new article should start at full length, then send only its exact text if the person explicitly chooses to shorten it.
+
+**Verified:** Signed `12446bcea` on `main`. The fixture reproduced an unintended second shortening request on article switch. Now the new article is shown in full without an extra call, and deliberate shortening sends the exact new text once. All 11 Reader Zoom tests and focused Browser type-check passed. Only a scripted condenser was used.
+
+
+## Prompt 877: Ask again when the private text to be shortened changes
+
+A private Reader approval applies to the exact shortening request, not every later revision at the same address. Changed text, summarization level, kept passages, or condenser requires a fresh decision. An unchanged retry may use the approval already given for that request.
+
+**Verified:** Signed `65e9021a0` on `main`. A changed synthetic private article used to trigger a second shortening call without asking. The fix keeps the new revision full until fresh consent, then passes its exact text once. 12 Browser Reader tests, six shared Zoom tests, and focused Browser type-check passed. No real data or provider was used.
+
+
+## Prompt 878: Start a new Typeset article in full in both layouts
+
+Carry the standard Reader's article-switch safeguard into Typeset. In both Scroll and Pages, the next article must render in full before any shortening request and must wait for a deliberate length change.
+
+**Verified:** Signed `bc7b690ef` on `main`. Both layouts previously requested shortening during navigation. Both now render the next article in full and send its exact text once on request. 45 related rendered tests and focused Browser type-check passed. No live provider or native UI was used.
+
+
+## Prompt 879: Allow one pending action from the Agent run ledger
+
+A rapid double-click or a different replay button clicked before the screen updates must not issue another request. Preserve the exact run and action the person chose first. After that request settles, a fresh deliberate action may proceed.
+
+**Verified:** Signed `36c723ff4` on `main`. The test reproduced three replay requests in one turn; the fix makes one request for the selected run, displays its pending approval, then allows a deliberate dry run. 75 related tests and Agent type-check passed. All replay requests were simulated.
+
+
+## Prompt 880: Keep a late Agent ledger payload out of the new bot
+
+If the original ledger closes while Load into Test Bench is reading a run, ignore that late result. It must not open another bot's Test Bench or insert the previous prompt. A fresh action on the current bot should load only that bot's selected run.
+
+**Verified:** Signed `f3ed073ee` on `main`. The old fixture prompt used to reach the handoff after a bot switch. Now it makes no handoff; a fresh load supplies only the new bot's exact run. 76 related tests and Agent type-check passed. No model was called.
+
+
+## Prompt 881: Validate the current Agent sandbox draft before running
+
+Run sandbox test and Save test case must use the same current snapshot of trigger, event, sample, and prompt, even before the screen redraws. Refuse current malformed sample data without calling the sandbox; do not run the earlier valid input instead.
+
+**Verified:** Signed `0f313700e` on `main`. Entering malformed sample data and clicking Run used to execute the prior draft. The fixture now sends nothing for invalid data and sends the exact latest valid sample and prompt once. 64 related tests and Agent type-check passed. No live model was called.
+
+
+## Prompt 882: Use current Terminal snippet search results before repaint
+
+**Why:** Typing and quickly pressing the arrow key and Enter can drop the selection while results are repainting.
+
+**Task:** Use the current query and current saved snippets for keyboard navigation; do not accept stale displayed rows. Preserve composition, held-key, and single-insertion guards.
+
+**Acceptance:** Type a two-match query, press Down and Enter twice before repaint. The second matching mock snippet is inserted once; the old result is never inserted. Existing placeholder and save tests pass.
+
+**Status:** Signed `d13896609` on remote `main`; seven focused tests and Terminal typecheck passed. No real command ran and nothing was deployed.
+
+
+## Prompt 883: Use current Terminal command history results before repaint
+
+**Why:** Quickly filtering command history and choosing a result from the keyboard can drop the intended insertion. The existing stale-row safeguard should remain in effect.
+
+**Task:** Resolve keyboard navigation against the current history query even before repaint. Ignore old mouse rows and preserve the distinction between insertion and execution.
+
+**Acceptance:** Type a query with two matches, interact with the old row, then press Down and Enter twice before repaint. Only the second matching fixture is inserted, once; no command is executed. Related history and snippet tests pass.
+
+**Status:** Signed `759191fd7` on remote `main`; 12 focused tests and Terminal typecheck passed. Nothing deployed.
+
+
+## Prompt 884: Keep Team Board task-search focus through composing or held Escape
+
+**Why:** Search cleared when the input method was still composing. Holding the key could also clear and then blur the field.
+
+**Task:** Leave composing Escape to the input method. A deliberate Escape clears the current filter while keeping focus; a held Escape cannot blur it. A separate Escape on the empty field keeps the ordinary blur behavior.
+
+**Acceptance:** The rendered task search keeps its text and focus through composing and legacy composition events. A deliberate Escape clears; held Escape keeps focus; a second distinct Escape blurs. No task writes or Portal requests.
+
+**Status:** Signed `aaa2a1d35` on remote `main`; 20 focused tests and Team Board typecheck passed. No native input-method coverage and nothing deployed.
+
+
+## Prompt 885: Ignore held save and cancel shortcuts in a shared Notes brief
+
+**Why:** A carried-over repeated keystroke could close the editor with an unsaved draft, or publish the draft without a new deliberate press.
+
+**Task:** Ignore repeated Escape and repeated Ctrl/Cmd+Enter in the section editor. Keep deliberate shortcuts and previous composition handling unchanged.
+
+**Acceptance:** With two synthetic teammates, each held shortcut leaves the editor and its draft intact and makes no shared write. A fresh save shortcut publishes the exact draft once; the teammate sees it after that deliberate action only.
+
+**Status:** Signed `b9150b894` on remote `main`; 44 focused tests and Notes typecheck passed; four opt-in tests were skipped. Nothing deployed.
+
+
+## Prompt 886: Stop showing outdated Team Board goal-sharing status after a failed refresh
+
+**Why:** When a status read failed after displaying Not shared, Team Board continued to present that old answer and its action as if current.
+
+**Task:** Clear unconfirmed sharing rows when Portal cannot confirm the exact proposal status. Keep read-only Refresh available and preserve the exact share confirmation check after Send.
+
+**Acceptance:** A mocked Portal first reports Not shared, refuses a refresh, then reports Acknowledged for the same team and revision. After refusal the old rows and actions disappear; after recovery the confirmed result appears. All calls are reads.
+
+**Status:** Signed `2a6bc624b` on remote `main`; 69 focused Team Board tests and typecheck passed. No live Portal or deployment.
+
+
+## Prompt 887: Preview the current Team Board goal and work-order selection
+
+**Why:** Immediately previewing after an edit could show the previous goal and the wrong impacted work orders.
+
+**Task:** Read the latest goal text and selected work orders when Preview starts. Do not preview a blank or unselected current draft. Keep recording behind a separate explicit confirmation.
+
+**Acceptance:** Change the goal, select the second work order, deselect the first and double-click Preview before repaint. One preview uses the latest goal and second work order only; no proposal is recorded.
+
+**Status:** Signed `7b13b53eb` on remote `main`; 16 focused tests and Team Board typecheck passed. No live Portal or deployment.
+
+
+## Prompt 888: Record only the active Portal goal response and its latest reason
+
+**Why:** A canceled receiving-team response could still be recorded, or could publish the earlier reason when the reviewer typed and immediately confirmed.
+
+**Task:** Bind Record to the active confirmation and retire it synchronously on Cancel, Back or Close. Read the latest nonempty reason for a change request and consume the confirmation once.
+
+**Acceptance:** Cancel then activate the old Record button twice: no write. In a separate review type a replacement reason and double-click Record: one decision contains only the replacement. The exact saved decision is read back and lost-reply recovery remains read-only.
+
+**Status:** Signed `860744bad` on remote `main`; 21 focused Portal tests and typecheck passed with synthetic transport. Nothing deployed.
+
+
+## Prompt 889: Stop a closed PDF review panel from sharing
+
+**Why:** Closing Reader's review panel could leave its previous Share form briefly able to upload the open PDF.
+
+**Task:** Retire review actions synchronously when pressing Close or Escape, before the parent removes the panel. A new panel gets its own action state; a request already sent is not canceled.
+
+**Acceptance:** Close by button or Escape then submit the old form twice before repaint: no upload. Reopen and submit deliberately: exactly one write for the synthetic file and reviewed project.
+
+**Status:** Signed `8cc1b5c45` on remote `main`; 45 focused Reader tests and typecheck passed, two opt-ins skipped. Nothing deployed.
+
+
+## Prompt 890: Recheck the Reader sharing context before uploading a PDF
+
+**Why:** An old PDF share form could still start an upload if the active Portal account or workspace changed before the reader clicked Share.
+
+**Task:** Recheck the captured account and workspace immediately before serializing the file and starting the upload. Keep the existing checks for selected project and revision.
+
+**Acceptance:** Test an account change and a workspace change separately while the old form is still visible. Submitting it makes no POST. The unchanged-context sharing and receipt tests still pass.
+
+**Status:** Signed `1034c131c` on remote `main`; 38 focused Reader tests and typecheck passed, two opt-ins skipped. Nothing deployed.
+
+
+## Prompt 891: Distinguish offline Canvas comments from a confirmed empty list
+
+**Why:** A disconnected board displayed old comments without warning and could say No comments yet when it could not know.
+
+**Task:** Label offline comments as potentially out of date, retain readable cached threads, and show the ordinary empty message only when the room is not offline.
+
+**Acceptance:** Simulate offline and reconnect with both an empty list and an already-read thread. The offline panel does not report an empty list as confirmed; the cached thread stays visible; reconnect restores normal status. No resolution write while offline.
+
+**Status:** Signed `11f6a8402` on remote `main`; four focused Canvas tests and typecheck passed. No deployment.
+
+
+## Prompt 892: Retire an old Canvas chat draft retry after recovery
+
+**Why:** A retired Retry reading draft button could fetch the older saved text again and overwrite the latest unsent chat draft.
+
+**Task:** Tie each retry button to its own read failure. Consume it immediately and refuse obsolete buttons after recovery or close, without changing the stored draft.
+
+**Acceptance:** Refuse one private read, retry successfully, type new text and activate the old Retry button. The new text stays in the composer. No extra reads, local writes or message posts.
+
+**Status:** Signed `35a057318` on remote `main`; four focused Canvas tests and typecheck passed. Nothing deployed.
+
+
+## Prompt 893: Keep a Browser packet send check after canceling Forget
+
+**Why:** Clicking Keep check could still leave the old Forget action briefly able to remove the local record of an uncertain send.
+
+**Task:** Retire the active Forget confirmation synchronously on Keep or a fresh Portal check; a deliberate current confirmation may remove only the local check.
+
+**Acceptance:** Start a synthetic uncertain send, get a not-confirmed reply, open Forget and click Keep followed by the old confirmation before repaint. The exact check remains. A fresh explicit Forget clears the local record without another post.
+
+**Status:** Signed `08e80dd97` on remote `main`; 36 Packet Dialog tests and focused Browser typecheck passed. Nothing deployed.
+
+
+## Prompt 894: Cancel Portal closure from Browser packet send checks
+
+**Why:** Keep send check could leave the old Confirm closing send button active just long enough to close the pending send on Portal. Unlike local Forget, this is a Portal write.
+
+**Task:** Bind closure to the current review and retire it immediately on Keep or a new check. Preserve exact receipt recovery and newer private notes.
+
+**Acceptance:** Choose Keep then press the old Confirm before repaint. No closure request. A fresh review can close once. Lose the reply and verify the exact receipt read-only, with the newer private draft intact.
+
+**Status:** Signed `ca03e50e6` on remote `main`; 36 Packet Dialog tests and focused Browser typecheck passed. Synthetic Portal only; nothing deployed.
+
+
+## Prompt 895: Retire a teammate handoff confirmation after choosing Edit
+
+**Why:** Agent could reserve and send a teammate offer from its previous Send button after the sender went back to edit.
+
+**Task:** Bind Send to the current review. Retire the review as soon as Edit is chosen or an explicit Send begins. Keep lost-reply recovery and the parked task unchanged.
+
+**Acceptance:** Review a synthetic teammate offer, click Edit and immediately activate the old Send. No local reservation and no Portal post. A fresh reviewed confirmation sends once.
+
+**Status:** Signed `07b37907e` on remote `main`; 20 focused Agent tests and typecheck passed; one live-fixture opt-in skipped. No real offer or deployment.
+
+
+## Prompt 896: Preview and send the current Agent teammate offer
+
+**Why:** Editing several offer fields before repaint could leave the review showing old wording.
+
+**Task:** Keep the current recipient and draft values together, and freeze that exact selection for review. Send only the reviewed snapshot; returning to Edit still retires the old confirmation.
+
+**Acceptance:** Replace title, note, and question in one event turn and immediately open review. It shows all three latest fields without a write. Explicit Send posts the same reviewed fields exactly once.
+
+**Status:** Signed `4e4983e99` on remote `main`; 21 focused Agent tests and typecheck passed; one real-fixture opt-in skipped. Nothing deployed.
+
+
+## Prompt 897: Retire a decided Portal workspace access row before its refresh
+
+**Why:** After Portal confirmed an access decision, a slow list refresh could leave the old approval row able to open another decision.
+
+**Task:** Retire the exact row on confirmed approval or denial. Keep the row available after a refusal, and retain its existing abort-on-navigation protection.
+
+**Acceptance:** Approve one synthetic request while holding the list refresh. The old button cannot open another approval and only one decision is posted. Release the list refresh and confirm the row disappears.
+
+**Status:** Signed `13308cc8d` on remote `main`; 11 focused Portal tests and typecheck passed. Nothing deployed.
+
+
+## Prompt 898: Keep Files folder setup in the current workspace
+
+**Why:** After a workspace switch, the previous Choose folder button could still route into the old workspace's settings.
+
+**Task:** Open folder settings only if the displayed no-folder panel still belongs to the active workspace and is still open.
+
+**Acceptance:** Switch between two synthetic workspaces and activate the old Choose folder button: no settings route opens. Reopen Files and choose deliberately: one settings route names only the current workspace.
+
+**Status:** Signed `c3b6c9cca` on remote `main`; 19 focused Files tests and typecheck passed. Nothing deployed.
+
+
+## Prompt 899: Keep Files saves tied to the workspace that opened the file
+
+**Why:** An old Save could reach the file worker after switching to another workspace, even though the visible draft belonged to the first one.
+
+**Task:** Bind Save to the workspace of the confirmed file read. Refuse before dispatch on a mismatch and keep the draft. Do not apply an old successful save response after switching.
+
+**Acceptance:** Open a disposable file, type a draft, switch fixture workspace and press the old Save. No write request, original bytes unchanged, and draft remains copyable. Existing save and conflict tests still pass.
+
+**Status:** Signed `7a3fc56dd` on remote `main`; 17 focused Files tests and typecheck passed. Nothing deployed.
+
+
+## Prompt 900: Keep delayed Portal send results in the original conversation
+
+**Why:** A delayed refusal from one Portal conversation could appear in another after a switch, confusing which message failed.
+
+**Task:** Apply a send result only while the original message handle is still open. Keep the original refusal visible if the sender stays there; never retry automatically.
+
+**Acceptance:** Start a synthetic send, switch conversations and type a different draft before the refusal arrives. No old error or draft change in the new view and no resend. Staying in the original view still shows the refusal and keeps the draft.
+
+**Status:** Signed `f57aad42d` on remote `main`; 36 focused Portal tests and typecheck passed; one opt-in test skipped. Nothing deployed.
+
+
+## Prompt 901: Read one page of older Portal messages per action
+
+**Why:** A double-click on Show earlier messages could make two identical Portal reads before the button became disabled.
+
+**Task:** Share one pending history page per conversation handle. Ignore a late result from a retired handle and retain earlier-message link navigation.
+
+**Acceptance:** Double-click Show earlier messages before repaint. The fixture receives one history read for the earlier page, the message list contains one copy of each item, and end-of-history is shown correctly.
+
+**Status:** Signed `7b3f5a8bf` on remote `main`; 36 focused Portal tests and typecheck passed; one opt-in skipped. Nothing deployed.
+
+
+## Prompt 902: Retire a Notes search retry after recovery
+
+**Why:** An obsolete Retry search could clear results that had just been verified and start the same read again.
+
+**Task:** Bind Retry to the exact still-current search failure and consume it before the next search starts. Preserve confirmed rows and leave Notes and Trash refreshes alone.
+
+**Acceptance:** Fail one query and retry deliberately. After recovery, reuse the previous Retry button. The confirmed matching note stays visible and no third search or library refresh occurs.
+
+**Status:** Signed `77e299e9b` on remote `main`; 14 focused Notes tests and typecheck passed. Nothing deployed.
+
+
+## Prompt 903: Keep a held Agent edit after choosing Later in Notes
+
+**Why:** Later could close the review while its obsolete Take button still altered the note.
+
+**Task:** Retire the held-edit review as soon as Later is chosen or its view is removed. Close does not take or discard held edits. A fresh panel can still review and apply them.
+
+**Acceptance:** Click Later then its old Take before repaint. The note and held item remain unchanged, with no write. Reopen the marker and deliberately take the edit.
+
+**Status:** Signed `5b7b15f22` on remote `main`; 54 focused Notes tests and typecheck passed. Nothing deployed.
+
+
+## Prompt 904: Retire actions from a dismissed Browser Downloads popover
+
+**Why:** Escape could dismiss Downloads while its obsolete Clear button still removed the visible history.
+
+**Task:** Retire popover actions on Close and unmount. Keep the existing per-download action guards and permit ordinary actions from a fresh popover.
+
+**Acceptance:** Press Escape then activate the old Clear before repaint. Download history remains. Reopen and deliberately Clear; the fixture history is removed once without deleting the file.
+
+**Status:** Signed `d80d364a6` on remote `main`; 20 focused Browser tests and the focused typecheck passed; one opt-in skipped. Nothing deployed.
+
+
+## Prompt 905: Stop a dismissed linked-pages list from navigating Browser
+
+**Why:** Pressing Escape closed the list of changed links, but an already rendered row could still navigate the tab.
+
+**Task:** Open only a current reviewed row in the active tab's open linked-pages list. Keep normal modifier-key navigation and focus return.
+
+**Acceptance:** Press Escape then click the old row before repaint: nothing opens. Reopen and deliberately click a current row: the exact fixture link opens once.
+
+**Status:** Signed `409be3738` on remote `main`; eight focused Browser tests and the focused typecheck passed. No native browser run or deployment.
+
+
+## Prompt 906: Plan only the currently selected Schedule River task
+
+**Why:** After a new task was selected, an old Plan here button could still place the preceding task on the schedule.
+
+**Task:** Bind Plan here to the selection that produced it, and retire that selection immediately after placement. Keep drag-to-place and private block semantics unchanged.
+
+**Acceptance:** Pick one synthetic task, pick another and click the old Plan here before repaint. No placement. Press the current Plan here twice and expect one call for the second task only.
+
+**Status:** Signed `95b59d6bd` on remote `main`; 59 focused Schedule tests and typecheck passed. Nothing deployed.
+
+
+## Prompt 907: Show a Schedule River plan receipt on the day it belongs to
+
+**Why:** A private task block could finish saving after the reader moved to another day. Its Undo then appeared on the wrong day.
+
+**Task:** Bind the receipt to the planned day and exact block. Keep the completed write and let the receipt appear when returning to its day. A slower earlier response cannot replace a newer request's receipt.
+
+**Acceptance:** Hold the synthetic private save, move to the next day, then let it complete. One block exists and Undo is absent from the next day. Return to the original day and find that block's Undo.
+
+**Status:** Signed `c2ec152de` on remote `main`; 60 focused Schedule tests and typecheck passed. Nothing deployed.
+
+
+## Prompt 908: Retire a confirmed Portal invitation revocation immediately
+
+**Why:** A member list still showing Pending could reopen a revocation after Portal had already accepted it.
+
+**Task:** Claim the exact invitation before sending a confirmed revoke. Keep the claim when the write succeeds, scope it to the active account and organization, and release it after a refusal.
+
+**Acceptance:** Confirm a synthetic revocation while the list still reports that invitation as pending. The old row cannot reopen confirmation and only one request is sent for that exact ID. Other invitations are unaffected.
+
+**Status:** Signed `5c50a459a` on remote `main`; 11 focused Portal tests and typecheck passed, one opt-in skipped. Nothing deployed.
+
+
+## Prompt 909: Stop dismissed Find in Files results from opening Editor tabs
+
+**Why:** A result could still open a file after the search panel was dismissed by Escape or an outside click.
+
+**Task:** Retire the search immediately on dismissal, invalidate any pending search and ignore obsolete rows and keyboard activation. A new search retains the normal keyboard flow.
+
+**Acceptance:** Dismiss by Escape or outside click, then click the old result and press Enter before repaint: no file opens and only one close fires. Reopen and deliberately select the fixture result once.
+
+**Status:** Signed `b56783a28` on remote `main`; 16 focused Editor tests and typecheck passed. Nothing deployed.
+
+
+## Prompt 910: Keep a delayed Focus start out of the next workspace's recipe
+
+**Task:** Before a successful Focus start is announced or reported to Recipes by Doing, check that the workspace and Focus view that submitted it are still current. Do not cancel the already accepted timer in its original workspace.
+
+**Acceptance:** Hold a start reply, switch the workspace before Focus processes its context event, then release the reply. No recipe step or success announcement from the old workspace appears. Deliberately start a new timer in the current workspace and record the exact new intention once.
+
+**Status:** Signed and pushed to main as `d4c5ef5fb`. The rendered regression failed before the fix; all 100 Focus tests and typecheck passed after. Scripted bridge test, no installed-app verification or deployment.
+
+
+## Prompt 911: Keep a delayed linked-note creation out of the next workspace's recipe
+
+**Task:** When a user creates a note through a missing wiki link, retain the accepted write in its original workspace. Report a recipe step only while the requested workspace remains current.
+
+**Acceptance:** Hold the linked-note creation response, switch to a different workspace, then release the response. No old recipe event or note navigation occurs. A fresh confirmed creation in the current workspace reports the exact title once.
+
+**Status:** Signed and pushed to main as `6bc7a556e`. The regression reproduced the unwanted recipe event; 29 focused rendered and workspace tests and Notes typecheck passed. No installed-app verification or deployment.
+
+
+## Prompt 912: Keep notification-link lookups in their original Portal conversation
+
+**Task:** Stop a linked-message lookup when the active conversation or link changes. Do not show a missing-message warning or move focus from an obsolete lookup.
+
+**Acceptance:** Delay an older-message page for a notification link and switch to another conversation. Release the delayed page; the new conversation stays open, without a highlight or missing-message warning. A truly missing message still reports the warning in its own conversation.
+
+**Status:** Signed and pushed to main as `fea525570`. The rendered regression reproduced the false warning before the fix. Afterward, 37 focused tests and Portal typecheck passed; one live opt-in was skipped. No deployment.
+
+
+## Prompt 913: Retire the Recipe step review immediately on Cancel
+
+**Task:** Give each step approval review a unique identity. Cancel or Close retires that review synchronously, so its old Run controls cannot launch the recipe.
+
+**Acceptance:** Click Cancel followed by Run it too or Run without it before the controls redraw. Neither sends a run. Reopen and double-click a current choice; only one exact request goes out, with the reviewed step indices only when explicitly included.
+
+**Status:** Signed and pushed to main as `9a4b193fd`. Both rendered regressions failed before the fix. Afterward, 21 focused tests and Recipes typecheck passed. The worker was mocked; no actual recipe execution or deployment.
+
+
+## Prompt 914: Retry an unreadable local Agent Playbooks library
+
+**Task:** Distinguish an unavailable local Playbooks library from a confirmed empty one. Offer a read-only retry without starting a run or changing data.
+
+**Acceptance:** Refuse a local list request. Show the refusal and Retry playbooks, never No playbooks yet. Rapidly click Retry twice while it is held; request the list once and show the confirmed methods when it responds. Only a successful empty list shows the empty state.
+
+**Status:** Signed and pushed to main as `792dc958c`. The rendered regression reproduced the false empty state. Afterward, 40 Playbooks tests and Agent typecheck passed; two live opt-ins were skipped. In-memory local storage; no actual run or deployment.
+
+
+## Prompt 915: Retire a closed Team Board proposal comparison
+
+**Task:** Invalidate the comparison before dismissing its dialog, so an old Apply compared edits control cannot change the task after Close.
+
+**Acceptance:** Compare two synthetic teammates' proposals. Click Close, then invoke the old Apply before repaint; no apply request goes out. Reopen, compare again, and double-click Apply; submit only one request for the exact pair and revision.
+
+**Status:** Signed and pushed to main as `f4ca8e7a0`. The rendered regression reproduced the unintended apply. Afterward, 13 focused tests and Team Board typecheck passed. Mocked Portal with legacy apply; no live mutation or deployment.
+
+
+## Prompt 916: Ask Agent only once for a Canvas design draft
+
+**Task:** Claim the in-flight Next Version request before updating the UI, so rapid clicks cannot send duplicate read-only Agent calls. Ignore a discarded request's eventual response.
+
+**Acceptance:** Double-click Draft next version and hold its response; only one request is sent. Return a refusal, double-click Try again, and send exactly one new request. A successful reply appears as a private draft, without placing it on the shared board.
+
+**Status:** Signed and pushed to main as `be1e014f7`. The rendered regression reproduced two requests before the fix. Afterward, 23 focused tests and Canvas typecheck passed. Scripted Agent reply, no provider call or deployment.
+
+
+## Prompt 917: Preserve the current Reader PDF when an older open finishes
+
+**Task:** Tie file reads and refusal notices to the Reader document opening that requested them. After opening a replacement, ignore an older workspace or file-picker read rather than changing the current PDF's bytes or showing its error.
+
+**Acceptance:** Hold the old read, open a replacement PDF, and release the old read. Preserve the replacement's name, ready state and exact bytes. Cover late failure from the workspace, plus success and failure from the file picker. Do not reopen the replacement.
+
+**Status:** Signed and pushed to main as `1eee91b9b`. All three regressions failed before the fix, then all 60 session tests and Reader typecheck passed. Synthetic PDF and file inputs only; no native UI or deployment.
+
+
+## Prompt 918: Run a queued Reader parse only for its original PDF
+
+**Task:** Bind each queued parse and password attempt to the document opening that requested it, rather than whatever document is active when the wait ends.
+
+**Acceptance:** Open three replacement PDFs rapidly and parse only the last. Close a queued PDF before it starts and keep Reader idle. Submit a passphrase for a locked PDF and immediately open a replacement; the replacement parser receives no passphrase from the previous PDF.
+
+**Status:** Signed and pushed to main as `3c4e19352`. All three checks failed before the fix; 62 session tests and Reader typecheck passed afterward. Synthetic PDF and passphrase only; nothing sent externally or deployed.
+
+
+## Prompt 919: Keep Files-to-Reader handoffs with the current PDF preview
+
+**Task:** Bind Open in Reader and any legacy fallback to the Files preview that produced the action. Retire both on file or workspace change.
+
+**Acceptance:** Switch files and click the old Open in Reader before repaint; send nothing. If the first intent is already pending, switch files before its unavailable reply; do not send the old fallback. A fresh click opens the current PDF once.
+
+**Status:** Signed and pushed to main as `db7daae98`. Both rendered regressions failed before the fix. Afterward, 46 focused tests and Files typecheck passed; checks were repeated after an unrelated native upstream update. No native Reader launch or deployment.
+
+
+## Prompt 920: Preserve Terminal profile arguments when renaming a profile
+
+**Task:** Render saved custom arguments in the editor in a form its existing parser can round-trip. Preserve empty arguments, literal quotes, and backslashes in paths without changing the parser or running a terminal.
+
+**Acceptance:** Open a synthetic profile containing empty, quoted and path arguments. Rename it and save; the exact argument array must survive. The existing typed quoted argument test must still pass.
+
+**Status:** Signed and pushed to main as `cbb5c0969`. The rendered regression reproduced argument changes before the fix. Afterward, 15 focused tests and Terminal typecheck passed in the existing checkout; the identical formatter hunk was applied without changing upstream SSH handling. No real profile, shell, or deployment.
+
+
+## Prompt 921: Compare only the currently selected Portal work-order revisions
+
+**Task:** Changing the work order or revision must immediately retire the prior Compare selected revisions action, even before repaint.
+
+**Acceptance:** With two teams' fixture reports selected, pick a later revision and click the old Compare button in the same event turn. No obsolete request goes out. A deliberate click after repaint makes one read for the exact current pair.
+
+**Status:** Signed and pushed to main as `915ceb372`. The rendered regression reproduced a request for the old revision. Afterward, all 19 work-order history tests and Portal typecheck passed. Scripted Portal comparison read; no real decision or deployment.
+
+
+## Prompt 922: Keep a cancelled Browser highlight thought from being saved
+
+**Task:** Retire the thought editor immediately on Cancel or Escape, and claim a deliberate save once. Retain existing input composition rules.
+
+**Acceptance:** Edit a saved thought and dismiss it with Cancel or Escape. Invoke the old Save and Enter controls before repaint; the original thought remains. Reopen and explicitly save a new thought; the new text is stored.
+
+**Status:** Signed and pushed to main as `fe3180dbe`. Both rendered regressions failed before the fix. Afterward, 41 focused tests and Browser focused typecheck passed, including after an unrelated upstream refresh. Synthetic Browser rendering only; no native keyboard or deployment.
+
+
+## Prompt 923: Keep only one action from each Browser highlight toolbar
+
+**Task:** Claim the current highlight toolbar action before changing storage, so repeated or competing clicks cannot add multiple marks for one selection.
+
+**Acceptance:** Choose blue twice and pink once before the original toolbar closes. Store one blue highlight. Select another passage and deliberately choose pink; store it separately as expected.
+
+**Status:** Signed and pushed to main as `0b1263b91`. The rendered regression reproduced duplicate marks, then 42 focused tests and Browser focused typecheck passed. Synthetic storage only; no deployment.
+
+
+## Prompt 924: Prevent a second Agent handoff write after a lost reply
+
+**Task:** Retire the reviewed handoff controls once a mutation is sent, including after the in-flight lock ends. On an unconfirmed reply, the next available action must be a read-only Portal check, not an old Prepare or Start.
+
+**Acceptance:** Drop the first preparation reply, then click the old Prepare control before repaint; exactly one write. Check Portal; no extra write and the original instruction stays editable if Portal saved no step. A deliberate fresh Prepare works without calling a model.
+
+**Status:** Signed and pushed to main as `529be0fd9`. The rendered regression sent twice before the fix. Afterward, all 16 focused tests and Agent typecheck passed. Scripted Portal; no provider or deployment.
+
+
+## Prompt 925: Open a file only from the current Editor review
+
+**Task:** Bind Open file to the visible Agent review and the original workspace and project. Close or scope changes retire the old action immediately; a late failure cannot show on a replacement review.
+
+**Acceptance:** Close the review or switch projects before repaint, then press its old Open file. No file lookup occurs. Open a fresh review and deliberately press Open file; one lookup runs for the reviewed path, with no write.
+
+**Status:** Signed and pushed to main as `faf118fd0`. Both rendered regressions reproduced the old lookup. Afterward, 22 focused tests and Editor typecheck passed. Synthetic workspace files only; no deployment.
+
+
+## Prompt 926: Keep late Schedule River Undo feedback off the next day
+
+**Task:** Do not show a private block's late Undo result after the user switches days. Still clear the original receipt if the block was removed, or leave Undo available on its original day if Portal refused.
+
+**Acceptance:** Submit Undo on a private block, move to the next day, and release a held success or failure. Neither notice appears on that day. On return, successful Undo is no longer offered, and refused Undo remains retryable. No shared event changes.
+
+**Status:** Signed and pushed to main as `d4efdf4db`. Both notice regressions reproduced before the fix. Afterward, 62 focused tests and Schedule typecheck passed, and were repeated after an upstream refresh. Synthetic rooms only; no deployment.
+
+
+## Prompt 927: Keep Check-ins release captures tied to the original project
+
+**Task:** Retire the old Capture release snapshot control on a project change. If the original snapshot is already in flight, do not add a follow-up project update or show the old result after leaving that project.
+
+**Acceptance:** Switch projects and press the old control before repaint; no write. Separately, hold a submitted snapshot until after switching projects; no follow-up post or old success notice. A fresh explicit capture in the current project still writes its scoped report and one project update without updating project health.
+
+**Status:** Signed and pushed to main as `353b49f56`. Both rendered regressions failed before the fix. Afterward all 25 Check-ins UI tests and typecheck passed. Mocked Portal only; no real shared report or deployment.
+
+
+## Prompt 928: Restore only the revision still selected in Notes History
+
+**Task:** Bind Restore to the currently open history and selected note revision. Recheck after flushing any pending edits, before restoring historical text.
+
+**Acceptance:** Close History or select another revision, then click the old Restore before repaint. Neither starts a restore. Review the currently selected revision and deliberately restore it once.
+
+**Status:** Signed and pushed to main as `86d6e5cf3`. Both rendered regressions reproduced the old write; afterward, 21 focused tests and Notes typecheck passed and were repeated after an unrelated upstream refresh. Synthetic revisions only; no deployment.
+
+
+## Prompt 929: Distinguish unavailable task counts from empty Portal projects
+
+**Task:** Keep the Projects summary and cards honest when the first task read fails. Leave unavailable totals blank, and show unavailable or loading on cards without confirmed counts. Keep displaying rows that have server-backed counts.
+
+**Acceptance:** Make the initial task read fail with no server rollups. Keep project cards visible without claiming they have no tasks. Retry as a read-only action; once Portal confirms an empty list, show zero and No tasks yet.
+
+**Status:** Signed and pushed to main as `5bd5a09ef`. The rendered regression reproduced a false empty card. Afterward, 30 focused tests and Portal typecheck passed; one live opt-in skipped. Scripted Portal; no deployment.
+
+
+## Prompt 930: Keep unavailable task and review lists honest in Portal Project details
+
+**Task:** Carry the unconfirmed task-list state into Project Home and Overview. Do not show empty task or review lists or derived zero counts before a successful read. Preserve counts supplied independently by Portal.
+
+**Acceptance:** Fail the initial task read and open Project details. Home and Overview say the lists are unavailable rather than claiming no work or reviews. Retry from Projects; a successful empty response makes Overview show the confirmed empty state.
+
+**Status:** Signed and pushed to main as `c24f32c65`. The rendered regression reproduced the false empty state. Afterward, 46 focused tests and Portal typecheck passed; one live opt-in skipped. No deployment.
+
+
+## Prompt 931: Share a reviewed Agent task proposal only once
+
+**Task:** Retire the draft and Share controls synchronously when a valid proposal is submitted. After confirmation or a lost reply, do not send another share or reopen drafting from obsolete controls.
+
+**Acceptance:** Click Share, let a synthetic success or lost response arrive before repaint, and click Share and Draft edits again. Exactly one share and the original model draft occur. On a lost reply keep the instruction to check the task's proposals visible.
+
+**Status:** Signed and pushed to main as `264b8fcc9`. Both rendered regressions sent two shares before the fix. Afterward 24 focused tests and Agent typecheck passed. Synthetic Portal and scripted model only; no provider or deployment.
+
+
+## Prompt 932: Preserve a new Browser Reader selection while an older highlight saves
+
+Keep the latest selection and its colour toolbar usable when storage confirms an older highlight. Treat toolbar completion as owned by the exact selection or mark; don't clear a newer selection or open an old margin-note editor. Keep the already requested older highlight and allow the newer highlight to be saved deliberately.
+
+**Acceptance:** Hold the first save, select another passage, then release the first write. The newer text and toolbar remain, and both deliberately chosen colours are stored once.
+
+**Status:** Implemented in signed main commit `d59e472ac`. Regression reproduced before the fix; 73 rendered tests and focused typecheck passed. No native Mini or deployment verification.
+
+
+## Prompt 933: Keep old linked-note errors out of the current Notes workspace
+
+When creating a note from a missing wiki link, show a refusal only if that operation still owns the active workspace and navigation. Keep real failures visible in the current workspace; never record a failed action as a recipe step.
+
+**Acceptance:** Delay a create in workspace A, switch to workspace B, and reject the old request. No old error appears in B. A new rejection in B is shown, and neither refusal records a recipe step.
+
+**Status:** Implemented in signed main commit `ce6b7781a`. Regression reproduced before the fix; 29 Notes tests and typecheck passed. No deployment.
+
+
+## Prompt 934: Place a reviewed Canvas draft only once
+
+Treat Place as a single action for the exact ready draft. A second click before the button repaints or a late click from a completed review must not add another version, history entry, or comment receipt.
+
+**Acceptance:** Hold a placement confirmation, click Place twice in the same render turn, then release the result and click the old control again. One placement and one expected receipt; a successful placement retires that review.
+
+**Status:** Implemented in signed main commit `e9d21d187`. Duplicate placement reproduced with the old state-only guard; 24 Canvas tests and typecheck passed. Synthetic fixture, not a live Portal rehearsal.
+
+
+## Prompt 935: Keep a Canvas Agent draft on the board that requested it
+
+Tie local draft and placement response to the current opening of the original board. Switching to another board must not show the old draft or disable a fresh request, even if both boards have the same frame ID. Completion after switching cannot select a frame or show a placement notice on the new board.
+
+**Acceptance:** Hold an Agent response on board A, open board B with the same frame ID, release A and create a fresh draft on B. Only B's deliberate request appears on B. Returning to A does not show B's draft.
+
+**Status:** Implemented in signed main commit `f3d4a1ea0`. 25 Canvas tests and typecheck passed; rendered board-switch fixture, not a live Portal rehearsal.
+
+
+## Prompt 936: Keep the next Agent proposal review usable while an old request finishes
+
+Keep one operation at a time per exact task review. Opening another task should let its owner choose a text model, even if an old model-list request is stalled. Old controls cannot issue a new action, and old completions must not paint choices or unlock current operations.
+
+**Acceptance:** Start a model-list lookup for task A, open task B, and request its list. Resolve A first. B still shows its own lookup loading and ultimately lists only its own choices. Neither lookup calls a model or posts a proposal.
+
+**Status:** Implemented in signed main commit `a0b82f596`. Regression reproduced before the fix; 9 focused tests and Agent typecheck passed. No deployment.
+
+
+## Prompt 937: Preserve literal Terminal profile environment values
+
+Retain whitespace and extra equals signs in values after the first equals sign. Keep skipping blank and comment lines and trimming names before validation. Renaming a profile must not silently change its environment.
+
+**Acceptance:** Rename a saved profile with a padded value containing another equals sign, an explicitly empty value and a value that is only spaces. Save once and confirm those exact values, without launching a terminal.
+
+**Status:** Implemented in signed main commit `c17403ddb`. Regression reproduced before the fix; 16 Terminal tests and typecheck passed. No shells launched or deployment.
+
+
+## Prompt 938: Do not save a Schedule event with unfinished composed text
+
+The Create/Save footer and keyboard submission must share the same text-composition guard. When the title is still being composed, clicking the footer must not write the partial draft to the workspace.
+
+**Acceptance:** Start composition, enter a partial title and click Create. No write. Finish composition and click deliberately again. Exactly one write with the final title and current audience.
+
+**Status:** Implemented in signed main commit `e8e8d9708`. Regression reproduced before the fix; 11 Schedule dialog tests and typecheck passed. No native input-method or deployment verification.
+
+
+## Prompt 939: Retire stale Portal work-order rows as soon as Refresh starts
+
+Refreshing the work-order list must retire existing row and comparison controls without waiting for repaint. Repeated clicks from the same old Refresh control should make only one list read. Only the confirmed replacement list can open a new timeline.
+
+**Acceptance:** Hold a refresh while triggering an old row and another Refresh in the same render turn. Only one refresh happens; no old timeline opens. Release the new list and open one current row with one read.
+
+**Status:** Implemented in signed main commit `f6831219f`. Regression reproduced before the fix; 20 Portal tests and typecheck passed. No deployed Portal verification.
+
+
+## Prompt 940: Search shared Agent playbooks using the latest title
+
+A Search immediately after typing must send the latest title, not the value from the previous render. Clear and then Search must use the empty title. Keep both operations read-only.
+
+**Acceptance:** Type a different title and submit in the same render turn. Portal receives the trimmed new query and never the obsolete query. Clear and immediately submit again; it reads the unfiltered list without starting a playbook.
+
+**Status:** Implemented in signed main commit `71e11e9fc`. Regression reproduced before the fix; 41 Agent tests and typecheck passed, two opt-in Portal tests skipped.
+
+
+## Prompt 941: Clear only the finished Browser downloads shown to the person
+
+Bind Clear to the finished rows shown when the Downloads popup rendered. Do not hide an active download that finishes just before an older Clear control is pressed, or any new row the person did not see. Clear changes history only, not files.
+
+**Acceptance:** Open Downloads with one finished item and one active item. Finish the active item and click the old Clear twice before repaint. Only the old item is cleared. Click the new Clear deliberately to remove the now-visible finished item.
+
+**Status:** Implemented in signed main commit `0cb6ad6f7`. Regression reproduced before the fix; 34 focused tests passed, one opt-in test skipped, focused typecheck passed. Nothing deployed.
+
+
+## Prompt 942: Recheck a Team Board review offer before another decision
+
+Signing off on review coverage retires the old decision controls immediately. If the acceptance, decline or withdrawal reply is missing, the exact offer must be checked before another change is attempted. A check only reads the offer, so it cannot record or reverse a decision.
+
+**Acceptance:** Simulate a lost acceptance reply and press the old Decline control before the panel repaints. Only the original acceptance is submitted. Check the exact offer once and verify the result without posting another decision.
+
+**Status:** Implemented in signed main commit `a27522699`. Regression reproduced before the fix; 10 focused Team Board tests and typecheck passed, two opt-in Portal tests skipped. Nothing deployed.
+
+
+## Prompt 943: Retry Editor Find in Files without retyping
+
+When a workspace search fails, keep the error and original query visible and offer Retry search. A quick second click must not make another request. Keep keyboard focus in the search box and open only a result from the recovered search when requested.
+
+**Acceptance:** Refuse the initial search, click Retry twice, and return one recovered match. Verify the identical query and case filter are read once on retry, no file is opened automatically, and Enter opens only the recovered match.
+
+**Status:** Implemented in signed main commit `c941b8ef2`. 22 Editor tests and typecheck passed. Nothing deployed.
+
+
+## Prompt 944: Keep Editor Find usable after rapidly restoring the original search
+
+If someone changes a query and restores it, or toggles Match case twice before the dialog redraws, search exactly the final criteria. The old result cannot open in between. The restored values still need a new result because the previous search was retired.
+
+**Acceptance:** With a visible match, change and restore the query in one render turn, then repeat with the Match case toggle. Only the final query and case setting are searched once in each test. No old result opens.
+
+**Status:** Implemented in signed main commit `b91256a95`. Both regressions reproduced before fixing; 24 Editor tests and typecheck passed. Nothing deployed.
+
+
+## Prompt 945: Distinguish unreadable Portal request lists from a confirmed empty list
+
+Portal My requests should keep available rows visible if workspace access requests, devices, or app submissions fail to load. Name the unavailable sources and offer a read-only reload. Show Nothing asked yet only after the included sources finish and confirm zero rows.
+
+**Acceptance:** Refuse the workspace access list while the other lists return empty. Show the unavailable source and a retry button, not an empty claim. Restore the source and retry. The confirmed empty state returns and no request is submitted or withdrawn.
+
+**Status:** Implemented in signed main commit `c8040db05`. Regression reproduced before fixing; 19 focused Portal tests and typecheck passed, one opt-in live test skipped. Nothing deployed.
+
+
+## Prompt 946: Distinguish queued Canvas version receipts from confirmed writes
+
+After placing a Canvas version, treat the appearance of the frame on this board separately from version-history and comment receipt confirmation. Pending writes are waiting, not failed or confirmed. Do not count them as confirmed receipts or create another copy of the frame.
+
+**Acceptance:** Return queued results for the exact history update and comment receipt. Verify one frame placement, one of each update, zero confirmed receipts and a waiting message, not a failure claim. Confirmed writes still count normally.
+
+**Status:** Implemented in signed main commit `7d195d8d1`. Regression reproduced before fixing; 26 focused tests and Canvas typecheck passed. Synthetic offline case, not a live Portal rehearsal.
+
+
+## Prompt 947: Keep Files clipboard fallback tied to the reviewed preview
+
+Copy path may try a compatibility clipboard method when the first write fails, but only while the original preview remains current. Switching files must not let the old fallback overwrite the clipboard or show success on the new preview.
+
+**Acceptance:** Start Copy path on A, switch to B, and reject A's initial clipboard write. Do not call the compatibility method or show success on B. Copy B deliberately and confirm its exact path.
+
+**Status:** Implemented in signed main commit `de6fe92e1`. Regression reproduced before the fix; 43 Files tests and typecheck passed. Clipboard was mocked; no deployment.
+
+
+## Prompt 948: Keep a late Files checkpoint restore from replacing a newer preview
+
+Allow the already confirmed restore to finish for the exact reviewed file. If the person opens another preview or leaves the original checkpoint list while waiting, do not reopen the old file, replace the current list, or show the old completion on the new view.
+
+**Acceptance:** Hold the reviewed restore for A, open B, and release A's receipt. A was submitted once, but there is no follow-up read of A, B remains open and no old success toast appears. With no navigation, the normal restore still refreshes and confirms.
+
+**Status:** Implemented in signed main commit `68be9a4b3`. Regression reproduced before fixing; 44 Files tests and typecheck passed. Rendered worker fixture, not a deployed Mini check.
+
+
+## Prompt 949: Keep Reader Agent and Notes handoff waits on the original PDF
+
+A stalled handoff must prevent a duplicate on its own PDF, not disable the next document. Keep the new document's ongoing send locked if the previous document's response arrives later, and do not show the old notice on the new document.
+
+**Acceptance:** For Agent and Notes separately, hold a send on PDF A, open B, and deliberately send B. There is one request per reviewed PDF, no dispatch on open, the reply from A does not unlock B, and only B's own reply unlocks its control.
+
+**Status:** Implemented in signed main commit `eefe31947`. Both regressions reproduced before the fix; 40 focused tests and Reader typecheck passed. No live provider, Notes service or deployment verification.
+
+
+## Prompt 950: Retire old Portal handoff controls immediately on refresh
+
+Refreshing the run handoff list must stop controls from its previous review even before the interface redraws. A rapid second refresh should not duplicate the read. A successful refresh can restore the current review without accepting a handoff or opening evidence on its own.
+
+**Acceptance:** Delay Refresh handoffs, then press the old Accept and evidence controls plus Refresh again. Only one read occurs; no decision or evidence navigation. Release the fresh offer and confirm that a deliberate Accept records one decision and starts no run.
+
+**Status:** Implemented in signed main commit `90382b099`. Regression reproduced before the fix; seven focused tests and typecheck passed, one opt-in real Portal test skipped. Nothing deployed.
+
+
+## Prompt 951: Check the Portal handoff deadline at the moment of action
+
+An open run handoff can expire between the screen's clock updates. Before accepting, declining or withdrawing, compare the deadline to the current time. If the offer expired, show Expired in the row and review and do not send a decision.
+
+**Acceptance:** Render an active offer, advance to its exact deadline without refreshing the display, then click Accept as the recipient or Withdraw as the sender. Both show Expired without any write or Agent opening.
+
+**Status:** Implemented in signed main commit `87db8f1a2`. Both regressions reproduced before fixing; nine focused tests and typecheck passed, one opt-in live test skipped. Nothing deployed.
+
+
+## Prompt 952: Keep Agent sandbox results tied to the exact Test Bench draft
+
+An ad-hoc sandbox result should describe the prompt and sample that actually ran. If the person edits the form or loads a new sample while the old test is pending, do not show its output or errors against the new draft. Saved regression cases remain explicitly named.
+
+**Acceptance:** Hold the first sandbox result, change the prompt, and release that result. It stays off the edited bench. Run the new draft deliberately and show only its result. Use a scripted sandbox, no production actions or provider calls.
+
+**Status:** Implemented in signed main commit `e2a6079fa`. Regression reproduced before the fix; 26 Agent tests and typecheck passed. Nothing deployed.
+
+
+## Prompt 953: Skip a Browser Downloads clipboard fallback after dismissal
+
+A copy started from Downloads may use the compatibility clipboard only while the same completed item and popup are current. A delayed refusal after Escape or removal must not overwrite the clipboard or show a stale copy notice. A deliberate fresh copy still works.
+
+**Acceptance:** Hold the clipboard write for a synthetic download, close the popup and reject the write. No compatibility copy. Reopen and deliberately copy the same visible file once.
+
+**Status:** Implemented in signed main commit `b8c372ae9`. Regression reproduced before fixing; 22 focused tests and typecheck passed, one opt-in test skipped. Mocked clipboard, no deployment.
+
+
+## Prompt 954: Retire Browser download shelf actions when their card is hidden
+
+Close, hide or remove a download card without allowing a retained Open, Copy, Drag or Move control to act afterward. Suppress late clipboard fallbacks and notices when the original card is no longer visible. Keep deliberate actions available on a freshly opened shelf.
+
+**Acceptance:** Hold a copy on a synthetic Shelf card, hide the shelf, then press its old Open and Copy buttons. There is no new open or copy. Release the old copy and verify no stale notice. Reopen the shelf and explicitly open the file once.
+
+**Status:** Implemented in signed main commit `c12e6ae54`. Regression reproduced before fixing; 36 focused tests and typecheck passed, one opt-in skipped. No native clipboard or deployment test.
+
+
+## Prompt 955: Apply a reviewed Team Board edit only once
+
+Consume the exact task review as soon as Apply starts. A fast refusal or conflict must not let the old control retry the same patch before the interface updates. Preserve the person's draft and require a fresh read before another deliberate apply.
+
+**Acceptance:** Show the reviewed task, simulate a teammate edit, and trigger a fast conflict. Press the old Apply again before repaint. One patch for the obsolete revision. Load the latest task and deliberately apply; one patch with the new revision and the original draft.
+
+**Status:** Implemented in signed main commit `cdb7b2fcd`. Regression reproduced before fixing; 16 focused tests and typecheck passed, one opt-in skipped. Nothing deployed.
+
+
+## Prompt 956: Recheck a Notes delete after saving the draft
+
+Before issuing a confirmed delete that had to wait for an unsaved draft, recheck the original note review's navigation, workspace and room. If any of them changed during the save, do not delete. A delete already started must not report an old failure in a replacement view.
+
+**Acceptance:** Hold the draft save triggered by deleting A, open B, and release the save. Neither note is deleted. A fresh confirmation on B still deletes B once and only from its original workspace.
+
+**Status:** Implemented in signed main commit `b72d736b8`. Regression reproduced before the fix; 30 focused Notes tests and typecheck passed. Synthetic fixture, no deployment.
+
+
+## Prompt 957: Require a fresh Agent private revision preview after editing
+
+Save a revised assigned plan only from the exact text and preview the person last reviewed. Editing retires the old Save control immediately. Preview always uses current text. A stale save must not write a local receipt, post a draft, or call a model.
+
+**Acceptance:** Preview A, edit to B and click the old Save in one render turn. Nothing is recorded. Preview B and save deliberately; exactly one private draft contains B. No sharing or model call.
+
+**Status:** Implemented in signed main commit `00d2a29e9`. Regression reproduced before the fix; four focused Agent tests and typecheck passed. No live Portal or deployment.
+
+
+## Prompt 958: Honor Cancel on Agent private plan publication
+
+**Agent prompt:** Tie confirmation to the exact publication review that displayed the recipient. Cancel must immediately retire that review, even before repaint. Verify that a cancelled Confirm sends nothing and records no pending publication; a fresh review publishes exactly once.
+
+**Status:** Complete on main (`dcd868ba8`). Four focused Agent tests and typecheck passed. The regression detected an unintended publication POST before the fix. Synthetic Portal; nothing deployed.
+
+
+## Prompt 959: Keep earlier private Canvas ideas on workshop close
+
+**Agent prompt:** Retire an earlier-idea discard review on Close or unmount. Use two synthetic teammates to verify closing before Confirm preserves the private idea without writing locally or to the shared room. Reopen, review again and discard only the selected idea.
+
+**Status:** Complete on main (`4444c01f8`). The regression caught the draft disappearing before the fix. 39 workshop UI tests and Canvas typecheck passed; five installed-Portal opt-ins skipped. Nothing deployed.
+
+
+## Prompt 960: Retire superseded Portal counteroffer previews
+
+**Agent prompt:** Prevent Confirm from submitting counteroffer terms as soon as an edit or Cancel invalidates the preview. Confirm only the newly reviewed terms, once, and recover a lost reply through a read without accepting the original proposal.
+
+**Status:** Complete on main (`af241fe3c`). Regression caught an unintended send before the fix. 26 Portal tests and typecheck passed; five opt-ins skipped. Synthetic Portal; nothing deployed.
+
+
+## Prompt 961: Honor Close before recording a Team Board goal proposal
+
+**Agent prompt:** Retire the reviewed goal proposal immediately when the dialog closes. Verify that clicking the prior Record control cannot leave a pending local receipt or send to Portal. Preserve deliberate recording and read-only recovery after a lost response.
+
+**Status:** Complete on main (`a8765aff1`). Regression caught an unintended local write before the fix. 16 Team Board portfolio tests and typecheck passed. Nothing deployed.
+
+
+## Prompt 962: Keep Browser Look Again Undo available after a failed preference write
+
+**Agent prompt:** If Undo cannot lift the site's never-keep preference, keep the opt-out, explain the failed save, and leave Undo available. Confirm that a deliberate retry clears exactly the intended preference and repeat clicks do not write twice.
+
+**Status:** Complete on main (`5e9ff3d7a`). Before the fix a write failure silently removed Undo. 24 focused Browser tests and scoped typecheck passed; nothing deployed.
+
+
+## Prompt 963: Honor Cancel on the original Agent reviewer preview
+
+**Agent prompt:** Closing the original assigned plan's reviewer preview must immediately keep the plan private. Verify that the stale Send button never writes a recovery marker or sends to Portal. Reopening the preview and sending deliberately should send exactly once without running the model.
+
+**Status:** Complete on main (`8a620c72c`). A synthetic Portal regression caught the unintended send before the fix. Five Agent tests and typecheck passed; nothing deployed.
+
+
+## Prompt 964: Recheck the saved Reader comment's page before sending
+
+**Agent prompt:** If the reader leaves a saved comment's page during Portal verification, stop the send and preserve the draft. Verify that turning to another page on the same revision sends nothing, then return and deliberately send the exact saved comment and passage.
+
+**Status:** Complete on main (`4ca072ace`). Regression caught an unintended POST before the fix. 38 focused Reader tests and typecheck passed; two real-Portal opt-ins skipped. Nothing deployed.
+
+
+## Prompt 965: Stop task planning when Schedule River is switched off
+
+**Agent prompt:** Turning off River must immediately retire the previous Plan here control before repaint. Verify that it neither creates a private block nor writes to the shared schedule. After enabling River again, deliberately plan the task and confirm exactly one private block with its normal Undo.
+
+**Status:** Complete on main (`b5c735c05`). The regression caught an unintended private write before the fix. 25 River tests and Schedule typecheck passed; nothing deployed.
+
+
+## Prompt 966: Honor Cancel on a Portal partner proposal message preview
+
+**Agent prompt:** Invalidate the exact approved message preview synchronously on Cancel. An obsolete Confirm must not queue a partner message or create an unconfirmed delivery state. A fresh review still sends once, and a lost reply is recovered through a delivery read rather than a repeat send.
+
+**Status:** Complete on main (`22e21525f`). Before the fix Cancel followed by the obsolete button triggered a POST. 42 focused Portal tests and typecheck passed; five opt-ins skipped. No messages sent to live accounts and nothing deployed.
+
+
+## Prompt 967: Keep Canvas board bot removal single and retryable
+
+**Agent prompt:** Disable competing add/remove writes while one board bot removal is pending. Require exactly one request on a rapid double-click, retain the listed bot if removal is refused, explain the error, and allow a deliberate retry. Verify both board bot logic and rendered Comments controls using fixtures only.
+
+**Status:** Complete on main (`d2089d46b`). Regression reproduced two requests before the fix. 35 Canvas tests and typecheck passed; no live bot changes and nothing deployed.
+
+
+## Prompt 968: Bind Files checkpoint restore to the reviewed workspace
+
+**Agent prompt:** If the workspace changes after Files reviews a checkpoint, refuse the old confirmation before any restore request. Recheck the workspace after comparing and before a deferred restore. Use disposable bytes to show that changing workspace leaves the file untouched and a fresh review restores only the intended checkpoint once.
+
+**Status:** Complete on main (`003c4c1fb`). Regression caught an unwanted restore request before the fix. 53 Files tests and typecheck passed; nothing deployed.
+
+
+## Prompt 969: Keep unsent Notes brief edits private after Back to notes
+
+**Agent prompt:** Retire the current brief controls immediately on Back to notes so an obsolete Save cannot publish the draft. With two fixture teammates, verify that the edit remains private, return to the brief, and publish only after a fresh deliberate Save.
+
+**Status:** Complete on main (`dc1b3b649`). Regression showed a teammate receiving the draft before the fix. 45 Notes tests and typecheck passed; four opt-ins skipped. Nothing deployed.
+
+
+## Prompt 970: Require a fresh deletion review for a changed Agent test case
+
+**Agent prompt:** Bind Test Bench deletion to the current bot and the exact reviewed case, not just its ID. Verify that a case changed while its approval is open remains saved; a fresh confirmation may delete it once. Keep Cancel and sandbox execution unchanged.
+
+**Status:** Complete on main (`f5f97702e`). Regression caught deletion of the changed case before the fix. 24 Agent tests and typecheck passed; nothing deployed.
+
+
+## Prompt 971: Wait for finished input before keeping a Terminal profile
+
+**Agent prompt:** Keep the profile editor open if Keep is clicked during input-method composition. Complete the text, then verify a quoted argument containing spaces is stored as one exact argument in one deliberate Save. Do not launch a terminal.
+
+**Status:** Complete on main (`c1375e860`). The rendered regression caught the editor closing with incomplete text; 17 focused tests and typecheck passed. Native input methods were not tested and nothing deployed.
+
+
+## Prompt 972: Keep a cancelled Portal provider summary private
+
+**Agent prompt:** Cancel publication must retire its exact provider summary review immediately. Act on the obsolete Publish button before repaint and verify no submission. Deliberately reopen, publish once to the selected provider, and recover its outcome through a read without exposing the private rationale.
+
+**Status:** Complete on main (`6782f1181`). The regression reproduced an unwanted POST before the fix. Twenty Portal tests and typecheck passed; nothing deployed.
+
+
+## Prompt 973: Confirm only the current Portal delivery decision
+
+**Agent prompt:** Cancel must immediately invalidate the review of a delivery decision. Prove that Cancel followed by the obsolete Confirm submits nothing. Reopen the exact report and send one deliberate revision request with the latest reason, even if Confirm follows the edit before repaint.
+
+**Status:** Complete on main (`911fdee29`). Regression caught a cancelled acceptance POST. 27 Portal tests and typecheck passed using synthetic replies. Nothing deployed.
+
+
+## Prompt 974: Preserve a saved Browser packet send when dismissing its check dialog
+
+**Agent prompt:** Closing the Browser send-check dialog is not permission to close the saved send on Portal. Retire its actions immediately and prove the old Confirm makes no write after exit. Reopen and deliberately close the exact send once; recover a lost reply through a read and leave the newer private draft unchanged.
+
+**Status:** Complete on main (`ea5939984`). Before the fix an outdated control sent an extra closure POST. 47 Browser tests and scoped typecheck passed. Nothing deployed.
+
+
+## Prompt 975: Recheck refreshed Agent bot memory before deleting
+
+**Agent prompt:** The reviewed key and value belong to one bot. If a refreshed bot memory document shows the value changed before Confirm, leave the new value intact, explain why, and require another review. Verify original and replacement values with fixture data only. This is a visible-state check, not a claim of atomic Host conflict protection.
+
+**Status:** Complete on main (`77ee1c222`). The regression caught deletion of the refreshed value before the fix. 25 focused Agent tests and typecheck passed. Nothing deployed.
+
+
+## Prompt 976: Stop Canvas Inspect comments after Close
+
+**Agent prompt:** Closing Inspect must immediately block its old Comment button. Verify a rapid Close and Comment posts nothing, then reopen and deliberately post exactly one newly reviewed comment to the intended frame and shape.
+
+**Status:** Complete on main (`c80d9dc25`). The rendered regression caught the obsolete comment being posted before the fix. 32 Canvas tests and typecheck passed. No live Canvas was changed and nothing deployed.
+
+
+## Prompt 977: Keep a Portal delivery report unsent after Back to timeline
+
+**Agent prompt:** Leaving the report composer must retire its confirmation immediately. Verify that an obsolete Confirm neither saves a pending receipt nor submits. Reopen the composer, review a newly written report, and submit it deliberately once.
+
+**Status:** Complete on main (`e7c81e843`). The fixture caught a report submission after Back before the fix. 28 Portal tests and typecheck passed. Nothing deployed.
+
+
+## Prompt 978: Stop Reader presentation navigation on Exit
+
+**Agent prompt:** Make leaving Presentation single-use and immediately stop page-turn shortcuts and clicks. Verify Exit followed by a page click, an arrow key and another Exit before repaint changes no page, does not consume the arrow, and closes only once. Keep ordinary navigation and fullscreen fallback covered.
+
+**Status:** Complete on main (`4d4e5da8f`). Regression caught two unexpected page turns before the fix. 26 presentation tests and Reader typecheck passed. Nothing deployed.
+
+
+## Prompt 979: Honor Cancel on a Team Board revised Agent plan decision
+
+**Agent prompt:** Retire the exact decision review on Cancel before repaint, preserving the card and writing no local receipt or Portal decision. Reopen the same reviewed revision and verify that one deliberate change request sends the latest feedback only.
+
+**Status:** Complete on main (`8e603e35f`). Regression caught a stale sign-off before the fix. 15 Team Board tests and typecheck passed with synthetic replies. Nothing deployed.
+
+
+## Prompt 980: Keep cancelled feedback on the original Agent plan private
+
+**Agent prompt:** In Team Board, cancelling the original Agent plan change request must retire its old Confirm immediately. Verify that no request or local receipt is created, then reopen and confirm only the latest feedback once. Do not rerun Agent or move the card.
+
+**Status:** Complete on main (`57bf19a26`). The regression caught an unwanted feedback submission before the fix. 16 Team Board tests and typecheck passed with fixtures. Nothing deployed.
+
+
+## Prompt 981: Keep Agent action rehearsals tied to the pinned revision
+
+**Agent prompt:** Hold a rehearsal preview for the original shared playbook and switch to a newer pinned action revision. Do not offer its late preview for approval under the new revision. Review a new synthetic record and verify that one deliberate rehearsal uses only the new binding. Do not run a model or start the playbook.
+
+**Status:** Complete on main (`d4fd18828`). The regression caught an old approval appearing on the new revision. Nine Agent tests and typecheck passed; nothing deployed.
+
+## Prompt 982: Verify working-memory removal against the stored entry
+
+**Status:** Implemented and verified in `8039052c1` on main. Not deployed.
+
+**Prompt:** An Agent bot can update working memory while a deletion review is open. Carry the reviewed entry into the delete operation and compare it with the stored entry inside the existing bot lock. If it changed or disappeared, leave memory intact and reload the inspector for a new review. Keep legacy values deletable without pretending their timestamps are known. Prove a stale review writes nothing and an exact fresh review succeeds, using synthetic memory only.
+
+**Verification:** 27 focused Agent tests and Agent typecheck passed. The new stale-review regression failed against the old code.
+
+## Prompt 983: Preserve current private workshop ideas when Canvas closes
+
+**Status:** Implemented and verified in `600c75014` on main. Not deployed.
+
+**Prompt:** Stop Add and Remove on the old workshop form immediately when its panel closes, including a click arriving before repaint. Do not write the private draft store or the shared room from that old form. Allow a deliberate removal from a fresh view and keep the existing vote-stage reveal. Test with two fixture teammates, confirming original local bytes survive the stale action and the facilitator sees no idea.
+
+**Verification:** 40 rendered Workshop tests and Canvas typecheck passed. Five opt-in tests skipped. The new regression failed against the old code.
+
+## Prompt 984: Retire stale Browser mute retries
+
+**Status:** Implemented and verified in `4f633ac0e` on main. Not deployed.
+
+**Prompt:** Only retry when the same mute failure still belongs to the tab's current page. A late confirmation or a replacement page must make the older toast action harmless. If the tab returns to a page whose exact failure is still unresolved, a deliberate retry may target that page once.
+
+**Verification:** Both new assertions failed against old code. 61 focused Browser tests and scoped typecheck passed; one opt-in test skipped. Native audio was not exercised.
+
+## Prompt 985: Keep Browser audio truthful while switching engines
+
+**Status:** Implemented and verified in `d607bd164` on main. Not deployed.
+
+**Prompt:** If a retained page confirms a mute after its replacement starts, keep that outcome for the retained page without clearing the replacement's audio indicator. On rollback, use the retained page's confirmed mute, not the replacement's audio. Exercise the exact request IDs and page identities with a test host.
+
+**Verification:** Regression failed against the old code. 120 focused Browser tests and scoped typecheck passed; one opt-in test skipped. Native audio was not exercised.
+
+## Prompt 986: Use the budget just typed in Portal Gateway settings
+
+**Status:** Implemented and verified in `e1715cada` on main. Not deployed.
+
+**Prompt:** Apply the latest draft and its validation when Save is pressed immediately after typing. Do not send the older valid budget if the current text is invalid. The rehearsal reviews link must not leave Gateway while a budget edit is unsaved, even before the button can repaint. Keep the revision-conditioned write and conflict recovery.
+
+**Verification:** The old code navigated away in the new regression. 31 focused Portal tests and typecheck passed; two opt-in tests skipped. No real budgets, providers or credentials were used.
+
+## Prompt 987: Retire Agent run ledger controls on Refresh
+
+**Status:** Implemented and verified in `fc3ab0444` on main. Not deployed.
+
+**Prompt:** The instant a user refreshes the run ledger, stop Replay, Load into Test Bench and Trace on its previous rows, before repaint. A read from before refresh must not refill the old list. After the refresh, allow explicit actions only on the current rows. Verify by holding the read while an earlier Replay live button fires and then deliberately replaying the new fixture.
+
+**Verification:** The old code requested replay of the old run. 42 focused Agent tests and typecheck passed. All replays were simulated.
+
+## Prompt 988: Keep Team Board decisions with the correct task
+
+**Status:** Implemented and verified in `cbd22b54c` on main. Not deployed.
+
+**Prompt:** Switch the decision view with the selected task and reviewer. A late reply from the previous task must not overwrite the current decision or offer its approval and decline controls on the new task. Stale controls must not start a write after the old view goes away. Hold and deliver one older reply after the current decision has loaded using two synthetic tasks.
+
+**Verification:** The old code displayed the previous task's proposal and approval controls. The new regression passes; 30 focused tests and Team Board typecheck passed.
+
+## Prompt 989: Require a fresh decision selection on each Team Board task
+
+**Status:** Implemented and verified in `bf20dc68f` on main. Not deployed.
+
+**Prompt:** Clear the decision picker when the selected work or edit permission changes. Block writes from the old panel and record the deliberate new decision choice once, even on rapid clicks. Reload only the current review history and ignore late reads from previously selected work. Test switching between two synthetic tasks without a write, then selecting and recording on the new task.
+
+**Verification:** The old code retained the previous task's selected decision. 31 focused Team Board tests and typecheck passed.
+
+## Prompt 990: Stop old Reader buttons when a Portal document review closes
+
+**Status:** Implemented and verified in `791b4df20` on main. Not deployed.
+
+**Prompt:** Invalidate the old document review as soon as it is collapsed, before repaint. Reopening the same row must create a new review view so a click from the old one cannot start Reader or request fallback text. Keep deliberate opens tied to the displayed review and revision and suppress late replies from the closed view.
+
+**Verification:** Old code sent a Reader intent in the new close-and-reopen regression. All 10 focused Portal tests and typecheck passed with stubbed Reader.
+
+## Prompt 991: Open the current Focus hour in Capital after a session change
+
+**Status:** Implemented and verified in `dbc51a0c1` on main. Not deployed.
+
+**Prompt:** Immediately retire Close out hour when the Focus session is reported changed. While the refreshed status is pending, do not open the previous Capital hour. Restore the control only with a confirmed current completion, preserving the workspace guard and the handoff to the exact linked hour.
+
+**Verification:** A held same-workspace status read used to let the old hour open. Now only the new hour opens. All 58 Focus tests in the two targeted suites and typecheck passed.
+
+## Prompt 992: Retire Portal handoff controls when changing the selected review
+
+**Status:** Implemented and verified in `51e4e7dca` on main. Not deployed.
+
+**Prompt:** Changing Received/Sent or choosing another handoff must retire the old review before repaint. Block stale decision, evidence and Agent preview buttons. A deliberate fresh review can still accept the exact offer once without starting an Agent run.
+
+**Verification:** The old code posted an acceptance after switching direction. Eight rendered Portal tests and typecheck passed; one opt-in Portal test skipped.
+
+## Prompt 993: Stop navigation from a closed Reader PDF review
+
+**Status:** Implemented and verified in `a2e9c02a7` on main. Not deployed.
+
+**Prompt:** Closing the Reader review panel immediately retires its old revision, note and draft navigation links. Do not open a document or jump to a passage from a stale click before repaint. Fresh navigation from a reopened review must target the exact selected revision and page. Keep comment and draft behavior unchanged.
+
+**Verification:** The old code opened the next revision after close. 48 focused Reader tests and typecheck passed; two opt-in tests skipped.
+
+## Prompt 994: Prevent duplicate Browser highlight notes while sending
+
+**Status:** Implemented and verified in `32bf3663b` on main. Not deployed.
+
+**Prompt:** Allow one Notes request at a time from the Browser highlight rail, across This page and All reading. A rapid click while the first request is pending must not create another note. Preserve the existing sources and payload, and allow an explicit retry when the intent returns without creating a note.
+
+**Verification:** Old code sent two intents. 37 rendered Browser highlights tests and scoped typecheck passed. The exact pushed wrapper leaves main's Kin citation payload intact; installed Notes was not used.
+
+## Prompt 995: Make Browser closed-tab sidebar tests independent of midnight
+
+**Status:** Test-only fix verified in `c2221dbc9` on main. No product behavior changed or deployed.
+
+**Prompt:** Pin the local clock for the Today closed-tab cases without faking task timers. Restore real time after each case. The stale-row action must start from a real published closed-tab ID. Preserve the real local-day boundary and its separate exclusion tests.
+
+**Verification:** The original test found zero of three expected rows at local 00:05. Both scoped suites passed all 44 tests in India and US Pacific time, and scoped typecheck passed. Reused an existing detached verification checkout and restored its test file afterward.
+
+## Prompt 996: Retry a failed Agent rehearsal status check without running it
+
+**Status:** Implemented and verified in `79907e812` on main. Not deployed.
+
+**Prompt:** If the pinned Agent action cannot read the previous rehearsal receipt, show a read-only retry and keep preview and approve hidden. Retry the exact status read once even on rapid clicks. Show the recovery controls when a receipt exists, or the fresh fixture form when confirmed empty. Neither the initial check nor the retry may preview, run or dismiss a rehearsal.
+
+**Verification:** The old panel showed an error with no retry. Ten focused Agent tests and typecheck passed. No live model or provider was called.
+
+## Prompt 997: Stop Canvas Inspect field edits after Close
+
+**Status:** Implemented and verified in `d66b4fda5` on main. Not deployed.
+
+**Prompt:** Once Inspect closes, do not commit a stale text or geometry field, even if its blur arrives before repaint. Do not open the old Comments thread either. Keep ordinary editing after reopening, and leave work already committed before Close intact.
+
+**Verification:** Old code applied a stale width edit. 24 focused Canvas tests and typecheck passed. The regression covers rendered event order, not native pointer focus order.
+
+## Prompt 998: Keep shared Notes brief keyboard moves one at a time
+
+**Status:** Implemented and verified in `7eba6cff2` on main. Not deployed.
+
+**Prompt:** Alt+Up/Down on a shared brief section must send just one arrangement change while its first move is pending. Keep focus and allow a fresh deliberate next move after the reply. Do not announce a late outcome after closing the brief.
+
+**Verification:** Old code issued two shared writes during a held move. Two fixture teammates saw one ordered move and then a deliberate second one. 46 Notes tests and typecheck passed; four opt-in tests skipped.
+
+## Prompt 999: Keep canceled Portal work-order handoffs from being accepted
+
+**Status:** Implemented and verified in `55940b530` on main. Not deployed.
+
+**Prompt:** Cancel must retire the current work-order handoff confirmation immediately. Do not accept, decline or withdraw from an old review, even before repaint. A fresh deliberate review can record one action for the exact offer. Keep lost-response checks read-only.
+
+**Verification:** Old code posted an acceptance after cancellation. 29 focused Portal tests and typecheck passed; one opt-in test skipped. No real offer was changed.
+
+## Prompt 1000: Wait for the finished Agent handoff instruction
+
+**Status:** Implemented and verified in `de106c189` on main. Not deployed.
+
+**Prompt:** Keep Prepare next step unavailable during input-method composition. When composition ends, prepare only the finished instruction and only after a deliberate click. Avoid sending either intermediate input or the older draft. Preparing remains distinct from starting a run.
+
+**Verification:** Old code posted the intermediate Japanese text. The rendered regression posts only the completed instruction once, with no model call. All 22 focused Agent tests and typecheck passed. Native input methods were not exercised.
+
+## Prompt 1001: Dismiss the Browser address draft even if the DOM field already blurred
+
+**Status:** Implemented and verified in `8a064e27f` on main. Not deployed.
+
+**Prompt:** When the in-pane Browser receives an explicit outside press or window blur, clear suggestions and the unsubmitted address even if DOM focus has already left. Do not wait for the fallback intended to recognize internal focus transfers. Do not navigate. Keep current suggestions usable when focus moves inside the address controls.
+
+**Verification:** The previous rendered UI left suggestions expanded until its fallback timer. All 25 focused Browser tests and scoped typecheck passed. This is not evidence of the original native Mac click-and-keystroke check.
+
+## Prompt 1002: Honor Cancel when reviewing a Portal acceptance hold
+
+**Status:** Implemented and verified in `4b3f70b2a` on main. Not deployed.
+
+**Prompt:** When a reviewer cancels placing or releasing a hold on new acceptance, retire that confirmation before repaint. An older click must not place or remove a hold. A fresh deliberate review can change only the exact fixture hold, without touching running work.
+
+**Verification:** The old UI posted or deleted after both cancellations. 13 focused Portal tests and typecheck passed; one opt-in skipped. No live hold was placed or released.
+
+## Prompt 1003: Save only finished milestone text in Team Board
+
+**Status:** Implemented and verified in `00c51048b` on main. Not deployed.
+
+**Prompt:** Keep milestone Save and Add unavailable while an input method is composing the title or description. When composition finishes, use the final field text even before repaint. Make no automatic write, and retain the existing field-level conflict check for teammates' changes.
+
+**Verification:** The old code sent unfinished Japanese text. The new rendered test sends one deliberate write with the full description. All 22 focused tests and Team Board typecheck passed. Native input methods were not exercised.
+
+## Prompt 1004: Stop sends from a closed Agent teammate offer panel
+
+**Status:** Implemented and verified in `7697e9ffe` on main. Not deployed.
+
+**Prompt:** Once the Agent offer panel unmounts, retire its controls and reviewed draft. An old Send click must neither reserve an offer on the local plan nor send to Portal. Preserve already-dispatched offers and their read-only recovery.
+
+**Verification:** The old detached button started a request; the new regression records no request or local reservation. 24 focused Agent tests and typecheck passed; one opt-in skipped. No real teammate was contacted.
+
+## Prompt 1005: Keep canceled Agent pilot plan decisions from being recorded
+
+**Status:** Implemented and verified in `5d1f94eac` on main. Not deployed.
+
+**Prompt:** Cancel must immediately retire the exact Portal confirmation for a pilot-plan share, recommendation or hold. A stale click must write nothing before repaint. A fresh deliberate decision must target the same verified digest and must not schedule, authorize or start a pilot.
+
+**Verification:** The old fixture posted after Cancel. The new regression posts only the fresh exact recommendation. All 13 focused Portal tests and typecheck passed; no live pilot was started.
+
+## Prompt 1006: Stop stale Portal rehearsal decisions after closing review
+
+**Status:** Implemented and verified in `8f97a6f7c` on main. Not deployed.
+
+**Prompt:** Closing the Portal rehearsal review must immediately disable the old decision. A click on the stale confirmation before repaint must create neither a local receipt nor a Portal request. Reopening and deliberately confirming new feedback must send exactly one decision for the reviewed rehearsal.
+
+**Verification:** The new Close case reproduced one unintended fixture POST before the fix. Afterward all eight rehearsal review tests and Portal typecheck passed. No live account or provider was used.
+
+## Prompt 1007: Submit Agent bot creation only once while it is pending
+
+**Status:** Implemented and verified in `c2051ec90` on main. Not deployed.
+
+**Prompt:** Treat a Create bot click and a simultaneous form submission as one operation. On failure show the refusal, keep the name and let the user retry deliberately. Do not create a bot until one valid attempt succeeds.
+
+**Verification:** The old fixture called create twice before repaint. The regression allows one attempt and creates exactly one bot after an explicit retry. 28 focused Agent tests and typecheck passed. No model or real provider was called.
+
+## Prompt 1008: Save Team Board blocker changes one at a time
+
+**Status:** Implemented and verified in `bb75d7e8b` on main. Not deployed.
+
+**Prompt:** Allow only one blocker add or remove while a task's dependency change is pending. Disable the other edit controls until it settles. Keep a separate, deliberate follow-up edit available afterward.
+
+**Verification:** The old fixture issued an overlapping DELETE during an add. The regression sees only one request until the first settles, then removes the chosen dependency while preserving the new one. Full Team Board suite: 446 passed, nine opt-ins skipped; typecheck passed. No live Portal mutation.
+
+## Prompt 1009: Keep a blocked task in place after Cancel
+
+**Status:** Implemented and verified in `b2867fec1` on main. Not deployed.
+
+**Prompt:** Cancel immediately retires a Team Board blocked-move confirmation. An old Move anyway click must not bypass the canceled review. A reopened review can confirm a fresh move, and if Portal refuses it the explanation remains dismissible.
+
+**Verification:** The old fixture issued a forced move after Cancel. The regression records no request until a fresh confirmation; another case verifies OK dismisses a Portal refusal. 46 focused tests and Team Board typecheck passed. No live task was moved.
+
+## Prompt 1010: Preserve the existing Agent bot after canceling a name conflict
+
+**Status:** Implemented and verified in `0f21faa07` on main. Not deployed.
+
+**Prompt:** Cancel immediately retires the exact duplicate-name review. Neither an old Replace it click nor an old Keep both click may change the existing bot or create another one. A fresh reviewed choice remains available.
+
+**Verification:** Both stale actions changed the fixture before the fix. Afterward the original bot and instructions stayed intact and no second bot was created. Twenty-nine focused Agent tests and typecheck passed. No live bot or model was used.
+
+## Prompt 1011: Record the latest Portal recommendation and rationale together
+
+**Status:** Implemented and verified in `8d9eda4f0` on main. Not deployed.
+
+**Prompt:** When a reviewer changes a recommendation or its rationale and immediately saves, send the current selection and text together against the exact revisions. Preserve the existing read-only recovery after an unconfirmed write; do not resend.
+
+**Verification:** The old fixture sent both earlier values. The regression records only the current choice and rationale, and uses a read to check after the unresolved response. Twenty-one focused Portal tests and typecheck passed. No live Portal was used.
+
+## Prompt 1012: Keep a Notes draft local if linked placement turns off during save
+
+**Status:** Implemented and verified in `bb7867342` on main. Not deployed.
+
+**Prompt:** When Notes saves a draft before placing it on Canvas or Team Board, check that the linked-placement feature is still active before sending the request. Preserve the local draft when disabled. After re-enabling, only a deliberate new request should put the saved text on the canvas.
+
+**Verification:** The old fixture sent a Canvas placement after the feature turned off. The new fixture sends nothing until a fresh click. Twenty-two focused Notes tests and typecheck passed. No native or live workspace was used.
+
+## Prompt 1013: Wait for finished Portal recommendation rationale
+
+**Status:** Implemented and verified in `726a54044` on main. Not deployed.
+
+**Prompt:** Do not submit a cross-team recommendation while the rationale's input method is still composing text. Capture the final field value on composition end so a deliberate Save uses exactly that rationale, even if the final input event has not arrived.
+
+**Verification:** The old fixture posted partial rationale. The regression posts nothing during composition and exactly one finished decision afterward; unconfirmed writes still use read-only recovery. Twenty-one focused Portal tests and typecheck passed. No native keyboard or live Portal was used.
+
+## Prompt 1014: Start each Recipes routine only once while its request is pending
+
+**Status:** Implemented and verified in `2de9530fc` on main. Not deployed.
+
+**Prompt:** If an individual routine already has a pending Run now request, ignore another click for that routine, even before repaint or after a different row finishes. Other routines may still start independently. After the first finishes, allow a deliberate new run.
+
+**Verification:** The old fixture sent two requests for a double click. The regression verifies independent rows and a deliberate run after completion. All 188 Recipes tests and typecheck passed in the existing checkout. No real routine ran. This verifies dispatch, not the per-row busy indicator during overlapping runs.
+
+## Prompt 1015: Keep the right Recipes row marked Running
+
+**Status:** Implemented and verified in `faf31e074` on main. Not deployed.
+
+**Prompt:** Track each routine's running indicator independently. A quick routine finishing must not re-enable Run now on a different routine that is still awaiting a result. Once that request settles, enable its row again.
+
+**Verification:** The old fixture lost the running indicator when the other row finished. The new fixture keeps it disabled until its own reply. All 188 Recipes tests and typecheck passed in the existing checkout. No real routine ran.
+
+## Prompt 1016: Wait for the finished title before sharing a Reader PDF review
+
+**Status:** Implemented and verified in `f98f2873e` on main. Not deployed.
+
+**Prompt:** Do not start a new PDF review upload while the title's input method is composing. Capture the final title on composition end and use it when the person deliberately submits to the selected project. Do not change the existing-review revision path.
+
+**Verification:** The old fixture posted a partial title to the test project. The regression posts nothing during composition and one upload with the finished title after it. Thirty-nine focused Reader tests and typecheck passed, with two opt-ins skipped. No live upload or native keyboard test.
+
+## Prompt 1017: Keep the default Browser profile after dismissing its picker
+
+**Status:** Implemented and verified in `450021e42` on main. Not deployed.
+
+**Prompt:** Immediately retire the Browser profile menu when it closes, including on Tab. A stale choice must not change the new-tab profile or launch another profile action. Reopening allows a fresh, explicit choice.
+
+**Verification:** A key on the old picker changed the fixture before the fix. The regression permits one exact choice only after reopening. Eighteen focused Browser tests and scoped typecheck passed. Native address-bar click-away was not tested.
+
+## Prompt 1018: Pin an Editor file only once per pending save
+
+**Status:** Implemented and verified in `3977ceb6f` on main. Not deployed.
+
+**Prompt:** Ignore a second Pin or Unpin click for the same workspace and file while its sidebar update is pending. A deliberate click after completion still changes the pin. Do not show completion notices in a different workspace.
+
+**Verification:** The old double click made two writes; the regression makes one save and one notice, and then unpins on a fresh click. Nineteen focused Editor tests and typecheck passed. No live file changed.
+
+## Prompt 1019: Send the latest Team Board reply under the chosen comment
+
+**Status:** Implemented and verified in `41237187b` on main. Not deployed.
+
+**Prompt:** When someone picks Reply, changes the draft and immediately submits, use the latest text and exact parent comment. Preserve one in-flight post and the existing live-refresh deduplication.
+
+**Verification:** The old fixture posted earlier text without its chosen parent. The regression sends exactly one reply with the latest text and parent; a refresh still displays that reply once. Full suite: 446 passed, nine skipped; typecheck passed. No live comments sent.
+
+## Prompt 1020: Start a Canvas workshop with the finished title
+
+**Status:** Implemented and verified in `a174f1ef7` on main. Not deployed.
+
+**Prompt:** Starting a workshop must use the current title, not the earlier rendered draft. While an input method is composing, submit nothing. A deliberate start afterward shares exactly the finished title once.
+
+**Verification:** The old fixture started the workshop with the earlier private draft. Two synthetic teammates now verify no start during composition and exactly one correct title afterward. Forty-one workshop tests and Canvas typecheck passed; five opt-ins skipped. No live workshop started.
+
+## Prompt 1021: Use the finished filename before writing in Files
+
+**Status:** Implemented and verified in `ad13ae5a3` on main. Not deployed.
+
+**Prompt:** When creating, renaming or saving a copy from a name dialog, make no write during filename composition. After composition ends, a deliberate submit should use the exact finished name. Keep existing Cancel and pending-request safeguards.
+
+**Verification:** The old create fixture sent the partial Japanese filename. The new fixture sends nothing during composition and creates exactly the final filename after explicit submission. All 131 Files tests and typecheck passed. No real file or native keyboard was used.
+
+## Prompt 1022: Stop canceled Portal project exports from downloading
+
+**Status:** Implemented and verified in `f9c983e7b` on main. Not deployed.
+
+**Prompt:** Cancel must retire the current project export review before repaint. The old Export button must issue no request. If the user closes after a request has already started, suppress its eventual local download and success notice without claiming the server request was undone. A fresh review should download once.
+
+**Verification:** The old fixture requested an export after Cancel. The regression verifies no stale request, one deliberate request while pending, no late download after Close and one fresh download. Nineteen focused Portal tests and typecheck passed. No real project or bundle was exported.
+
+## Prompt 1023: Export only the latest selected Portal project artifacts
+
+**Status:** Implemented and verified in `55dc2b321` on main. Not deployed.
+
+**Prompt:** If the user unticks an artifact and immediately exports, honor the latest project selection rather than the previous render. An intentionally empty artifact list stays empty. Do not carry selections between projects.
+
+**Verification:** The old fixture included the just-unticked artifact. The new regression sends an empty list and downloads once from the deliberate export. Nineteen focused Portal tests and typecheck passed; no live project export was made.
+
+## Prompt 1024: Keep Agent checkpoint copies in the reviewed workspace
+
+**Status:** Implemented and verified in `cb5a27d0f` on main. Not deployed.
+
+**Prompt:** If the system clipboard rejects a checkpoint copy after switching workspaces, do not retry through the fallback or report success against the new checkpoint. A deliberate copy of the newly reviewed checkpoint should still work.
+
+**Verification:** The old fixture ran the clipboard fallback after changing workspaces. The regression shows no fallback or stale notice and copies only the newly chosen instructions on retry. Thirty Agent graph tests and typecheck passed. No live clipboard or model was used.
+
+## Prompt 1025: Do not revive a Notes placement after re-enabling links
+
+**Status:** Implemented and verified in `21c91e9c3` on main. Not deployed.
+
+**Prompt:** Turning off linked placements permanently retires a Notes request that is still waiting for its save. If placements turn back on before the save finishes, keep the draft local until a new explicit click.
+
+**Verification:** The old fixture posted after an off/on cycle. Both off and off/on cases now keep the draft private until a fresh Canvas request. Twenty-three focused Notes tests and typecheck passed. No native session or live workspace was used.
+
+## Prompt 1026: Keep Browser changed-link navigation out of text composition
+
+**Status:** Implemented and verified in `686134531` on main. Not deployed.
+
+**Prompt:** Ignore composing Enter and Escape in the Browser list of linked pages that changed. Held Enter must not open a page. Keep arrow navigation and one fresh Enter on the currently focused link.
+
+**Verification:** The old composing key opened a link. The rendered regression preserves the list and sends one fresh navigation after moving focus. Eight Browser tests and scoped typecheck passed. Native address-bar click-away was not tested.
+
+## Prompt 1027: Step through Terminal Find with the latest regex setting
+
+**Status:** Implemented and verified in `57f891564` on main. Not deployed.
+
+**Prompt:** When switching regex mode and immediately stepping to a match, use the latest mode and current query even before repaint. An invalid regex must not step; turning regex off should allow the same text to be searched literally. Keep text composition from stepping.
+
+**Verification:** The old fixture stepped with the previous literal mode. The regression blocks the invalid regex then steps once in the new literal mode. All 334 Terminal tests and typecheck passed; no live terminal command ran.
+
+## Prompt 1028: Keep a pending Notes placement on the reviewed note and workspace
+
+**Status:** Implemented and verified in `84c5970d0` on main. Not deployed.
+
+**Prompt:** Switching notes while a draft saves retires its pending linked placement. Save the draft locally; do not send its content to Canvas or Team Board after navigation. Reject placement if the workspace changed. A deliberate placement from the new note should use only that note.
+
+**Verification:** The old fixture sent the first note after selecting a second. The new regression sends nothing until a fresh click for the second note. Twenty-four focused Notes tests and typecheck passed. The workspace check is a source guard, not a native workspace-switch test.
+
+## Prompt 1029: Retire a Portal offboarding confirmation when its sheet closes
+
+**Status:** Implemented and verified in `71aea4fe7` on main. Not deployed.
+
+**Prompt:** Closing a member's offboarding sheet must invalidate its outstanding confirmation. Do not change access or transfer work when the old confirmation resolves. Keep the deliberate confirm flow available and lock out competing confirmations while one is open.
+
+**Verification:** The old fixture sent an offboarding POST after Close. The regression sends none, and the standard confirmation still works against the mock. Eight Portal tests and typecheck passed. No live member or access settings were changed.
+
+## Prompt 1030: Post the latest edited bot report from the Team Board task
+
+**Status:** Implemented and verified in `617f47cf7` on main. Not deployed.
+
+**Prompt:** If the owner edits a held bot report and clicks Post report immediately, use the textarea's current words, not the previous rendered text. Do not post a just-cleared field. This is the personal task sheet, not Agent's Work page or a change to report authority.
+
+**Verification:** The fixture previously posted the earlier report. It now makes one call with the exact edited text. Thirty-nine focused Team Board tests and typecheck passed; one opt-in skipped. No bot ran and no live report was posted.
+
+## Prompt 1031: Keep unfinished Agent plan revisions out of preview and save
+
+**Status:** Implemented and verified in `934f4bafd` on main. Not deployed.
+
+**Prompt:** While the input method composes a private assigned-plan revision, neither preview nor save may use it. Retire the old preview when composition starts. After it ends, use the completed text for a fresh private preview and save. Read-only checks remain available.
+
+**Verification:** The old fixture opened a review of partial text. The regression keeps the action idle during composition and saves the finished text only after a new private review. Five focused tests and Agent typecheck passed; no model was called and no real plan was changed.
+
+## Prompt 1032: Keep a canceled Portal team skill draft unpublished
+
+**Status:** Implemented and verified in `bc820589e` on main. Not deployed.
+
+**Prompt:** Cancel or closing a team skill editor must retire its Publish action immediately. A stale click must create no version. A fresh deliberate publish may submit once; keep its UI feedback tied to the original review and account.
+
+**Verification:** The old fixture made a publish request after Cancel. A canceled editor now sends nothing, and a fresh double-click sends exactly one request. Forty-two focused Portal tests and typecheck passed; six opt-ins skipped. No real skill was published.
+
+## Prompt 1033: Publish the latest text of the reviewed Portal team skill
+
+**Status:** Implemented and verified in `878669f87` on main. Not deployed.
+
+**Prompt:** If a user edits the skill's instructions or description and immediately clicks Publish, send that exact text after validating it. If the skill name changed before repaint, stop until the new name is visible for review. Preserve the cancel and one-request behavior.
+
+**Verification:** The old fixture published the previous instructions. The new regression sends only the last text in one request; canceled publication remains blocked. Forty-two focused Portal tests and typecheck passed, six opt-ins skipped. No real skill was published.
+
+## Prompt 1034: Do not record a canceled Portal access review decision
+
+**Status:** Implemented and verified in `4cd0773e2` on main. Not deployed.
+
+**Prompt:** Cancel must immediately retire the member-specific Keep or Remove decision. A stale Record click must not record an audit decision or mark someone for later removal. A new deliberate review may record the decision once; do not close the overall access review.
+
+**Verification:** The old fixture recorded removal after Cancel. The new regression records nothing after Cancel and records exactly one decision in a fresh review. Twenty-nine focused Portal tests and typecheck passed; six opt-ins skipped. No real member access changed.
+
+## Prompt 1035: Do not finalize a dismissed Portal access review
+
+**Status:** Implemented and verified in `8caab34db` on main. Not deployed.
+
+**Prompt:** Dismissing the overall access review sheet must immediately cancel its pending finalization confirmation. An old Close review click against that confirmation must never apply the recorded removals. A fresh explicit confirmation can finalize the reviewed record once.
+
+**Verification:** The old fixture sent an access-review close POST after dismissal. The regression makes no such request until the review is reopened and confirmed. Thirty focused Portal tests and typecheck passed; six opt-ins skipped. No real access changed.
+
+## Prompt 1036: Wait for finished Team Board report text before posting
+
+**Status:** Implemented and verified in `dbdbc0f43` on main. Not deployed.
+
+**Prompt:** Clicking Post report while an input method is composing must keep the report private. After composition ends, a deliberate click posts the finished text, including if the final input event has not arrived.
+
+**Verification:** The old fixture posted an unfinished Japanese phrase. It now posts nothing until composition ends, then sends the exact finished phrase once. Thirty-nine focused Team Board tests and typecheck passed; one opt-in skipped. No live report was posted.
+
+## Prompt 1037: Post only the personal Team Board bot report the owner reviewed
+
+**Status:** Implemented and verified in `43d2f6962` on main. Not deployed.
+
+**Prompt:** Keep an edited report tied to the exact held run and report the personal task sheet displayed. If the bot's run was replaced, even by one with the same words, refuse the old post without finishing the new run. Keep the current edit available while the same task is awaiting a report; require a fresh review. Post a current report and mark its run done in one board write. This is the personal Team Board, not Portal's Agent Work review.
+
+**Verification:** The old fixture posted an edit against the replacement run. Three synthetic reports with identical wording now prove refusal before submission and during the board write, followed by one successful fresh post. Forty-five focused tests and typecheck passed; the serialized Team Board suite passed 456 tests with nine opt-ins skipped. No live report was posted.
+
+## Prompt 1038: Turn down only the personal Team Board bot report the owner reviewed
+
+**Status:** Implemented and verified in `72a8fd7a4` on main. Not deployed.
+
+**Prompt:** Do not turn down a personal bot report before its exact private revision has loaded, or if another run replaced it. Refuse a stale action without touching the replacement. After a confirmed decision, remove only that report, not one that arrived while cleaning up. Do not apply a non-report Turn down to a waiting report.
+
+**Verification:** The old fixture turned down a replacement run with identical words. The current tests refuse the old review and preserve a replacement arriving during cleanup, then turn down the latest report once without posting a comment. Forty-six focused tests and typecheck passed; one opt-in skipped. No live report or account changed.
+
+## Prompt 1039: Start a Focus block with the final intention, not unfinished text
+
+**Status:** Implemented and verified in `683aa360f` on main. Not deployed.
+
+**Prompt:** Clicking Start while the intention is still composing must not start a timer or add a recipe step. After composition ends, an intentional click must use the finished text even if the final input event has not fired. Keep the selected duration and workspace, along with the existing keyboard and single-start safeguards.
+
+**Verification:** The old path started a timer with partial Japanese text. The rendered regression now checks one request and one recipe record with the final phrase, both simulated. All 138 offline Focus tests and typecheck passed. Native input was not tested.
+
+## Prompt 1040: Save a Focus preset only after its name is composed
+
+**Status:** Implemented and verified in `ad544e57c` on main. Not deployed.
+
+**Prompt:** Leave the saved presets unchanged while the name is still being composed. Save the final name and selected duration once on a deliberate click after composition, with the original workspace and preset list held for validation.
+
+**Verification:** The previous button saved the partial Japanese name. The rendered test sends one save with the finalized name and exact 45-minute duration after multiple clicks, then shows that preset selected. All 139 offline Focus tests and typecheck passed. Native input was not tested.
+
+## Prompt 1041: Do not announce an outdated Focus timer completion
+
+**Status:** Implemented and verified in `55990137d` on main. Not deployed.
+
+**Prompt:** When a new timer change arrives during a status read, ignore the superseded reply completely. Keep the previous confirmed screen during the newer check. Show and announce a completion only when the latest read confirms it. Never let the old reply change the deadline or show an obsolete error.
+
+**Verification:** A delayed completion previously appeared while the current request was still in flight. The rendered test keeps the timer visible during that wait and shows only the confirmed completion. All 140 offline Focus tests and typecheck passed. No real timers or installed app were used.
+
+## Prompt 1042: Retire Agent’s canceled single-step Take back review
+
+**Status:** Implemented and verified in `3dbb23665` on main. Not deployed.
+
+**Prompt:** Cancel must immediately retire the old confirmation. A freshly reviewed Take back or Undo acts once even on a double-click. Leave the chat and other recorded steps alone.
+
+**Verification:** The old control called the controller after Cancel. The rendered regression uses its real controller with a synthetic Editor to confirm zero canceled writes, one restore, and one Undo. Forty-one focused tests and typecheck passed.
+
+## Prompt 1043: Keep the latest app exclusions when rewinding to an Agent Replay step
+
+**Status:** Implemented and verified in `c6bccf138` on main. Not deployed.
+
+**Prompt:** Read the immediate checkbox choice before confirming even if the button still shows the old selection. Leave a just-unticked app step untouched; if nothing remains selected, do not rewind.
+
+**Verification:** The old fixture trashed a note after it was unticked. The fixed path rewinds the selected synthetic file and leaves that note intact, and an empty selection does nothing. Nineteen focused tests and typecheck passed.
+
+## Prompt 1044: Retire canceled Agent Replay step-rewind and prevent repeated Undo
+
+**Status:** Implemented and verified in `abee327bc` on main. Not deployed.
+
+**Prompt:** When the step-rewind review closes, retire its confirmation and selections at once. A fresh confirm and Undo each act once, even while the screen still shows the old button. Preserve the chat.
+
+**Verification:** The previous fixture reached the real controller after Cancel. The fix records no synthetic write after Cancel, then one file and app rewind and one Undo after a fresh review. Twenty focused tests and typecheck passed.
+
+## Prompt 1045: Retire canceled app-owned Take back actions in Agent Replay
+
+**Status:** Implemented and verified in `247314f0d` on main. Not deployed.
+
+**Prompt:** After canceling a review for a step its own app can take back, an old confirmation must never call that app or leave an approval request. Fresh Take back and Undo do their exact action once; app refusals still apply.
+
+**Verification:** The old rendered control reached the controller after Cancel. A synthetic Notes step now stays untouched until fresh confirmation, then restores and returns to Trash through exactly one action each. All 189 Replay tests and Agent typecheck passed.
+
+## Prompt 1046: Preserve concurrent Look Again site choices
+
+**Status:** Implemented and verified in `38fe05baa` on main. Not deployed.
+
+**Prompt:** Removing two exclusions in quick succession should save both deliberate choices. If another Browser view adds an exclusion while one change is being saved, retry against the latest list and leave the other exclusion in place. Use the existing storage version check; no real site data.
+
+**Verification:** The old fixture lost one of two immediate chip removals and did not reconcile a second view’s update. Both regressions pass with synthetic sites. Twenty-nine Browser tests and scoped typecheck passed; no native or deployed verification.
+
+## Prompt 1047: Show a failed Look Again History site preference change
+
+**Status:** Implemented and verified in `436857f88` on main. Not deployed.
+
+**Prompt:** Keep the site excluded and explain when History cannot save the Keep pages again choice. Keep its action available for a deliberate retry, with one outstanding save per site while other site choices remain independent.
+
+**Verification:** The old History chip silently swallowed a failure. The synthetic fixture sees the warning and the unchanged opt-out, then exactly one retry clears that site only. Thirty Browser tests and scoped typecheck passed.
+
+## Prompt 1048: Keep a confirmed Look Again exclusion after an older read returns
+
+**Status:** Implemented and verified in `247998b12` on main. Not deployed.
+
+**Prompt:** An older read of the Never keep list must not replace a more recent preference or allow capture from a newly excluded site. Use the latest applied read or write for the displayed list and for page retention.
+
+**Verification:** The old held read removed a just-confirmed synthetic exclusion from memory. The fixed list retains that site and rejects a new synthetic snapshot. All 390 Look Again tests and scoped typecheck passed.
+
+## Prompt 1049: Stop Look Again before page extraction if the tab turns private
+
+**Status:** Implemented and verified in `f6718dd94` on main. Not deployed.
+
+**Prompt:** Recheck the current tab, workspace profile, switch and site preference after waiting for storage or cache rules. Do not extract a page if the user disabled Look Again, the tab became private or the original visit changed while waiting.
+
+**Verification:** Both old regressions called the synthetic page reader even though a read was no longer allowed. With the fix neither path calls it or saves anything. Fifty-one Browser tests and scoped typecheck passed. Not a native focus test.
+
+## Prompt 1050: Export only the selected Canvas scope
+
+**Status:** Implemented and verified in `275ad371b` on main. Not deployed.
+
+**Prompt:** Honor the scope picked immediately before Download or Copy. If the selected frame or selection is gone, do nothing instead of quietly exporting the whole board. An explicit Whole board choice remains available.
+
+**Verification:** The rendered fixture previously downloaded the whole board after Frame was chosen. Now it exports the exact frame bounds, and a missing frame never broadens the export. Eighty-one Canvas export tests and typecheck passed using synthetic boards.
+
+## Prompt 1051: Retire Canvas export actions when the menu closes
+
+**Status:** Implemented and verified in `203597089` on main. Not deployed.
+
+**Prompt:** Closing or using the menu retires its old Download and Copy actions immediately, before repaint. A double-click from a fresh menu can hand over just one export. Do not alter the shared board.
+
+**Verification:** The old dismissed menu could download and copy. The rendered fixture verifies no output after dismissal and exactly one download after a fresh double-click. Eighty-two export tests and typecheck passed.
+
+## Prompt 1052: Require a fresh Canvas frame choice if teammates move the selection
+
+**Status:** Implemented and verified in `2a9d15ebe` on main. Not deployed.
+
+**Prompt:** Bind Frame to the exact frame offered by the menu. If a teammate moves the selected shapes into a different frame while the menu stays open, do not export that replacement without a fresh explicit choice.
+
+**Verification:** The old fixture exported the newly focused frame from the previous review. The new one produces no output until that frame is chosen deliberately. Eighty-three export tests and typecheck passed on synthetic boards.
+
+## Prompt 1053: Keep Canvas exports on the exact reviewed shape selection
+
+**Status:** Implemented and verified in `009a9f60f` on main. Not deployed.
+
+**Prompt:** If the selected shape IDs change while Export is open, disable its old Selection action. Select the new set explicitly before exporting. A different set with the same number of shapes still needs a fresh choice.
+
+**Verification:** The previous fixture exported a different one-shape selection directly. Now it refuses the old action and then exports only the new shape after Selection is chosen again. Eighty-four export tests and typecheck passed.
+
+## Prompt 1054: Use the latest Canvas export transparency choice
+
+**Status:** Implemented and verified in `296c25d9b` on main. Not deployed.
+
+**Prompt:** Honor the transparent background setting immediately when downloading or copying. Two rapid toggles should return it to the original choice, and a fresh export should reflect that setting in the actual PNG or SVG.
+
+**Verification:** The previous immediate SVG export painted the background. The corrected fixture evaluates the generated SVG and the recorded PNG renderer, with no background in either expected output. One hundred and five Canvas export and clipboard tests and typecheck passed.
+
+## Prompt 1055: Keep Portal Gateway provider edits on their exact rows
+
+**Status:** Implemented and verified in `7530af8d6` on main. Not deployed.
+
+**Prompt:** Apply all rapid adds, removals and edits to the latest provider draft, using the row identity rather than its current number. Removed providers must stay removed, and edits must never land on a neighboring provider. Preserve conditional saves.
+
+**Verification:** The prior rendered fixture resurrected one removed provider and dropped the remaining provider’s new address. Now the synthetic save contains only the exact remaining row and its edit. Thirty-two tests and typecheck passed; two opt-ins skipped. No real provider or key used.
+
+## Prompt 1056: Keep Portal Gateway save feedback with the organization that made it
+
+**Status:** Implemented and verified in `72949c63d` on main. Not deployed.
+
+**Prompt:** When the Gateway view is replaced, retire its old actions and suppress notifications and updates from an already submitted save or compare. Do not cancel or undo an accepted save in the previous organization.
+
+**Verification:** The simulated old organization accepted its budget, but its late success toast incorrectly appeared in the new one. The fix suppresses that notice and leaves the new organization’s budget unchanged. Thirty-three tests and typecheck passed; two opt-ins skipped.
+
+## Prompt 1057: Compare the latest Gateway run ID and reported counts
+
+**Status:** Implemented and verified in `e34cd2007` on main. Not deployed.
+
+**Prompt:** Use the run ID and all counts just typed when Compare is clicked before repaint. If the run ID was cleared, do not query the previous run. A rapid double-click on a ready draft should issue one comparison.
+
+**Verification:** The old rendered form requested the just-cleared run. The current one sends only one read-only comparison for the exact synthetic run and its latest counts. Thirty-four tests and typecheck passed; two opt-ins skipped.
+
+## Prompt 1058: Retire Gateway usage comparisons when their draft changes
+
+**Status:** Implemented and verified in `e8b76e6a5` on main. Not deployed.
+
+**Prompt:** Editing a run ID or reported count retires the displayed or pending comparison. A late reply must not appear beside the new inputs. The revised draft can be compared deliberately without changing billing.
+
+**Verification:** A held synthetic reply used to appear by a different run ID. The regression now shows neither the old reply nor the former result after editing, and a deliberate comparison shows the current run. Thirty-five tests and typecheck passed; two opt-ins skipped.
+
+## Prompt 1059: Reject invalid usage counts before Portal compares a Gateway run
+
+**Status:** Implemented and verified in `001fd98c9` on main. Not deployed.
+
+**Prompt:** Do not treat a fractional or imprecise reported count as a blank input or round it. Explain that counts must be whole nonnegative numbers; leave genuinely blank counts optional. A corrected draft can be compared once.
+
+**Verification:** The old fixture sent a compare after a fractional count was typed. The expanded fixture sends nothing for fractional or over-precision values, and compares exact counts after correction. Thirty-five tests and typecheck passed; two opt-ins skipped.
+
+## Prompt 1060: Keep the latest local draft when resolving a shared Notes conflict
+
+**Status:** Implemented and verified in `70075f210` on main. Not deployed.
+
+**Prompt:** Keep mine and Keep both must use the text currently in the editor, including edits typed after the conflict banner appeared. Do not fall back to the text from when the conflict first started.
+
+**Verification:** The old rendered fixture saved the earlier local edit. The current fixture delivers the exact latest edit to a second synthetic teammate. Twenty-four Notes tests and typecheck passed using the SDK relay, not a live Portal.
+
+## Prompt 1061: Refresh the Notes conflict review when the teammate changes the note again
+
+**Status:** Implemented and verified in `d4045ffe7` on main. Not deployed.
+
+**Prompt:** Keep the local draft intact and tie each conflict decision to the version shown. If another teammate edit or deletion arrives, show the latest reviewed facts. Do not apply an older confirmation to the new version.
+
+**Verification:** Two synthetic teammates reproduced the frozen first preview. The current view shows the newer revision and Keep theirs adopts it without a shared write. Twenty-five Notes tests and typecheck passed.
+
+## Prompt 1062: Keep a shared Notes conflict draft when edit access is lost
+
+**Status:** Implemented and verified in `16af13570` on main. Not deployed.
+
+**Prompt:** If a writer becomes view-only during a conflict, retire Keep mine and Keep both without clearing the draft or the review. Keep theirs remains a non-writing choice; restoring edit access allows deliberate saving.
+
+**Verification:** Two synthetic collaborators verified that a former writer’s old click sends nothing, preserves their draft, and leaves the teammate’s text intact. When editing returns, a fresh click writes the draft once. Twenty-six Notes tests and typecheck passed.
+
+## Prompt 1063: Keep unfinished shared Notes text private during composition
+
+**Status:** Implemented and verified in `9110c848f` on main. Not deployed.
+
+**Prompt:** Do not publish partially composed text through autosave, blur or a conflict choice. Once composition finishes, use the final text even before the final input event. An explicit conflict decision or ordinary save can then send it once.
+
+**Verification:** Both prior fixture paths sent unfinished Japanese text to a synthetic teammate. Now neither writes before composition ends, and each then writes the exact final phrase once. Forty-seven Notes collaboration, conflict and Baton tests plus typecheck passed. Native typing was not exercised.
+
+## Prompt 1064: Keep the Notes editor mounted while the input method is composing
+
+**Status:** Implemented and verified in `110e7f772` on main. Not deployed.
+
+**Prompt:** Leave the editor and draft in place when a mode switch or shortcut arrives before composition ends. Once the input settles, let the next requested mode switch proceed, with only the final text saved.
+
+**Verification:** The old rendered Preview link removed the textarea while it held unfinished text. The test now keeps the editor in place, then shows Preview and delivers only the final phrase to the synthetic teammate. Fifty-nine Notes tests and typecheck passed; no native check.
+
+## Prompt 1065: Write only completed editor input in Files
+
+**Status:** Implemented and verified in `60fef2db1` on main. Not deployed.
+
+**Prompt:** Do not write the open file while text composition is still active. After composition ends, use the final editor text even if the last input event has not arrived. Retain the opened revision and workspace guards.
+
+**Verification:** A disposable file fixture previously dispatched an unfinished save. Now the original bytes remain unchanged until a deliberate Save writes the exact finished phrase once. Nineteen tests and typecheck passed; no live files used.
+
+## Prompt 1066: Keep Files disk comparisons in the workspace that opened the draft
+
+**Status:** Implemented and verified in `85d0b2777` on main. Not deployed.
+
+**Prompt:** Do not look up the same path in a new workspace from an old comparison. If a workspace changes while the original lookup is in progress, discard its reply and explain how to compare safely. Keep the private draft.
+
+**Verification:** The old path read after a workspace switch and displayed a stale comparison. The disposable-file regressions now block the wrong-scope request and hide the delayed response. Twenty-one tests and typecheck passed.
+
+## Prompt 1067: Keep Files failure recovery in the workspace that opened the draft
+
+**Status:** Implemented and verified in `38e12e0f9` on main. Not deployed.
+
+**Prompt:** If a write failure arrives after switching workspaces, do not inspect checkpoints for the same path in the new workspace. Keep the private draft and tell the user where to reopen it. Retire a checkpoint lookup if its original view goes away.
+
+**Verification:** The old simulated failure read checkpoint metadata from the newly selected workspace. The new fixture sees no lookup, no stale recovery card, and the original draft still intact. Twenty-two tests and typecheck passed.
+
+## Prompt 1068: Keep Files Save a copy in the workspace that opened the draft
+
+**Status:** Implemented and verified in `8a508ad2c` on main. Not deployed.
+
+**Prompt:** An old file error must not open or submit Save a copy against the new workspace. Require the exact opened preview and original workspace. Do not clear the draft, and allow a deliberate retry there.
+
+**Verification:** The old fixture opened the copy form in a different workspace. The new test sees no form or write there, then creates one exact copy in the original disposable folder. Twenty-three tests and typecheck passed.
+
+## Prompt 1069: Create a Files copy only after the body text finishes composing
+
+**Status:** Implemented and verified in `0577712a2` on main. Not deployed.
+
+**Prompt:** In Save a copy, wait for both the filename and the original editor body to finish composing. A blocked click leaves the form available. After composition ends, a deliberate click creates one copy with the final body and leaves the original file unchanged.
+
+**Verification:** The old disposable fixture created a third file from unfinished text. Now it creates nothing until composition ends and then writes the final draft once. All 216 Files tests and typecheck passed.
+
+## Prompt 1070: Keep workspace approval feedback on the approver’s original view
+
+**Status:** Implemented and verified in `08a742225` on main. Not deployed.
+
+**Prompt:** After a manager confirms a request and leaves Approvals, do not show its delayed success or refusal on another Portal screen. Do not undo or repeat an already submitted decision.
+
+**Verification:** Both synthetic approve responses used to show a stale toast after leaving. The rendered regressions now suppress the old notice without another write. Thirty-five Portal tests and typecheck passed; one opt-in skipped. No real approval.
+
+## Prompt 1071: Check the pending queue before repeating an unconfirmed workspace decision
+
+**Status:** Implemented and verified in `e87eea1bc` on main. Not deployed.
+
+**Prompt:** When Approve or Deny does not return a definitive outcome, block another decision from the old row. Let the manager make a read-only check for the exact pending request. If it is missing or replaced, say the result is unknown rather than inferring approval. If still pending, require a fresh confirmation.
+
+**Verification:** The rendered fixture exercises an unconfirmed decision, confirms the exact still-pending case without sending again, and refuses to substitute an identically named replacement. Thirty-seven tests and typecheck passed; one opt-in skipped.
+
+## Prompt 1072: Retire Project Access confirmations when the parent review closes
+
+**Status:** Implemented and verified in `45bdde76d` on main. Not deployed.
+
+**Prompt:** Closing or changing a Project Access review must cancel its outstanding confirmation. A stale confirmation cannot change a project’s access, and only one fresh confirmation can be open. Leave the server’s exact review fingerprint and verification in force.
+
+**Verification:** The prior rendered dialog sent an apply after Cancel. Now the old view sends nothing even when the confirmation returns late, while a fresh deliberate action sends the exact synthetic preview once. Thirty-one tests and typecheck passed.
+
+## Prompt 1073: Preview the latest Portal project role choice
+
+**Status:** Implemented and verified in `3e939ad3b` on main. Not deployed.
+
+**Prompt:** Clicking Preview change immediately after changing the role or change type must use the new choice, not the render’s old value. Keep previews read-only and retain the exact reviewed confirmation.
+
+**Verification:** The earlier rendered click previewed Manager after Member was selected. Now it previews the selected role, and the former delayed removal preview is still retired. Thirty-one Portal tests and typecheck passed.
+
+## Prompt 1074: Require a fresh Project Access preview after an unconfirmed change
+
+**Status:** Implemented and verified in `2b6400d80` on main. Not deployed.
+
+**Prompt:** When the response does not confirm whether a project access change was applied, retire its old Apply action. Explain the uncertainty and allow only a new read-only preview until the operator explicitly reviews and confirms again.
+
+**Verification:** A synthetic unavailable response formerly left the old Apply enabled. The updated regression blocks repeating it and proves a fresh preview sends no write. Thirty-one Portal tests and typecheck passed.
+
+## Prompt 1075: Keep unfinished Agent task proposal text private
+
+**Status:** Implemented and verified in `15c334ebd` on main. Not deployed.
+
+**Prompt:** Do not share the reviewed proposal while the title or notes are still composing. After composition ends, publish only the finished fields and exact task revision on a deliberate click. Keep the existing no-retry rule.
+
+**Verification:** Both rendered fixture paths previously shared partial text. Each now sends no proposal until composition ends, then sends the exact final phrase once. Sixteen Agent tests and typecheck passed using scripted fixtures.
+
+## Prompt 1076: Save the latest Agent Test Bench case name and assertions
+
+**Status:** Implemented and verified in `f8d28493d` on main. Not deployed.
+
+**Prompt:** Store the exact case name, expected text, step limit and no-write setting entered immediately before Save. Rapid clicks should still save one case and must not run the sandbox.
+
+**Verification:** The old rendered test saved the prior name and omitted new assertions. The corrected fixture saves the exact reviewed case with the no-write check and never invokes the sandbox. Thirty Bot Studio tests and typecheck passed.
+
+## Prompt 1077: Refuse to overwrite a newer saved Test Bench suite
+
+**Status:** Implemented and verified in `82848a9e9` on main. Not deployed.
+
+**Prompt:** Before saving or deleting a regression case, compare the list the user reviewed with the current stored list under the bot’s existing lock. If another view changed it, leave those cases untouched and ask for a fresh review.
+
+**Verification:** A synthetic second view adds a case just as the lock is claimed. The stale operation now makes no write, and a fresh exact review can change the chosen case without losing its neighbor. Thirty-one Bot Studio tests and typecheck passed.
+
+## Prompt 1078: Do not silently drop an invalid Agent Test Bench step limit
+
+**Status:** Implemented and verified in `adb248ae6` on main. Not deployed.
+
+**Prompt:** Treat a fractional, nonpositive or imprecise step limit as invalid instead of saving the case without that assertion. An intentionally blank limit remains optional. Allow a deliberate save after correction.
+
+**Verification:** The old rendered case silently omitted the fractional step limit. The new test blocks that save and persists the exact corrected limit in one call. Twenty-nine Agent tests and typecheck passed.
+
+## Prompt 1079: Keep a new Test Bench draft when the previous case finishes saving
+
+**Status:** Implemented and verified in `301b43e51` on main. Not deployed.
+
+**Prompt:** Only clear the name when the form still matches the case that was submitted. If the user starts typing the next case while waiting, leave that new name and its assertions alone.
+
+**Verification:** The old save completion erased the next case name. The held-save regression commits the original case once and preserves the new draft on the form. Thirty-three Bot Studio tests and typecheck passed.
+
+## Prompt 1080: Use finished event text before the final Schedule input event
+
+**Status:** Implemented and verified in `51e2678e2` on main. Not deployed.
+
+**Prompt:** After an input method commits title, notes, attendee or link text, use its final field value even if Save is clicked before the final input event. Keep the existing guard that prevents any write during composition.
+
+**Verification:** The title and Notes fixtures previously wrote intermediate text after the composition ended. Both now write only the settled values. Thirty-six Schedule tests and typecheck passed; no live event or native typing used.
+
+## Prompt 1081: Keep the Schedule event editor open while an input method is active
+
+**Status:** Implemented and verified in `fa35be6af` on main. Not deployed.
+
+**Prompt:** While an event field is composing, keep its editor and draft visible. Escape, Cancel, and Delete must not close or replace it. After composition ends, those explicit actions work normally.
+
+**Verification:** The old rendered Escape/Cancel closed the editor while text was unfinished. The new regression keeps the draft and sends no deletion, then allows a fresh Cancel. Thirty-seven tests and typecheck passed.
+
+## Prompt 1082: Keep a retried Schedule event in its original audience
+
+**Status:** Implemented and verified in `9cbcd5633` on main. Not deployed.
+
+**Prompt:** Give a new Schedule dialog one event ID. If saving might already have worked, use that exact ID in the original audience; never create a second event in another audience or overwrite the stored event.
+
+**Verification:** Regression failed on the old code and passed after the fix; 222 Schedule tests and typecheck passed, one opt-in Portal test skipped. Signed push verified. No native or deployed test.
+
+## Prompt 1083: Preserve both versions when changing Schedule event visibility
+
+**Status:** Implemented and verified in `e34f0762f` on main. Not deployed.
+
+**Prompt:** Before moving a Schedule event between audiences, check that the destination has no copy with that ID, then use a create-only write. If a copy exists, keep both versions and the current edit open for review.
+
+**Verification:** Regression reproduced an attempt to overwrite the destination. After the fix, 223 Schedule tests and typecheck passed; one opt-in Portal test skipped. Signed push verified. No native or deployed test.
+
+## Prompt 1084: Keep the original Schedule event if the destination disappears
+
+**Status:** Implemented and verified in `a24b9de56` on main. Not deployed.
+
+**Prompt:** When moving a Schedule event, verify the acknowledged destination revision is still present and that both audiences are still active before removing the original using its reviewed revision. Leave the original when the destination cannot be confirmed.
+
+**Verification:** Old code removed the source after the destination disappeared. Both recovery paths verified in 225 Schedule tests; typecheck passed, one opt-in Portal test skipped. Signed push verified. Not deployed or natively tested.
+
+## Prompt 1085: Hold Match case while Editor search text is composing
+
+**Status:** Implemented and verified in `f5a3d8239` on main. Not deployed.
+
+**Prompt:** Do not let Editor Find in Files change case mode and rerun the old query while the search field is composing. Search the final text, then allow a fresh Match case click.
+
+**Verification:** New test failed on the old control and passed after the fix. 33 Editor search/Quick Open tests and typecheck passed. Signed push verified. No native test or deployment.
+
+## Prompt 1086: Pause a queued Editor search during text composition
+
+**Status:** Implemented and verified in `91180a496` on main. Not deployed.
+
+**Prompt:** If the Find in Files debounce expires during text composition, postpone the workspace search. On composition end, run only the settled query once, whether the user accepts a new term or cancels back to the same term.
+
+**Verification:** Two regression cases failed on the old code and passed after the fix. 35 Editor search/Quick Open tests and typecheck passed. Signed push verified; no native test or deployment.
+
+## Prompt 1087: Show when Editor Find in Files checked only part of a workspace
+
+**Status:** Implemented and verified in `37c85ce7a` on main. Not deployed.
+
+**Prompt:** Report incomplete search when a candidate is unreadable or a large file was omitted. If no matches were found in checked files, say so without implying every file was searched. An open buffer can still cover a large file.
+
+**Verification:** Regression reproduced both the false-complete state and misleading message. 37 Editor search/Quick Open tests and typecheck passed. Signed push verified; not deployed.
+
+## Prompt 1088: Apply Editor Match case to filename-only results
+
+**Status:** Implemented and verified in `74da2300b` on main. Not deployed.
+
+**Prompt:** Use the selected case mode for filenames and file contents. A case-sensitive term must not include a filename that differs only in case; a case-insensitive term should still match both.
+
+**Verification:** Regression showed a differently cased filename leaking into Match case results. 38 Editor search/Quick Open tests and typecheck passed. Signed push verified; no deployment.
+
+## Prompt 1089: Keep Editor search highlights and cursor jumps on the actual match
+
+**Status:** Implemented and verified in `1d579f647` on main. Not deployed.
+
+**Prompt:** Translate case-insensitive match ranges back to the original text when lowercasing expands a character. The rendered highlight and line/column jump must still point to the word the user matched.
+
+**Verification:** Old search returned column 7 for a match at column 6; lowercased dotted I and a preceding emoji were covered. 16 search unit tests and typecheck passed. Signed push verified; not native or deployed.
+
+## Prompt 1090: Retire Canvas Inspect style controls immediately after Close
+
+**Status:** Implemented and verified in `2ce7dd52b` on main. Not deployed.
+
+**Prompt:** Extend Inspect’s close guard to styling actions not covered by P997’s text and numeric fields: Fill, Outline, line choices, and Clip. Closing the panel must block a stale styling or clipping click, while reopening allows deliberate edits.
+
+**Verification:** Old code wrote both a Fill and Clip operation after Close. Reopened controls still work. 42 Canvas tests including rendered two-teammate clipping and typecheck passed. Signed push verified; not deployed.
+
+## Prompt 1091: Finish composing a Canvas board bot’s purpose before attaching it
+
+**Status:** Implemented and verified in `4edaab962` on main. Not deployed.
+
+**Prompt:** Block Add while the optional purpose is composing, including a submit that happens before repaint. Capture the final purpose and allow one deliberate Add when ready.
+
+**Verification:** Old form sent an unfinished purpose; final Japanese text was submitted exactly once after composition. 36 board-bot tests and typecheck passed. Signed push verified; scripted fixture only, no provider or deployment.
+
+## Prompt 1092: Stop Canvas board bot actions when Comments closes
+
+**Status:** Implemented and verified in `7840d252a` on main. Not deployed.
+
+**Prompt:** Retire the Add and Remove controls synchronously when their Comments panel closes. Keep earlier deliberate requests intact, but quiet their late errors after leaving that panel. A new panel must allow fresh actions.
+
+**Verification:** Old panel accepted a bot action after Close. Both old buttons are checked independently; reopening allowed one fresh Add and Remove. 37 board-bot tests and typecheck passed. Signed push verified, no provider or deployment.
+
+## Prompt 1093: Keep an old Canvas bot list off the next account or board
+
+**Status:** Implemented and verified in `54e8f7705` on main. Not deployed.
+
+**Prompt:** Bind the list of personal bots to its originating Canvas board and account and the newest listing request. Results arriving after a switch must not replace the current bot list, and an old list control must not start a request from a retired board.
+
+**Verification:** Two synthetic accounts reproduced a late old list overriding the new one. 38 board-bot tests and typecheck passed. Signed push verified; no actual account, provider or deployment.
+
+## Prompt 1094: Reopen Canvas bot attachment with a clean review after switching contexts
+
+**Status:** Implemented and verified in `b0b1d03d0` on main. Not deployed.
+
+**Prompt:** Bind the open Add a bot form to the current board and author. Switching either must retire the old controls and keep its unsubmitted purpose off the new board. A fresh review starts blank and sends only its own purpose.
+
+**Verification:** Both synthetic switch cases now close the old form and post exactly the fresh purpose, once. 40 board-bot tests and typecheck passed; signed push verified. No real bots or deployment.
+
+## Prompt 1095: Respect Keep changes on the Agent file-undo receipt
+
+**Status:** Implemented and verified in `8fb58a9ec` on main. Not deployed.
+
+**Prompt:** Cancel the exact pending file undo synchronously when Keep changes is clicked. A dismissed confirmation must call no write, and a fresh confirmation must claim one restore even if clicked repeatedly.
+
+**Verification:** The old receipt dispatched after Keep changes. With a mock controller, the old confirmation now dispatches zero and a fresh, repeated confirmation dispatches one. 13 tests and typecheck passed; signed push verified. No user files changed.
+
+## Prompt 1096: Record an Agent file restore only in the chat it came from
+
+**Status:** Implemented and verified in `266b01fb6` on main. Not deployed.
+
+**Prompt:** Retain the source chat ID before restoring its checkpoint. If the person switches chats before confirmation, persist the change note only with the source chat and do not move the person back.
+
+**Verification:** A mocked action held the file restore while switching chats. Old code wrote the note to the new chat; the fix keeps it in the source. 14 tests and typecheck passed. Signed push verified; only in-memory files used.
+
+## Prompt 1097: Retire a dismissed Agent file restore review
+
+**Status:** Implemented and verified in `45c1e678e` on main. Not deployed.
+
+**Prompt:** Bind Restore files to the exact review popover and checkpoint, retire it synchronously on close, and claim a single write per open review. Reopening should require a fresh plan.
+
+**Verification:** Old popover dispatched after dismissal. Fresh review double-click dispatches once. Fifteen tests and typecheck passed; signed push verified. Uses a mocked restore, not installed Mini or user files.
+
+## Prompt 1098: Never overwrite a file Agent restore cannot currently read
+
+**Status:** Implemented and verified in `62417add8` on main. Not deployed.
+
+**Prompt:** Before a file restore, require current contents or explicit absence, even if the person chose overwrite. An unavailable read must leave the file alone and show the check could not be completed.
+
+**Verification:** A fake Editor refused the read and the old forced restore still attempted a write. No write after the fix; existing readable forced restore still passes. 45 focused tests and typecheck passed. Signed push verified; synthetic data only.
+
+## Prompt 1099: Require a fresh Agent receipt review before overwriting newer file edits
+
+**Status:** Implemented and verified in `b5b72d0ce` on main. Not deployed.
+
+**Prompt:** Bind every receipt overwrite approval to its exact file, action and current contents or known absence. If another edit lands before restore, leave those bytes alone and ask for a fresh review. Never interpret a bulk checkbox as approval for new conflicts.
+
+**Verification:** A synthetic second edit was kept; a newly reviewed overwrite restored the saved snapshot. Receipt sends exact reviewed states, not broad force. 89 tests and typecheck passed, signed push verified. Not atomic across other apps; Inspector still needs this check.
+
+## Prompt 1100: Require the reviewed file version for Inspector’s Revert anyway
+
+**Status:** Implemented and verified in `59c881672` on main. Not deployed.
+
+**Prompt:** Pass only the exact file state returned by the Inspector’s conflict check. Revert anyway must not grant unconditional overwrite or affect another path. When a later version blocks it, show the newer state needs a fresh review.
+
+**Verification:** Old Inspector sent unrestricted force; rendered test confirms the exact reviewed state now travels with the requested path. Two focused rendered tests and typecheck passed (41 unrelated filtered). Signed push verified; no real file writes.
+
+## Prompt 1101: Honor an unticked Agent overwrite choice immediately
+
+**Status:** Implemented and verified in `4cd6a8448` on main. Not deployed.
+
+**Prompt:** When the receipt’s overwrite checkbox is cleared, use that latest choice even if Restore is pressed before the panel repaints. Restore only ordinary unchanged files or do nothing if none can be safely restored.
+
+**Verification:** Old click reused the still-painted approval. The regression now sends no reviewed overwrite states. Two focused rendered tests and typecheck passed (41 unrelated filtered). Signed push verified; synthetic fixtures only.
+
+## Prompt 1102: Remove unconditional overwrite from Agent’s restore engine
+
+**Status:** Implemented and verified in `fcb5e8c50` on main. Not deployed.
+
+**Prompt:** Retire the legacy force flag now that both Agent restore screens send exact reviewed file states. A stale or generic caller must not bypass that check; retain normal restore for unchanged files.
+
+**Verification:** The old force flag overwrote an unreviewed in-memory edit. It no longer does. 84 Agent harness, Replay and workspace tests passed with typecheck; signed push verified. Nothing deployed or run on user files.
+
+## Prompt 1103: Show only exact Portal document review fallback text
+
+**Status:** Implemented and verified in `e5f5c7ea7` on main. Not deployed.
+
+**Prompt:** When Reader is unavailable, verify the returned review, project, revision and page before showing text. If the requested page is absent, say so rather than calling it a scan; never substitute another page.
+
+**Verification:** Synthetic wrong-review, wrong-project and missing-page responses were refused while normal Reader and text fallback still worked. 13 focused tests and typecheck passed. Signed push verified; no deployed Portal.
+
+## Prompt 1104: Keep Portal review notes tied to the correct project and document
+
+**Status:** Implemented and verified in `84e1385f5` on main. Not deployed.
+
+**Prompt:** Reject a document detail response unless it names the opened review and project. A mismatched response must not show notes, claim the review is empty, or offer Reader actions.
+
+**Verification:** Both synthetic mismatches now show an error and dispatch nothing. Fifteen document-review tests and typecheck passed. Signed push verified; no deployed Portal test.
+
+## Prompt 1105: Keep paragraphs and quoted passages readable in Portal’s text fallback
+
+**Status:** Implemented and verified in `42765d493` on main. Not deployed.
+
+**Prompt:** Keep the page’s original spacing and line breaks. Find the literal passage across wrapped lines and highlight the exact original text, including punctuation, without flattening the rest of the document.
+
+**Verification:** The old fallback flattened paragraph breaks. Sixteen focused tests and typecheck passed with the original paragraph and correct literal highlight retained. Signed push verified. No native screen-reader or deployed Portal test.
+
+## Prompt 1106: Open Reader at the page and passage shown on a Portal note
+
+**Status:** Implemented and verified in `d1174c464` on main. Not deployed.
+
+**Prompt:** Before handing off a note, check that its link agrees with the displayed review, note, revision, page and quote. If it does not, say to reopen the review and do not start Reader or fetch fallback.
+
+**Verification:** Old code opened page 2 for a note marked page 1. New code refuses that mismatch then opens the correct page on a fresh explicit click. Seventeen tests and typecheck passed; signed push verified. No native Reader or deployed Portal.
+
+## Prompt 1107: Wait for completed Browser packet text before sharing it
+
+**Status:** Implemented and verified in `85754f436` on main. Not deployed.
+
+**Prompt:** Block packet preparation and sending while the title or any page note is composing. Capture the final composition value before the next review, even without another input event. Require a fresh Send after the preview changes.
+
+**Verification:** The old dialog started a Portal request during composition. New tests cover title and note in Japanese, with one fresh synthetic send carrying only the finished values. 37 Browser packet tests and typecheck passed; signed push verified. No live Portal or native UI.
+
+## Prompt 1108: Keep unfinished Browser packet notes out of private draft saves
+
+**Status:** Implemented and verified in `e4010e2cc` on main. Not deployed.
+
+**Prompt:** Pause private draft actions while the title or note is composing, including a click before the controls repaint. Save the completed note only after a fresh action; restoring an older draft cannot interrupt composition.
+
+**Verification:** Old code started the draft account check early. The regression verifies no early write, one saved final note and no publication. 38 packet tests and typecheck passed; signed push verified. Synthetic data only.
+
+## Prompt 1109: Use the latest Browser packet page selection on a rapid toggle
+
+**Status:** Implemented and verified in `39829e69b` on main. Not deployed.
+
+**Prompt:** Apply the exact checkbox value and prevent duplicate selections rather than inverting the previously painted state. Two immediate toggles of an unselected page leave it out. A fresh single selection adds it once.
+
+**Verification:** Old dialog kept the page selected after two clicks. Two focused Browser tests and typecheck passed; signed push verified. Publication in the regression is mocked.
+
+## Prompt 1110: Copy only the current Browser packet draft notes
+
+**Status:** Implemented and verified in `54ff089fc` on main. Not deployed.
+
+**Prompt:** If a newer packet note edit invalidates the displayed draft, block its old Copy action and clear old success text. After a fresh review, copy only the new note and source link, never excerpts.
+
+**Verification:** The old test wrote the prior note to the mock clipboard after a newer edit. Two targeted tests and typecheck passed; signed push verified. No actual clipboard or Portal was used.
+
+## Prompt 1111: Keep a Browser packet preparation when discard is canceled
+
+**Status:** Implemented and verified in `ac7b75293` on main. Not deployed.
+
+**Prompt:** Give the author a Keep preparation choice. It cancels the exact discard review immediately so a stale Discard click cannot read or clear the hold. A freshly reviewed discard still removes only the preparation, not the newer draft.
+
+**Verification:** The old route started account lookup after the stale discard. The fixed flow starts no request and keeps both records, then allows fresh discard. 39 packet tests and typecheck passed. Signed push verified; no deployed Portal or real send.
+
+## Prompt 1112: Stop Portal pilot reports and checks immediately after closing
+
+**Status:** Implemented and verified in `3bdda2067` on main. Not deployed.
+
+**Prompt:** Closing Workspaces → Pilot checks must retire the old report, refresh and read-only probe controls before repaint. Reopening and preparing a new report should work once; do not change the existing rollout.
+
+**Verification:** The old dialog sent a report and a refresh after Close. The fix dispatched neither and permitted one fresh synthetic report. Twenty tests and typecheck passed; one opt-in skipped. Signed push verified; no real rollout or deployment.
+
+## Prompt 1113: Pause Portal pilot reporting the moment Refresh is pressed
+
+**Status:** Implemented and verified in `f57de5dac` on main. Not deployed.
+
+**Prompt:** Treat a refresh as a new check of the rollout. Retire old Submit, Start and capability probe controls immediately and claim only one refresh. When fresh evidence confirms the same report revision, resume the unchanged draft without submitting automatically.
+
+**Verification:** Old control posted while refresh was starting. Synthetic held refresh now blocks the write and permits one deliberate fresh report. 21 focused tests and typecheck passed, one opt-in skipped. Signed push verified; no live rollout.
+
+## Prompt 1114: Wait for completed notes and versions before reporting a Portal pilot result
+
+**Status:** Implemented and verified in `b3688d329` on main. Not deployed.
+
+**Prompt:** Do not submit a pilot observation while its note or version field is composing, even when the previous version is valid. Read the final text at composition end and allow one fresh report.
+
+**Verification:** The old UI wrote while composition was active. The new test verifies zero early posts and one mock report with the completed Japanese note and version. Twenty-two tests and typecheck passed, one opt-in skipped; signed push verified.
+
+## Prompt 1115: Keep the Portal capability check tied to the pilot draft you opened
+
+**Status:** Implemented and verified in `cf4554381` on main. Not deployed.
+
+**Prompt:** A capability probe or report action must belong to the exact open pilot draft. Restarting the same rollout or selecting another rollout invalidates the former draft’s controls before repaint.
+
+**Verification:** The stale probe used to call Portal after selecting another draft. Both restart and switch cases now make no stale read and confirm the fresh result. 24 tests and typecheck passed, one opt-in skipped. Signed push verified.
+
+## Prompt 1116: Distinguish unavailable Pilot checks from an empty workspace
+
+**Status:** Implemented and verified in `4b0419fb4` on main. Not deployed.
+
+**Prompt:** If the Portal does not offer the pilot-check route, show that Pilot checks are unavailable, not that the workspace has no pilots. A read-only refresh can show the normal empty state when a supported route becomes available.
+
+**Verification:** An unsupported synthetic Portal was previously shown as empty. The new test verifies the unavailable and supported-empty states, with reads only. 25 tests and typecheck passed, one opt-in skipped. Signed push verified.
+
+## Prompt 1117: Stop Catalog decisions when the listing review closes
+
+**Status:** Implemented and verified in `86bdb8c47` on main. Not deployed.
+
+**Prompt:** Retire listing approvals, rejects and version actions as soon as their Catalog review closes. Abort a pending confirmation and suppress follow-up notices from the closed view; reopening permits a new deliberate action.
+
+**Verification:** The old approval posted after Close. The fixed fixture sends nothing on the old control and one fresh request after reopening. Twelve tests and typecheck passed. Signed push verified; no real versions changed.
+
+## Prompt 1118: Use the latest Catalog app availability before approval
+
+**Status:** Implemented and verified in `397d40c89` on main. Not deployed.
+
+**Prompt:** When a reviewer changes Required to Suggested or updates the note, submit that exact latest choice even if Approve is clicked before repaint. Capture the reviewed values once before any confirmation.
+
+**Verification:** Old payload kept Required and omitted the latest note. The synthetic approval now carries Suggested and the new note. Thirteen tests and typecheck passed; signed push verified. No real install requirements changed.
+
+## Prompt 1119: Do not save a Catalog onboarding template from an old app preview
+
+**Status:** Implemented and verified in `4cd3ffb4b` on main. Not deployed.
+
+**Prompt:** If the current app list changes before a Save click repaints, do not post the earlier preview. Keep the latest additions and removals in the private draft and allow a fresh Save after review.
+
+**Verification:** Removing an app then clicking the old Save used to submit that app. The fixed test sends nothing stale and one fresh empty list. Eleven tests and typecheck passed, one opt-in skipped. Signed push verified; no actual template changed.
+
+## Prompt 1120: Add only the current Catalog choice to the onboarding template
+
+**Status:** Implemented and verified in `45e11969b` on main. Not deployed.
+
+**Prompt:** Read the current app picker value on Add. A double click should add that app once; a removed catalog offer or item already present must not add a different app.
+
+**Verification:** The synthetic template used to add Reader after choosing Files. The new test confirms only Files is previewed and saved. Twenty-two tests and typecheck passed; signed push verified. No real template changed.
+
+## Prompt 1121: Wait for the full Catalog approval note before recording a decision
+
+**Status:** Implemented and verified in `4a0eb86c1` on main. Not deployed.
+
+**Prompt:** Hold Approve, Reject and Block while the optional requester note is composing. Capture the exact final text at composition end; a fresh decision should carry it once.
+
+**Verification:** Old fixture submitted an unfinished note. The new test verifies no early decision and the finished Japanese text in one explicit approval. 26 Catalog tests and typecheck passed. Signed push verified; no live listing or deployment.
+
+## Prompt 1122: Stop old Team Board comment controls after closing a task
+
+**Status:** Implemented and verified in `bf24a6156` on main. Not deployed.
+
+**Prompt:** Retire comments and reactions as soon as the task sheet closes. A stale click must not post; a report already dispatched can complete without displaying its reply in a newer sheet. Reopen to make a fresh comment.
+
+**Verification:** Old comment button posted after Close. The regression proves zero old posts and one fresh in-memory comment; 40 tests and typecheck passed, one opt-in skipped. Signed push verified.
+
+## Prompt 1123: Require an explicit Discard before losing an edited Team Board task
+
+**Status:** Implemented and verified in `033b34dd1` on main. Not deployed.
+
+**Prompt:** Opening the Task Sheet discard review must retire its old Save button. Repeated Escape cannot accept Discard, and Keep editing must retire the old Discard click immediately.
+
+**Verification:** The old pending review allowed Save and could close on another Escape. The regression keeps the draft until a deliberate fresh Discard. 31 tests and typecheck passed, one opt-in skipped. Signed push verified.
+
+## Prompt 1124: Review the latest Team Board task text before saving or closing
+
+**Status:** Implemented and verified in `a6d96f282` on main. Not deployed.
+
+**Prompt:** A just-edited task title or note must retire the earlier Save or Review edits action. Close after new typing must offer to keep or discard the draft instead of losing it before repaint.
+
+**Verification:** Old Close lost the new draft. The fixed regression confirms no stale save and one fresh write with both updated fields. 42 tests and typecheck passed, one opt-in skipped. Signed push verified; in-memory tasks only.
+
+## Prompt 1125: Allow one Team Board Agent approval decision at a time
+
+**Status:** Implemented and verified in `7d6cebb84` on main. Not deployed.
+
+**Prompt:** The first Approve, Reject or Request action claims the selected task before repaint. A second click cannot send a competing decision; if the sheet is closed while waiting, do not surface late feedback in another task.
+
+**Verification:** The old controls sent competing writes during a held synthetic approval. The fix sent one approval and no rejection. Twenty-seven focused tests and typecheck passed, one opt-in skipped. Signed push verified; no actual approval recorded.
+
+## Prompt 1126: Send only finished Team Board comments
+
+**Status:** Implemented and verified in `b9a7a297c` on main. Not deployed.
+
+**Prompt:** Extend the existing keyboard safeguards to the Post comment button. A pointer click while a comment is still composing must not send it. Capture the completed composition text before allowing a deliberate post.
+
+**Verification:** Old pointer click posted the draft during composition. The fixture verifies one completed Japanese comment only after composition. Twenty-eight tests and typecheck passed, one opt-in skipped. Signed push verified; no real comments sent.
+
+## Prompt 1127: Do not create an extra shared Notes section when opening an editor
+
+**Status:** Implemented and verified in `42e1a4655` on main. Not deployed.
+
+**Prompt:** An earlier Add section button must not create a shared placeholder after the same interaction has opened an existing editor. Starting Add first also owns the editor until it settles; then open the newly created section.
+
+**Verification:** Old Add published an extra section. With two rendered fixture teammates, no stale section appeared and one fresh Add opened its exact editor. Forty-seven tests and typecheck passed, four opt-ins skipped. Signed push verified.
+
+## Prompt 1128: Keep shared Notes section editing separate from deletion review
+
+**Status:** Implemented and verified in `c93bf5f6e` on main. Not deployed.
+
+**Prompt:** Opening a section editor immediately retires old Delete buttons, and opening a delete review prevents an old Edit click. No shared change occurs until a person explicitly confirms the intended action.
+
+**Verification:** Old clicks opened a delete review during editing. Both orderings now keep the flows separate, with no write across two fixture teammates. Forty-eight tests and typecheck passed, four opt-ins skipped. Signed push verified.
+
+## Prompt 1129: Keep composing Notes brief text private until a deliberate Save
+
+**Status:** Implemented and verified in `9c64b564f` on main. Not deployed.
+
+**Prompt:** While composing the heading or text of a shared brief section, do not let pointer Save or Cancel act. Capture each field’s final composition value, then permit exactly one deliberate Save.
+
+**Verification:** The old controls discarded or submitted during composition. The new rendered two-teammate test verifies no early change and one shared update with both completed Japanese fields. Forty-nine tests and typecheck passed, four opt-ins skipped. Signed push verified.
+
+## Prompt 1130: Find both forms of Greek sigma in Editor workspace search
+
+**Status:** Implemented and verified in `04242143e` on main. Not deployed.
+
+**Prompt:** Match uppercase, normal lowercase and final sigma in case-insensitive contents and file names. Preserve exact-case matching and original highlight positions. Use the bounded local scan for sigma so older Files cannot hide candidates.
+
+**Verification:** Red fixtures reproduced wrong columns and missing candidates. 42 focused Editor tests and typecheck passed, including the dotted-I control and both case modes. Signed push verified; no native test or deployment.
+
+## Prompt 1131: Find Greek sigma in Files names and contents
+
+**Status:** Implemented and verified in `8094b7f5c` on main. Not deployed.
+
+**Prompt:** Use the same case folding for file names, search terms and contents, so normal and final sigma match. Preserve the original snippet and existing workspace, file and byte limits.
+
+**Verification:** Old Files results omitted the uppercase filename and final-sigma content. The fixture finds all three forms; 29 worker tests and typecheck passed. Signed push verified. No deployed Files package tested.
+
+## Prompt 1132: Tell Files users when a failed read left part of search unchecked
+
+**Status:** Implemented and verified in `e160d3722` on main. Not deployed.
+
+**Prompt:** Keep confirmed matches when another file cannot be read or a folder vanishes. Set the existing incomplete flag, so the Files UI and Editor consumer no longer treat the returned subset as exhaustive.
+
+**Verification:** The worker returned a falsely complete result with a failed read. The new cases cover visible matches, a vanished scope, and complete empty search. 30 tests and typecheck passed. Signed push verified.
+
+## Prompt 1133: Show when Files search stopped at its folder-depth limit
+
+**Status:** Implemented and verified in `170e1da8e` on main. Not deployed.
+
+**Prompt:** Mark the existing incomplete flag when a nested folder is not visited because of the scan’s depth limit. Existing navigation, restricted path rules and workspace scope stay unchanged.
+
+**Verification:** A shallow fixture previously showed empty but complete. It now reports incomplete; a deeper scan finds the file and reports complete. Thirty-one tests and typecheck passed; signed push verified.
+
+## Prompt 1134: Keep Files snippets centered on the actual original text match
+
+**Status:** Implemented and verified in `96872d2e3` on main. Not deployed.
+
+**Prompt:** Map positions from the case-folded search string back to the original file before slicing a match snippet. Case expansion in earlier text must not shift the snippet past the matched word.
+
+**Verification:** A long dotted-I prefix made the old snippet omit the word it found. The new snippet contains the exact original text without increasing the fixture window. Thirty-two worker tests and typecheck passed; signed push verified.
+
+## Prompt 1135: Publish the first shared Notes brief exactly once across teammates
+
+**Status:** Reproduced against Mini SDK rooms and a disposable in-memory Portal relay at `96872d2e3`. Implementation pending; no deployed or native proof.
+
+**Why:** Two teammates looking at an empty project brief can each confirm different personal notes as the first brief. Holding the first send while the other device publishes led to both clients reporting success and both proposed briefs appearing. The current batch compares individual section IDs; an arrangement write or a client-only empty check is not a server-enforced initialization guard.
+
+**Task:** Add a narrowly scoped, versioned first-publication operation that checks the exact project and whether a brief already exists inside the same commit as writing its sections and order. Reuse the existing permission and size checks. A losing or unsupported request must not add stray sections, overwrite an existing brief, or transfer a private draft; make the message honest and direct the user to the existing brief. Keep ordinary section editing separate. Define how older and offline clients behave explicitly; do not silently retry through the old unguarded publication flow.
+
+**Acceptance:** Start two signed-in fixture teammates on an empty brief, approve different texts, hold one send, and let the other complete. Both see the same winning brief and order; the loser’s private note is still intact and no extra section was stored. Repeat for a queued offline attempt, response loss followed by read-only verification, revocation during the wait, and an older Portal. Confirm ordinary first-section creation and later concurrent edits still work. First prove it with synthetic SDK/Portal fixtures, then with a disposable real Portal; do not run it on a live project.
+
+## Prompt 1136: Keep a fresh Notes share review open when the earlier result arrives
+
+**Status:** Implemented and verified in `140820c1a` on main. Not deployed.
+
+**Prompt:** A late personal-note share result must only update the exact brief review that dispatched it. Replacing that review must not close the new one, copy its text, or claim the earlier dispatch was canceled.
+
+**Verification:** A held SDK fixture committed the original note; the old screen called completion against its replacement. The replacement now stays private and open. Fifty tests and typecheck passed, four opt-ins skipped; signed push verified. No live share.
+
+## Prompt 1137: Do not reorder Notes brief sections from an old row during review
+
+**Status:** Implemented and verified in `b81e1406d` on main. Not deployed.
+
+**Prompt:** Opening an editor or a deletion review immediately retires old section shortcuts. Only a new keyboard move after leaving that review may rearrange the brief.
+
+**Verification:** Old shortcuts wrote an arrangement during review. With two rendered fixture teammates, both old actions write nothing and a fresh Alt+Down changes the order once. 52 tests and typecheck passed, four opt-ins skipped. Signed push verified.
+
+## Prompt 1138: Keep oversize personal notes private instead of sharing a partial brief
+
+**Status:** Implemented and verified in `5ff732086` on main. Not deployed.
+
+**Prompt:** If the note has more sections than a project brief supports, explain the limit before the share can start and reject direct publication too. Do not silently publish only a prefix.
+
+**Verification:** The old helper reported success after dropping the 101st section. Now the UI explains that nothing will be shared and both UI and SDK fixtures send no operation. Fifty-four tests and typecheck passed, four opt-ins skipped; signed push verified.
+
+## Prompt 1139: Do not clip long Notes headings during brief publication
+
+**Status:** Implemented and verified in `ceab17408` on main. Not deployed.
+
+**Prompt:** Preserve headings during parsing. If one exceeds the project brief limit, identify the section before publication and keep the original private. Sharing a heading exactly at the limit still preserves it verbatim.
+
+**Verification:** The previous helper reported success after clipping the heading. Two focused regressions verified no early write and exact boundary publication. Fifty-six tests and typecheck passed, four opt-ins skipped; signed push verified.
+
+## Prompt 1140: Make first Notes brief publication atomic on Portal
+
+**Status:** Implemented and verified in `2a8fe6ac1` on main. Not deployed.
+
+**Prompt:** Add a versioned Notes-only initialization route. In one write transaction, check the exact workspace/project room has no prior publication, validate sections and permissions, then write every section and the order or none. Keep ordinary ops and permissions unchanged.
+
+**Verification:** Two members raced real loopback Portal requests after both read an empty brief. Exactly one succeeded, the other returned 409, and both read only the winning sections. The 19-test Rust collab suite passed; eight opt-ins ignored. Verified signed push. Notes/Host wiring, mixed versions, and deployment remain pending.
+
+## Prompt 1141: Route first-brief initialization through Mini Host
+
+**Status:** Implemented and verified in `e03dbdbf9` on main. Not deployed.
+
+**Prompt:** Complete Notes production wiring against the versioned first-brief endpoint. Keep generic writes unchanged and never fall back to them on first-brief initialization.
+
+**Verification:** Focused Host routing regression: 1 passed after prior 404. Checked exact Notes app/room/method and account/org presence; denied other app/runner/shell, wrong room/method and missing query.
+
+## Prompt 1142: Share the first Notes brief through the atomic route
+
+**Status:** Implemented and verified in `84a2d7eec` on main. Not deployed.
+
+**Prompt:** Prove two independent Notes editors who both see the empty brief can share through real Host and Portal without merging their two drafts. Repeat with a lost response; verify exact saved sections and no resend.
+
+**Verification:** 78 Notes tests passed, four opt-ins skipped; typecheck passed. Scripted first-brief transport verifies one write, exact readback after lost reply, safe 404/409 refusal and no generic fallback.
+
+## Prompt 1143: Keep a verified team room separate from personal mode
+
+**Status:** Implemented and verified in `b437c85bc` on main. Not deployed.
+
+**Prompt:** Wire the Project Brief to the explicit team room. Keep personal Notes private, bind reviewed account/project/actor, and prove a changed actor closes the old review.
+
+**Verification:** 52 SDK and 17 Shell tests plus both typechecks; explicit team room fails closed on a missing or mismatched companion and closes on actor change. Personal room stays open.
+
+## Prompt 1144: Share a reviewed team brief from a personal Notes copy
+
+**Status:** Implemented and verified in `b11b24f81` on main. Not deployed.
+
+**Prompt:** Run two fresh isolated Hosts using the same real Portal: both reviewers open an empty brief, submit distinct exact text, and converge on only the winner; repeat losing the successful response and verify first brief sharing confirms by read without a second POST.
+
+**Verification:** 79 Notes tests passed, four opt-ins skipped. Rendered App proof: cancellation sends nothing, confirmation sends one team POST, reads exact content, and leaves original personal text unchanged.
+
+## Prompt 1145: Verify first-brief contention through two isolated Hosts
+
+**Status:** Test added and verified in `4152189fb` on main. Not deployed.
+
+**Prompt:** Run the regression with two independent authorized members connected to one disposable Portal; only one reviewed brief may be saved. Follow with rendered two-user verification and recovery from a lost reply.
+
+**Verification:** Real loopback Hosts and Portal test passed: both saw an empty brief, one received 200 and one 409, and both read only the winner’s exact ordered sections. This is transport integration, not native UI.
+
+## Prompt 1146: Limit the private-copy team scope to Project Brief
+
+**Status:** Implemented and verified in `4d87c489b` on main. Not deployed.
+
+**Prompt:** Keep the team companion on the bound Notes frame only; use that bound workspace and project even if another global tab is active.
+
+**Verification:** 18 Shell tests and typecheck passed. Tested Notes bound project, Canvas exclusion, local workspace and ordinary team mode.
+
+## Prompt 1147: Rehearse packaged Notes with a lost sharing reply
+
+**Status:** Test added and verified in `15613ece9` on main. Not deployed.
+
+**Prompt:** Run the opt-in packaged two-user regression with fresh Shell and Notes builds. Both reviews begin empty; drop the successful reply only after Portal saves, then require one accepted write, one refusal, exact shared readback on both sides, no resend, and private originals unchanged.
+
+**Verification:** Passed in two fresh sandboxed Chrome sessions with two real provider-disabled Hosts and one local Portal. Standard Host transport test passed separately. Not native or deployed.
+
+## Prompt 1148: Require a fresh first-brief share after reconnecting
+
+**Status:** Implemented and verified in `3ce7c3b5e` on main. Not deployed.
+
+**Prompt:** When Notes goes offline during first-brief review, keep the personal source local and disable Share. On reconnect require a fresh explicit confirmation; never queue this initial share.
+
+**Verification:** 79 Notes tests and typecheck passed, four opt-ins skipped. Focused rendered regression shows zero requests before or during reconnect and one after fresh confirmation.
+
+## Prompt 1149: Retire canceled Agent schedule checks and block double runs
+
+**Status:** Implemented and verified in `ed03164e3` on main. Not deployed.
+
+**Prompt:** After Cancel, retire Save, Remove, and Run from that review immediately. Guard rapid competing clicks synchronously so a check can only be dispatched once; keep stale responses out of replacement reviews.
+
+**Verification:** Before: Cancel then old Run still sent one simulated process, double-click sent two. After: zero after Cancel and one on double click. 92 Agent tests and typecheck passed.
+
+## Prompt 1150: Retry a failed Agent schedule-check read safely
+
+**Status:** Implemented and verified in `dc1a6d4d0` on main. Not deployed.
+
+**Prompt:** Distinguish unavailable saved checks from disabled checks. Offer a read-only retry on the same bot and schedule; do not run a command or alter the current configuration.
+
+**Verification:** 61 focused tests and typecheck passed. Rendered read fails once, then reloads existing command via Retry; source record unchanged and no process call.
+
+## Prompt 1151: Keep unfinished Agent check commands out of Run and Save
+
+**Status:** Implemented and verified in `87c380dfb` on main. Not deployed.
+
+**Prompt:** During text composition, leave Save and Run inert even before repaint. Once input finishes, a deliberate click uses the latest complete command and time limit.
+
+**Verification:** 62 focused Agent tests and typecheck passed. Rendered regression receives no mock process or save from partial input, then one mock call using the latest finished command.
+
+## Prompt 1152: Distinguish skipped Agent schedule checks from failures
+
+**Status:** Implemented and verified in `0f9f065f1` on main. Not deployed.
+
+**Prompt:** Make the editor distinguish start, skip, and failed-check outcomes before the user saves. Exit 0 starts; 1–125 skips; other exit codes, signals and timeouts report failure with no bot run.
+
+**Verification:** 62 focused tests and Agent typecheck passed. Rendered copy matches existing outcome classification; no real commands ran.
+
+## Prompt 1153: Preserve newer Agent schedule checks across open views
+
+**Status:** Implemented and verified in `ac1ce58ed` on main. Not deployed.
+
+**Prompt:** Bind saving and removal to the exact check the editor opened. Recheck after a competing storage update; preserve newer configuration and the private draft. Let the user review the new saved check without writing, then save explicitly.
+
+**Verification:** Two red/green regressions proved an older form previously overwrote a newer saved command and an in-flight stale removal retried over a newer write. Both now refuse. 96 focused tests and typecheck passed.
+
+## Prompt 1154: Do not run a check for a removed Agent bot or schedule
+
+**Status:** Implemented and verified in `168fc070a` on main. Not deployed.
+
+**Prompt:** Bind Run check now to the exact saved bot and schedule. Verify both against stored state before requesting a process; leave the unsent draft intact if the bot or that schedule was removed.
+
+**Verification:** Both removed-bot and removed-schedule UI cases previously sent one fake process. They now send zero, explain the no-run result and keep the draft. 98 focused tests and typecheck passed.
