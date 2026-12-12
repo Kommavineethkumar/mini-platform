@@ -25,6 +25,7 @@ import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, sn
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
 import { noticeSourceMark, sourceSub } from "./tideSource";
 import { besideFor, besidePress, goToFor, goToPress } from "./tideGoTo";
+import { moreWaiting, moreWaitingText, requestToastOrder } from "./tideToastOrder";
 import { watchLapsedRequests } from "../state/requestLapsed";
 import { watchAnsweredRequests } from "../state/requestAnswered";
 import { restoreSettled } from "../state/tideSettledKeep";
@@ -104,15 +105,19 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
   const snoozes = tide ? snoozedRequests.value : null;
   const stainLab = stainLabOn.value;
   const pending = pendingRequests.value;
-  const shown = pending
+  const toastable = pending
     .filter((r) => {
       if (r.id === open || held.has(r.id) || (!snoozes && gone.has(r.id))) return false;
       // Requests wait for an answer: age never takes the toast away, only an answer or a snooze does (so a request
       // that was never snoozed is still raised after the freshness window, and after a reload that forgot its snooze).
       if (snoozes) return snoozeState(r.id, now, snoozes) !== "snoozed";
       return now - asMs(r.createdAt) < FRESH_MS;
-    })
-    .slice(-3);
+    });
+  // Tide: the three that have waited longest, the longest-waiting in front, so the one nearest to lapsing never drops
+  // out of the toasts; the front one says how many more wait (frame/tideToastOrder.ts). Without Tide, the newest three.
+  const shown = requestToastOrder(toastable, cells);
+  const front = shown.at(-1);
+  const more = cells && front ? moreWaitingText(moreWaiting(pending, held, front.id)) : "";
   // Under Tide each toast's Approve is guarded from the moment it shows, and again when another request takes its place.
   const cardOf = (r: ApprovalRequest) => (r.kind === "question" ? undefined : cardFor(r));
   const rows = shown.map((r) => [r, cardOf(r)] as const);
@@ -152,7 +157,7 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
         : [];
       // Tide: how soon it expires, once that is near (not while someone else may be looking: the reduced line stays as it is).
       const soon = cells && !seen.reduced ? expiryText(now, r.expiresAt) : undefined;
-      const line2 = [sub, tide ? waitText(now - asMs(r.createdAt)) : "", soon ?? ""].filter(Boolean).join(" · ");
+      const line2 = [sub, tide ? waitText(now - asMs(r.createdAt)) : "", soon ?? "", r === front ? more : ""].filter(Boolean).join(" · ");
       return {
         id: `req:${r.id}`, kind: "needs", icon: r.kind === "agent_connect" ? "link" : "agent", attention: true,
         text: seen.text, sub: line2,

@@ -129,7 +129,8 @@ describe("a request's four cells in its toast, under Tide", () => {
 
   it("disables Approve again when another request slides into its place", () => {
     labTide.value = true;
-    pendingRequests.value = [ask("a"), ask("b")];
+    // Under Tide the longest-waiting is in front (frame/tideToastOrder.ts): "b" came first, so it is the front, "a" behind.
+    pendingRequests.value = [ask("b"), ask("a")];
     draw();
     act(() => { vi.advanceTimersByTime(CLICK_GUARD_MS); });
     const approve = () => must(req("a").actions?.find((a) => a.label === "Approve"), "Approve");
@@ -151,7 +152,7 @@ describe("a request's four cells in its toast, under Tide", () => {
 
   it("guards again when another request slides into a place under the pointer", () => {
     labTide.value = true;
-    pendingRequests.value = [ask("a"), ask("b")];
+    pendingRequests.value = [ask("b"), ask("a")];
     draw();
     act(() => { vi.advanceTimersByTime(CLICK_GUARD_MS); });
     draw();
