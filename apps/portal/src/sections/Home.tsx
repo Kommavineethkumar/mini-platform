@@ -58,7 +58,10 @@ function HomeContent({ needs }: InboxLayoutProps) {
   // A failed load leaves the news without policy items; the sentences (Labs) say so rather than vanish.
   const policy = useResource(() => api.effectivePolicy(org), [org], false, ["policy"]);
   const currentPolicy = policy.loading || policy.error ? undefined : policy.data;
-  const skills = useResource(() => api.skills(org).catch(() => [] as Awaited<ReturnType<typeof api.skills>>), [org], false, ["policy"]);
+  const skills = useResource(() => api.skills(org), [org], false, ["policy"]);
+  const currentSkills = skills.loading || skills.error ? undefined : skills.data;
+  // Older Portals have no skills route; transient errors can be checked again.
+  const skillReadFailed = !!skills.error && skills.error.status !== 404 && !isForbidden(skills.error);
   const tasks = useResource(() => api.orgTasks(org, { assignee: "me" }), [org], false, ["tasks"]);
   const shared = useResource(() => api.snapshots(org, { limit: 5 }), [org], false, ["snapshots"]);
   // People and approvals are counted only where the role may see them: a member without a directory or an Approvals section sees neither number.
@@ -91,7 +94,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
   const hasCatalog = (catalog.data?.length ?? 0) > 0 || !!catalog.error;
   const news: News[] = [
     ...(notes.data ?? []).map((r) => announcementOf(r, s.nameOf)).filter((x): x is News => !!x),
-    ...memberNews(currentPolicy, skills.data).map((n) => ({ ...n, go: n.kind === "Team skill" ? () => s.go("shared", { tab: "skills" }) : undefined })),
+    ...memberNews(currentPolicy, currentSkills).map((n) => ({ ...n, go: n.kind === "Team skill" ? () => s.go("shared", { tab: "skills" }) : undefined })),
   ].sort((a, b) => b.at - a.at).slice(0, 3);
 
   return (
@@ -223,9 +226,12 @@ function HomeContent({ needs }: InboxLayoutProps) {
         </div>
       )}
 
-      {(skills.data?.length ?? 0) > 0 && (
-        <Section title="Team skills" sub={`${skills.data!.length}`} right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "skills" })}>See all</Button>}>
-          <div class="muted" style={{ fontSize: 12.5 }}>Your agents follow these instructions from your organisation: {skills.data!.slice(0, 4).map((k) => k.name).join(", ")}{skills.data!.length > 4 ? ` and ${skills.data!.length - 4} more` : ""}.</div>
+      {skillReadFailed && <Section title="Team skills" right={<Button size="sm" disabled={skills.loading} onClick={() => void skills.reload()}>Retry team skills</Button>}>
+        <p class="muted" role="status">Mini couldn’t check team skills.</p>
+      </Section>}
+      {!!currentSkills?.length && (
+        <Section title="Team skills" sub={`${currentSkills.length}`} right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "skills" })}>See all</Button>}>
+          <div class="muted" style={{ fontSize: 12.5 }}>Your agents follow these instructions from your organisation: {currentSkills.slice(0, 4).map((k) => k.name).join(", ")}{currentSkills.length > 4 ? ` and ${currentSkills.length - 4} more` : ""}.</div>
         </Section>
       )}
 

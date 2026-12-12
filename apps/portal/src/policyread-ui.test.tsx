@@ -19,9 +19,15 @@ const state = vi.hoisted(() => ({
   agentPublished: { allowFull: false } as Record<string, unknown>,
   effective: { dashboard: { version: 3, json: { startPage: "dashboard" } } } as Record<string, unknown>,
   effectiveFails: false,
+  skillsFail: false,
+  skillReads: 0,
   heldEffective: undefined as Promise<unknown> | undefined,
 }));
 
+vi.mock("./sections/CollaborationInbox", () => ({
+  CollaborationInbox: ({ layout }: { layout: (props: import("./sections/CollaborationInbox").InboxLayoutProps) => ReturnType<typeof h> }) =>
+    h(layout, { needs: () => null, inbox: { data: [], error: null, loading: false, reload: async () => {}, set: () => {} } }),
+}));
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
   return {
@@ -43,6 +49,11 @@ vi.mock("./host", async (orig) => {
             state.heldEffective = undefined;
             return prior;
           }
+          if (path === "/orgs/acme/skills") {
+            state.skillReads++;
+            if (state.skillsFail) throw { status: 503, message: "Fixture skills unavailable" };
+            return { skills: [{ id: "summary", name: "Team summary", createdAt: 1 }] };
+          }
           if (path === "/orgs/acme/policy" && state.effectiveFails) throw new Error("offline");
           if (path === "/orgs/acme/policy") return { orgId: "acme", policies: state.effective };
           if (path === "/orgs/acme/policies") return { policies: [{ area: "agent", published: { area: "agent", version: 2, isDraft: false, json: state.agentPublished, publishedAt: 1 }, draft: null }] };
@@ -63,7 +74,7 @@ function Harness() {
   return h(SessionProvider, { session: boot.session }, h(Policies, {}), h(ConfirmHost, {}), h(ToastHost, {}));
 }
 
-beforeEach(() => { state.effectiveFails = false; state.heldEffective = undefined; state.settings = { labsPolicyRead: true }; state.listeners = []; state.writes = []; document.body.append(root); });
+beforeEach(() => { state.effectiveFails = false; state.skillsFail = false; state.skillReads = 0; state.heldEffective = undefined; state.settings = { labsPolicyRead: true }; state.listeners = []; state.writes = []; document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
 
 describe("Policies editor with the lab on", () => {
@@ -293,6 +304,21 @@ describe("Home, through the real page", () => {
     return h(SessionProvider, { session: boot.session }, h(Home, {}), h(ConfirmHost, {}), h(ToastHost, {}));
   }
   const heading = () => [...root.querySelectorAll("*")].find((e) => e.children.length === 0 && e.textContent === "What your organisation sets");
+
+  it("lets a member retry unavailable team skills from Home", async () => {
+    state.skillsFail = true;
+    await act(() => render(h(HomeHarness, {}), root));
+    await vi.waitFor(() => expect(state.skillReads).toBe(1));
+    await vi.waitFor(() => expect(root.textContent).toContain("Mini couldn’t check team skills."));
+    const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry team skills");
+    if (!retry) throw new Error("Missing team skills retry");
+    state.skillsFail = false;
+    await act(() => retry.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Team summary"));
+    expect(root.textContent).not.toContain("Mini couldn’t check team skills.");
+    expect(state.skillReads).toBe(2);
+    expect(state.writes).toEqual([]);
+  });
 
   it("shows the published policy as sentences with the lab on, and nothing with it off or once it is switched off", async () => {
     state.settings = {};
