@@ -38,8 +38,10 @@ function AgentRow({ c, s, node, onOpen }: RowProps) {
         <span class="ag-agent-text">
           <span class="ag-agent-l1">
             <span class="ag-agent-name">{node.name}</span>
-            <span class="ag-agent-state">{agentStateWord(node)}</span>
-            <AgentTime node={node} class="ag-agent-time" />
+            <span class="ag-agent-end">
+              <span class="ag-agent-state">{agentStateWord(node)}</span>
+              <AgentTime node={node} class="ag-agent-time" />
+            </span>
           </span>
           <span class="ag-agent-l2">{rowLine(node)}</span>
         </span>

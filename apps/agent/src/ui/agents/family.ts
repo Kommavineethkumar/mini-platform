@@ -53,7 +53,9 @@ const total = (t: Usage | undefined): number | undefined => (t && t.inputTokens 
  */
 export function plainLine(text: string | undefined): string {
   if (!text) return "";
-  return text
+  // The list markers go while each is still at the start of its line, before the lines are joined.
+  const numbered = /^\s*(?:#{1,6}[ \t]+|>[ \t]?)?1[.)][ \t]+\S/.test(text);
+  const flat = text
     .replace(/^[ \t]*(```|~~~).*$/gm, " ")
     .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
     .replace(/^[ \t]*>[ \t]?/gm, "")
@@ -66,6 +68,29 @@ export function plainLine(text: string | undefined): string {
     .replace(/\*\*|`/g, "")
     .replace(/\s+/g, " ")
     .trim();
+  return numbered ? unnumbered(flat) : flat;
+}
+
+/**
+ * A numbered list that reached here already on one line ("First. 2. Second. 3. Third."): the engine's summary of a
+ * report collapses its line breaks before it is stored, so the markers of the second item on are no longer at the
+ * start of a line. Each is taken off only where it is the next number in turn, so "version 2. Next" in prose stays.
+ */
+function unnumbered(flat: string): string {
+  let next = 2;
+  return flat.replace(/(^|\s)(\d{1,3})[.)]\s+(?=\S)/g, (whole, lead: string, n: string) => {
+    if (Number(n) !== next) return whole;
+    next += 1;
+    return lead;
+  });
+}
+
+/** The task a step handed over, whole, as its input recorded it: a run's title is cut to a line. */
+function givenTask(step: { input?: unknown }): string | undefined {
+  const input = step.input;
+  if (!input || typeof input !== "object") return undefined;
+  const task = (input as Record<string, unknown>).task;
+  return typeof task === "string" && task.trim() ? task.trim() : undefined;
 }
 
 const oneLine = (text: string | undefined): string | undefined => plainLine(text) || undefined;
@@ -159,7 +184,7 @@ function nodesOf(view: FamilyView, run: Run, live: boolean, depth: number, seen:
       listed.add(step.subRunId);
       out.push({
         id: step.id, kind: job ? "helper" : step.virtual === "handoff" ? "hand-off" : "sub-task",
-        name: step.subBotTitle?.trim() || botTitle(botId) || roleName(step.subRole) || (job ? "Background helper" : "Sub-agent"), task: own?.title?.trim() || step.title,
+        name: step.subBotTitle?.trim() || botTitle(botId) || roleName(step.subRole) || (job ? "Background helper" : "Sub-agent"), task: givenTask(step) ?? (own?.title?.trim() || step.title),
         ...(step.subRole ? { role: step.subRole } : {}), ...(botId ? { botId } : {}), ...(own?.model ? { model: own.model } : {}),
         state, startedAt: own?.startedAt ?? step.startedAt, ...(ended ? { endedAt: ended } : {}), runId: step.subRunId,
         preview: previewOf(state, { live: step.summary, report: reportText(step), error: step.error, own }),

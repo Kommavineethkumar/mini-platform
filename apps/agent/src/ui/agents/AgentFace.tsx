@@ -1,7 +1,8 @@
 // The one way the Agent app draws a sub-agent. A bot keeps its own round face (BotFace); anything else that works for
 // a run (a role, a file agent, a background helper) gets a rounded tile in a colour drawn from who it is, with its
-// role's mark inside and a state dot on its corner (the kit's ring and badge are for round faces and are hidden on a
-// tile). Round means a bot you made; a tile means a helper of a run.
+// role's mark inside. Both wear the same state dot on the corner, for the state of this piece of work (a bot's own
+// chat may be at rest while it works for another run); the kit's ring and badge are hidden under it. Round means a
+// bot you made; a tile means a helper of a run.
 import { BotAvatar, Icon, type BotAvatarSize, type BotAvatarState, type IconName } from "@mini/kit";
 import { BotFace } from "../BotFace";
 import type { botAvatarOf } from "../bot";
@@ -20,7 +21,7 @@ const SIZES: Record<BotAvatarSize, number> = { xs: 16, sm: 20, md: 28, lg: 40, x
  * Nothing for a face at rest. Decoration: the avatar's own label says the state in words.
  */
 export function FaceState({ state }: { state: BotAvatarState }) {
-  return state === "idle" ? null : <span class="ag-face-state" data-state={state} aria-hidden="true" />;
+  return state === "idle" ? null : <span class="ag-face-state" data-state={state} aria-hidden="true"><span class="ag-face-pip" /></span>;
 }
 
 /** The state a tile draws: a queued piece is thinking, one with no state is at rest. */
@@ -59,11 +60,21 @@ export interface AgentFaceProps {
 export function AgentFace({ s, role, botId, id, kind, state, queued, size = "sm", label, bare }: AgentFaceProps) {
   const bid = botOfRole(role, botId);
   const bot = bid ? s.convs?.find((x) => x.bot && x.id === bid) : undefined;
-  if (bot) return <BotFace s={s} bot={bot} size={size} {...(state ? { still: state !== "running" && state !== "waiting" } : {})} {...(label ? { label } : {})} />;
-  const px = SIZES[size];
   const shown = faceState(state, queued);
+  if (bot) {
+    // In a stack the bot is drawn at rest with no dot. With no state given it shows its own chat's, as anywhere else.
+    if (bare) return <BotFace s={s} bot={bot} size={size} still {...(label ? { label } : {})} />;
+    if (!state && !queued) return <BotFace s={s} bot={bot} size={size} {...(label ? { label } : {})} />;
+    return (
+      <span class="ag-face" data-shape="round" data-kind={kind ?? "sub-task"} data-size={size}>
+        <BotFace s={s} bot={bot} size={size} state={shown} {...(label ? { label } : {})} />
+        <FaceState state={shown} />
+      </span>
+    );
+  }
+  const px = SIZES[size];
   return (
-    <span class="ag-face" data-kind={kind ?? "sub-task"} data-size={size}>
+    <span class="ag-face" data-shape="tile" data-kind={kind ?? "sub-task"} data-size={size}>
       <BotAvatar seed={agentSeed({ role, id, kind })} size={px} state={shown} {...(label ? { label } : {})} />
       <span class="ag-face-mark" aria-hidden="true"><Icon name={agentMark(role, kind)} size={Math.round(px * 0.56)} /></span>
       {!bare && <FaceState state={shown} />}

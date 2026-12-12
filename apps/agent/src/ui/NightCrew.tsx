@@ -60,7 +60,7 @@ function Crew({ desk, board }: { desk: NightCrewDesk; board: CrewBoard }) {
         const busy = board.cards.some((c) => c.member === m.id && c.state === "working");
         return (
           <li class={`nc-member${on ? "" : " off"}`} data-member={m.id}>
-            <div class="nc-mhead"><CrewFace id={m.id} size="md" state={busy ? "working" : on ? "idle" : "paused"} /><b>{m.name}</b><span class="muted">{m.role}</span>{busy && <Spinner size={10} />}</div>
+            <div class="nc-mhead"><CrewFace id={m.id} size="md" state={busy ? "working" : on ? "idle" : "paused"} /><b>{m.name}</b><span class="muted">{m.role}</span>{busy && <span class="sr-only">Working</span>}</div>
             <div class="nc-tools muted">{m.tools}</div>
             <Meter used={used} share={on ? nightShare : 0} label={`${m.name}'s share of the budget`} />
             <div class="nc-spend muted num">{on ? `${tokensLabel(used)} of ${tokensLabel(nightShare)} tokens` : "Off duty"}</div>
@@ -89,7 +89,7 @@ function Card({ desk, card, view, live }: { desk: NightCrewDesk; card: CrewCard;
         {label && <Pill kind={card.kind === "question" ? "warn" : "agent"}>{label}</Pill>}
         <span>{card.title}</span>
       </div>
-      <div class="nc-cwhy muted"><CrewFace id={m.id} size="sm" state={card.state === "working" ? "working" : "idle"} />{card.state === "working" && <Spinner size={10} />}<span>{`${m.name} · ${card.why ?? `${m.name} will take it.`}`}</span></div>
+      <div class="nc-cwhy muted"><CrewFace id={m.id} size="sm" state={card.state === "working" ? "working" : "idle"} />{card.state === "working" && <span class="sr-only">Working</span>}<span>{`${m.name} · ${card.why ?? `${m.name} will take it.`}`}</span></div>
       {card.result && card.kind === "task" && (
         <>
           <button type="button" class="nc-more muted" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide what it wrote" : "Show what it wrote"}</button>

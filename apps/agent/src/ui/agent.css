@@ -917,22 +917,33 @@ button.bot-working-open:hover { background: var(--wash); }
 .explore-head:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 .explore-body { display: flex; flex-direction: column; gap: var(--sp-05); margin: var(--sp-05) 0 var(--sp-05) var(--sp-2); padding-left: var(--sp-2); border-left: 1px solid var(--hair2); min-width: 0; }
 
+/* A small bot face with no glyph and no picture (BotFace.tsx): the first letter of its name on its disc, so two bots
+   of near hues are told apart where the kit draws a plain disc. The disc takes the artwork's deep tone so the letter,
+   white in both themes (--on-badge), holds about 4:1 on it; its size follows the avatar's, like the kit's glyph. */
+.mini-bot.ag-bot-letter { --bot-mid-l: var(--bot-deep-l); }
+.mini-bot.ag-bot-letter .mini-bot-art::after { content: var(--ag-bot-letter, ""); font-size: calc(var(--bot-size) * .56); font-weight: var(--fw-semibold); line-height: 1; color: var(--on-badge); }
+@media (forced-colors: active) { .mini-bot.ag-bot-letter .mini-bot-art::after { color: CanvasText; } }
+
 /* parallel sub-agents */
 .fan-card { padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)), inset 2px 0 0 var(--agent-line); font-size: var(--fs-sm); min-width: 0; }
 .fan-top { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-bottom: var(--sp-15); }
 .fan-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--sp-15); }
-.fan-child { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 7px 9px; border-radius: var(--c-card-r, 9px); background: var(--wash); box-shadow: var(--canvas-shadow); }
+.fan-child { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); box-shadow: var(--canvas-shadow); }
 .fan-child.error { box-shadow: var(--canvas-shadow), inset 2px 0 0 var(--danger); }
-/* The name and its status first; the two links are one group at the row's end, and go to the next line together
-   (still at the end) when the card is too narrow, so the name is never squeezed to make room for them. */
-.fan-head { display: flex; align-items: center; gap: var(--sp-05) var(--sp-15); min-width: 0; flex-wrap: wrap; }
-.fan-acts { display: inline-flex; align-items: center; gap: var(--sp-15); flex: none; margin-left: auto; }
+/* The head is one line in every card (the face, the name, the status word; a long name is cut), so the task under it
+   starts at the same height across a row of cards. The model and the two links are the card's last row, held to its
+   foot: the model at the start (cut when long), the links one group at the end. */
+.fan-head { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .fan-name { font-weight: var(--fw-medium); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fan-status { font-size: var(--fs-meta); color: var(--muted); flex: none; }
+.fan-status { font-size: var(--fs-meta); color: var(--muted); flex: none; white-space: nowrap; }
 .fan-task { color: var(--ink2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.fan-meta { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; font-size: var(--fs-meta); }
+.fan-meta { display: flex; align-items: center; gap: var(--sp-05) var(--sp-2); flex-wrap: wrap; min-width: 0; font-size: var(--fs-meta); }
+.fan-meta > * { flex: none; white-space: nowrap; }
 .fan-report { font-size: var(--fs-meta); color: var(--ink2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .fan-report.error { color: var(--danger-ink); }
+.fan-foot { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; margin-top: auto; padding-top: var(--sp-05); font-size: var(--fs-meta); }
+.fan-model { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fan-acts { display: inline-flex; align-items: center; gap: var(--sp-15); flex: none; margin-left: auto; white-space: nowrap; }
 /* Labs: Crew. One lead, its crew and the merged summary, joined by rails in each sub-agent's colour. */
 .crew { --rail: var(--hair2); --n: 1; display: flex; flex-direction: column; gap: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); font-size: var(--fs-sm); min-width: 0; }
 .crew-bar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding-bottom: var(--sp-2); margin-bottom: var(--sp-2); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); }

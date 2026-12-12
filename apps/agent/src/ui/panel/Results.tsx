@@ -5,7 +5,8 @@ import type { ComponentChildren } from "preact";
 import { agentsLaunchParams } from "../../core/launch";
 import type { Run, Source } from "../../core/types";
 import { AgentFaceStack } from "../agents/AgentFace";
-import { familyCounts, familyLine, flatFamily, runFamily } from "../agents/family";
+import { familyCounts, familyLine, flatFamily } from "../agents/family";
+import { useFamily } from "../agents/view";
 import type { Controller, UiState } from "../controller";
 import { openRun, openView } from "../parts";
 
@@ -69,13 +70,15 @@ function Card({ kind, lead, title, sub, hint, tip, onOpen }: { kind: string; lea
 /**
  * The outcome of an ended run. Files and sources open the run inspector, where the diffs and links are; sub-agents
  * open the full Agent view, where the Agents list is. Sources are counted as the sites the card names (one site may
- * have been cited more than once), so the number and the list agree. Nothing is drawn for a run that left none of these.
+ * have been cited more than once), so the number and the list agree. Nothing is drawn for a run that left none of these,
+ * nor for one still going: the strip above the composer is the live view of its sub-agents. The card reads the family
+ * itself (`useFamily` asks once for the child runs this view lacks), so it does not lean on the strip being drawn.
  */
 export function ResultCards({ c, s, run }: { c: Controller; s: UiState; run: Run }) {
+  const { tree } = useFamily(c, s, run);
   if (!runEnded(run)) return null;
   const files = changedFiles(run);
   const hosts = sourceHosts(run.sources ?? []);
-  const tree = runFamily(s, run, Date.now());
   const agents = flatFamily(tree);
   if (!files.length && !hosts.length && !agents.length) return null;
   const inspect = () => openRun(c, run.id);

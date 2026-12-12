@@ -21,7 +21,7 @@ import { crewOn } from "../core/crew";
 import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
 import { agentName, fanoutChildId, fanoutLine, plainLine, roleName } from "./agents/family";
-import { AgentViewContext, familyRootId } from "./agents/view";
+import { AgentViewContext, PieceDur, familyRootId } from "./agents/view";
 import { DiffView } from "./DiffView";
 import { HaltedCard } from "./HaltedCard";
 import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
@@ -333,7 +333,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
         <b class="sub-name">{who}</b>
         {role && role !== who && <Pill kind="agent">{role}</Pill>}
         {state === "lost" ? <Pill kind="danger">Lost</Pill> : <StatusPill status={SUB_PILL[state]} />}
-        <span class="muted"><LiveDur from={sub?.startedAt ?? step.startedAt} to={sub?.endedAt ?? step.endedAt ?? (going ? undefined : starter?.endedAt)} live={going} /></span>
+        <span class="muted"><PieceDur from={sub?.startedAt ?? step.startedAt} to={sub?.endedAt ?? step.endedAt ?? (going ? undefined : starter?.endedAt)} live={going} /></span>
         {steps.length > 0 && <span class="muted num">{steps.length} step{steps.length === 1 ? "" : "s"}</span>}
         {t && t.inputTokens + t.outputTokens > 0 && <span class="muted num">{kTokens(t.inputTokens + t.outputTokens)} tokens</span>}
         <span style={{ flex: 1 }} />
@@ -370,6 +370,7 @@ function FanoutChildCard({ child, stepId, c, rootId }: { child: FanoutChild; ste
   const pieceId = fanoutChildId(stepId, child.id);
   // The report is clamped to a few lines here, so it is shown as plain words; the Agents list draws it in full.
   const report = plainLine(child.summary);
+  const acts = !!(view && rootId) || !!(child.subRunId && c);
   return (
     <li class={`fan-child ${child.status}`} data-status={child.status} aria-label={`${who}: ${child.task}`}>
       <div class="fan-head">
@@ -378,24 +379,29 @@ function FanoutChildCard({ child, stepId, c, rootId }: { child: FanoutChild; ste
           : <Icon name="agent" size={12} color="var(--agent)" />}
         <span class="fan-name">{who}</span>
         <span class="fan-status">{CHILD_LABEL[child.status] ?? child.status}</span>
-        {((view && rootId) || (child.subRunId && c)) && (
-          <span class="fan-acts">
-            {view && rootId && <LinkButton label={`View ${who} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
-            {child.subRunId && c && <LinkButton label={`Open trace of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>Open trace</LinkButton>}
-          </span>
-        )}
       </div>
       <div class="fan-task" title={child.task}>{child.task}</div>
       <div class="fan-meta muted num">
-        {child.status !== "waiting" && <LiveDur from={child.startedAt} to={child.endedAt} live={live} />}
+        {child.status !== "waiting" && <PieceDur from={child.startedAt} to={child.endedAt} live={live} />}
         {steps !== undefined && <span>{steps} step{steps === 1 ? "" : "s"}</span>}
         {tokens > 0 && <span>{kTokens(tokens)} tokens</span>}
-        {child.model && <span>{child.model}</span>}
       </div>
       {child.status === "error"
         ? <div class="fan-report error">{plainLine(child.summary ?? sub?.error) || "The sub-agent failed."}</div>
         : report ? <div class="fan-report">{report}</div>
         : live && child.lastAction ? <div class="fan-report muted">{child.lastAction}</div> : null}
+      {/* The model and the links are the card's last row in every card, so the header is one line and the task starts at one height across a row of cards. */}
+      {(child.model || acts) && (
+        <div class="fan-foot">
+          <span class="fan-model muted num" title={child.model}>{child.model}</span>
+          {acts && (
+            <span class="fan-acts">
+              {view && rootId && <LinkButton label={`View ${who} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
+              {child.subRunId && c && <LinkButton label={`Open trace of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>Open trace</LinkButton>}
+            </span>
+          )}
+        </div>
+      )}
     </li>
   );
 }
@@ -533,9 +539,9 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
     // The sub-agent's steps are grouped under this one; load them when the run is not in memory.
     if (step.subRunId && c && !sub && typeof c.loadRun === "function") void c.loadRun(step.subRunId);
   }, [step.subRunId, !!sub]);
-  // A sub-agent's step carries the engine's own line ("1 steps · **Found**…"): it is one line here, so it is said in
-  // plain words, and one step is "1 step".
-  const said = step.subRunId && step.summary ? plainLine(step.summary).replace(/^1 steps\b/, "1 step") : step.summary;
+  // A sub-agent's step carries the engine's own line ("1 step · **Found**…"): it is one line here, so it is said in
+  // plain words.
+  const said = step.subRunId && step.summary ? plainLine(step.summary) : step.summary;
   if (family === "escalate") {
     return (
       <div class="step-escalate" role="note" aria-label="Model escalation">

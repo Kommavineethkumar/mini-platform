@@ -14,11 +14,19 @@
 .ag-panel .ag-head { position: relative; }
 .ag-panel .ag-switch { position: static; }
 .ag-panel .ag-switch-menu { top: calc(100% - var(--sp-1)); left: var(--sp-2); right: var(--sp-2); width: auto; box-sizing: border-box; background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
+/* The menu is as tall as the panel allows (the panel fills its view; the header it hangs from is never taller than
+   --sp-12) and does not scroll itself: "New chat" stays at its top and "Open in full view" at its foot, and only the
+   list between them scrolls, between two hairlines. No row is ever cut at the menu's edge. */
+.ag-panel .ag-switch-menu { max-height: calc(100vh - var(--sp-12) - var(--sp-2)); overflow: hidden; }
+.ag-panel .ag-switch-menu > .mrow { flex: none; }
+.ag-panel .ag-switch-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-05) 0; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); }
+.ag-panel .ag-switch-list > * { flex: none; }
 .ag-panel .ag-switch-menu .mrow:has(> .s) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; align-content: center; column-gap: var(--sp-15); }
 .ag-panel .ag-switch-menu .mrow:has(> .s) > .l { display: contents; }
 .ag-panel .ag-switch-menu .mrow:has(> .s) > .s { grid-column: 2 / -1; min-width: 0; overflow-wrap: anywhere; }
 
-.ag-panel .ag-thread { gap: var(--sp-35); }
+/* The foot of the thread leaves room for "Jump to latest", so the last line is never under it. */
+.ag-panel .ag-thread { gap: var(--sp-35); padding-bottom: var(--sp-10); }
 .ag-panel .note-line { font-size: var(--fs-meta); }
 
 /* The three fold lines (an earlier turn, a run's activity, what the task was allowed) share one quiet row. */
@@ -37,9 +45,9 @@
 /* Earlier turns: one line each. */
 .ag-panel .pn-earlier { display: flex; flex-direction: column; gap: var(--sp-1); }
 .ag-panel .pn-earlier > .btn { align-self: flex-start; }
-.ag-panel .pn-past-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ag-panel .pn-past-list { display: flex; flex-direction: column; }
 .ag-panel .pn-past-at { flex: none; font-size: var(--fs-meta); color: var(--faint); }
-.ag-panel .pn-past-body { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) 0 var(--sp-25) var(--sp-15); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+.ag-panel .pn-past-body { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) 0 var(--sp-25); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 
 .ag-panel .pn-past-dur { flex: none; font-size: var(--fs-meta); color: var(--muted); }
 .ag-panel .pn-past-row .ag-face-stack { flex: none; }
@@ -67,13 +75,18 @@
 .ag-panel .pn-quiet { color: var(--muted); font-size: var(--fs-sm); }
 
 /* Activity: a run's steps under one line. Ended, it is a quiet line of small type that hugs its words ("Worked for
-   3m 46s · 7 steps") with the chevron beside them. Going, it is the live status: larger, in ink, its words breathing
-   while a soft band crosses it. Only opacity and transform move, and both stop under Reduce Motion. */
+   3m 46s · 7 steps") with the chevron beside them. Going, it is the live status, and quieter than the reply it sits
+   above: body size, medium weight, second ink, its words breathing while a soft band crosses them; the time beside it
+   stays small and muted. Waiting on the person it is muted words with no mark (the handoff card carries the one dot).
+   The line starts at the reply's left edge and takes no fill when pointed at or opened: its words turn to ink, and the
+   steps under it say it is open. Only opacity and transform move, and both stop under Reduce Motion. */
 .ag-panel .pn-act { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
-.ag-panel .pn-act-line { position: relative; overflow: hidden; align-self: flex-start; width: auto; max-width: 100%; gap: var(--sp-15); margin-left: calc(var(--sp-15) * -1); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.ag-panel .pn-act-line { position: relative; overflow: hidden; align-self: flex-start; width: auto; max-width: 100%; gap: var(--sp-15); padding: 0; font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.ag-panel button.pn-act-line:hover { background: transparent; }
 .ag-panel .pn-act-line .pn-act-t { flex: 0 1 auto; }
-.ag-panel .pn-act-line .ag-face-stack { flex: none; }
-.ag-panel .pn-act[data-going] .pn-act-line { color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.ag-panel .pn-act[data-going] .pn-act-line { color: var(--ink2); font-size: var(--fs-body); font-weight: var(--fw-medium); }
+.ag-panel .pn-act[data-going] button.pn-act-line:hover { color: var(--ink); }
+.ag-panel .pn-act[data-waiting] .pn-act-line { color: var(--muted); }
 .ag-panel .pn-act[data-going] .pn-act-line [role="timer"] { flex: none; font-size: var(--fs-meta); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; color: var(--muted); }
 .ag-panel .pn-act[data-live] .pn-act-t { animation: pn-breathe var(--dur-loop) var(--ease-in-out) infinite alternate; }
 .ag-panel .pn-act[data-live] .pn-act-line::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, transparent, var(--agent-wash), transparent); transform: translateX(-100%); animation: pn-sweep var(--dur-loop-slow) var(--ease-linear) infinite; }
@@ -102,9 +115,13 @@
 .ag-panel .pn-card-t { flex: none; color: var(--muted); white-space: nowrap; }
 .ag-panel .pn-card-s { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--ink); }
 
-/* Jump to latest: floats over the foot of the thread, above the composer, for a reader who scrolled up. */
+/* Jump to latest, for a reader who scrolled up: the strip has no height of its own. It lays a fade of the panel's
+   ground over the foot of the thread, so the lines there dim out instead of being cut, and floats a small pill on it,
+   centred, with the popover's fill and shadow. */
 .ag-panel .pn-jump { position: relative; height: 0; display: flex; justify-content: center; }
-.ag-panel .pn-jump > .btn { position: absolute; bottom: var(--sp-2); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+.ag-panel .pn-jump::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: var(--sp-12); pointer-events: none; background: linear-gradient(to top, var(--ground), transparent); }
+.ag-panel .pn-jump > .btn { position: absolute; bottom: var(--sp-2); min-height: var(--hit-sm); padding: 0 var(--sp-3) 0 var(--sp-25); gap: var(--sp-1); border-radius: var(--c-btn-r, var(--r-pill)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink2); font-size: var(--fs-sm); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+.ag-panel .pn-jump > .btn:hover:not(:disabled) { background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink); }
 
 /* What the task was allowed: a line, not a card. */
 .ag-panel .pn-allowed { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
@@ -120,6 +137,19 @@
 .ag-panel .pn-handoff-t { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-title); font-weight: var(--fw-medium); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .ag-panel .pn-handoff-s { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 .ag-panel .pn-handoff .req { padding: var(--sp-25) 0 0; border-top: 1px solid var(--hair); border-radius: 0; background: transparent; box-shadow: none; }
+/* One attention dot, the card title's: the question inside does not carry its own. */
+.ag-panel .pn-handoff .ask-card > span:first-child { display: none; }
+/* The two ways out of a question ("Cancel", "Open in Requests") are the same quiet text button: muted words with no
+   fill and no line under them, which turn to ink and take the line when pointed at. */
+.ag-panel .pn-handoff .ask-acts :is(.btn.ghost, .btn.mini-linkbtn) { min-height: var(--hit-sm); min-width: 0; padding: 0 var(--sp-05); background: transparent; box-shadow: none; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); text-decoration-line: underline; text-decoration-color: transparent; text-underline-offset: var(--sp-05); }
+.ag-panel .pn-handoff .ask-acts :is(.btn.ghost, .btn.mini-linkbtn):hover:not(:disabled) { background: transparent; color: var(--ink); text-decoration-color: currentColor; }
+/* Inside the Agent's own panel the request's badge would say who asks twice ("AGENT · Agent"): the kit's word for who
+   stays, the app's name after it is not drawn (it is still in the card's spoken status line). */
+.ag-panel .pn-handoff .mini-approval[data-who="agent"] .mini-approval-badge { font-size: 0; }
+.ag-panel .pn-handoff .mini-approval[data-who="agent"] .mini-approval-badge > [aria-hidden="true"] { display: none; }
+.ag-panel .pn-handoff .mini-approval[data-who="agent"] .mini-approval-who { font-size: var(--fs-micro); }
+/* A run that ended with a request still open: a quiet line that points at it, not a card. */
+.ag-panel .pn-left-open { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); margin: 0; padding: 0 var(--sp-15); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 
 /* The composer, as the panel wears it: a raised, well-rounded box under a soft shadow, with no line around it. The
    send and stop buttons are ink circles; the agent's colour stays out of it. (Its focus and drop states are agent.css's.) */
@@ -130,8 +160,14 @@
 .ag-panel .composer:not(.hero) .send:not(.stop):disabled { background: var(--fill2); color: var(--faint); }
 /* The tool row: Send (and Stop beside it) are held at its right end, out of the row's flow, so no width can send them
    to a row of their own; the chips keep the room left of them and wrap among themselves only when they must. The
-   model's name gives way first (it shortens, then goes: the button's label and tip still say it). */
-.ag-panel .composer:not(.hero) .bar { --pn-send: var(--hit); --pn-send-gap: var(--sp-15); position: relative; min-height: var(--pn-send); padding-inline-end: calc(var(--pn-send) + var(--pn-send-gap)); }
+   model's name gives way first (it shortens, then goes: the button's label and tip still say it).
+   "Review context" (the row's one kit button, there only while a draft is typed and nothing runs) is not one of the
+   tools: it is a quiet line of its own above them, so a first keystroke adds that line over the tools and moves
+   neither them nor Send. The ::before is the line break after it, and the margin takes back the row gap that break adds. */
+.ag-panel .composer:not(.hero) .bar { --pn-send: var(--hit); --pn-send-gap: var(--sp-15); position: relative; flex-wrap: wrap; min-height: var(--pn-send); padding-inline-end: calc(var(--pn-send) + var(--pn-send-gap)); }
+.ag-panel .composer:not(.hero) .bar > .btn { order: -2; min-height: var(--hit-sm); min-width: 0; margin-bottom: calc(var(--sp-1) * -1); padding: 0 var(--sp-15); color: var(--muted); font-weight: var(--fw-regular); }
+.ag-panel .composer:not(.hero) .bar > .btn:hover:not(:disabled) { color: var(--ink); }
+.ag-panel .composer:not(.hero) .bar:has(> .btn)::before { content: ""; order: -1; flex: 0 0 100%; height: 0; }
 .ag-panel .composer:not(.hero) .bar:has(> .send.stop) { padding-inline-end: calc((var(--pn-send) + var(--pn-send-gap)) * 2); }
 .ag-panel .composer:not(.hero) .bar > .send { position: absolute; inset-inline-end: 0; bottom: 0; width: var(--pn-send); height: var(--pn-send); }
 .ag-panel .composer:not(.hero) .bar > .send.stop { inset-inline-end: calc(var(--pn-send) + var(--pn-send-gap)); }
@@ -159,5 +195,7 @@
 }
 @media (forced-colors: active) {
   .ag-panel .pn-dot { border: 1px solid CanvasText; }
+  .ag-panel .pn-jump::before { display: none; }
+  .ag-panel .pn-jump > .btn { border: 1px solid CanvasText; }
   .ag-panel .pn-act[data-live] .pn-act-line::after { display: none; }
 }

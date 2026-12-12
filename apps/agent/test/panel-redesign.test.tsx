@@ -9,10 +9,10 @@ import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/cor
 import { FleetFace } from "../src/ui/bots/Fleet";
 import { Controller } from "../src/ui/controller";
 import { CrewFace } from "../src/ui/NightCrew";
-import { Panel } from "../src/ui/Panel";
+import { Panel, stripRun } from "../src/ui/Panel";
 import { nearBottom } from "../src/ui/panel/follow";
 import { changedFiles, someOf, sourceHosts } from "../src/ui/panel/Results";
-import { activitySummary, handoffLine, liveLine, liveReply, turnElapsed, turnsOf } from "../src/ui/panel/Thread";
+import { activitySummary, handoffLine, handoffStep, leftOpenRequest, liveLine, liveReply, turnElapsed, turnsOf } from "../src/ui/panel/Thread";
 
 type Listener = (v: unknown) => void;
 interface Slot { present: boolean; value?: unknown }
@@ -225,6 +225,12 @@ describe("the panel's transcript, drawn", () => {
     expect(one(".pn-handoff-s", card).textContent).toBe("It has a question for you before it can go on. The task is paused until you answer.");
     expect(one(".ask-card", card).textContent).toContain("Which folder should I use?");
     expect(one(".pn-act-t").textContent).toBe("Waiting for you");
+    // One attention dot, the card title's: the waiting line is quiet words with no dot and no spinner.
+    expect(one(".pn-act").hasAttribute("data-waiting")).toBe(true);
+    expect(one(".pn-act").hasAttribute("data-live")).toBe(false);
+    expect(maybe(".pn-act-line .pn-mark")).toBeNull();
+    expect(maybe(".pn-act-line .pn-dot")).toBeNull();
+    expect(all(".pn-dot")).toEqual([one(".pn-handoff-title .pn-dot")]);
     // The handoff card is the last thing in the thread.
     expect(one(".ag-thread").lastElementChild).toBe(card);
     // Allowed for this task: a line that opens, not a card.
@@ -260,6 +266,86 @@ describe("the panel's transcript, drawn", () => {
     expect(one(".pn-handoff-s").textContent).toBe("It needs your approval before it can go on. The task is paused until you answer.");
   });
 
+  it("a run that ended with a step still marked waiting shows no handoff card, only how it ended and where the request is", async () => {
+    const { c } = await setup();
+    const req = step("w", "Create a note", { status: "waiting", endedAt: undefined, request: "req_9", requestExpiresAt: Date.now() + 9 * 60_000 });
+    const ended = (status: Run["status"], o: Partial<Run> = {}) => run("r1", { status, endedAt: T0 + 400, steps: [step("a", "Read the notes"), req], ...o });
+    await seed(c, chat({ lastStatus: "interrupted" }), [ended("interrupted")]);
+    await show(c);
+    // The activity line says how it ended; nothing claims the task is paused on an answer.
+    expect(one(".pn-act-t").textContent).toBe("Interrupted after 0s · 2 steps");
+    expect(maybe(".pn-handoff")).toBeNull();
+    expect(root.textContent).not.toContain("needs you");
+    expect(root.textContent).not.toContain("paused until you answer");
+    expect(maybe(".mini-approval")).toBeNull();
+    // The request it left may still be open on the host: a quiet line points at it, and it is a real button.
+    const note = one('.pn-left-open[role="note"]');
+    expect(note.textContent).toContain("This run ended while a request was open.");
+    expect(one<HTMLButtonElement>("button", note).textContent).toBe("Review request");
+    expect(one(".ag-thread").lastElementChild).toBe(note);
+    // The same for every other ending.
+    for (const status of ["stopped", "error", "done"] as const) {
+      await act(() => c.set({ runs: { ...c.state.runs, r1: ended(status) } }));
+      expect(maybe(".pn-handoff")).toBeNull();
+    }
+    // An expired request is not pointed at.
+    await act(() => c.set({ runs: { ...c.state.runs, r1: ended("interrupted", { steps: [{ ...req, requestExpiresAt: Date.now() - 1000 }] }) } }));
+    expect(maybe(".pn-left-open")).toBeNull();
+    // Waiting again (resumed), the card is back and the line is gone.
+    await act(() => c.set({ runs: { ...c.state.runs, r1: ended("waiting", { endedAt: undefined }) } }));
+    expect(one(".pn-handoff h3").textContent).toBe("The agent needs you");
+    expect(maybe(".pn-left-open")).toBeNull();
+  });
+
+  it("the handoff is for a run someone is driving: this session, or an owner that reported lately", () => {
+    const req = step("w", "Create a note", { status: "waiting", endedAt: undefined, request: "req_9" });
+    const now = Date.now();
+    const idle = { session: { running: false }, sessions: {} } as never;
+    const beat = (heartbeatAt: number) => ({ heartbeatAt }) as Run["resume"];
+    const waiting = (o: Partial<Run> = {}) => run("r1", { status: "waiting", endedAt: undefined, steps: [req], ...o });
+    // A record with no owner to ask is taken at its word, as the full chat takes it.
+    expect(handoffStep(idle, waiting(), now)).toBe(req);
+    // A step that waits inside a run that is still running counts too.
+    expect(handoffStep(idle, waiting({ status: "running" }), now)).toBe(req);
+    // An owner that reported lately is driving it (a full view, another window).
+    expect(handoffStep(idle, waiting({ resume: beat(now - 1000) }), now)).toBe(req);
+    // One that went quiet long ago is not: the record only says "waiting".
+    expect(handoffStep(idle, waiting({ resume: beat(now - 24 * 3600_000) }), now)).toBeUndefined();
+    // Unless this panel's own session is on that run.
+    expect(handoffStep({ session: { running: true, runId: "r1" }, sessions: {} } as never, waiting({ resume: beat(now - 24 * 3600_000) }), now)).toBe(req);
+    // Ended, or with nothing waiting: none.
+    for (const status of ["interrupted", "stopped", "error", "done"] as const) expect(handoffStep(idle, waiting({ status }), now)).toBeUndefined();
+    expect(handoffStep(idle, waiting({ steps: [step("a", "Read")] }), now)).toBeUndefined();
+    expect(handoffStep(idle, undefined, now)).toBeUndefined();
+    // What an ended run left open: its request, unless a handoff already shows it or it has expired.
+    expect(leftOpenRequest(waiting({ status: "interrupted" }), undefined, now)).toBe("req_9");
+    expect(leftOpenRequest(waiting(), req, now)).toBeUndefined();
+    expect(leftOpenRequest(waiting({ status: "interrupted", steps: [{ ...req, requestExpiresAt: now - 1 }] }), undefined, now)).toBeUndefined();
+    expect(leftOpenRequest(run("r1"), undefined, now)).toBeUndefined();
+  });
+
+  it("the switcher's menu keeps New chat at its top and Open in full view at its foot; only the list between scrolls", async () => {
+    const { c, views } = await setup();
+    await seed(c, chat(), [run("r1")]);
+    await show(c);
+    await click(one(".ag-switch-btn"));
+    const menu = one('.ag-switch-menu[role="menu"]');
+    expect([...menu.children].map((el) => el.className)).toEqual(["mrow", "ag-switch-list", "mrow"]);
+    expect(menu.firstElementChild?.textContent).toBe("New chat");
+    expect(menu.lastElementChild?.textContent).toContain("Open in full view");
+    const list = one(".ag-switch-list", menu);
+    expect(list.getAttribute("role")).toBe("none");
+    expect(all('[role="menuitemradio"]', list).map((b) => one(".t", b).textContent)).toEqual(["Notes"]);
+    // Arrow keys still walk every row, the pinned ones included.
+    const rows = all<HTMLButtonElement>("button", menu);
+    must(rows[0]).focus();
+    await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); });
+    expect(document.activeElement).toBe(rows[rows.length - 1]);
+    await click(rows[rows.length - 1]);
+    expect(views.at(-1)).toMatchObject({ view: "main", slot: "full-page", params: { conversationId: "conv_1" } });
+    expect(maybe(".ag-switch-menu")).toBeNull();
+  });
+
   it("earlier turns fold to one line each and open to their reply; the latest is whole", async () => {
     const { c } = await setup();
     const items = [user("m1", "First question", Date.now() - 3 * 3600_000), runItem("i1", "r1"), user("m2", "Second question", Date.now() - 600_000), runItem("i2", "r2"), user("m3", "Third question", Date.now()), runItem("i3", "r3")];
@@ -282,6 +368,11 @@ describe("the panel's transcript, drawn", () => {
     expect(one(".pn-past-body").id).toBe(must(rows[0]).getAttribute("aria-controls"));
     expect(must(rows[1]).hasAttribute("aria-controls")).toBe(false);
     expect(one(".pn-past-body .pn-reply").textContent).toContain("Reply of r1.");
+    // An opened turn's reply is the latest turn's reply: the same wrapper, and no list element around it to restyle its lists.
+    expect(one(".pn-past-body .pn-reply").className).toBe(one(".pn-turn .pn-reply").className);
+    expect(one(".pn-past-body").closest("ul, ol, li")).toBeNull();
+    expect(one(".pn-past-list").getAttribute("role")).toBe("list");
+    expect(all('.pn-past-list > [role="listitem"]')).toHaveLength(2);
     await click(rows[1]);
     expect(all(".pn-past-body .pn-error").map((e) => e.textContent)).toEqual(["The model refused."]);
     await click(rows[0]);
@@ -357,6 +448,12 @@ describe("what a run left, drawn", () => {
     expect(one(".pn-card-t", must(agents)).textContent).toBe("1 sub-agent used");
     expect(one(".pn-card-s", must(agents)).textContent).toBe("1 done");
     expect(maybe(".ag-face-stack", must(agents))).not.toBeNull();
+    // Who helped is said once for an ended run, on that card: not on the activity line, and not on a strip over the composer.
+    expect(one(".pn-act-line").textContent).toContain("Worked for 2m 05s · 6 steps");
+    expect(maybe(".pn-act-line .ag-face-stack")).toBeNull();
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(maybe(".ag-strip")).toBeNull();
+    expect(all(".ag-face-stack")).toHaveLength(1);
     // The cards sit under the activity line and above the reply.
     const block = one(".pn-turn .pn-run");
     const order = [...block.children].map((el) => el.className.split(" ")[0]);
@@ -381,6 +478,12 @@ describe("what a run left, drawn", () => {
     ]);
     await show(c);
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    // While the run is going the strip is the one place its sub-agents show: no result card, no faces on the activity line.
+    expect(one(".ag-strip .ag-face-stack")).not.toBeNull();
+    expect(maybe('.pn-card[data-result="agents"]')).toBeNull();
+    expect(maybe(".pn-results")).toBeNull();
+    expect(maybe(".pn-act-line .ag-face-stack")).toBeNull();
+    expect(stripRun(c.state, c.state.runs.r1)?.id).toBe("r1");
     await click(one(".ag-strip-open"));
     expect(views.at(-1)).toEqual({ view: "main", slot: "full-page", params: { conversationId: "conv_1", agents: "1", agentRun: "r1" } });
     await click(one(".ag-strip-chip"));
@@ -469,6 +572,7 @@ describe("the thread follows the latest", () => {
     const button = must(jumpButton(), "Jump to latest button");
     expect(button.type).toBe("button");
     expect(button.closest(".pn-jump")?.nextElementSibling).not.toBeNull();
+    expect(button.classList.contains("pn-jump-btn")).toBe(true);
     grow(200);
     await another(c);
     expect(el.scrollTop).toBe(100);

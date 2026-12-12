@@ -1,7 +1,8 @@
 // The side panel's transcript: the chat as turns. Earlier turns fold to one line each (what was asked, how it ended,
-// when); the latest is shown whole: the prompt, one activity line that opens to the steps, then the reply. When a step
-// waits on the person the task is paused and a handoff card at the foot of the thread says so. An ended run leaves its
-// outcome as compact cards (panel/Results.tsx); one still writing shows the reply as it comes.
+// when); the latest is shown whole: the prompt, one activity line that opens to the steps, then the reply. While a live
+// run waits on the person the task is paused and a handoff card at the foot of the thread says so; a run that ended
+// with a request still open only points at it. An ended run leaves its outcome as compact cards (panel/Results.tsx);
+// one still writing shows the reply as it comes.
 import { Button, Icon, LinkButton, Pill, Skeleton, Spinner, ago } from "@mini/kit";
 import { useEffect, useId, useMemo, useReducer, useState } from "preact/hooks";
 import type { Conversation, Run, Step } from "../../core/types";
@@ -9,6 +10,7 @@ import { AgentFaceStack } from "../agents/AgentFace";
 import { elapsedWords, flatFamily, runFamily, type AgentNode } from "../agents/family";
 import { reviewRequest } from "../askBridge";
 import { BotFace } from "../BotFace";
+import { starterLive } from "../bots/startedWork";
 import { botName } from "../bots/Thread";
 import type { Controller, UiState } from "../controller";
 import { useFlowedText } from "../flow";
@@ -135,7 +137,7 @@ const MARK: Record<string, { icon: string; kind: string }> = {
   done: { icon: "check", kind: "ok" }, error: { icon: "warn", kind: "danger" }, interrupted: { icon: "warn", kind: "danger" }, stopped: { icon: "minus", kind: "quiet" },
 };
 
-/** How a run ended, as a small mark; a run still going spins, one that waits shows the agent's dot. */
+/** How a run ended, as a small mark; a run still going spins, one that waits shows the agent's dot (an earlier turn's row only). */
 function StatusMark({ status }: { status: string | undefined }) {
   if (status === "running") return <span class="pn-mark" data-kind="live"><Spinner size={11} /></span>;
   if (status === "waiting") return <span class="pn-mark" data-kind="live"><span class="pn-dot" /></span>;
@@ -145,9 +147,11 @@ function StatusMark({ status }: { status: string | undefined }) {
 
 /**
  * Every tool step of a run under one line. Going, the line is the live status (the step in hand, a spinner, the time
- * so far); ended, it sums the work up. Either way it is folded until pressed, and opens to the steps themselves.
+ * so far); ended, it sums the work up. Either way it is folded until pressed, and opens to the steps themselves. A run
+ * that waits on the person says so in quiet words with no mark: the one attention dot is the handoff card's. Who helped
+ * is not drawn here: the strip above the composer shows them while the run is going, its result card once it ended.
  */
-export function Activity({ c, s, run }: { c: Controller; s: UiState; run: Run }) {
+export function Activity({ c, run }: { c: Controller; run: Run }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const tools = toolsOf(run);
@@ -156,19 +160,18 @@ export function Activity({ c, s, run }: { c: Controller; s: UiState; run: Run })
   // A run that took no step and ended well has nothing to say here: its reply stands alone. Any other still says how
   // it stands (stopped, interrupted, failed, waiting), as a line that does not open.
   if (!tools.length && run.status === "done") return null;
-  const family = flatFamily(runFamily(s, run, Date.now()));
+  const waits = run.status === "waiting";
   const text = going ? liveLine(run, tools) : tools.length ? activitySummary(run, tools) : (STATUS_LABEL[run.status] ?? run.status);
   const inner = (
     <>
       {/* Work that ended well needs no mark: the words say it. */}
-      {run.status !== "done" && <StatusMark status={run.status} />}
+      {run.status !== "done" && !waits && <StatusMark status={run.status} />}
       <span class="pn-act-t num">{text}</span>
-      {family.length > 0 && <AgentFaceStack s={s} agents={family} size="xs" />}
       {going && <LiveDur from={run.startedAt} live label="Elapsed time" />}
     </>
   );
   return (
-    <div class="pn-act" data-live={live ? "" : undefined} data-going={going ? "" : undefined} data-open={open ? "" : undefined}>
+    <div class="pn-act" data-live={live ? "" : undefined} data-going={going ? "" : undefined} data-waiting={waits ? "" : undefined} data-open={open ? "" : undefined}>
       {tools.length ? (
         <button type="button" class="pn-act-line" aria-expanded={open} aria-controls={open ? id : undefined} title={going ? `${text} · ${steps(tools.length)} so far` : undefined} onClick={() => setOpen(!open)}>
           {inner}
@@ -215,7 +218,7 @@ export function RunBlock({ c, s, run, conv }: { c: Controller; s: UiState; run: 
   return (
     <div class="pn-run" data-run={run.id} data-status={run.status}>
       <ReplyBy s={s} conv={conv} live={live || run.status === "waiting"} />
-      <Activity c={c} s={s} run={run} />
+      <Activity c={c} run={run} />
       {tools.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
       <ResultCards c={c} s={s} run={run} />
       {live ? <StreamingReply c={c} run={run} /> : text && <div class="msg-agent pn-reply"><Markdown text={text} /></div>}
@@ -260,7 +263,8 @@ export function PastTurn({ c, s, turn, conv, loaded = 0 }: { c: Controller; s: U
   // one of those changes, not on every notification for every row listed.
   const agents = useMemo(() => turnAgents(s, turn), [loaded, ...turn.runIds.map((rid) => s.runs[rid])]);
   return (
-    <li class="pn-past" data-turn={turn.id} data-open={open ? "" : undefined}>
+    // biome-ignore lint/a11y/useSemanticElements: not an <li>: a reply drawn inside one would take the browser's nested-list bullets and margins
+    <div role="listitem" class="pn-past" data-turn={turn.id} data-open={open ? "" : undefined}>
       <button type="button" class="pn-past-row" aria-expanded={open} aria-controls={open ? id : undefined} title={prompt} onClick={() => setOpen(!open)}>
         <StatusMark status={status ?? (turn.runIds.length ? undefined : "stopped")} />
         <span class="pn-past-t">{prompt}</span>
@@ -278,7 +282,7 @@ export function PastTurn({ c, s, turn, conv, loaded = 0 }: { c: Controller; s: U
           {turn.runIds.length ? <TurnRuns c={c} s={s} turn={turn} conv={conv} /> : <div class="pn-quiet">No reply was written for this message.</div>}
         </div>
       )}
-    </li>
+    </div>
   );
 }
 
@@ -312,8 +316,35 @@ export function HandoffCard({ c, conv, step }: { c: Controller; conv: Conversati
   );
 }
 
+/**
+ * The step a run is paused on, when the run is live and really waiting on the person: its record says it is waiting
+ * (or running, with a step that waits) and someone is driving it. That is this panel's own session, or an owner whose
+ * heartbeat is fresh (`starterLive`: a full view or another window). A record with no owner to ask is taken at its
+ * word, as the full chat takes it. A run that ended (interrupted, stopped, failed, done) with a step still marked
+ * waiting has no handoff: nothing is paused on an answer any more.
+ */
+export function handoffStep(s: Pick<UiState, "session" | "sessions">, run: Run | undefined, now = Date.now()): Step | undefined {
+  if (!run || (run.status !== "waiting" && run.status !== "running")) return undefined;
+  const step = toolsOf(run).find((x) => x.status === "waiting");
+  if (!step) return undefined;
+  if (s.session.running && s.session.runId === run.id) return step;
+  if (run.resume?.heartbeatAt === undefined) return step;
+  return starterLive(s, run, now) ? step : undefined;
+}
+
+/**
+ * The request a run left open when it ended or lost its owner: the step still says it waits, and the host may still
+ * hold the request (it can be allowed, and run, after the run is gone). Not one that has expired.
+ */
+export function leftOpenRequest(run: Run | undefined, handoff: Step | undefined, now = Date.now()): string | undefined {
+  if (!run || handoff) return undefined;
+  const step = toolsOf(run).find((x) => x.status === "waiting" && !!x.request);
+  if (!step?.request || (step.requestExpiresAt !== undefined && step.requestExpiresAt <= now)) return undefined;
+  return step.request;
+}
+
 /** What the run was allowed beyond reading, folded to a line. */
-export function AllowedLine({ c, run, waiting }: { c: Controller; run: Run; waiting: Step | undefined }) {
+export function AllowedLine({ c, run, request }: { c: Controller; run: Run; request: string | undefined }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const n = run.grantsUsed.length;
@@ -332,14 +363,14 @@ export function AllowedLine({ c, run, waiting }: { c: Controller; run: Run; wait
           ) : (
             <div class="pn-quiet">Nothing extra yet. {run.mode === "read" ? "Read mode: it can only read." : "Anything external or destructive asks you first."}</div>
           )}
-          <LinkButton style={{ alignSelf: "flex-start" }} onClick={() => reviewRequest(c, waiting?.request)}>Review requests</LinkButton>
+          <LinkButton style={{ alignSelf: "flex-start" }} onClick={() => reviewRequest(c, request)}>Review requests</LinkButton>
         </div>
       )}
     </div>
   );
 }
 
-/** The transcript: earlier turns folded, the latest shown whole, and the handoff card when the task waits on the person. */
+/** The transcript: earlier turns folded, the latest shown whole, and the handoff card while a live run waits on the person. */
 export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run | undefined }) {
   const conv = s.conv;
   const turns = turnsOf(conv, s.runs, run?.id);
@@ -347,7 +378,8 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
   const current = turns[turns.length - 1];
   const past = turns.slice(0, -1);
   const start = Math.max(0, past.length - PAST_WINDOW - extra);
-  const waiting = run ? toolsOf(run).find((x) => x.status === "waiting") : undefined;
+  const waiting = handoffStep(s, run);
+  const leftOpen = leftOpenRequest(run, waiting);
   // Sub-runs load after the rows are drawn: the count tells a row to read who helped again.
   const loaded = Object.keys(s.runs).length;
   if (!current) {
@@ -360,9 +392,10 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
       {past.length > 0 && (
         <div class="pn-earlier">
           {start > 0 && <Button size="sm" kind="ghost" onClick={() => setExtra(extra + PAST_WINDOW)}>Show earlier turns ({start})</Button>}
-          <ul class="pn-past-list" aria-label="Earlier turns">
+          {/* biome-ignore lint/a11y/useSemanticElements: see PastTurn: a <ul> here would restyle the lists of an opened reply */}
+          <div class="pn-past-list" role="list" aria-label="Earlier turns">
             {past.slice(start).map((t) => <PastTurn key={t.id} c={c} s={s} turn={t} conv={conv} loaded={loaded} />)}
-          </ul>
+          </div>
         </div>
       )}
       <div class="pn-turn" data-turn={current.id}>
@@ -374,8 +407,14 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
         <Notes notes={current.notes} />
         <TurnRuns c={c} s={s} turn={current} conv={conv} />
       </div>
-      {run && <AllowedLine c={c} run={run} waiting={waiting} />}
+      {run && <AllowedLine c={c} run={run} request={waiting?.request ?? leftOpen} />}
       {run && waiting && <HandoffCard c={c} conv={conv} step={waiting} />}
+      {leftOpen && (
+        <p class="pn-left-open" role="note">
+          <span>This run ended while a request was open. It may still be waiting in Requests.</span>
+          <LinkButton onClick={() => reviewRequest(c, leftOpen)}>Review request</LinkButton>
+        </p>
+      )}
     </>
   );
 }

@@ -7,7 +7,7 @@ import { OWNER_TIMEOUT_MS } from "../../core/resume";
 import type { Run } from "../../core/types";
 import { starterLive } from "../bots/startedWork";
 import type { Controller, UiState } from "../controller";
-import { useNow } from "../run/RunClock";
+import { LiveDur, useNow } from "../run/RunClock";
 import { agentGoing, elapsedWords, familyUnloaded, runFamily, tookWords, type AgentNode } from "./family";
 
 /**
@@ -76,6 +76,15 @@ export function AgentTime({ node, class: cls }: { node: Timed; class?: string })
   const now = useNow(agentGoing(node) && !node.queued && node.endedAt === undefined);
   const words = agentElapsed(node, now);
   return words ? h("span", { class: cls ? `${cls} num` : "num" }, words) : null;
+}
+
+/**
+ * How long a piece on a card has run or took. A clock while it goes and for anything of a second or more; work that
+ * ended inside a second is "under 1s", the words the Agents list uses, where the clock would read "0:00".
+ */
+export function PieceDur({ from, to, live }: { from: number; to?: number | undefined; live: boolean }) {
+  if (to !== undefined && to - from < 1000) return h("span", { class: "run-clock num" }, tookWords(Math.max(0, to - from)));
+  return h(LiveDur, { from, live, ...(to !== undefined ? { to } : {}) });
 }
 
 /** The piece with this id and the pieces above it, outermost first. */

@@ -4,8 +4,9 @@
 import { Button, Empty, EmptyPanel, Icon, IconButton, Pill } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { agentsLaunchParams } from "../core/launch";
-import type { ConversationSummary } from "../core/types";
+import type { ConversationSummary, Run } from "../core/types";
 import { AgentsStrip } from "./agents/AgentsStrip";
+import { agentGoing, flatFamily, runFamily } from "./agents/family";
 import { BotFace } from "./BotFace";
 import { CommandPalette } from "./CommandPalette";
 import { CustomsCarryingLine } from "./CustomsCarrying";
@@ -16,6 +17,7 @@ import { lazyModule } from "./lazy";
 const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.MemorySheet));
 import { inShell } from "./common";
 import { useFollowLatest } from "./panel/follow";
+import { runEnded } from "./panel/Results";
 import { PanelThread } from "./panel/Thread";
 import { AgentBarDryRun } from "./BarDryRun";
 import { Composer, NoModels, openRun, openView, useCtl } from "./parts";
@@ -85,18 +87,31 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
         <>
           <div class="ag-switch-scrim" onClick={() => setOpen(false)} />
           <div ref={menu} role="menu" aria-label="Chats and bots" class="ag-switch-menu">
+            {/* "New chat" and "Open in full view" are held at the menu's two ends; only the list between them scrolls. */}
             <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); c.newChat(); }}><span class="l"><Icon name="plus" size={13} />New chat</span></button>
-            {bots.length > 0 && <div class="menu-head">Bots</div>}
-            {bots.map(row)}
-            {chats.length > 0 && <div class="menu-head">Recent chats</div>}
-            {chats.map(row)}
-            {!bots.length && !chats.length && <EmptyPanel size="inline" icon={null} title="No chats yet." />}
+            <div class="ag-switch-list" role="none">
+              {bots.length > 0 && <div class="menu-head">Bots</div>}
+              {bots.map(row)}
+              {chats.length > 0 && <div class="menu-head">Recent chats</div>}
+              {chats.map(row)}
+              {!bots.length && !chats.length && <EmptyPanel size="inline" icon={null} title="No chats yet." />}
+            </div>
             <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); openView(c, { view: "main", slot: "full-page", params: cur ? { conversationId: cur.id } : undefined }); }}><span class="l"><Icon name="popout" size={13} />Open in full view</span><span class="s">All chats, branches, the inspector and Bot Studio</span></button>
           </div>
         </>
       )}
     </span>
   );
+}
+
+/**
+ * The run the strip above the composer speaks for. The strip is the live view of who is working: once the run has
+ * ended its sub-agents are summed up on the run's own result card in the thread, so the strip steps back and the same
+ * faces and counts are not drawn twice. It stays for an ended run only while something that run started is still going.
+ */
+export function stripRun(s: UiState, run: Run | undefined, now = Date.now()): Run | undefined {
+  if (!run || !runEnded(run)) return run;
+  return flatFamily(runFamily(s, run, now)).some(agentGoing) ? run : undefined;
 }
 
 export function Panel({ c }: { c: Controller }) {
@@ -158,13 +173,14 @@ export function Panel({ c }: { c: Controller }) {
           )}
         </div>
       </div>
+      {/* More of the thread lies below: its foot fades out (the strip's own ::before) and a small pill floats over it. */}
       {follow.away && (
         <div class="pn-jump">
-          <Button size="sm" icon="down" onClick={jump}>Jump to latest</Button>
+          <Button size="sm" icon="down" class="pn-jump-btn" onClick={jump}>Jump to latest</Button>
         </div>
       )}
       {s.customsLab && run && <CustomsCarryingLine run={run} onOpen={() => openRun(c, run.id)} />}
-      <AgentsStrip c={c} s={s} run={run} onOpen={openAgents} />
+      <AgentsStrip c={c} s={s} run={stripRun(s, run)} onOpen={openAgents} />
       <Composer key={s.conv?.id ?? `new-${s.newChatKey}`} c={c} s={s} compact placeholder={s.session.running ? (c.followUpDefault() === "steer" ? "Steer the agent" : c.followUpDefault() === "queue" ? "Ask a follow-up (queued)" : "Message while it works (steer or queue)") : s.conv?.bot ? `Message ${s.conv.title}` : "Ask the agent"} />
       {s.memory.open && <LazyMemorySheet c={c} s={s} />}
       <AgentBarDryRun c={c} />
