@@ -17376,3 +17376,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the current local project view loses its existing Access-tab eligibility, unmount the panel and select Overview. Keep initial hidden selections unmounted; do not change the server access contract.
 
 **Verification:** 871f4beb5; reproduced the stale displayed panel after a local role change, 13 focused mock tests passed and strict Portal TypeScript passed. One opt-in skipped; no access API calls.
+
+## Prompt 2024: Canvas presentation Show honors the intended checkbox value
+
+**Status:** Verified on main (dad3a1e81). Not deployed.
+
+**Prompt:** Apply the checked value to the latest document rather than toggling it. If a teammate already made the same edit, do not change it again.
+
+**Verification:** dad3a1e81; reproduced both inverse writes and verified no duplicate on matching edits; 81 synthetic tests and Canvas TypeScript passed. No live Portal.
