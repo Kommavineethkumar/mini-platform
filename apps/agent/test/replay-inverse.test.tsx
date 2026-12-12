@@ -4,7 +4,7 @@
 // second runs that one action of the same app once, and Undo runs the app's way back from that, again only on a press.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
@@ -205,6 +205,36 @@ describe("Replay: take back a step through its app", () => {
     await settleUntil(() => !!panel()?.querySelector('[role="alert"]'));
     expect(panel()?.textContent).toContain("That note changed since, so it was left as it is.");
     expect(note.trashed).toBe(false);
+  });
+
+  it("retires an old app take-back on Cancel and starts fresh take-back and Undo only once", async () => {
+    const { c, calls, note } = await setup();
+    const takeBack = vi.spyOn(c, "replayInverseRun");
+    const undo = vi.spyOn(c, "replayInverseUndo");
+    await show(c);
+    await open();
+    await pickStep("Move Standup to Trash");
+    await click(inPanel("Take back this step"));
+    await settleUntil(() => !!inPanel("Take it back"));
+    const old = must(inPanel("Take it back"), "old review");
+    const cancel = must(inPanel("Cancel"), "Cancel");
+    await act(() => { cancel.click(); old.click(); });
+    expect(takeBack).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    expect(note.trashed).toBe(true);
+    await click(inPanel("Take back this step"));
+    await settleUntil(() => !!inPanel("Take it back"));
+    const fresh = must(inPanel("Take it back"), "fresh review");
+    await act(() => { fresh.click(); fresh.click(); });
+    expect(takeBack).toHaveBeenCalledTimes(1);
+    await settleUntil(() => !!inPanel("Undo"));
+    expect(note.trashed).toBe(false);
+    const putBack = must(inPanel("Undo"), "Undo");
+    await act(() => { putBack.click(); putBack.click(); });
+    expect(undo).toHaveBeenCalledTimes(1);
+    await settleUntil(() => !!panel()?.textContent?.includes("Undone"));
+    expect(note.trashed).toBe(true);
+    expect(calls).toEqual([["notes.restore.v1", { id: "n1" }], ["notes.delete.v1", { id: "n1", expectedUpdatedAt: 5 }]]);
   });
 
   it("offers nothing for a way back that belongs to another app, and refuses one that sends data out", async () => {
