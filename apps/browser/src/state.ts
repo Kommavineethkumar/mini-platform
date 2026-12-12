@@ -362,7 +362,7 @@ if (typeof window !== "undefined") {
 }
 
 export async function loadHistory() {
-  history.value = readHistory(await mini.kv.get<unknown>(KV.history));
+  await enqueueHistory(async () => { history.value = readHistory(await mini.kv.get<unknown>(KV.history)); });
   await loadHostHistory();
 }
 
@@ -389,7 +389,7 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
   unsavedVisits = unsavedVisits.filter(keep);
   pendingVisits = pendingVisits.filter(keep);
   if (!pred) pendingTitles = [];
-  return enqueue(async () => {
+  return enqueueHistory(async () => {
     const cur = readHistory(await mini.kv.get<unknown>(KV.history));
     const next = pred ? cur.filter((h) => !pred(h)) : [];
     await mini.kv.set(KV.history, next);
@@ -433,7 +433,7 @@ export function clearHistorySince(since: number): Promise<RangeClear> {
   const keep = (v: PendingVisit) => v.at < since;
   unsavedVisits = unsavedVisits.filter(keep);
   pendingVisits = pendingVisits.filter(keep);
-  return enqueue(async () => {
+  return enqueueHistory(async () => {
     const cur = readHistory(await mini.kv.get<unknown>(KV.history));
     const removed = cur.filter((h) => h.visitedAt >= since);
     const next = removed.length ? cur.filter((h) => h.visitedAt < since) : cur;
@@ -450,7 +450,7 @@ export function clearHistorySince(since: number): Promise<RangeClear> {
 
 /** Undo of a range deletion that touched only the Browser's own list: those entries go back where they were. */
 export function restoreHistory(back: HistoryEntry[], workspace = mini.context?.workspace): Promise<void> {
-  return enqueue(async () => {
+  return enqueueHistory(async () => {
     const requireWorkspace = () => {
       if (mini.context?.workspace !== workspace) throw new Error("The History workspace changed.");
     };
