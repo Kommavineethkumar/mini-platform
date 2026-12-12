@@ -1033,3 +1033,35 @@ it.each(["open", "newer selection", "wrong workspace"] as const)("routes a Shell
     }
   } finally { release(); }
 });
+
+it("does not open a delayed Agent handoff after the user opens another task", async () => {
+  const source = mk("source", "Plan release", "todo", 8, { assignee: "user:u1" });
+  const next = mk("next", "Review notes", "todo", 9);
+  tasks.push(source, next);
+  const request = must(sdk.mini.portal.request.getMockImplementation());
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "GET" && path === "tasks/source") await held;
+    return request(account, method, path, body);
+  });
+  try {
+    await mount();
+    const run = must(host.querySelector('[data-task="source"]')?.parentElement?.querySelector<HTMLButtonElement>(".t-run"));
+    await click(run);
+    expect(sent("GET", /^tasks\/source$/)).toHaveLength(1);
+    await click(must(host.querySelector<HTMLButtonElement>('[data-task="next"]')));
+    await vi.waitFor(() => expect(sheet()?.getAttribute("aria-label")).toBe("Task: Review notes"));
+    await act(async () => { release(); await held; });
+    await flush();
+    expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(sheet()?.getAttribute("aria-label")).toBe("Task: Review notes"));
+    const close = must([...must(sheet()).querySelectorAll("button")].find(button => button.textContent?.trim() === "Close"));
+    await click(close);
+    await click(run);
+    await vi.waitFor(() => expect(sdk.mini.ui.openView).toHaveBeenCalledOnce());
+    expect(sdk.mini.ui.openView).toHaveBeenCalledWith(expect.objectContaining({
+      view: "assigned-task-plan", params: { assignment: expect.objectContaining({ taskId: "source" }) },
+    }));
+  } finally { release(); }
+});
