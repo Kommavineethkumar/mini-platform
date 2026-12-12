@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { Main } from "./Main";
 import { ready as init } from "../mini";
 import { boot, dispatch, tabs } from "../state";
-import { toasts } from "../live";
+import { type quietToast, toasts } from "../live";
 import { closedWords, closeTabWithUndo, CLOSE_UNDO_MS } from "../closeUndo";
 
 const wait = (ms = 80) => new Promise((r) => setTimeout(r, ms));
@@ -84,9 +84,10 @@ it("reports an unconfirmed Undo and lets the user reopen a retained entry", asyn
   await init(); await boot({ wipePrivate: false });
   const id = "t_cu_unconfirmed";
   await dispatch({ type: "open", id, url: "https://outline.example/", title: "Outline", now: Date.now() });
-  const say = vi.fn(), fail = vi.fn();
+  const say = vi.fn<typeof quietToast>(), fail = vi.fn();
   expect(await closeTabWithUndo(id, { toast: say, toastError: fail })).toBe(true);
-  const run = (say.mock.calls[0]?.[1] as { run(): void }).run;
+  const run = say.mock.calls[0]?.[1]?.run;
+  if (!run) throw new Error("Missing Undo action");
   const save = mini.kv.set.bind(mini.kv);
   const blockedWrite = vi.spyOn(mini.kv, "set").mockImplementation(async (key, value, workspace) => {
     if (key === KV.closed) throw new Error("Test storage unavailable");

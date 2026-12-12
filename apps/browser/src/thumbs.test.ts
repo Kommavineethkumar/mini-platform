@@ -23,7 +23,7 @@ it("persists the newest thumbnails without exceeding the host's one-MiB KV limit
   set.mockClear();
   vi.useFakeTimers();
   try {
-    const data = "data:image/jpeg;base64," + "A".repeat(T.MAX_THUMB_BYTES - 32);
+    const data = `data:image/jpeg;base64,${"A".repeat(T.MAX_THUMB_BYTES - 32)}`;
     for (let i = 0; i < 24; i++) T.setThumb(`t${i}`, data);
     await vi.advanceTimersByTimeAsync(3000);
     expect(Object.keys(T.thumbs.peek())).toHaveLength(24);
