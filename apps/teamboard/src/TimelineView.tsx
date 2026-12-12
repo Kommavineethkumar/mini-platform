@@ -211,6 +211,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
                       title={dragged?.days && it.task.due ? `${shortDay(it.task.due)} → ${shortDay(addDays(it.task.due, dragged.days))}` : `${it.task.title}${due ? `. ${due.label}` : ""}${also ? `. ${also}` : ""}`}
                       aria-label={said}
                       onPointerDown={(e) => down(e, it.task)} onPointerMove={(e) => move(e, it.task)} onPointerUp={(e) => finish(e, it.task, true)} onPointerCancel={(e) => finish(e, it.task, false)}
+                      onLostPointerCapture={(e) => finish(e, it.task, false)}
                       onClick={() => { if (!ownedDrag?.moved) onOpen(it.task); }}>
                       {also && <Icon name="link" size={11} />}<span class="ell">{it.task.title}</span>
                     </button>
