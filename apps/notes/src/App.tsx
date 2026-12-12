@@ -5,7 +5,7 @@ import { Banner, useCollabRoom, inShell } from "@mini/kit";
 import { api, explain } from "./api";
 import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
 import { type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine } from "./core";
-import { type ConflictView } from "./ConflictBanner";
+import type { ConflictView } from "./ConflictBanner";
 import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
@@ -34,7 +34,7 @@ import { NoteListFoot, NoteListHead, NoteListItems, NoteListNotices, TrashListHe
 import { useCables } from "./labs/useCables";
 import { useInk } from "./labs/useInk";
 import { useSeamLandings, useSeamSources } from "./labs/useSeams";
-import { type DeleteReview, type LinkReview, type Mode, type NotesRefs, type PurgeChoice, type SaveState, type Sel } from "./ui/types";
+import type { DeleteReview, LinkReview, Mode, NotesRefs, PurgeChoice, SaveState, Sel } from "./ui/types";
 import type { KeptItem } from "@mini/sdk/kept";
 import { useShelf } from "./shelf/useShelf";
 import { findKept, railGroups, shelfItemParam, shelfParam, type RailEntry } from "./shelf/model";

@@ -3,6 +3,11 @@ import { addBookmark, emptyBookmarks } from "./bookmarks";
 import { cursorAt, keptAboutPage, offsetOf, openAt, parseAddress, plain, samePage, sameSite } from "./kept";
 import type { Bookmark, BookmarksState } from "./types";
 
+function must<T>(value: T | null | undefined, what = "value"): T {
+  if (value == null) throw new Error(`expected ${what}`);
+  return value;
+}
+
 const addr = (u: string) => {
   const a = parseAddress(u);
   if (!a) throw new Error(`not an address: ${u}`);
@@ -86,7 +91,7 @@ describe("a bookmark saved from a private tab", () => {
     expect(s.items).toHaveLength(1);
     expect(s.items[0]).toMatchObject({ title: "P again", private: true });
     const open = addBookmark(emptyBookmarks(), { id: "b3", url: "https://o.example/", title: "O", at: 1 });
-    expect("private" in open.items[0]!).toBe(false);
+    expect("private" in must(open.items[0], "a row")).toBe(false);
   });
   it("is never a kept row, even about its own page", () => {
     const items: Bookmark[] = [

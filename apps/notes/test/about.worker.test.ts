@@ -123,11 +123,12 @@ describe("notes.about.v1 with Notes' search index", () => {
     const f = fakeCtx();
     const base = f.ctx.cap.bind(f.ctx);
     const searched: string[] = [];
-    f.ctx.cap = (async (capability: string, op: string, args: any) => {
+    f.ctx.cap = (async (capability: string, op: string, args: Parameters<typeof base>[2]) => {
       if (capability === "storage.docs" && op === "search") {
-        searched.push(args.term);
+        const term = String((args as { term?: unknown } | undefined)?.term ?? "");
+        searched.push(term);
         f.calls.push({ capability, op, args });
-        return { keys: [...f.store.entries()].filter(([k, v]) => k.startsWith(KEY_PREFIX) && String((v as Note).text).toLowerCase().includes(args.term)).map(([k]) => k).sort() };
+        return { keys: [...f.store.entries()].filter(([k, v]) => k.startsWith(KEY_PREFIX) && String((v as Note).text).toLowerCase().includes(term)).map(([k]) => k).sort() };
       }
       return base(capability, op, args);
     }) as typeof f.ctx.cap;

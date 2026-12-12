@@ -81,8 +81,10 @@ export function ShelfItems({ shelf, entry }: { shelf: Shelf; entry: Kept }) {
   }
   const row = (i: KeptItem) => <KeptRow key={i.id} item={i} selected={shelf.selected === i.id} showBadge={!grouped} onPick={pick} />;
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move between the row buttons inside; those buttons stay the keyboard path
     <div ref={ref} class={grouped ? "shelf-rows grouped" : "shelf-rows"} onKeyDown={(e) => walkRows(e, ref.current, "button.kept-row")}>
       {grouped && badges.length > 1 && (
+        // biome-ignore lint/a11y/useSemanticElements: a row of filter chips, not a form; a fieldset brings a form's box and disabled semantics
         <div class="tags kinds" role="group" aria-label="Filter by kind">
           <Chip pressed={active === null} onClick={() => setBadge(null)}>All</Chip>
           {badges.map((b) => <Chip key={b.badge} pressed={active === b.badge} count={b.count} onClick={() => setBadge(active === b.badge ? null : b.badge)}>{b.badge}</Chip>)}

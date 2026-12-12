@@ -1,7 +1,7 @@
 // `kept.items` v1, the Browser's side (core/kept.ts, worker.ts `browser.kept.list.v1` / `browser.kept.about.v1`).
 // The shapes are asserted here by hand: the shared parsers live in the SDK on the Notes side.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parseKeptAbout, parseKeptList } from "@mini/sdk/kept";
+import { type KeptAbout, type KeptItem, type KeptList, parseKeptAbout, parseKeptList } from "@mini/sdk/kept";
 import { checkManifest } from "@mini/sdk/vite";
 import manifest from "../manifest.json";
 import worker from "./worker";
@@ -10,6 +10,11 @@ import { KV, type Bookmark, type BookmarksState } from "./core/types";
 import type { HighlightStore } from "./core/highlights";
 
 // ---------------------------------------------------------------- fixtures
+
+function must<T>(value: T | null | undefined, what = "value"): T {
+  if (value == null) throw new Error(`expected ${what}`);
+  return value;
+}
 
 const LONG = "Long ".repeat(80);
 const bookmarks: BookmarksState = {
@@ -58,9 +63,10 @@ function ctx(opts: { kv?: Record<string, unknown>; labs?: boolean; actor?: Actor
     actor: opts.actor ?? NOTES,
     ...(opts.task ? { task: opts.task } : {}),
     settings: { labsGathered: opts.labs === true },
-    cap: async (capability: string, op: string, args: any) => {
-      calls.push(`${capability}.${op}:${args?.key ?? ""}`);
-      if (capability === "storage.kv" && op === "get") return { value: kv.get(args.key) ?? null };
+    cap: async (capability: string, op: string, args?: Record<string, unknown>) => {
+      const key = typeof args?.key === "string" ? args.key : "";
+      calls.push(`${capability}.${op}:${key}`);
+      if (capability === "storage.kv" && op === "get") return { value: kv.get(key) ?? null };
       throw new Error(`unexpected ${capability}.${op}`);
     },
   };
@@ -73,14 +79,15 @@ function meetsContract<T>(kind: "list" | "about", raw: T): T {
   return raw;
 }
 
-const list = async (input: unknown, c = ctx()) => meetsContract("list", await worker["browser.kept.list.v1"](input as any, c));
-const about = async (input: unknown, c = ctx()) => meetsContract("about", await worker["browser.kept.about.v1"](input as any, c));
+const list = async (input: unknown, c = ctx()) => meetsContract("list", await worker["browser.kept.list.v1"](input as never, c));
+const about = async (input: unknown, c = ctx()) => meetsContract("about", await worker["browser.kept.about.v1"](input as never, c));
 const page = (url: string, c = ctx(), limit?: number) => about({ subject: { kind: "page", url }, ...(limit ? { limit } : {}) }, c);
 
 // ---------------------------------------------------------------- the spec's shapes, checked by hand
 
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what a reply may not hold
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
-function checkItem(item: any, sources: Set<string>) {
+function checkItem(item: KeptItem, sources: Set<string>) {
   expect(Object.keys(item).every((k) => ["id", "source", "title", "snippet", "badge", "scope", "updatedAt", "pinned", "open"].includes(k)), JSON.stringify(item)).toBe(true);
   expect(typeof item.id === "string" && item.id.length >= 1 && item.id.length <= 128).toBe(true);
   expect(sources.has(item.source), item.source).toBe(true);
@@ -89,23 +96,23 @@ function checkItem(item: any, sources: Set<string>) {
   if (item.badge !== undefined) expect(typeof item.badge === "string" && item.badge.length <= 24 && !CONTROL.test(item.badge)).toBe(true);
   if (item.updatedAt !== undefined) expect(Number.isFinite(item.updatedAt)).toBe(true);
   expect(item.open.view).toBe("main");
-  expect(Object.keys(item.open.params)).toEqual(["url"]);
+  expect(Object.keys(item.open.params ?? {})).toEqual(["url"]);
   expect(new TextEncoder().encode(JSON.stringify(item.open.params)).length).toBeLessThanOrEqual(1024);
-  expect(item.open.params.url).toMatch(/^https?:\/\//);
-  expect(parseAddress(item.open.params.url)).not.toBeNull();
+  expect(item.open.params?.url).toMatch(/^https?:\/\//);
+  expect(parseAddress(item.open.params?.url)).not.toBeNull();
 }
-function checkList(out: any) {
+function checkList(out: KeptList) {
   expect(Object.keys(out).every((k) => ["sources", "items", "total", "nextCursor"].includes(k))).toBe(true);
   for (const s of out.sources) {
     expect(s.id).toMatch(/^[a-z0-9-]{1,32}$/);
     expect(s.label.length).toBeLessThanOrEqual(40);
     expect(Number.isInteger(s.count)).toBe(true);
   }
-  const ids = new Set<string>(out.sources.map((s: any) => s.id));
+  const ids = new Set<string>(out.sources.map((s) => s.id));
   for (const item of out.items) checkItem(item, ids);
   if (out.nextCursor !== undefined) expect(typeof out.nextCursor).toBe("string");
 }
-function checkAbout(out: any) {
+function checkAbout(out: KeptAbout) {
   expect(Object.keys(out)).toEqual(["sections"]);
   for (const s of out.sections) {
     expect(s.items.length).toBeGreaterThan(0);
@@ -132,8 +139,8 @@ describe("browser.kept.list.v1", () => {
     });
     // No title: the host, as the Bookmarks page shows it (no www.); a long folder name is cut; a missing folder is no badge.
     expect(out.items.find((i) => i.id === "b3")).toMatchObject({ title: "example.com", snippet: "example.com", badge: "A folder name that is f…", open: { params: { url: "https://www.example.com/a?b=1#frag" } } });
-    expect(out.items.find((i) => i.id === "b4")!.title).toHaveLength(200);
-    expect(out.items.find((i) => i.id === "b4")!.badge).toBeUndefined();
+    expect(out.items.find((i) => i.id === "b4")?.title).toHaveLength(200);
+    expect(must(out.items.find((i) => i.id === "b4"), "b4").badge).toBeUndefined();
     // Named by its own address (a bookmark saved without a name): the host and port instead.
     expect(out.items.find((i) => i.id === "b5")).toMatchObject({ title: "plain.example:8080", snippet: "plain.example:8080" });
   });
@@ -184,7 +191,7 @@ describe("browser.kept.list.v1", () => {
       pages++;
     } while (cursor && pages < 10);
     expect(seen).toEqual(all.items.map((i) => i.id));
-    expect(pages).toBe(Math.ceil(all.total! / 2));
+    expect(pages).toBe(Math.ceil(must(all.total, "a total") / 2));
   });
 
   it("defaults to 50 rows and refuses bad input in the Browser's words", async () => {
@@ -192,7 +199,7 @@ describe("browser.kept.list.v1", () => {
     const c = ctx({ kv: { [KV.bookmarks]: many } });
     const first = await list({}, c);
     expect(first.items).toHaveLength(50);
-    expect(first.items[0]!.id).toBe("m119");
+    expect(first.items[0]?.id).toBe("m119");
     expect((await list({ limit: 100 }, c)).items).toHaveLength(100);
     for (const bad of [{ limit: 0 }, { limit: 101 }, { limit: 1.5 }, { limit: "5" }, { cursor: "50" }, { cursor: 3 }, { source: 4 }, { query: ["a"] }]) {
       await expect(list(bad, c), JSON.stringify(bad)).rejects.toMatchObject({ code: "invalid_input" });
@@ -214,9 +221,9 @@ describe("highlights (Labs: Gathered highlights)", () => {
     const on = await list({}, ctx({ labs: true }));
     checkList(on);
     expect(on.sources[1]).toEqual({ id: "highlights", label: "Highlights", icon: "reader", count: 2 });
-    const story = on.items.find((i) => i.source === "highlights" && i.title === "A story")!;
+    const story = must(on.items.find((i) => i.source === "highlights" && i.title === "A story"), "the story row");
     expect(story).toMatchObject({ snippet: "First passage in reading order and on", badge: "3 highlights", updatedAt: 350, open: { view: "main", params: { url: "https://news.example/story" } } });
-    const pr = on.items.find((i) => i.source === "highlights" && i.open.params!.url === "https://github.com/mini/pull/18")!;
+    const pr = must(on.items.find((i) => i.source === "highlights" && i.open.params?.url === "https://github.com/mini/pull/18"), "the pull request row");
     expect(pr).toMatchObject({ title: "github.com", badge: "1 highlight" });
     expect(pr.snippet).toHaveLength(300);
     expect(on.items.map((i) => i.id)).toEqual(["b4", story.id, "b2", "b3", pr.id, "b1", "b5"]);
@@ -248,15 +255,15 @@ describe("browser.kept.about.v1", () => {
       ["site-bookmarks", "Bookmarks from this site", 1, ["b2"]],
       ["highlights", "Highlights on this page", 1, [expect.stringMatching(/^hl-/)]],
     ]);
-    expect(out.sections[2]!.items[0]!.title).toHaveLength(200);
+    expect(out.sections[2]?.items[0]?.title).toHaveLength(200);
   });
 
   it("lists each highlight on the page in reading order, without the reader's notes", async () => {
     const out = await page("https://news.example/story?utm_source=feed", ctx({ labs: true }));
     checkAbout(out);
-    const hl = out.sections.find((s) => s.id === "highlights")!;
+    const hl = must(out.sections.find((s) => s.id === "highlights"), "the highlights section");
     expect(hl.items.map((i) => i.title)).toEqual(["First passage in reading order and on", "Later passage", "Last one"]);
-    expect(hl.items.every((i) => i.snippet === "A story" && i.open.params!.url === "https://news.example/story")).toBe(true);
+    expect(hl.items.every((i) => i.snippet === "A story" && i.open.params?.url === "https://news.example/story")).toBe(true);
     expect(JSON.stringify(out)).not.toContain("NOTE-MARKER");
     expect((await page("https://news.example/story", ctx({ labs: false }))).sections).toEqual([]);
   });
@@ -266,8 +273,8 @@ describe("browser.kept.about.v1", () => {
     const out = await page("https://site.example/elsewhere", ctx({ kv: { [KV.bookmarks]: site } }));
     expect(out.sections).toHaveLength(1);
     expect(out.sections[0]).toMatchObject({ id: "site-bookmarks", total: 9 });
-    expect(out.sections[0]!.items.map((i) => i.id)).toEqual(["s8", "s7", "s6", "s5", "s4"]);
-    expect((await page("https://site.example/elsewhere", ctx({ kv: { [KV.bookmarks]: site } }), 2)).sections[0]!.items).toHaveLength(2);
+    expect(out.sections[0]?.items.map((i) => i.id)).toEqual(["s8", "s7", "s6", "s5", "s4"]);
+    expect((await page("https://site.example/elsewhere", ctx({ kv: { [KV.bookmarks]: site } }), 2)).sections[0]?.items).toHaveLength(2);
     // The page's own bookmark is not also counted among the site's.
     const own = await page("https://site.example/p3", ctx({ kv: { [KV.bookmarks]: site } }));
     expect(own.sections.map((s) => [s.id, s.total])).toEqual([["bookmark", 1], ["site-bookmarks", 8]]);
@@ -329,16 +336,16 @@ describe("kept.items is read-only and asks nothing", () => {
   });
 
   it("are declared like browser.bookmarks.list.v1: worker, sideEffect none, nothing that asks", () => {
-    const m = manifest as any;
-    const by = (id: string) => m.actions.find((a: any) => a.id === id);
+    const m = manifest as { actions: { id: string }[]; provides?: unknown };
+    const by = (id: string) => m.actions.find((a) => a.id === id);
     const base = by("browser.bookmarks.list.v1");
     for (const id of ["browser.kept.list.v1", "browser.kept.about.v1"]) {
       expect(by(id), id).toMatchObject({ sideEffect: "none", handler: "worker" });
-      expect(Object.keys(by(id)).sort()).toEqual(Object.keys(base).sort());
+      expect(Object.keys(must(by(id), id)).sort()).toEqual(Object.keys(must(base, "the bookmarks list")).sort());
       expect(Object.keys(worker)).toContain(id);
     }
     expect(m.provides).toEqual([{ id: "kept.items", version: "1.0.0", features: ["list", "about"] }]);
-    expect(m.actions.slice(-2).map((a: any) => a.id)).toEqual(["browser.kept.list.v1", "browser.kept.about.v1"]);
+    expect(m.actions.slice(-2).map((a) => a.id)).toEqual(["browser.kept.list.v1", "browser.kept.about.v1"]);
     expect(checkManifest(m)).toEqual([]);
   });
 
@@ -372,9 +379,9 @@ describe("a caller gets nothing through kept.items that browser.bookmarks.list.v
       if (row.source === "bookmarks") {
         const b = byId.get(row.id);
         expect(b, row.id).toBeDefined();
-        expect(row.open.params!.url).toBe(b!.url);
-        if (row.badge) expect(b!.folder!.startsWith(row.badge.replace(/…$/, ""))).toBe(true);
-        expect(row.updatedAt).toBe(b!.addedAt);
+        expect(row.open.params?.url).toBe(b?.url);
+        if (row.badge) expect(b?.folder?.startsWith(row.badge.replace(/…$/, ""))).toBe(true);
+        expect(row.updatedAt).toBe(b?.addedAt);
       } else {
         expect(row.source).toBe("highlights");
         expect(mayHighlights).toBe(true);

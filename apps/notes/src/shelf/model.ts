@@ -15,6 +15,7 @@ export const sameKey = (a: ShelfKey | null | undefined, b: ShelfKey | null | und
 
 const APP_ID = /^[a-z0-9][a-z0-9.-]{1,99}$/;
 const SOURCE_ID = /^[a-z0-9-]{1,32}$/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what an item id may not hold
 const ITEM_ID = /^[^\u0000-\u001f\u007f-\u009f]{1,128}$/;
 
 /**
@@ -106,9 +107,9 @@ export function groupByScope(items: readonly KeptItem[]): { label: string; items
   const out = new Map<string, KeptItem[]>();
   for (const i of items) {
     const k = i.scope ?? "";
-    let g = out.get(k);
-    if (!g) out.set(k, (g = []));
-    g.push(i);
+    const g = out.get(k);
+    if (g) g.push(i);
+    else out.set(k, [i]);
   }
   return [...out].map(([label, items]) => ({ label, items }));
 }

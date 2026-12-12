@@ -39,6 +39,7 @@ export function ShelfRail({ groups, current, loading, onPick, onRefresh }: RailP
   return (
     <nav ref={ref} class="shelf-rail" aria-label="Sources" onKeyDown={(e) => walkRows(e, ref.current, "button.rail-row")}>
       {groups.map((g) => (
+        // biome-ignore lint/a11y/useSemanticElements: a captioned group of source buttons, not a form; a fieldset brings a form's box and disabled semantics
         <div key={g.id} class="rail-group" role="group" aria-labelledby={g.label ? `rail-${g.id.replace(/[^a-zA-Z0-9-]/g, "-")}` : undefined} aria-label={g.label ? undefined : "Notes"}>
           {g.label && <div class="rail-cap" id={`rail-${g.id.replace(/[^a-zA-Z0-9-]/g, "-")}`}>{g.label}</div>}
           {g.entries.map((e) => (
@@ -75,6 +76,7 @@ export function ShelfPicker({ groups, current, onPick }: RailProps) {
       {at && (
         <Popover x={at.x} y={at.y} width={at.w} label="Show" onClose={() => setAt(null)}>
           {groups.map((g, i) => (
+            // biome-ignore lint/a11y/useSemanticElements: a group of menu items, not a form; a fieldset brings a form's box and disabled semantics
             <div key={g.id} role="group" aria-label={g.label || "Notes"}>
               {i > 0 && <MenuSep />}
               {g.label && <div class="mi-cap" aria-hidden="true">{g.label}</div>}

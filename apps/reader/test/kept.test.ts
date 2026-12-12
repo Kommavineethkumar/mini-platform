@@ -12,7 +12,7 @@ import { KEPT_LIMITS, listsLibrary, readsLibrary } from "../src/kept";
 
 const NOTES = { kind: "app", appId: "dev.mini.notes" };
 const T = 1_700_000_000_000;
-const rec = (path: string, o: Record<string, unknown> = {}) => ({ path, title: path.split("/").pop()!.replace(/\.pdf$/, ""), page: 3, pages: 40, progress: 0.05, updatedAt: T, ...o });
+const rec = (path: string, o: Record<string, unknown> = {}) => ({ path, title: path.split("/").pop()?.replace(/\.pdf$/, ""), page: 3, pages: 40, progress: 0.05, updatedAt: T, ...o });
 
 /** A ctx on a plain map that records every capability call and refuses any write. */
 function ctxOf(o: { actor?: unknown; task?: string; records?: unknown[]; extra?: Record<string, unknown> } = {}) {
@@ -25,7 +25,7 @@ function ctxOf(o: { actor?: unknown; task?: string; records?: unknown[]; extra?:
   // A broken record is kept under a path of its own, as a damaged store would hold it.
   const pathOf = (r: unknown, i: number) => (typeof (r as { path?: unknown })?.path === "string" ? (r as { path: string }).path : `broken${i}.pdf`);
   store.set(RECENT_KEY, records.map(pathOf));
-  records.forEach((r, i) => store.set(docKey(pathOf(r, i)), r));
+  for (const [i, r] of records.entries()) store.set(docKey(pathOf(r, i)), r);
   for (const [k, v] of Object.entries(o.extra ?? {})) store.set(k, v);
   const calls: { cap: string; op: string; args: { key?: string; keys?: string[] } }[] = [];
   const ctx = {
@@ -36,8 +36,8 @@ function ctxOf(o: { actor?: unknown; task?: string; records?: unknown[]; extra?:
     async cap(cap: string, op: string, args: { key?: string; keys?: string[] }) {
       calls.push({ cap, op, args });
       if (cap !== "storage.kv") throw new Error(`undeclared ${cap}`);
-      if (op === "get") return { value: store.has(args.key!) ? structuredClone(store.get(args.key!)) : null };
-      if (op === "getMany") return { values: Object.fromEntries(args.keys!.filter((k) => store.has(k)).map((k) => [k, structuredClone(store.get(k))])) };
+      if (op === "get") return { value: args.key !== undefined && store.has(args.key) ? structuredClone(store.get(args.key)) : null };
+      if (op === "getMany") return { values: Object.fromEntries((args.keys ?? []).filter((k) => store.has(k)).map((k) => [k, structuredClone(store.get(k))])) };
       throw Object.assign(new Error(`no writes: ${op}`), { code: "forbidden" });
     },
   };
@@ -114,7 +114,7 @@ describe("reader.kept.list.v1", () => {
     // A page beyond the document is not offered, and an unknown date is left out.
     expect(out.items[0]).not.toHaveProperty("badge");
     expect(out.items[0]).not.toHaveProperty("updatedAt");
-    expect(out.items[0]!.open).toEqual({ view: "main", params: { path: "ok/fine.pdf" } });
+    expect(out.items[0]?.open).toEqual({ view: "main", params: { path: "ok/fine.pdf" } });
   });
 
   it("filters by words over title and path, pages with a cursor, and checks its input", async () => {
@@ -147,7 +147,7 @@ describe("reader.kept.about.v1", () => {
   });
   it("every text field stays within the spec's limits", async () => {
     const out = await list({}, ctxOf({ records: [rec("a/b.pdf", { title: "t".repeat(400) })] }).ctx);
-    expect(out.items[0]!.title.length).toBe(KEPT_LIMITS.title);
+    expect(out.items[0]?.title.length).toBe(KEPT_LIMITS.title);
   });
 });
 

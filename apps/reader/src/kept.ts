@@ -15,7 +15,6 @@
 // what these actions keep to Notes alone.
 //
 // Pure: no SDK, no DOM.
-import type { DocRecord } from "./core";
 import { isBlockedPath, isPdfPath } from "./policy";
 
 export const KEPT_LIST = "reader.kept.list.v1";
@@ -153,7 +152,7 @@ export function keptList(input: unknown, records: unknown[], id: (path: string) 
 export function keptAbout(input: unknown, subject: { kind: string; path?: string } | null, records: unknown[], id: (path: string) => string): { sections: KeptSection[] } {
   const p = isRecord(input) ? input : {};
   const limit = limitOf(p.limit, KEPT_LIMITS.about, ABOUT_DEFAULT);
-  if (!subject || subject.kind !== "document") return { sections: [] };
+  if (subject?.kind !== "document") return { sections: [] };
   const path = libraryPath(subject.path);
   if (!path) return { sections: [] };
   const rows = records.filter((r) => isRecord(r) && r.path === path).map((r) => recordRow(r, id)).filter((r): r is KeptItem => !!r).slice(0, 1);

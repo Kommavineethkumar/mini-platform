@@ -179,7 +179,7 @@ export interface Base { source: ScopeId; path: string; name: string; skip?: stri
  */
 export async function basesFor(read: KeptReads, where: KeptWhere): Promise<Base[] | null> {
   const root = treeOf(await read.tree(""));
-  if (!root || !root.connected) return null;
+  if (!root?.connected) return null;
   const out: Base[] = [];
   const org = root.folders.find((f) => f.path === "org" && f.scope?.kind === "org" && f.scope.id === where.org);
   if (org) out.push({ source: "org", path: org.path, name: org.scope?.name ?? "" });
@@ -332,9 +332,9 @@ export function pageKey(raw: unknown): string | null {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
   if (/[\s\u0000-\u001f\u007f-\u009f\\]/.test(raw)) return null;
   const m = /^(https?):\/\/([^/?#]+)([^?#]*)(\?[^#]*)?/i.exec(raw);
-  if (!m || m[2]!.includes("@")) return null;
-  const scheme = m[1]!.toLowerCase();
-  const host = m[2]!.toLowerCase().replace(/\.$/, "").replace(scheme === "https" ? /:443$/ : /:80$/, "");
+  if (!m || (m[2] ?? "").includes("@")) return null;
+  const scheme = (m[1] ?? "").toLowerCase();
+  const host = (m[2] ?? "").toLowerCase().replace(/\.$/, "").replace(scheme === "https" ? /:443$/ : /:80$/, "");
   const path = (m[3] || "/").replace(/\/+$/, "") || "/";
   return `${scheme}://${host}${path}${m[4] && m[4] !== "?" ? m[4] : ""}`;
 }
@@ -349,7 +349,7 @@ export interface KeptAboutInput { subject?: unknown; limit?: unknown }
 export async function keptAbout(input: KeptAboutInput, read: KeptReads, where: KeptWhere, subject: { kind: string; url?: string } | null): Promise<{ sections: KeptSection[] }> {
   const p = isRecord(input) ? input : {};
   const limit = limitOf(p.limit, KEPT_LIMITS.about, ABOUT_DEFAULT);
-  if (!subject || subject.kind !== "page") return { sections: [] };
+  if (subject?.kind !== "page") return { sections: [] };
   const key = pageKey(subject.url);
   if (!key) return { sections: [] };
   const bases = await basesFor(read, where);
