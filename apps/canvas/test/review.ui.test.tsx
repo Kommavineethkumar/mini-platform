@@ -40,6 +40,25 @@ function mount(o: Partial<ReviewPanelProps> = {}) {
   return { el, writes, room, props };
 }
 
+it("does not post an old shape comment after closing Inspect", async () => {
+  const onClose = vi.fn();
+  const { el, room, props } = mount({ onClose });
+  const comment = () => [...el.querySelectorAll("button")].find(b => b.textContent === "Comment");
+  await typeIn(input(el, "Comment on this rectangle"), "Unsent review comment");
+  const stale = comment();
+  const close = el.querySelector<HTMLButtonElement>('button[aria-label="Close Inspect"]');
+  if (!stale || !close) throw new Error("Missing Inspect controls");
+  await act(async () => { close.click(); stale.click(); });
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(room.update).not.toHaveBeenCalled();
+  await act(() => render(null, el));
+  await act(() => render(<ReviewPanel {...props} />, el));
+  await typeIn(input(el, "Comment on this rectangle"), "Reviewed after reopening");
+  await act(async () => { comment()?.click(); });
+  expect(room.update).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^t:/),
+    expect.objectContaining({ frame: F, shape: R, text: "Reviewed after reopening" }));
+});
+
 const input = (el: HTMLElement, label: string) => {
   const found = el.querySelector<HTMLInputElement | HTMLTextAreaElement>(`input[aria-label="${label}"], textarea[aria-label="${label}"]`);
   if (!found) throw new Error(`no field ${label}`);

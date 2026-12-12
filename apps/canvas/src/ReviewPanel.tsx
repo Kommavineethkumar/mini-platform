@@ -55,6 +55,13 @@ export function ReviewPanel(p: ReviewPanelProps) {
   const drafts = useMemo(() => new Map<string, CommentDraft>(), [p.comments.room, p.me.id]);
   const [, redrawDrafts] = useState(0);
   const draftKey = JSON.stringify([p.frame, oneId]);
+  const open = useRef(true);
+  useLayoutEffect(() => () => { open.current = false; }, []);
+  const close = () => {
+    if (!open.current) return;
+    open.current = false;
+    p.onClose();
+  };
   useEffect(() => setProblem(null), [p.selection.join(",")]);
   const boxes = shapes.filter(isBox);
   const write = (patch: ShapePatch) => { setProblem(null); p.onWrite(patchOps(p.doc, p.selection, patch)); };
@@ -65,7 +72,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
     <aside class="chat review" aria-label="Inspect" data-mini-region="inspect" data-mini-region-label="Inspect">
       <header class="chat-head">
         <span class="chat-title">{title}</span>
-        <IconButton icon="x" label="Close Inspect" onClick={p.onClose} />
+        <IconButton icon="x" label="Close Inspect" onClick={close} />
       </header>
       <ErrorNote error={problem} />
       <div class="chat-log review-body">
@@ -102,7 +109,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
             <FillPick label="Outline" value={shared(shapes, "stroke")} disabled={p.readOnly} onPick={(stroke) => write({ stroke })} />
           </Section>
         )}
-        {one && oneId && <PinnedComments key={draftKey} {...p} shape={oneId} kind={KIND_LABEL[one.kind]} drafts={drafts} draftKey={draftKey} onDraft={() => redrawDrafts(n => n + 1)} />}
+        {one && oneId && <PinnedComments key={draftKey} {...p} shape={oneId} kind={KIND_LABEL[one.kind]} drafts={drafts} draftKey={draftKey} isOpen={() => open.current} onDraft={() => redrawDrafts(n => n + 1)} />}
         {p.children}
       </div>
     </aside>
@@ -207,7 +214,7 @@ function FillPick(p: { label: string; value: Fill | "mixed" | undefined; disable
 
 /** The threads pinned to the one selected shape, and a composer that pins a new one to it. */
 function PinnedComments(p: ReviewPanelProps & {
-  shape: ShapeId; kind: string; drafts: Map<string, CommentDraft>; draftKey: string; onDraft(): void;
+  shape: ShapeId; kind: string; drafts: Map<string, CommentDraft>; draftKey: string; isOpen(): boolean; onDraft(): void;
 }) {
   const box = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
@@ -224,7 +231,7 @@ function PinnedComments(p: ReviewPanelProps & {
   };
   const open = p.threads.filter((v) => !v.value.resolved).length;
   const submit = async () => {
-    if (!canWrite || !room || !frame || read().pending || composing.current || !box.current) return;
+    if (!p.isOpen() || !canWrite || !room || !frame || read().pending || composing.current || !box.current) return;
     const draft = box.current.value;
     const why = textProblem(draft);
     if (why) { edit({ ...read(), problem: why }); return; }

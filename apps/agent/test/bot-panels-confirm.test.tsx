@@ -71,6 +71,25 @@ describe("deleting a memory key", () => {
     expect(document.body.textContent).toContain("x");
   });
 
+  it("leaves a changed working memory value intact until reviewed again", async () => {
+    const root = mount(<MemoryInspector c={C} conv={conv([])} running={false} />);
+    await tick();
+    await click(byLabel("Delete memory key: x"));
+    const current = { ...memDoc, updatedAt: 2, keys: { x: { value: "New memory value", updatedAt: 2 } } };
+    mocked.readBotMemory.mockResolvedValue(current);
+    await act(() => render(<MemoryInspector c={C} conv={conv([])} running={false} rev={1} />, root));
+    await vi.waitFor(() => expect(root.querySelector('[data-key="x"]')?.textContent).toContain("New memory value"));
+    await click(byText("Delete key"));
+    expect(mocked.deleteBotMemory).not.toHaveBeenCalled();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("changed");
+    expect(root.querySelector('[data-key="x"]')?.textContent).toContain("New memory value");
+
+    mocked.deleteBotMemory.mockResolvedValue({ v: 2, keys: {}, updatedAt: 3 });
+    await click(byLabel("Delete memory key: x"));
+    await click(byText("Delete key"));
+    expect(mocked.deleteBotMemory).toHaveBeenCalledExactlyOnceWith(C, "b1", "x");
+  });
+
   it("deletes only after the dangerous button is pressed", async () => {
     mocked.deleteBotMemory.mockResolvedValue({ v: 2, keys: {}, updatedAt: 2 });
     await open();
