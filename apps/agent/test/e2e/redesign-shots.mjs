@@ -333,7 +333,7 @@ try {
   const newChat = async (t) => {
     await t.f.locator("#ag-input").waitFor({ timeout: 20000 });
     const b = t.f.getByRole("button", { name: "New chat", exact: true }).first();
-    if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 });
+    if (!(await t.f.locator(".composer.hero").isVisible().catch(() => false)) && await b.isVisible().catch(() => false) && await b.isEnabled().catch(() => false)) await b.click({ timeout: 5000 });
     await t.f.locator(".composer.hero").waitFor({ timeout: 8000 });
     await sleep(800);
   };
@@ -367,7 +367,7 @@ try {
         await sleep(400);
       });
       await t.shot("2-typed");
-      await step(`hero ${size}: the draft cleared`, async () => { await t.f.locator("#ag-input").fill(""); await sleep(200); });
+      await step(`hero ${size}: the draft cleared`, async () => { await t.f.locator("#ag-input").fill(""); await sleep(1500); const d = t.f.getByRole("button", { name: "Discard", exact: true }).first(); if (await d.isVisible().catch(() => false)) await d.click(); await sleep(300); });
       await t.close();
     }
   }
@@ -467,7 +467,7 @@ try {
     await t.shot("1-midrun");
     await step("chat midrun narrow: a follow-up typed while it works", async () => { await t.f.locator("#ag-input").fill("And which of them has never run?"); await sleep(400); });
     await t.shot("2-midrun-typed");
-    await step("chat midrun narrow: the draft cleared", async () => { await t.f.locator("#ag-input").fill(""); await sleep(200); });
+    await step("chat midrun narrow: the draft cleared", async () => { await t.f.locator("#ag-input").fill(""); await sleep(1500); const d = t.f.getByRole("button", { name: "Discard", exact: true }).first(); if (await d.isVisible().catch(() => false)) await d.click(); await sleep(300); });
     release("midnarrow");
     await step("chat midrun narrow: the run finishes", async () => { await t.f.getByText("You have seven recipes.").first().waitFor({ timeout: 30000 }); await sleep(800); });
     await t.shot("3-done");
@@ -483,7 +483,7 @@ try {
       await t.shot("1-opened");
       await step(`panel ${size}: something typed, so Send is live`, async () => { await t.f.locator("#ag-input").fill("And which notes are still open?"); await sleep(400); });
       await t.shot("1b-typed");
-      await step(`panel ${size}: the draft cleared`, async () => { await t.f.locator("#ag-input").fill(""); await sleep(200); });
+      await step(`panel ${size}: the draft cleared`, async () => { await t.f.locator("#ag-input").fill(""); await sleep(1500); const d = t.f.getByRole("button", { name: "Discard", exact: true }).first(); if (await d.isVisible().catch(() => false)) await d.click(); await sleep(300); });
       if (size === "panel") {
         await step("panel: a run caught mid-way", async () => {
           await send(t, "Which recipes have never run?");

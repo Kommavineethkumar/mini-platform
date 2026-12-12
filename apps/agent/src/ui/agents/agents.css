@@ -48,7 +48,7 @@
 /* On a round face the box's corner is outside the disc: the dot sits in, on the disc's edge. */
 .ag-face[data-shape="round"] .ag-face-state { right: 0; bottom: 0; }
 :is(.ag-face:is([data-size="md"], [data-size="lg"], [data-size="xl"], [data-size="hero"]), .nc-face[data-size="md"]) .ag-face-state { width: 32%; height: 32%; box-shadow: 0 0 0 var(--sp-05) var(--bot-ground, var(--ground-solid)); }
-.ag-face-state[data-state="needs-you"] { width: 44%; height: 44%; min-width: var(--sp-2); min-height: var(--sp-2); box-shadow: 0 0 0 1px var(--bot-ground, var(--ground-solid)), 0 0 0 var(--sp-05) var(--agent); }
+.ag-face-state[data-state="needs-you"] { width: 44%; height: 44%; max-width: var(--sp-3); max-height: var(--sp-3); min-width: var(--sp-2); min-height: var(--sp-2); box-shadow: 0 0 0 1px var(--bot-ground, var(--ground-solid)), 0 0 0 var(--sp-05) var(--agent); }
 :is(.ag-face:is([data-size="md"], [data-size="lg"], [data-size="xl"], [data-size="hero"]), .nc-face[data-size="md"]) .ag-face-state[data-state="needs-you"] { width: 38%; height: 38%; box-shadow: 0 0 0 var(--sp-05) var(--bot-ground, var(--ground-solid)), 0 0 0 var(--sp-1) var(--agent); }
 .ag-face-state[data-state="trouble"] { border-radius: 0; transform: rotate(45deg) scale(.85); }
 .ag-face-state[data-state="trouble"] .ag-face-pip { border-radius: 0; background: var(--danger); }

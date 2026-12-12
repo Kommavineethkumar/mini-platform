@@ -371,7 +371,8 @@ export function fanoutChildState(child: Pick<FanoutChild, "status">, sub: Pick<R
  * (meant for the parent model) left out; any other "Status: …" lead reads as a sentence.
  */
 export function childLine(text: string | undefined): string {
-  const flat = plainLine(text);
+  // The engine cuts a report at a character count and adds "...": a word cut in half goes, and the mark is one ellipsis.
+  const flat = plainLine(text).replace(/(\s)\S*[^\s.…]\s?(?:\.{3}|…)$/, "$1…").replace(/\s+…$/, "…");
   return flat.replace(/^((?:\d+ steps? · )?)Status: finished\.\s*/, "$1").replace(/^Status: (\S)/, (_, ch: string) => ch.toUpperCase());
 }
 

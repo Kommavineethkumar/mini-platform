@@ -143,11 +143,6 @@
    fill and no line under them, which turn to ink and take the line when pointed at. */
 .ag-panel .pn-handoff .ask-acts :is(.btn.ghost, .btn.mini-linkbtn) { min-height: var(--hit-sm); min-width: 0; padding: 0 var(--sp-05); background: transparent; box-shadow: none; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); text-decoration-line: underline; text-decoration-color: transparent; text-underline-offset: var(--sp-05); }
 .ag-panel .pn-handoff .ask-acts :is(.btn.ghost, .btn.mini-linkbtn):hover:not(:disabled) { background: transparent; color: var(--ink); text-decoration-color: currentColor; }
-/* Inside the Agent's own panel the request's badge would say who asks twice ("AGENT · Agent"): the kit's word for who
-   stays, the app's name after it is not drawn (it is still in the card's spoken status line). */
-.ag-panel .pn-handoff .mini-approval[data-who="agent"] .mini-approval-badge { font-size: 0; }
-.ag-panel .pn-handoff .mini-approval[data-who="agent"] .mini-approval-badge > [aria-hidden="true"] { display: none; }
-.ag-panel .pn-handoff .mini-approval[data-who="agent"] .mini-approval-who { font-size: var(--fs-micro); }
 /* A run that ended with a request still open: a quiet line that points at it, not a card. */
 .ag-panel .pn-left-open { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); margin: 0; padding: 0 var(--sp-15); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 

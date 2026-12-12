@@ -118,6 +118,16 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 /* A long saved or queued message keeps a readable width: its buttons move under it instead of squeezing it. */
 .queue { flex-wrap: wrap; }
 .queue > span:first-child { flex: 1 1 260px; min-width: 0; }
+/* The note that the open chat's task runs in another view: its mark and its words stay on one line together. */
+.queue.ag-foreign-run { flex-wrap: nowrap; align-items: flex-start; }
+.queue.ag-foreign-run > :first-child:not(.muted) { flex: none; margin-top: var(--sp-05); }
+.queue.ag-foreign-run > .muted { flex: 1; min-width: 0; }
+/* The hero's Send is anchored at the end of the last tool row with its room reserved, so it never wraps to a row of
+   its own; Review context sits beside the agent's line above, so typing changes no row. */
+.composer.hero { --ag-hero-send: var(--sp-8); }
+.composer-id > .composer-review { margin-inline-start: auto; flex: none; }
+.composer.hero .bar { position: relative; padding-inline-end: calc(var(--ag-hero-send) + var(--sp-2)); }
+.composer.hero .bar .send { position: absolute; inset-inline-end: 0; bottom: 0; }
 
 .composer-wrap { flex: none; padding: 0 var(--sp-6) var(--sp-4); }
 .ag-panel .composer-wrap { padding: 0 var(--sp-25) var(--sp-25); }
@@ -1273,6 +1283,7 @@ button.todo-strip:hover { background: var(--hover); }
   .pick.hero-ib { width: 40px; height: 40px; }
   .composer.hero .bar .pick { height: 40px; }
   .mini .composer.hero .send { width: 40px; height: 40px; }
+  .composer.hero { --ag-hero-send: var(--sp-10); }
   .hero-chip { height: 40px; }
 }
 /* No artwork where contrast is asked for or colours are forced: the lines on it go back to the page inks. */

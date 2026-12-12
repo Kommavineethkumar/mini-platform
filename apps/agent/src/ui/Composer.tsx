@@ -1,3 +1,4 @@
+import { shownRunStatus } from "./childRequests";
 import { attachmentDisplayName } from "../core/launch";
 import { takeBack } from "../core/cable";
 import { swapOnce } from "../core/seam-box";
@@ -714,7 +715,7 @@ export function ForeignRunNote({ foreign, stopping }: { foreign: ForeignRun; sto
         : "This task is running in another view. Send once it ends, or stop it.";
   return (
     <div class="queue ag-foreign-run" role="status" data-foreign-run={foreign.stale ? "stale" : stopping ? "stopping" : foreign.status}>
-      {foreign.stale ? <Icon name="warn" size={13} color="var(--warn-ink)" /> : <Spinner size={11} />}
+      {foreign.stale ? <Icon name="warn" size={13} color="var(--warn-ink)" /> : foreign.status === "waiting" || stopping ? null : <Spinner size={11} />}
       <span class="muted">{words}</span>
     </div>
   );
@@ -764,7 +765,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const running = s.session.running;
   // The open chat's run belongs to another view (started in the side panel, then opened here): shown as running, with a
   // Stop that reaches its owner, and no send until it ends (the engine refuses a second run in the chat meanwhile).
-  const foreign = !running && typeof c.foreignRun === "function" ? c.foreignRun() : undefined;
+  const foreignRaw = !running && typeof c.foreignRun === "function" ? c.foreignRun() : undefined;
+  // A run that only waits on a sub-agent held on the person reads as waiting, as its pill and foot do.
+  const foreign = foreignRaw && foreignRaw.status === "running" && shownRunStatus(s, s.runs[foreignRaw.runId]) === "waiting" ? { ...foreignRaw, status: "waiting" as const } : foreignRaw;
   const foreignStopping = !!foreign && !foreign.stale && s.foreignStop === foreign.runId;
   // Labs: Shades (off by default): the box changes with the run (Shades.tsx).
   const shades = useShades(c);
@@ -1246,13 +1249,16 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         <div key="composer" ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
           {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images to attach them</div>}
           {shades && <NowStrip c={c} s={s} quiet={porthole} />}
-          {hero && <div class="composer-id"><HeroOrb /><span><b>Agent:</b> <span class="k">{hero.tagline}</span></span></div>}
+          {hero && <div class="composer-id"><HeroOrb /><span><b>Agent:</b> <span class="k">{hero.tagline}</span></span>
+            {/* Beside the agent's line, so a typed draft never adds a row to the tools or moves Send. */}
+            {canReview && <Button size="sm" kind="ghost" class="composer-review chips-end" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}>Review context</Button>}
+          </div>}
           {(s.attachments.length > 0 || compact || (shades && (s.research || !!s.ensemble))) && (
             <div class="chips">
               <AttachmentChips c={c} s={s} />
               {shades && <ToolChips c={c} s={s} />}
               {compact && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}
-              {compact && canReview && (
+              {compact && !hero && canReview && (
                 <Button size="sm" kind="ghost" class="composer-review chips-end" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}>Review context</Button>
               )}
             </div>
@@ -1352,8 +1358,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             <span style={{ flex: 1 }} />
             <ContextMeter c={c} s={s} />
             {mic && !noModels && <DictateButton d={dict} onStart={() => dict.begin(text)} />}
-            {!compact && canReview && (
-              <Button size="sm" kind="ghost" {...(hero ? {} : { icon: "filter" })} class="composer-review" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}><span class="pick-text">Review context</span></Button>
+            {!compact && !hero && canReview && (
+              <Button size="sm" kind="ghost" icon="filter" class="composer-review" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}><span class="pick-text">Review context</span></Button>
             )}
             {running && (
               <button type="button" class="send stop" aria-label="Stop" title="Stop" onClick={() => c.stop()}>
