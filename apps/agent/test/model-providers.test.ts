@@ -87,7 +87,7 @@ describe("controller model providers", () => {
       await first;
       expect(c.state.models.map(m=>m.id)).toEqual(["fresh"]);
       expect(c.state.modelProviders?.map(p=>p.id)).toEqual(["fixture"]);
-      expect(c.state.model).toBe(modelKey(asModels(latest)[0]!));
+      expect(c.state.model).toBe(modelKey(asModels(latest)[0] as Parameters<typeof modelKey>[0]));
       expect(c.state.modelsError).toBeUndefined();
     } finally { await c.dispose(); }
   });
