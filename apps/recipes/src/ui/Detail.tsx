@@ -67,16 +67,22 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   // Steps that ask first (recorded from a press you confirmed): Run asks about them here, every time, before anything runs.
   const asking = askSteps(recipe);
   const [review, setReview] = useState<symbol | null>(null);
-  const activeReview = useRef<symbol | null>(null);
+  const activeReview = useRef<{ token: symbol; recipe: Recipe; inputs: Record<string, string>; background: boolean } | null>(null);
   const closeReview = () => { activeReview.current = null; setReview(null); };
   const run = async (confirmed?: number[], token?: symbol) => {
-    if (!visible.current || composing.current.size > 0 || running.current || (confirmed ? token !== activeReview.current : activeReview.current !== null)) return;
+    const pending = activeReview.current;
+    if (!visible.current || composing.current.size > 0 || running.current || (confirmed ? !pending || token !== pending.token : pending !== null)) return;
     setError(null); setResult(null);
     const reviewed = draft.current;
+    if (pending && (pending.recipe !== recipe || pending.inputs !== reviewed || pending.background !== backgroundChoice.current)) {
+      closeReview();
+      setError("The recipe or its run settings changed. Review the run again.");
+      return;
+    }
     try { resolveInputs(recipe, reviewed); } catch (e) { setError((e as Error).message); return; }
     if (asking.length && !confirmed) {
       const token = Symbol();
-      activeReview.current = token;
+      activeReview.current = { token, recipe, inputs: reviewed, background: backgroundChoice.current };
       setReview(token);
       return;
     }

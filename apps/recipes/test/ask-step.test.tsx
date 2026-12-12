@@ -171,3 +171,26 @@ it("does not open Agent for a recipe result that arrived after its sheet closed"
     expect(toast).toHaveBeenCalledExactlyOnceWith("Sent to the agent");
   } finally { finish(result); }
 });
+
+it.each(["Run it too", "Run without it"])("requires fresh review when the input changes before %s", async (choice) => {
+  const run = vi.spyOn(api, "run").mockResolvedValue(OUT);
+  const recipe: Recipe = { ...RECIPE, inputs: [{ name: "list", label: "List", type: "text", required: true, default: "Groceries" }] };
+  await act(() => render(<Detail recipe={recipe} installed={new Set()} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root));
+  const field = root.querySelector<HTMLInputElement>("input");
+  if (!field) throw new Error("Missing recipe input");
+  await act(() => byText("Run")?.click());
+  const confirm = byText(choice);
+  if (!confirm) throw new Error("Missing step confirmation");
+  await act(() => {
+    field.value = "Release checklist";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    confirm.click();
+  });
+  expect(run).not.toHaveBeenCalled();
+  expect(root.textContent).toContain("The recipe or its run settings changed. Review the run again.");
+  expect(byText(choice)).toBeUndefined();
+  await act(() => byText("Run")?.click());
+  await act(() => byText(choice)?.click());
+  if (choice === "Run it too") expect(run).toHaveBeenCalledExactlyOnceWith("tidy", { list: "Release checklist" }, false, [0]);
+  else expect(run).toHaveBeenCalledExactlyOnceWith("tidy", { list: "Release checklist" }, false);
+});
