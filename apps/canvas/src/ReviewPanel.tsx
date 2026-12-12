@@ -249,7 +249,8 @@ function PinnedComments(p: ReviewPanelProps & {
     else p.drafts.delete(p.draftKey);
     p.onDraft();
   };
-  const open = p.threads.filter((v) => !v.value.resolved).length;
+  const open = p.threads.filter((v) => !v.value.resolved && !v.pending).length;
+  const unconfirmed = p.threads.filter((v) => v.pending).length;
   const submit = async () => {
     if (!p.isOpen() || !canWrite || !room || !frame || read().pending || composing.current || !box.current) return;
     const draft = box.current.value;
@@ -270,14 +271,14 @@ function PinnedComments(p: ReviewPanelProps & {
       <ErrorNote error={problem} />
       {status === "offline" && <p class="chat-note" role="status">You’re offline. Comments may be out of date.</p>}
       {p.threads.length > 0
-        ? <p class="chat-note" role="status">{open ? plural(open, "open thread") : "Every thread here is resolved"}</p>
+        ? <p class="chat-note" role="status">{unconfirmed ? `${open} open, ${unconfirmed} awaiting confirmation` : open ? plural(open, "open thread") : "Every thread here is resolved"}</p>
         : status !== "offline" && <p class="chat-note">No comments pinned to this {p.kind.toLowerCase()} yet.</p>}
       {p.threads.length > 0 && (
         <ol class="review-threads" aria-label="Threads pinned here">
           {p.threads.map((v) => (
-            <li key={v.id} class="chat-msg" data-resolved={v.value.resolved ? "" : undefined}>
+            <li key={v.id} class="chat-msg" data-resolved={v.value.resolved && !v.pending ? "" : undefined}>
               <div class="chat-meta"><span class="chat-who">{v.value.author.id === p.me.id ? "You" : v.value.author.name || "Someone"}</span>
-                {v.value.resolved ? <Pill kind="ok" icon="check">Resolved</Pill> : v.replies.length > 0 && <span>{plural(v.replies.length, "reply")}</span>}</div>
+                {v.pending ? <Pill kind="warn">Awaiting confirmation</Pill> : v.value.resolved ? <Pill kind="ok" icon="check">Resolved</Pill> : v.replies.length > 0 && <span>{plural(v.replies.length, "reply")}</span>}</div>
               <p class="chat-body">{v.value.text}</p>
             </li>
           ))}

@@ -88,6 +88,21 @@ it("does not expose an old Inspect thread or composer while opening comments or 
   expect(room.update).not.toHaveBeenCalled();
 });
 
+it("distinguishes a queued Inspect comment decision from a settled resolution", async () => {
+  const id = "t:aaaaaaaaaaaa" as ThreadId;
+  const value = { ...newThread(F, ME, "Queued fixture thread", 1, R), resolved: { by: ME, at: 2 } };
+  const thread: ThreadView = { id, value, replies: [], orphan: false, pending: true };
+  const { el, room, props } = mount({ threads: [thread] });
+  expect(el.textContent).toContain("1 awaiting confirmation");
+  expect(el.textContent).not.toContain("Every thread here is resolved");
+  expect(el.querySelector(".review-threads li")?.textContent).toContain("Awaiting confirmation");
+  expect(el.querySelector(".review-threads li")?.hasAttribute("data-resolved")).toBe(false);
+  await act(() => render(<ReviewPanel {...props} threads={[{ id, value, replies: [], orphan: false }]} />, el));
+  expect(el.textContent).toContain("Every thread here is resolved");
+  expect(el.textContent).not.toContain("awaiting confirmation");
+  expect(room.update).not.toHaveBeenCalled();
+});
+
 const input = (el: HTMLElement, label: string) => {
   const found = el.querySelector<HTMLInputElement | HTMLTextAreaElement>(`input[aria-label="${label}"], textarea[aria-label="${label}"]`);
   if (!found) throw new Error(`no field ${label}`);
