@@ -48,7 +48,8 @@ interface PageText {
  */
 function searchForm(ch: string, cp: number, followsChar: boolean, matchCase: boolean): string {
   if (isAccentMark(cp) && followsChar) return "";
-  return matchCase ? stripAccents(ch) : fold(ch);
+  // Greek final sigma and medial sigma are lowercase forms of the same capital letter.
+  return matchCase ? stripAccents(ch) : ch === "ς" ? "σ" : fold(ch);
 }
 
 function readPage(items: PageItems, matchCase: boolean): PageText {
