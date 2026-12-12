@@ -121,6 +121,24 @@ it("publishes nothing until the board is pinned, then the board as a place", asy
   expect(toasts()).toContain("Pinned My space to the sidebar");
 });
 
+it("ignores the old board’s Pin button as soon as the host changes workspace", async () => {
+  const board = roomState();
+  const oldPin = must(button("Pin this board"),"old pin button");
+  mocks.workspace = "local:ws_2";
+  await click(oldPin);
+  expect(kept()).toBeUndefined();
+  expect(appKv.store.has(placesKey("local:ws_2"))).toBe(false);
+  expect(mocks.set).not.toHaveBeenCalled();
+  expect(roomState()).toBe(board);
+  mocks.workspace = "local:ws_1";
+  await click(button("Pin this board"));
+  expect(kept()?.pins).toMatchObject([{ key:SCOPE.key }]);
+  mocks.workspace = "local:ws_2";
+  expect(await command("action", { id:SCOPE.key,action:"spot" })).toEqual({ done:false });
+  expect(appKv.store.has(placesKey("local:ws_2"))).toBe(false);
+  expect(mocks.set).toHaveBeenCalledTimes(1);
+});
+
 it("does not publish a saved pin or say it pinned after the workspace changes", async () => {
   let finish!: () => void, entered!: () => void;
   const held = new Promise<void>(resolve => { finish=resolve; });

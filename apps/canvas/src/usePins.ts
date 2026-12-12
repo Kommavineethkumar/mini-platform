@@ -12,6 +12,8 @@ import type { ViewportApi } from "./useViewport";
 export const boardOf = (r: CanvasRoom): BoardRef => ({ key: r.scope.key, title: r.scope.label.project ?? r.scope.label.workspace, kind: r.scope.kind });
 /** Only the scope's own board is a place: a board in another room (a copy on this device) is not pinned or published. */
 export const placeBoard = (r: CanvasRoom | null | undefined): r is CanvasRoom => !!r && r.name === CANVAS_ROOM;
+const placeBoardIn = (r: CanvasRoom | null, ws: string): r is CanvasRoom =>
+  placeBoard(r) && !!ws && r.scope.workspaceId === ws && r.status !== "closed" && r.status !== "loading";
 
 type Sidebar = { set(entries: unknown[]): Promise<unknown>; on(command: string, fn: (args: { id: string; action?: string }) => unknown): () => void };
 
@@ -160,11 +162,10 @@ export function usePins(host: PinsHost): PinsApi {
   const spotHere = () => spotAt(vpRef.current, stageSize(), selRef.current, store.current.doc.keys(), boundsNow);
   /** The toolbar's Pin button: pinning keeps where the person is on the board, quietly, before the sidebar row is published. */
   const togglePin = async () => {
-    const r = roomRef.current;
-    if (!placeBoard(r)) return;
+    const r = roomRef.current, ws = workspaceNow();
+    if (!placeBoardIn(r, ws)) return;
     const board = boardOf(r);
     if (!pinnable(board.key)) { setToast("This board can't be pinned: its name is too long for the sidebar."); return; }
-    const ws = workspaceNow();
     const intent = JSON.stringify([ws, board.key]);
     if (pinFlight.current.has(intent)) return;
     pinFlight.current.add(intent);
@@ -187,7 +188,7 @@ export function usePins(host: PinsHost): PinsApi {
   const openPlace = async (id: string): Promise<boolean> => {
     const ws = workspaceNow();
     const r = await boardReady();
-    if (workspaceNow() !== ws || !placeBoard(r)) return false;
+    if (workspaceNow() !== ws || !placeBoardIn(r, ws)) return false;
     if (r.scope.key !== id) { elsewhere(id); return false; }
     return true;
   };
@@ -196,7 +197,7 @@ export function usePins(host: PinsHost): PinsApi {
     if (action === "place") {
       const ws = workspaceNow();
       const r = await boardReady();
-      if (workspaceNow() !== ws || !placeBoard(r)) return { done: false };
+      if (workspaceNow() !== ws || !placeBoardIn(r, ws)) return { done: false };
       if (r.scope.key !== id) { elsewhere(id); return { done: false }; }
       const kv = kvApi();
       let spot: unknown;
@@ -222,7 +223,8 @@ export function usePins(host: PinsHost): PinsApi {
     }
     if (action === "spot") {
       const r = roomRef.current;
-      if (!placeBoard(r) || r.scope.key !== id || r.status === "loading") throw new Error("Open this board first, then remember a spot on it.");
+      if (!placeBoardIn(r, workspaceNow())) return { done: false };
+      if (r.scope.key !== id) throw new Error("Open this board first, then remember a spot on it.");
       if (!pinnedKeys.has(id)) throw new Error("Pin this board first: a pin is a place.");
       const spot = spotHere(), board = boardOf(r);
       const current = await changePlaces((p) => (p.pins.some((x) => x.key === id) ? withPin(p, board, spot) : p));
