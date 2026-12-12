@@ -224,6 +224,7 @@
           "restored"
         ]
       },
+      "preview": { "kind": "text", "template": "Puts {path} back as it was before your write from the bar, only while the file still holds what that write left there" },
       "sideEffect": "local",
       "handler": "worker"
     },

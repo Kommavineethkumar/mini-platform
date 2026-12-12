@@ -107,6 +107,9 @@ describe("Half-remembered: Forget on the palette's typed rows", () => {
     await open("the pdf left of notes");
     await select("Open again: Reader, q3-report.pdf");
     expect(root.querySelector('.pal-detail [aria-label="Forget this thing: Reader, q3-report.pdf"]')).not.toBeNull();
+    // Delete inside the field edits it as ever (at the end of the field it says Not it, which hides the row for this
+    // search and keeps nothing either; palette.recallTypedThingNotIt.ui.test.ts).
+    field().setSelectionRange(0, 0);
     await key("Delete");
     expect(keptPaths().filter((p) => p === PDF)).toHaveLength(2);
     await key("Delete", true);

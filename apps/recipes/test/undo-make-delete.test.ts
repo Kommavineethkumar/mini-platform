@@ -168,6 +168,7 @@ describe("saving a new recipe answers with deleting it again", () => {
     const first = await worker["recipes.save.v1"]({ recipe: recipe as never }, c.ctx);
     const undo = must(first.undo);
     expect(undo.title).toBe("Delete the recipe “Q3 check” again");
+    await new Promise((r) => setTimeout(r, 2)); // a later save has a later time, as it would outside a test
     const again = await worker["recipes.save.v1"]({ recipe: { ...recipe, id: first.recipe.id } as never }, c.ctx);
     expect(again.undo).toBeUndefined();
     // Saved over since: the first save's way back leaves it alone.

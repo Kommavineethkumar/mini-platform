@@ -7,12 +7,17 @@
 // folder is missing, and what happens to unsaved edits in an open tab. An open says which tab comes forward and which line
 // the cursor lands on.
 //
+// Next step (Undo shows what it would put back): the bar's "Undo Write a workspace file" row draws too. Arrowing onto it
+// shows the lines putting the file back would change against its open tab, or says why the Editor would leave the file as
+// it is (it changed since, as last read here, or the copy is gone), before the person presses Undo or Command-Z.
+//
 // Pure: worked out only from what the view already holds (the open tabs, each tab's text as last saved or loaded and as
-// edited, the folders listed in the file tree). Nothing is read from disk, written, stored or sent. Return in the bar runs
-// the action as before, through the usual path.
+// edited, the folders listed in the file tree, and for an undo the copy the view read from the Editor's own storage on this
+// device). Nothing is read from disk, written, stored or sent. Return in the bar runs the action as before, through the
+// usual path.
 import { diffLines } from "./diff";
 import { basename, dirname, relPath } from "./paths";
-import { keepable } from "./undo";
+import { keepable, textHash, UNDO_ACTION, UNDO_TTL_MS, type KeptWrite } from "./undo";
 
 /** A request as the SDK hands it over (`mini.bar.onPreview`). */
 export interface DryAsk { action: string; input: Readonly<Record<string, string | number | boolean>> }
@@ -31,6 +36,11 @@ export interface EditorDryContext {
   buffer(path: string): string | undefined;
   /** The folder listings the file tree holds, by workspace-relative folder ("" for the workspace folder). */
   dirs: Readonly<Record<string, { entries?: readonly { name: string; kind: string }[] } | undefined>>;
+  /**
+   * The copy the Editor keeps for the bar's Undo with this id (undo.ts), as last read from its own storage: the copy, null
+   * when a read made for this ask found none, or undefined when the Editor can't tell yet (not read, or the read failed).
+   */
+  kept?(id: string): KeptWrite | null | undefined;
 }
 
 /** One changed line: added (+) or taken away (−). */
@@ -47,8 +57,18 @@ export type OpenState = "front" | "switch" | "new" | "missing" | "unseen";
  */
 export type WriteUndo = "yes" | "large" | "maybe" | "new" | null;
 
+/**
+ * What the bar's Undo for a write would do (`editor.write.undo.v1`): "back" puts the kept text back, with the lines it
+ * changes against the open tab; "same" when the tab already reads like the kept text; "large" too long to compare here;
+ * "behind" the open tab still shows the file as it was before the write, so the view can't tell; "changed" the file as
+ * last read here no longer holds what the write left, so the worker would leave it; "closed" the file isn't open here;
+ * "gone" the Editor no longer keeps the copy; "unknown" the Editor hasn't read its copies yet.
+ */
+export type UndoState = "back" | "same" | "large" | "behind" | "changed" | "closed" | "gone" | "unknown";
+
 export type EditorDryRun =
   | { kind: "write"; path: string; lines: number; state: WriteState; change: DryChange | null; open: boolean; dirty: boolean; undo: WriteUndo }
+  | { kind: "undo"; path: string; state: UndoState; again: boolean; lines: number | null; change: DryChange | null; open: boolean; dirty: boolean }
   | { kind: "open"; path: string; state: OpenState; line: number | null; lastLine: number | null; lineText: string | null }
   | { kind: "refused"; action: string; path: string | null; problem: string };
 
@@ -202,15 +222,63 @@ function openRun(ask: DryAsk, ctx: EditorDryContext) {
   return { run, label };
 }
 
+/** The kept copy for `id` while it can still be used: the same file, the same written text, and within its 10 minutes. */
+function usableKept(ctx: EditorDryContext, id: string, path: string, writtenHash: string, now: number): KeptWrite | null | undefined {
+  const k = ctx.kept?.(id);
+  if (k === undefined || k === null) return k;
+  return k.path === path && k.writtenHash === writtenHash && now - k.at < UNDO_TTL_MS && k.at <= now ? k : null;
+}
+
+/**
+ * The bar's Undo row for a write (undo.ts): what putting the file back would do, worked out from the open tab's text as last
+ * saved or loaded and the copy the Editor keeps. The worker checks the file itself when the person presses Undo, and leaves
+ * it as it is when it no longer holds what the write left, so every sentence here that depends on the file says "as last
+ * read here". The kept text only ever goes into the pane's own drawing; the sentence for the bar names the file and counts.
+ */
+function undoRun(ask: DryAsk, ctx: EditorDryContext, now: number) {
+  const rawPath = str(ask.input.path), id = str(ask.input.id), hash = str(ask.input.writtenHash);
+  if (!rawPath || !id || !hash) return null;
+  const p = safePath(rawPath);
+  if ("problem" in p) return refused(ask.action, null, p.problem, "undo");
+  const path = p.path, name = short(basename(path));
+  const kept = usableKept(ctx, id, path, hash, now);
+  const tab = openTab(ctx, path);
+  const saved = tab?.kind === "text" ? ctx.saved(path) : undefined;
+  const dirty = !!tab && (tab.dirty || (tab.kind === "text" && ctx.buffer(path) !== undefined && ctx.buffer(path) !== saved));
+  const again = !!kept?.again;
+  let state: UndoState;
+  let change: DryChange | null = null;
+  if (kept === undefined) state = "unknown";
+  else if (kept === null) state = "gone";
+  else if (saved === undefined) state = "closed";
+  else if (textHash(saved) === hash) {
+    if (saved === kept.before) state = "same";
+    else { change = changeOf(saved, kept.before); state = change ? "back" : "large"; }
+  } else state = saved === kept.before ? "behind" : "changed";
+  const lines = kept ? lineCount(kept.before) : null;
+  const run: EditorDryRun = { kind: "undo", path, state, again, lines, change, open: !!tab, dirty };
+  const goes = again ? "would be written again as the write left it" : "would go back as it was before the write";
+  const label = state === "back" && change ? fitLabel(`“${name}” ${goes}: ${changeWords(change)}`, `“${name}” ${goes}`)
+    : state === "large" ? fitLabel(`“${name}” ${goes}; it is too long to compare here`, `“${name}” ${goes}`)
+      : state === "same" ? fitLabel(`“${name}” already reads like that, so nothing in it would change`)
+        : state === "behind" ? fitLabel(`The tab for “${name}” still shows it from before the write, so the Editor can't show the change`, "The open tab hasn't caught up with the write yet")
+          : state === "changed" ? fitLabel(`“${name}” changed since the write, as last read here, so Undo would leave it as it is`, "It changed since the write, so Undo would leave it as it is")
+            : state === "closed" ? fitLabel(`“${name}” isn't open here; Undo would put back its ${plural(lines ?? 0, "line", "lines")} if it still holds what the write left`, `“${name}” isn't open here, so the Editor can't show the change`)
+              : state === "gone" ? fitLabel(`The Editor no longer keeps the text from before that write, so “${name}” would be left as it is`, "The Editor no longer keeps that text, so the file would be left as it is")
+                : fitLabel(`Undo would put “${name}” back if the Editor still keeps that text and the file holds what the write left`, `Undo would put “${name}” back, if it still can`);
+  return { run, label };
+}
+
 /**
  * What the Editor would show for `ask`, and one plain sentence for the bar, or null when there is nothing to draw: an
  * action the Editor does not dry-run (its reads and widgets draw nothing), a review (it is an object, so the shell never
  * sends one) or nothing typed yet.
  */
-export function editorDryRun(ask: DryAsk, ctx: EditorDryContext): { run: EditorDryRun; label: string } | null {
+export function editorDryRun(ask: DryAsk, ctx: EditorDryContext, now = Date.now()): { run: EditorDryRun; label: string } | null {
   switch (ask.action) {
     case "editor.write.v1": return writeRun(ask, ctx);
     case "editor.open.v1": return openRun(ask, ctx);
+    case UNDO_ACTION: return undoRun(ask, ctx, now);
     default: return null;
   }
 }

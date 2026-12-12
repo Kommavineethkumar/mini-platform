@@ -323,6 +323,18 @@ describe("undoPanePreviewAsk", () => {
     expect(undoPanePreviewAsk(u(REVERT, { id: "n_1", revisionId: "r_1", expectedUpdatedAt: 5, stray: "x" }), NOTES)).toEqual({ actionId: "notes.revisions.restore.v1", appId: NOTES, input: { id: "n_1", revisionId: "r_1", expectedUpdatedAt: 5 } });
     expect(undoPanePreviewAsk(u(RESTORE_CP, { id: "cp_1", review: { path: "a.md", currentHash: "0123456789abcdef" } }), FILES)).toEqual({ actionId: "files.checkpoint.restore.v1", appId: FILES, input: { id: "cp_1" } });
   });
+  it("asks the Editor to draw its write undo with the kept copy's id, the path and the written text's hash, and nothing else", () => {
+    // As apps/editor/manifest.json declares it: local, with a preview, and no field that reads as a secret.
+    const EDITOR = "dev.mini.editor";
+    const PUT_BACK: ActionInfo = {
+      id: "editor.write.undo.v1", title: "Put a file back as it was before a write", sideEffect: "local", handler: "worker", appId: EDITOR, appName: "Editor",
+      input: { type: "object", properties: { id: { type: "string" }, path: { type: "string" }, writtenHash: { type: "string" } }, required: ["id", "path", "writtenHash"] },
+      preview: { kind: "text", template: "Puts {path} back as it was before your write from the bar, only while the file still holds what that write left there" },
+    };
+    const input = { id: "uw_3f1c9a2e", path: "src/util.ts", writtenHash: "h0123456789abcdef" };
+    expect(undoPanePreviewAsk(u(PUT_BACK, input), EDITOR)).toEqual({ actionId: "editor.write.undo.v1", appId: EDITOR, input });
+    expect(undoPanePreviewAsk(u(PUT_BACK, input), NOTES)).toBeNull();
+  });
   it("is null for another pane, no undo, an undo that deletes or reaches out, or a secret", () => {
     expect(undoPanePreviewAsk(u(REVERT, { id: "n_1", revisionId: "r_1" }), FILES)).toBeNull();
     expect(undoPanePreviewAsk(null, NOTES)).toBeNull();

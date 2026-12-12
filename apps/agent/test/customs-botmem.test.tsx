@@ -107,7 +107,7 @@ describe("where a bot's memory keeps the Room", () => {
     expect((await readBotMemoryDoc(kv, "bot")).keys.quote).toMatchObject({ value: "12% off", room: ATLAS.id });
     await patchBotMemoryObject(kv, "bot", { quote: "13% off" }, 4);
     expect((await readBotMemoryDoc(kv, "bot")).keys.quote).toMatchObject({ value: "13% off", room: ATLAS.id });
-    // A run in Birch that sets the same key replaces it (it never read it), and the value is Birch's.
+    // A run in Birch that sets the same key writes its own value (round sixty-three: Atlas's stays, under the same key).
     await patchBotMemoryObject(kv, "bot", { quote: "9% off" }, 5, BIRCH);
     expect((await readBotMemoryDoc(kv, "bot")).keys.quote).toMatchObject({ value: "9% off", room: BIRCH.id });
     // The hallway writes a shared value.

@@ -8,16 +8,28 @@
 // words with the same layouts hidden (state/recallTypedNotIt.ts): "Not that one? Make “today” a maybe and 2 more layouts
 // fit." Its button only opens the form, which opens with those layouts still hidden and shows the same offer; the clue
 // changes only on the person's press there, with Put it back. Nothing is restored, opened, fetched or sent.
+//
+// Round sixty-three, Not it on typed "Open again" rows (state/recallTypedThingNotIt.ts): the same Not it, and Delete at the
+// end of the field, on a "Things I had" row hides that thing for the rest of this palette's search. Nothing is kept on this
+// device for it. Then one line names what the sketch the same words open will offer with those things hidden ("Not that
+// one? Take “budget” out of the name and 2 more things fit."); its button only opens the sketch, which starts with those
+// things hidden and shows the same offer. The clue changes only on the person's press there, with Put it back.
 import { signal } from "@preact/signals";
 import { Button } from "@mini/kit";
 import { noteNotIt, notItMarks, recallAppName, recallRecord } from "../state/layoutRecallStore";
 import { TYPED_NOT_IT_SAID, typedNotItLine, typedNotItLoosening } from "../state/recallTypedNotIt";
+import { TYPED_THING_NOT_IT_SAID, typedThingNotItLine, typedThingNotItLoosening } from "../state/recallTypedThingNotIt";
 import { recallRowForget } from "./recallCommands";
 
 /** Layouts said Not it on a typed row in this palette, and the words they were said under. Reset each time the palette opens. */
 export const recallHiddenHere = signal<{ sigs: ReadonlySet<string>; query: string }>({ sigs: new Set(), query: "" });
+/** Things said Not it on a typed "Open again" row in this palette (by the sketch's key), and the words they were said under. */
+export const recallThingsHiddenHere = signal<{ keys: ReadonlySet<string>; query: string }>({ keys: new Set(), query: "" });
 /** A fresh search: nothing hidden. */
-export const resetRecallNotIt = (): void => { recallHiddenHere.value = { sigs: new Set(), query: "" }; };
+export const resetRecallNotIt = (): void => {
+  recallHiddenHere.value = { sigs: new Set(), query: "" };
+  recallThingsHiddenHere.value = { keys: new Set(), query: "" };
+};
 
 /** The layout a palette row would say Not it to: only a typed "Bring back this layout" row. */
 export function recallRowNotIt(it: { id: string; data?: unknown } | undefined): { sig: string; name: string } | null {
@@ -64,6 +76,41 @@ export function RecallNotItOffer({ query, onOpen }: { query: string; onOpen: () 
     <div class="pal-extra-actions pal-recall-notit-offer">
       <span class="muted">{typedNotItLine(l)}</span>
       <Button size="sm" kind="ghost" onClick={onOpen} label={`Open the form to loosen “${l.name}”`}>Loosen it in the form…</Button>
+    </div>
+  );
+}
+
+/** The person's Not it on a typed "Open again" row: hidden for this search only (nothing is kept). The line to say. */
+export function thingNotItFromPalette(t: { key: string }, query: string): string {
+  const cur = recallThingsHiddenHere.peek();
+  recallThingsHiddenHere.value = { keys: new Set([...cur.keys, t.key]), query };
+  return TYPED_THING_NOT_IT_SAID;
+}
+
+/** The selected "Open again" row's Not it, in its detail. */
+export function RecallThingNotItButton({ target, onNotIt }: { target: { name: string }; onNotIt: () => void }) {
+  return (
+    <div class="rcl-loosen pal-recall-forget pal-recall-notit">
+      <Button size="sm" onClick={onNotIt} label={`Not it: ${target.name}`} title="Not it (Delete at the end of the field)">Not it</Button>
+      <span class="muted">Hides it for this search.</span>
+    </div>
+  );
+}
+
+/**
+ * After Not it on a typed "Open again" row, while the words are the ones it was said under: what the sketch will offer to
+ * loosen. The button only opens the sketch; nothing changes here.
+ */
+export function RecallThingNotItOffer({ query, onOpen }: { query: string; onOpen: () => void }) {
+  const here = recallThingsHiddenHere.value;
+  if (!here.keys.size || here.query !== query) return null;
+  const now = Date.now();
+  const l = typedThingNotItLoosening(recallRecord(now), query, now, { hidden: here.keys, appName: recallAppName });
+  if (!l) return null;
+  return (
+    <div class="pal-extra-actions pal-recall-notit-offer pal-recall-thing-notit-offer">
+      <span class="muted">{typedThingNotItLine(l)}</span>
+      <Button size="sm" kind="ghost" onClick={onOpen} label={`Open the sketch to loosen “${l.name}”`}>Loosen it in the sketch…</Button>
     </div>
   );
 }

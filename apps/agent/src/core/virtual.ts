@@ -6,7 +6,7 @@ import { surfaceToolSpec } from "./surface";
 // The loop's own tools: a checklist the model keeps (H19), questions to the person (H32), sub-agents (H19), the plan and
 // review artifacts of plan and review mode, and hand-offs to bots. They are not Mini actions: the loop handles them.
 // Everything a sub-agent or an answer leads to still goes through the dispatcher, so mode, rules and approvals are the host's.
-import { deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry } from "./bot-state";
+import { deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, readableSlot, setBotMemoryEntry } from "./bot-state";
 import { botMemCustomsNote, botMemoryFor, walledKey, walledKeyAnswer, type BotMemWall } from "./customs-botmem";
 import type { RoomTag } from "./memory/rooms";
 import type { AskQuestion, AskQuestionPart, BotMemoryEntry, KvStore, PlanArtifact, PlanStep, ReviewFinding, ReviewReport, SubagentRoleId, Thinking, TodoItem, TodoStatus, ToolSpec, WaitFor } from "./types";
@@ -809,7 +809,7 @@ export async function execBotMemoryTool(name: string, input: unknown, store: KvS
       const doc = await readBotMemoryDoc(store, conversationId, now);
       const wall = walledKey(doc, key, here);
       if (wall) return { content: walledKeyAnswer(key, wall), walled: [wall] };
-      const entry = Object.hasOwn(doc.keys, key) ? doc.keys[key] : undefined;
+      const entry = Object.hasOwn(doc.keys, key) ? readableSlot(doc.keys[key], here) : undefined;
       if (!entry) return { content: `No key ${key} in this bot's memory.` };
       return { content: JSON.stringify({ key, value: entry.value, ...(entry.kind ? { kind: entry.kind } : {}), updatedAt: entry.updatedAt, ...(entry.ttlMs ? { ttlMs: entry.ttlMs } : {}) }) };
     }
@@ -832,13 +832,22 @@ export async function execBotMemoryTool(name: string, input: unknown, store: KvS
       if (!key || !("value" in i)) return { content: "Give {key, value} (or {state: {...}} for several keys).", isError: true };
       const kind = KINDS.includes(i.kind as NonNullable<BotMemoryEntry["kind"]>) ? (i.kind as BotMemoryEntry["kind"]) : undefined;
       const ttlMs = typeof i.ttlMs === "number" && Number.isFinite(i.ttlMs) && i.ttlMs > 0 ? Math.floor(i.ttlMs) : undefined;
+      if (i.value === null && room) {
+        const wall = walledKey(await readBotMemoryDoc(store, conversationId, now), key, here);
+        if (wall) return { content: walledKeyAnswer(key, wall), walled: [wall] };
+      }
       await setBotMemoryEntry(store, conversationId, key, i.value, { kind, ttlMs, now, ...(room ? { room } : {}) });
       return { content: i.value === null ? `Removed ${key}.` : `Saved ${key}.`, changed: true };
     }
     if (name === BOT_STATE_DELETE) {
       const key = typeof i.key === "string" ? i.key.trim() : "";
       if (!key) return { content: "key is required.", isError: true };
-      const removed = await deleteBotMemoryEntry(store, conversationId, key, now);
+      // Round sixty-three: a run in a Room or the hallway deletes only the value it reads; one kept in another Room stays.
+      if (room) {
+        const wall = walledKey(await readBotMemoryDoc(store, conversationId, now), key, here);
+        if (wall) return { content: walledKeyAnswer(key, wall), walled: [wall] };
+      }
+      const removed = await deleteBotMemoryEntry(store, conversationId, key, now, undefined, room ? { room } : {});
       return { content: removed ? `Removed ${key}.` : `No key ${key} in this bot's memory.`, changed: removed };
     }
     // bot_seen

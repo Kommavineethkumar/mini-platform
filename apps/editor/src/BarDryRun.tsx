@@ -5,30 +5,91 @@
 // the lines a write would change or the line an open would land on. Only drawn: nothing here can be pressed, nothing is
 // read, written or stored, and the drawing goes when the shell says so (the row moved, the bar closed, or the action is
 // about to run).
+//
+// The bar's Undo row for a write draws the same way: the lines putting the file back would change, or why the Editor would
+// leave it as it is. For that the view reads the copies the Editor keeps for Undo from its own storage on this device (read
+// only, held in the view's memory while the Editor shows), and the strip says so when it can't tell yet.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { changeWords, editorDryRun, type DryAsk, type EditorDryContext, type EditorDryRun } from "./barPreview";
 import { basename } from "./paths";
+import { UNDO_ACTION, type KeptWrite } from "./undo";
 
 /** The part of `mini.bar` the Editor uses; absent with an older SDK or outside Mini, and then nothing is drawn. */
 export interface BarLike { onPreview?: (h: (req: DryAsk) => { label?: string; end: () => void } | null) => () => void }
 
-/** The dry run to draw now, worked out from what the view holds when the shell asks (`read` gives it). */
-export function useBarDryRun(read: () => EditorDryContext, bar: BarLike | undefined = (mini as { bar?: BarLike }).bar): EditorDryRun | null {
-  const [run, setRun] = useState<EditorDryRun | null>(null);
+/**
+ * Where the view reads the copies the Editor keeps for the bar's Undo (undo.ts): the workspace in front, and a read of that
+ * workspace's copies from the Editor's own storage on this device. Only read, never written: the worker keeps and drops them.
+ */
+export interface KeptSource { workspace(): string; load(workspace: string): Promise<readonly KeptWrite[]> }
+
+/** How long after a write's dry run ends the view reads the copies again, so a write the person just ran from the bar is there. */
+export const KEPT_REREAD_MS = 800;
+
+/**
+ * The dry run to draw now, worked out from what the view holds when the shell asks (`read` gives it). For the bar's Undo row
+ * the view also reads its kept copies when asked, draws at once from what it read last, and redraws once the read is in.
+ */
+export function useBarDryRun(read: () => EditorDryContext, bar: BarLike | undefined = (mini as { bar?: BarLike }).bar, kept?: KeptSource): EditorDryRun | null {
+  const [cur, setCur] = useState<{ token: object; run: EditorDryRun } | null>(null);
   const held = useRef(read);
   held.current = read;
+  const source = useRef(kept);
+  source.current = kept;
+  /** The copies as last read, for one workspace. Held in the view's memory only, and only while the Editor shows. */
+  const copies = useRef<{ workspace: string; list: readonly KeptWrite[] } | null>(null);
   useEffect(() => {
     if (!bar?.onPreview) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    /** Read the copies again; true once a read for this workspace is in. Never throws. */
+    const reload = async (): Promise<boolean> => {
+      const src = source.current;
+      if (!src) return false;
+      const ws = src.workspace();
+      try {
+        const list = await src.load(ws);
+        if (!alive || source.current?.workspace() !== ws) return false;
+        copies.current = { workspace: ws, list };
+        return true;
+      } catch { return false; }
+    };
+    const compute = (req: DryAsk, checked: boolean) => {
+      const ctx = held.current();
+      const ws = source.current?.workspace();
+      const kept = (id: string): KeptWrite | null | undefined => {
+        const c = copies.current;
+        const k = c && c.workspace === ws ? c.list.find((x) => x.id === id) : undefined;
+        return k ?? (checked ? null : undefined);
+      };
+      return editorDryRun(req, { ...ctx, kept });
+    };
     const off = bar.onPreview((req) => {
-      const r = editorDryRun(req, held.current());
+      const r = compute(req, false);
       if (!r) return null;
-      setRun(r.run);
-      return { label: r.label, end: () => setRun((cur) => (cur === r.run ? null : cur)) };
+      const token = {};
+      setCur({ token, run: r.run });
+      if (req.action === UNDO_ACTION) {
+        void reload().then((ok) => {
+          if (!ok || !alive) return;
+          const again = compute(req, true);
+          if (again) setCur((c) => (c?.token === token ? { token, run: again.run } : c));
+        });
+      }
+      return {
+        label: r.label,
+        end: () => {
+          setCur((c) => (c?.token === token ? null : c));
+          // The press that runs a write ends its dry run first: read the copies again shortly, so the Undo row it leaves is known.
+          if (req.action === "editor.write.v1") { clearTimeout(timer); timer = setTimeout(() => void reload(), KEPT_REREAD_MS); }
+        },
+      };
     });
-    return () => { off(); setRun(null); };
+    void reload();
+    return () => { alive = false; clearTimeout(timer); off(); setCur(null); copies.current = null; };
   }, [bar]);
-  return run;
+  return cur?.run ?? null;
 }
 
 const name = (p: string) => basename(p) || "the workspace folder";
@@ -51,6 +112,16 @@ function caption(run: EditorDryRun): string {
         case "switch": return `The tab for “${name(run.path)}” would come to the front`;
         case "missing": return `No “${name(run.path)}” in that folder`;
         default: return `“${name(run.path)}” would open in a new tab`;
+      }
+    case "undo":
+      switch (run.state) {
+        case "back": case "large": return run.again ? `“${name(run.path)}” would be written again` : `“${name(run.path)}” would go back as it was`;
+        case "same": return `“${name(run.path)}” already reads like that`;
+        case "behind": return `The tab for “${name(run.path)}” hasn't caught up with the write`;
+        case "changed": return `“${name(run.path)}” changed since the write`;
+        case "closed": return `“${name(run.path)}” isn't open here`;
+        case "gone": return `The Editor no longer keeps that text`;
+        default: return `Undo would put “${name(run.path)}” back`;
       }
     case "refused": return "The Editor would refuse this";
   }
@@ -93,13 +164,28 @@ function detail(run: EditorDryRun): string {
       if (run.lastLine && run.line > run.lastLine) return `It has only ${count(run.lastLine, "line", "lines")}, so the cursor would go to the last one. ${tail}`;
       return `The cursor would go to line ${run.line.toLocaleString("en-US")}. ${tail}`;
     }
+    case "undo": {
+      const unsaved = run.dirty ? " Your unsaved edits in its tab stay there, and the Editor will say the file changed on disk so you can compare." : "";
+      const checks = " The Editor checks the file again when you press Undo, and leaves it as it is if it no longer holds what the write left.";
+      const kept = run.again ? "the text the write left, which the Editor kept when you put the file back" : "the text it held before the write, which the Editor keeps on this device for 10 minutes";
+      switch (run.state) {
+        case "back": return `${run.change ? `${changeWords(run.change)}, compared with the file as last read here. ` : ""}It would hold ${kept}.${checks} Undo would then offer the other way once more.${unsaved}`;
+        case "large": return `It is too long to compare here. It would hold ${kept}.${checks}${unsaved}`;
+        case "same": return `Its open tab already shows ${kept}.${checks}`;
+        case "behind": return `Its open tab still shows the file from before the write, which is what Undo would put back.${checks}${unsaved}`;
+        case "changed": return `The file as last read here holds something other than what the write left, so Undo would leave it as it is and change nothing.${unsaved}`;
+        case "closed": return `It would hold ${run.lines === null ? "" : `${count(run.lines, "line", "lines")}, `}${kept}.${checks}`;
+        case "gone": return "It keeps that text for 10 minutes, or until the file is put back, so Undo would leave the file as it is and change nothing.";
+        default: return `The Editor is still reading the copy it keeps on this device.${checks}`;
+      }
+    }
     case "refused": return run.problem;
   }
 }
 
 /** The strip along the bottom of the editor area: what would happen, and the lines a write would change or the line an open lands on. */
 export function BarDryRunView({ run }: { run: EditorDryRun }) {
-  const change = run.kind === "write" ? run.change : null;
+  const change = run.kind === "write" || run.kind === "undo" ? run.change : null;
   const at = run.kind === "open" && run.lineText !== null && run.line ? Math.min(run.line, run.lastLine ?? run.line) : null;
   return (
     <div class="bar-dry" data-dry={run.kind}>
