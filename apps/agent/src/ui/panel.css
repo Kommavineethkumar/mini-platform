@@ -9,6 +9,14 @@
 .ag-panel .ag-head .ib:hover:not(:disabled), .ag-panel .ag-head .ib[aria-pressed="true"] { color: var(--ink); }
 .ag-panel .ag-switch { flex: 0 1 auto; align-items: center; gap: var(--sp-15); }
 .ag-panel .ag-switch-btn { font-weight: var(--fw-medium); }
+/* The switcher's menu spans the panel, hung from the header, so nothing of the thread shows beside it. A row with a
+   second line (a bot's role, what the full view holds) sets that line under its name, not under its face or icon. */
+.ag-panel .ag-head { position: relative; }
+.ag-panel .ag-switch { position: static; }
+.ag-panel .ag-switch-menu { top: calc(100% - var(--sp-1)); left: var(--sp-2); right: var(--sp-2); width: auto; box-sizing: border-box; background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
+.ag-panel .ag-switch-menu .mrow:has(> .s) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; align-content: center; column-gap: var(--sp-15); }
+.ag-panel .ag-switch-menu .mrow:has(> .s) > .l { display: contents; }
+.ag-panel .ag-switch-menu .mrow:has(> .s) > .s { grid-column: 2 / -1; min-width: 0; overflow-wrap: anywhere; }
 
 .ag-panel .ag-thread { gap: var(--sp-35); }
 .ag-panel .note-line { font-size: var(--fs-meta); }
@@ -35,6 +43,15 @@
 
 .ag-panel .pn-past-dur { flex: none; font-size: var(--fs-meta); color: var(--muted); }
 .ag-panel .pn-past-row .ag-face-stack { flex: none; }
+/* A narrow panel keeps the row for what was asked: how long it took goes first (it is still read out, and the opened
+   turn's activity line says it), then the faces of who helped (their count is still read out). */
+.ag-panel .pn-earlier { container: pn-earlier / inline-size; }
+@container pn-earlier (max-width: 380px) {
+  .ag-panel .pn-past-dur { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+@container pn-earlier (max-width: 340px) {
+  .ag-panel .pn-past-row .ag-face-stack { display: none; }
+}
 
 /* The latest turn: when it was asked, centred; the prompt as a soft bubble on the right; then the reply, flush left
    with no bubble. Only a bot's chat names who answers. */
@@ -45,7 +62,7 @@
 .ag-panel .pn-run { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
 .ag-panel .pn-by { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
 .ag-panel .pn-by b { font-weight: var(--fw-medium); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ag-panel .pn-reply { font-size: var(--fs-body); line-height: var(--lh-loose); color: var(--ink); }
+.ag-panel .pn-reply { min-width: 0; font-size: var(--fs-body); line-height: var(--lh-loose); color: var(--ink); overflow-wrap: anywhere; }
 .ag-panel .pn-error { color: var(--danger-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .ag-panel .pn-quiet { color: var(--muted); font-size: var(--fs-sm); }
 
@@ -111,6 +128,25 @@
 .ag-panel .composer textarea::placeholder { color: var(--faint); opacity: 1; }
 .ag-panel .composer:not(.hero) .send { border-radius: var(--r-round); background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
 .ag-panel .composer:not(.hero) .send:not(.stop):disabled { background: var(--fill2); color: var(--faint); }
+/* The tool row: Send (and Stop beside it) are held at its right end, out of the row's flow, so no width can send them
+   to a row of their own; the chips keep the room left of them and wrap among themselves only when they must. The
+   model's name gives way first (it shortens, then goes: the button's label and tip still say it). */
+.ag-panel .composer:not(.hero) .bar { --pn-send: var(--hit); --pn-send-gap: var(--sp-15); position: relative; min-height: var(--pn-send); padding-inline-end: calc(var(--pn-send) + var(--pn-send-gap)); }
+.ag-panel .composer:not(.hero) .bar:has(> .send.stop) { padding-inline-end: calc((var(--pn-send) + var(--pn-send-gap)) * 2); }
+.ag-panel .composer:not(.hero) .bar > .send { position: absolute; inset-inline-end: 0; bottom: 0; width: var(--pn-send); height: var(--pn-send); }
+.ag-panel .composer:not(.hero) .bar > .send.stop { inset-inline-end: calc(var(--pn-send) + var(--pn-send-gap)); }
+.ag-panel .composer:not(.hero) .bar > .pick-model { flex: 999 1 0%; min-width: calc(var(--sp-12) * 2); max-width: max-content; }
+@container ag-composer (max-width: 360px) {
+  .ag-panel .composer:not(.hero) .bar { --pn-send-gap: var(--sp-1); column-gap: var(--sp-1); }
+  .ag-panel .composer:not(.hero) .bar .pick { padding: 0 var(--sp-15); }
+  .ag-panel .composer:not(.hero) .bar .meter-bar { display: none; }
+  .ag-panel .composer:not(.hero) .bar:has(> .send.stop) > .pick-model { flex: none; min-width: 0; }
+  .ag-panel .composer:not(.hero) .bar:has(> .send.stop) > .pick-model :is(.pick-label, .pick-sep) { display: none; }
+}
+@container ag-composer (max-width: 325px) {
+  .ag-panel .composer:not(.hero) .bar > .pick-model { flex: none; min-width: 0; }
+  .ag-panel .composer:not(.hero) .bar > .pick-model :is(.pick-label, .pick-sep) { display: none; }
+}
 
 /* Reduce Motion (the in-app setting, or the system's unless the person picked Full): the loops stop. */
 :root[data-motion="reduced"] .ag-panel :is(.pn-act[data-live] .pn-act-t, .pn-act-steps :is(.step.running, .explore.live .explore-head) .t, .pn-act-steps, .pn-past-body, .pn-allowed-body, .pn-handoff, .pn-card, .pn-jump > .btn) { animation: none; }

@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Run, Step } from "../src/core/types";
 import {
-  AGENT_STATE_WORD, agentGoing, agentName, agentStateWord, botOfRole, elapsedWords, familyCounts, familyLine, familyUnloaded, fanoutChildId, flatFamily, roleName, runFamily, sortFamily,
+  AGENT_STATE_WORD, agentGoing, agentName, agentStateWord, botOfRole, elapsedWords, familyCounts, familyLine, familyUnloaded, fanoutChildId, fanoutLine, flatFamily, plainLine, roleName, rolePill, runFamily, sortFamily, tookWords,
   type AgentNode, type FamilyView,
 } from "../src/ui/agents/family";
-import { FACE_STATE } from "../src/ui/agents/AgentFace";
+import { FACE_STATE, faceState } from "../src/ui/agents/AgentFace";
 import { agentElapsed, agentPath, familyRootId } from "../src/ui/agents/view";
 
 const NOW = 1_000_000;
@@ -243,5 +243,72 @@ describe("counts, order and time", () => {
     expect(elapsedWords(42_900)).toBe("42s");
     expect(elapsedWords(187_000)).toBe("3m 07s");
     expect(elapsedWords(3_900_000)).toBe("1h 05m");
+  });
+
+  it("tookWords says under a second in words, never 0s", () => {
+    expect(tookWords(0)).toBe("under 1s");
+    expect(tookWords(999)).toBe("under 1s");
+    expect(tookWords(1000)).toBe("1s");
+    expect(tookWords(187_000)).toBe("3m 07s");
+  });
+
+  it("agentElapsed: a piece that ended within a second took under 1s; one still going counts from 0s", () => {
+    expect(agentElapsed({ state: "done", startedAt: 1000, endedAt: 1400 }, 9000)).toBe("under 1s");
+    expect(agentElapsed({ state: "done", startedAt: 1000, endedAt: 3500 }, 9000)).toBe("2s");
+    expect(agentElapsed({ state: "running", startedAt: 1000 }, 1400)).toBe("0s");
+    expect(agentElapsed({ state: "running", startedAt: 1000 }, 43_000)).toBe("42s");
+    expect(agentElapsed({ state: "waiting", queued: true, startedAt: 1000 }, 9000)).toBeUndefined();
+    expect(agentElapsed({ state: "stopped", startedAt: 1000 }, 9000)).toBeUndefined();
+  });
+
+  it("plainLine takes markdown's marks off and gives one line", () => {
+    expect(plainLine("One duplicate: **Release checklist** and **Release checklist (copy)** have the same first line.")).toBe("One duplicate: Release checklist and Release checklist (copy) have the same first line.");
+    expect(plainLine("1. Merge the two.\n2. Archive the copy.\n3) Turn it into a recipe.")).toBe("Merge the two. Archive the copy. Turn it into a recipe.");
+    expect(plainLine("## Findings\n\n- first\n* second\n  + third\n- [x] ticked")).toBe("Findings first second third ticked");
+    expect(plainLine("Run `pnpm test` in __the app__, see [the guide](https://example.test/a) and ![a chart](x.png).")).toBe("Run pnpm test in the app, see the guide and a chart.");
+    expect(plainLine("```ts\nconst a = 1;\n```\n> quoted ~~old~~ words")).toBe("const a = 1; quoted old words");
+    expect(plainLine("  spaced \n\t out  ")).toBe("spaced out");
+  });
+
+  it("plainLine leaves plain words, sums and names alone", () => {
+    expect(plainLine("2 * 3 - 1 is 5, in snake_case_name and file__name.")).toBe("2 * 3 - 1 is 5, in snake_case_name and file__name.");
+    expect(plainLine("Version 1.5 costs #3 of 4")).toBe("Version 1.5 costs #3 of 4");
+    expect(plainLine(undefined)).toBe("");
+    expect(plainLine("  ")).toBe("");
+  });
+
+  it("a preview in the family is plain words", () => {
+    const root = run("r", { steps: [tool("st", { virtual: "delegate", subRunId: "sub", subRole: "reviewer", output: { report: "**Keep** the older one.\n\n- `a.md`" } } as Partial<Step>)] });
+    const [n] = runFamily(view([root]), root, NOW);
+    expect(n?.preview).toBe("Keep the older one. a.md");
+  });
+
+  it("rolePill shows a role only where it differs from the name", () => {
+    expect(rolePill("Planner", "Planner")).toBeUndefined();
+    expect(rolePill("Sub-agent", "Sub-agent")).toBeUndefined();
+    expect(rolePill("planner", " Planner ")).toBeUndefined();
+    expect(rolePill("Relay", "Bot")).toBe("Bot");
+    expect(rolePill("Relay", "Reviewer")).toBe("Reviewer");
+    expect(rolePill("Relay", undefined)).toBeUndefined();
+    expect(rolePill("Relay", " ")).toBeUndefined();
+  });
+
+  it("fanoutLine says each outcome by name, and never calls a failed child finished", () => {
+    const k = (status: string) => ({ status });
+    expect(fanoutLine([k("done"), k("done"), k("done"), k("error")])).toBe("3 done · 1 failed");
+    expect(fanoutLine([k("running"), k("waiting"), k("done"), k("stopped"), k("interrupted")])).toBe("1 working · 1 queued · 1 done · 2 stopped");
+    expect(fanoutLine([])).toBe("");
+  });
+
+  it("faceState: the dot a tile wears for each state of a piece", () => {
+    expect(faceState("running")).toBe("working");
+    expect(faceState("waiting")).toBe("needs-you");
+    expect(faceState("waiting", true)).toBe("thinking");
+    expect(faceState("failed")).toBe("trouble");
+    expect(faceState("lost")).toBe("trouble");
+    expect(faceState("stopped")).toBe("paused");
+    expect(faceState("interrupted")).toBe("paused");
+    expect(faceState("done")).toBe("idle");
+    expect(faceState(undefined)).toBe("idle");
   });
 });

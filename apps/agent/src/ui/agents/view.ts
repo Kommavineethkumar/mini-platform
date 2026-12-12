@@ -8,7 +8,7 @@ import type { Run } from "../../core/types";
 import { starterLive } from "../bots/startedWork";
 import type { Controller, UiState } from "../controller";
 import { useNow } from "../run/RunClock";
-import { agentGoing, elapsedWords, familyUnloaded, runFamily, type AgentNode } from "./family";
+import { agentGoing, elapsedWords, familyUnloaded, runFamily, tookWords, type AgentNode } from "./family";
 
 /**
  * Opens a sub-agent in the Agents list: the run that started it, and the piece's id in that run's family. Absent where
@@ -64,11 +64,11 @@ export function useFamily(c: Controller, s: UiState, run: Run | undefined): { tr
 
 type Timed = Pick<AgentNode, "state" | "queued" | "startedAt" | "endedAt">;
 
-/** How long a piece has been going, or took: nothing for one still queued or one that never recorded its end. */
+/** How long a piece has been going, or took ("under 1s" for less than a second): nothing for one still queued or one that never recorded its end. */
 export function agentElapsed(node: Timed, now: number): string | undefined {
   if (node.queued) return undefined;
-  const end = node.endedAt ?? (agentGoing(node) ? now : undefined);
-  return end === undefined ? undefined : elapsedWords(end - node.startedAt);
+  if (node.endedAt !== undefined) return tookWords(node.endedAt - node.startedAt);
+  return agentGoing(node) ? elapsedWords(now - node.startedAt) : undefined;
 }
 
 /** A piece's elapsed time. It keeps its own clock, and only while the piece is going, so nothing around it re-renders. */

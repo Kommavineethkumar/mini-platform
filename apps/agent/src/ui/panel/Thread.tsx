@@ -282,8 +282,6 @@ export function PastTurn({ c, s, turn, conv, loaded = 0 }: { c: Controller; s: U
   );
 }
 
-const lowerFirst = (t: string) => (t ? t.charAt(0).toLowerCase() + t.slice(1) : t);
-
 /** What the agent is waiting for, in a sentence. */
 export function handoffLine(step: Pick<Step, "virtual" | "title" | "ask">): string {
   if (step.virtual === "ask") {
@@ -293,7 +291,8 @@ export function handoffLine(step: Pick<Step, "virtual" | "title" | "ask">): stri
     if (kind === "captcha") return "It needs you to pass a check it cannot do itself.";
     return "It has a question for you before it can go on.";
   }
-  return `It wants to ${lowerFirst(step.title.trim()) || "take a step"}, and that needs your approval.`;
+  // The request card underneath names the step itself (its title and its "what" line): the sentence does not say it again.
+  return "It needs your approval before it can go on.";
 }
 
 /** The task is paused on the person: who needs them, for what, and the card that answers it. */

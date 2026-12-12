@@ -161,7 +161,7 @@ describe("2 · Parallel sub-agents and the checklist", () => {
       { id: "k3", subRunId: "sub3", task: "Look up C", status: "running", lastAction: "Reading c.ts", startedAt: Date.now() },
     ] });
     await act(() => render(<StepRow step={step} c={c} />, root));
-    expect(root.querySelector(".fan-card")!.getAttribute("aria-label")).toBe("Parallel sub-agents: 2 of 3 finished");
+    expect(root.querySelector(".fan-card")!.getAttribute("aria-label")).toBe("Parallel sub-agents: 1 working · 1 done · 1 failed");
     const kids = [...root.querySelectorAll<HTMLElement>(".fan-child")];
     expect(kids.map((k) => k.getAttribute("data-status"))).toEqual(["done", "error", "running"]);
     expect(kids[0]!.getAttribute("aria-label")).toBe("Researcher: Look up A");

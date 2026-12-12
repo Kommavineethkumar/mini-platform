@@ -25,6 +25,9 @@ body { background: var(--ground); overflow: hidden; }
 .ag-head .crumb { color: var(--muted); display: inline-flex; align-items: center; gap: var(--sp-15); }
 .ag-head .title { font-weight: var(--fw-semibold); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* The thread and its turn rail. It takes what the column has left and can shrink, so the scroller inside it scrolls
+   and what follows in the column (the sub-agents strip, the composer) stays on screen. The rail is placed against it. */
+.ag-thread-pane { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .ag-scroll { flex: 1; min-height: 0; overflow: auto; }
 .ag-thread { max-width: 760px; margin: 0 auto; padding: 22px var(--sp-6) 28px; display: flex; flex-direction: column; gap: var(--sp-35); }
 .ag-panel .ag-thread { padding: var(--sp-35) var(--sp-3) 18px; gap: var(--sp-3); }
@@ -920,7 +923,10 @@ button.bot-working-open:hover { background: var(--wash); }
 .fan-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--sp-15); }
 .fan-child { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 7px 9px; border-radius: var(--c-card-r, 9px); background: var(--wash); box-shadow: var(--canvas-shadow); }
 .fan-child.error { box-shadow: var(--canvas-shadow), inset 2px 0 0 var(--danger); }
-.fan-head { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; flex-wrap: wrap; }
+/* The name and its status first; the two links are one group at the row's end, and go to the next line together
+   (still at the end) when the card is too narrow, so the name is never squeezed to make room for them. */
+.fan-head { display: flex; align-items: center; gap: var(--sp-05) var(--sp-15); min-width: 0; flex-wrap: wrap; }
+.fan-acts { display: inline-flex; align-items: center; gap: var(--sp-15); flex: none; margin-left: auto; }
 .fan-name { font-weight: var(--fw-medium); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fan-status { font-size: var(--fs-meta); color: var(--muted); flex: none; }
 .fan-task { color: var(--ink2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
@@ -1144,7 +1150,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-head.hosted { border-bottom: 0; }
 /* The artwork is dark in both themes, so its accent is the dark theme's coral, a step lighter for small glyphs. */
 .ag-hero { --on-art: var(--art-ink); --on-art-2: rgba(243,244,238,.76); --on-art-coral: color-mix(in srgb, var(--art-coral) 80%, var(--art-white)); }
-.ag-hero .ag-scroll { display: none; }
+.ag-hero .ag-scroll, .ag-hero .ag-thread-pane { display: none; }
 /* The card and the chips are smoked glass: thin enough in the dark theme that the forest tints them. */
 .ag-hero { --hero-glass: var(--ns-glass); --hero-glass-filter: var(--ns-glass-filter); --hero-chip: var(--ns-glass-pill); --hero-rim: var(--ns-glass-border); --hero-top: var(--highlight); }
 .dark .ag-hero { --hero-glass: rgba(10,12,9,.48); --hero-glass-filter: blur(32px) saturate(1.55); --hero-chip: rgba(10,12,9,.52); --hero-rim: rgba(255,255,255,.09); --hero-top: rgba(255,255,255,.08); }
@@ -1581,7 +1587,7 @@ button.todo-strip:hover { background: var(--hover); }
 .nc-crew { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--sp-2); }
 .nc-member { padding: var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); display: flex; flex-direction: column; gap: var(--sp-1); }
 .nc-member.off { opacity: 0.6; }
-.nc-mhead { display: flex; align-items: baseline; gap: var(--sp-15); }
+.nc-mhead { display: flex; align-items: center; gap: var(--sp-15); }
 .nc-tools, .nc-spend { font-size: var(--fs-meta); }
 .nc-meter { height: 4px; border-radius: var(--r-pill); background: var(--hair); overflow: hidden; }
 .nc-meter-fill { display: block; height: 100%; background: var(--agent); }

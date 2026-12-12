@@ -47,10 +47,28 @@ const open = (status: string | undefined): status is "running" | "waiting" => st
 const BOT_ROLE = "bot:";
 type ChildJobRecord = NonNullable<Run["childJobs"]>[number];
 const total = (t: Usage | undefined): number | undefined => (t && t.inputTokens + t.outputTokens > 0 ? t.inputTokens + t.outputTokens : undefined);
-const oneLine = (text: string | undefined): string | undefined => {
-  const line = text?.replace(/\s+/g, " ").trim();
-  return line ? line : undefined;
-};
+/**
+ * Text as one plain line, for a preview: markdown's marks taken off (bold and code marks, heading and list markers at
+ * the start of a line, a link down to its text), then the whitespace collapsed. The words are kept; nothing is cut.
+ */
+export function plainLine(text: string | undefined): string {
+  if (!text) return "";
+  return text
+    .replace(/^[ \t]*(```|~~~).*$/gm, " ")
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
+    .replace(/^[ \t]*>[ \t]?/gm, "")
+    .replace(/^[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/gm, "")
+    .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, "$1")
+    .replace(/`+([^`\n]+)`+/g, "$1")
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+    .replace(/(^|[^\w])__([^_\n]+)__(?![\w])/g, "$1$2")
+    .replace(/~~([^~\n]+)~~/g, "$1")
+    .replace(/\*\*|`/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const oneLine = (text: string | undefined): string | undefined => plainLine(text) || undefined;
 
 /**
  * The id of a parallel step's child within a run's family. The child's own id (`t1`, `t2`…) is the model's and is
@@ -209,6 +227,22 @@ export function familyLine(counts: FamilyCounts): string {
   return parts.join(" · ");
 }
 
+/**
+ * The children of a parallel step in a line, in the family's own words: "1 working · 1 queued · 3 done · 1 failed". A
+ * failed child is said as failed, never folded into "finished". Empty when there are none.
+ */
+export function fanoutLine(children: readonly { status: string }[]): string {
+  const n = (...of: string[]) => children.filter((k) => of.includes(k.status)).length;
+  const parts: string[] = [];
+  const add = (count: number, word: string) => { if (count) parts.push(`${count} ${word}`); };
+  add(n("running"), "working");
+  add(n("waiting"), "queued");
+  add(n("done"), "done");
+  add(n("error"), "failed");
+  add(n("stopped", "interrupted"), "stopped");
+  return parts.join(" · ");
+}
+
 /** A piece's state in a word, for a row's trailing label. */
 export const AGENT_STATE_WORD: Record<StartedState, string> = { running: "Working", waiting: "Waiting for you", done: "Done", failed: "Failed", stopped: "Stopped", interrupted: "Interrupted", lost: "Lost" };
 
@@ -231,4 +265,18 @@ export function elapsedWords(ms: number): string {
   const m = Math.floor(s / 60);
   if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}
+
+/** How long something took, for a piece that has ended: "under 1s" where the whole of it was less than a second. */
+export function tookWords(ms: number): string {
+  return ms < 1000 ? "under 1s" : elapsedWords(ms);
+}
+
+/**
+ * The role to show beside a piece's name, or nothing where it would only repeat the name: a role's own sub-agent is
+ * named by its role already. A bot delegated with a role, or a piece with no role (its kind then), is told apart.
+ */
+export function rolePill(name: string, word: string | undefined): string | undefined {
+  const w = word?.trim();
+  return w && w.toLowerCase() !== name.trim().toLowerCase() ? w : undefined;
 }

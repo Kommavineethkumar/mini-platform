@@ -20,7 +20,7 @@ import { isResearchReport } from "./researchCite";
 import { crewOn } from "../core/crew";
 import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
-import { agentName, fanoutChildId, roleName } from "./agents/family";
+import { agentName, fanoutChildId, fanoutLine, plainLine, roleName } from "./agents/family";
 import { AgentViewContext, familyRootId } from "./agents/view";
 import { DiffView } from "./DiffView";
 import { HaltedCard } from "./HaltedCard";
@@ -368,6 +368,8 @@ function FanoutChildCard({ child, stepId, c, rootId }: { child: FanoutChild; ste
   const view = useContext(AgentViewContext);
   // The child as the Agents list knows it: its own id is unique only inside this step.
   const pieceId = fanoutChildId(stepId, child.id);
+  // The report is clamped to a few lines here, so it is shown as plain words; the Agents list draws it in full.
+  const report = plainLine(child.summary);
   return (
     <li class={`fan-child ${child.status}`} data-status={child.status} aria-label={`${who}: ${child.task}`}>
       <div class="fan-head">
@@ -376,9 +378,12 @@ function FanoutChildCard({ child, stepId, c, rootId }: { child: FanoutChild; ste
           : <Icon name="agent" size={12} color="var(--agent)" />}
         <span class="fan-name">{who}</span>
         <span class="fan-status">{CHILD_LABEL[child.status] ?? child.status}</span>
-        <span style={{ flex: 1 }} />
-        {view && rootId && <LinkButton label={`View ${who} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
-        {child.subRunId && c && <LinkButton label={`Open trace of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>Open trace</LinkButton>}
+        {((view && rootId) || (child.subRunId && c)) && (
+          <span class="fan-acts">
+            {view && rootId && <LinkButton label={`View ${who} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
+            {child.subRunId && c && <LinkButton label={`Open trace of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>Open trace</LinkButton>}
+          </span>
+        )}
       </div>
       <div class="fan-task" title={child.task}>{child.task}</div>
       <div class="fan-meta muted num">
@@ -388,8 +393,8 @@ function FanoutChildCard({ child, stepId, c, rootId }: { child: FanoutChild; ste
         {child.model && <span>{child.model}</span>}
       </div>
       {child.status === "error"
-        ? <div class="fan-report error">{child.summary ?? sub?.error ?? "The sub-agent failed."}</div>
-        : child.summary ? <div class="fan-report">{child.summary}</div>
+        ? <div class="fan-report error">{plainLine(child.summary ?? sub?.error) || "The sub-agent failed."}</div>
+        : report ? <div class="fan-report">{report}</div>
         : live && child.lastAction ? <div class="fan-report muted">{child.lastAction}</div> : null}
     </li>
   );
@@ -398,15 +403,16 @@ function FanoutChildCard({ child, stepId, c, rootId }: { child: FanoutChild; ste
 /** `delegate_parallel`: every child side by side, each followed live. */
 function FanoutCard({ step, c }: { step: Step; c?: Controller }) {
   const kids = step.children ?? [];
-  const done = kids.filter((k) => k.status === "done" || k.status === "error" || k.status === "stopped").length;
+  // What happened, each outcome by its own name: a failed child is never counted as "finished" beside a step that says otherwise.
+  const line = fanoutLine(kids);
   const view = useContext(AgentViewContext);
   const rootId = view && c ? familyRootId(c.state.runs, leadRunOf(c, step)?.id) : undefined;
   return (
-    <div class="fan-card" role="group" aria-label={`Parallel sub-agents: ${done} of ${kids.length} finished`}>
+    <div class="fan-card" role="group" aria-label={line ? `Parallel sub-agents: ${line}` : "Parallel sub-agents"}>
       <div class="fan-top">
         <Icon name="users" size={13} color="var(--agent)" />
-        <b>{kids.length} sub-agents in parallel</b>
-        <span class="muted num">{done} of {kids.length} finished</span>
+        <b>{kids.length === 1 ? "1 sub-agent in parallel" : `${kids.length} sub-agents in parallel`}</b>
+        {line && <span class="muted num">{line}</span>}
       </div>
       <ul class="fan-grid">{kids.map((k) => <FanoutChildCard key={k.id} child={k} stepId={step.id} c={c} rootId={rootId} />)}</ul>
     </div>
@@ -527,6 +533,9 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
     // The sub-agent's steps are grouped under this one; load them when the run is not in memory.
     if (step.subRunId && c && !sub && typeof c.loadRun === "function") void c.loadRun(step.subRunId);
   }, [step.subRunId, !!sub]);
+  // A sub-agent's step carries the engine's own line ("1 steps · **Found**…"): it is one line here, so it is said in
+  // plain words, and one step is "1 step".
+  const said = step.subRunId && step.summary ? plainLine(step.summary).replace(/^1 steps\b/, "1 step") : step.summary;
   if (family === "escalate") {
     return (
       <div class="step-escalate" role="note" aria-label="Model escalation">
@@ -539,7 +548,7 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
     <>
       <button type="button" class={`step ${step.status}`} data-family={family} data-step-run={stepRun} data-step-id={stepRun ? step.id : undefined} aria-expanded={hasDetail ? open : undefined} onClick={() => hasDetail && setOpen(!open)}>
         <StepIcon s={step.status} />
-        <span class="t" title={`${title}${!compact && step.summary && step.status === "ok" ? ` · ${step.summary}` : ""}`}>{title}{!compact && step.summary && step.status === "ok" && <span class="muted"> · {step.summary}</span>}</span>
+        <span class="t" title={`${title}${!compact && said && step.status === "ok" ? ` · ${said}` : ""}`}>{title}{!compact && said && step.status === "ok" && <span class="muted"> · {said}</span>}</span>
         {!compact && step.simulated && <Pill kind="warn">Simulated</Pill>}
         {!compact && step.status === "running" && <span class="muted"><LiveDur from={step.startedAt} live /></span>}
         <span class="a">{compact ? shortAction(step.action).split(".").pop() : fanout ? "parallel" : step.virtual ? VIRTUAL_LABEL[step.virtual] : step.action}</span>

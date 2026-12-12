@@ -110,7 +110,8 @@ describe("the panel's transcript, as words", () => {
     expect(liveLine({ status: "running" }, [])).toBe("Thinking");
     expect(liveLine({ status: "waiting" }, [])).toBe("Waiting for you");
     expect(handoffLine({ virtual: "ask", title: "Which one", ask: { prompt: "Which one", waitFor: { kind: "sign-in" } } })).toContain("sign in");
-    expect(handoffLine({ title: "Send the email" })).toBe("It wants to send the email, and that needs your approval.");
+    // A step that needs approval is named by its request card, not a second time by the sentence over it.
+    expect(handoffLine({ title: "Send the email" })).toBe("It needs your approval before it can go on.");
   });
 
   it("groups a chat's items into turns", () => {
@@ -256,7 +257,7 @@ describe("the panel's transcript, drawn", () => {
     // The agent's colour on the card is one small dot beside the title.
     expect(all(".pn-handoff .pn-dot")).toHaveLength(1);
     expect(one(".pn-handoff .pn-dot").getAttribute("aria-hidden")).toBe("true");
-    expect(one(".pn-handoff-s").textContent).toContain("It wants to send the email");
+    expect(one(".pn-handoff-s").textContent).toBe("It needs your approval before it can go on. The task is paused until you answer.");
   });
 
   it("earlier turns fold to one line each and open to their reply; the latest is whole", async () => {

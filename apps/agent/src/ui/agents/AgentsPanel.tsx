@@ -9,7 +9,7 @@ import { replyText } from "../copy";
 import { Markdown } from "../markdown";
 import { StepList } from "../parts";
 import { AgentFace } from "./AgentFace";
-import { agentGoing, agentStateWord, familyCounts, familyLine, roleName, sortFamily, type AgentNode } from "./family";
+import { agentGoing, agentStateWord, familyCounts, familyLine, roleName, rolePill, sortFamily, type AgentNode } from "./family";
 import { AgentTime, AgentViewContext, agentElapsed, agentPath, useFamily } from "./view";
 
 const LOST = "The run that started it ended before it reported back.";
@@ -87,6 +87,7 @@ function AgentDetail({ c, s, node, above, onOpen, onBack }: RowProps & { above: 
   const reply = own ? replyText(own) : "";
   const report = reply || (going || node.state === "failed" ? "" : node.preview ?? "");
   const runId = node.runId;
+  const role = rolePill(node.name, roleWord(node));
   const facts: [string, ComponentChildren][] = [["Status", agentStateWord(node)]];
   if (timed) facts.push([going ? "Running for" : "Took", <AgentTime key="t" node={node} />]);
   if (node.steps !== undefined) facts.push(["Steps", String(node.steps)]);
@@ -112,7 +113,7 @@ function AgentDetail({ c, s, node, above, onOpen, onBack }: RowProps & { above: 
         <span class="ag-agent-text">
           <b class="ag-agent-name">{node.name}</b>
           <span class="ag-agent-pills">
-            <Pill kind="neutral">{roleWord(node)}</Pill>
+            {role && <Pill kind="neutral">{role}</Pill>}
             <Pill kind={STATE_KIND[node.state]} dot={going}>{agentStateWord(node)}</Pill>
           </span>
         </span>

@@ -15,7 +15,7 @@ import type { Controller } from "./controller";
 import { copyText } from "./copy";
 import { Markdown } from "./markdown";
 import { AgentFace } from "./agents/AgentFace";
-import { agentName, fanoutChildId } from "./agents/family";
+import { agentName, fanoutChildId, plainLine } from "./agents/family";
 import { AgentViewContext, familyRootId } from "./agents/view";
 import { LiveDur, useNow } from "./run/RunClock";
 
@@ -63,7 +63,8 @@ function CrewMember({ child, stepId, index, c, lead, table }: { child: FanoutChi
   // The list is the family of the run a person started; the child there carries its step's id, as its own is unique only inside the step.
   const rootId = view && c ? familyRootId(c.state.runs, lead?.id ?? sub?.parentRunId) : undefined;
   const pieceId = fanoutChildId(stepId, child.id);
-  const snippet = phase === "failed" ? child.summary ?? sub?.error ?? "The sub-agent failed." : child.summary;
+  // One line on the card, so in plain words: the marks of a report's markdown are taken off.
+  const snippet = phase === "failed" ? plainLine(child.summary ?? sub?.error) || "The sub-agent failed." : plainLine(child.summary);
   return (
     <li class={`crew-member ${phase}`} data-phase={phase} style={{ "--c": crewColor(index) }} aria-label={`Sub-agent ${index + 1}: ${title}. ${PHASE_LABEL[phase]}`}>
       <div class="crew-mhead">
