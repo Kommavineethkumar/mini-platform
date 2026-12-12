@@ -2042,7 +2042,7 @@ if (stewardshipPortal) it("distinguishes the live service listing from the exist
   await vi.waitFor(() => expect(recovery()?.textContent).toContain("There’s a saved check for this order."));
   expect(review()).toBeNull();
   expect(receiptReads).toEqual([]);
-  await click("Check offer receipt");
+  await click("Check that the offer was sent");
   await vi.waitFor(() => expect(recovery()?.textContent).toContain("Portal recorded this offer as accepted."));
   expect(receiptReads).toEqual([`/work-orders/${order}/assignment-offers/receipts/${created[0]}`]);
   expect(created).toHaveLength(1);

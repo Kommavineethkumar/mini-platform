@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Checkbox, Dialog, IconButton, NumberField, Pill, Select, Tabs, TextArea, Toggle } from "@mini/kit";
+import { Button, Checkbox, Dialog, IconButton, NumberField, Pill, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
-import { AREAS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, ROUTES, STAIN_SLA_MAX, STAIN_SLA_MIN, asStain, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type StainValue, type Values } from "../policy";
+import { AREAS, AREA_GROUPS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, ROUTES, STAIN_SLA_MAX, STAIN_SLA_MIN, asStain, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type StainValue, type Values } from "../policy";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { PolicyImpact } from "./PolicyImpact";
@@ -21,16 +21,39 @@ export function Policies() {
   return (
     <Page>
       <PageHead title="Policies" sub="Apply to organisation workspaces on members' devices. A change stays a draft until you publish it." />
-      <Tabs value={area} onChange={setArea} items={AREAS.map((x) => ({ value: x.id, label: x.label }))} />
-      <div class="muted" style={{ fontSize: 12.5, marginTop: -8 }}>{a.blurb}</div>
-      {editable && area === "data" && <SnapshotStorage key={org} org={org} />}
-      {!editable && <Note icon="lock">Only owners and admins can edit policies. You are seeing what is in force.</Note>}
-      <Async res={res} rows={5}>
-        {(rows) => {
-          const mine = rows.filter((r) => r.area === area).map<PolicyRow & { id?: string }>((r) => ({ version: r.version, isDraft: r.isDraft, json: r.json, publishedAt: r.publishedAt, publishedBy: r.publishedBy }));
-          return <PolicyEditor key={JSON.stringify([s.account, s.me.user.id, org, area, mine.map(r => [r.version, r.isDraft])])} area={area} rows={mine} editable={editable} onChanged={async () => { await res.reload(); }} />;
-        }}
-      </Async>
+      {/* The areas are a list beside the editor (a labelled select in a narrow pane), never a second row of tabs under the page's own. */}
+      <div class="portal-policy">
+        <nav class="portal-policy-nav" aria-label="Policy areas">
+          {AREA_GROUPS.map((g) => (
+            <div key={g.id} role="group" aria-labelledby={`policy-group-${g.id}`}>
+              <div class="cap" id={`policy-group-${g.id}`}>{g.label}</div>
+              <ul class="portal-list">
+                {g.areas.map((x) => <li key={x.id}><button type="button" class="portal-policy-area" data-area={x.id} aria-current={x.id === area ? "page" : undefined} onClick={() => setArea(x.id)}>{x.label}</button></li>)}
+              </ul>
+            </div>
+          ))}
+        </nav>
+        <div class="portal-policy-main">
+          <label class="portal-policy-pick">
+            <span class="lbl">Policy area</span>
+            <select class="inp" value={area} onChange={(e) => setArea((e.target as HTMLSelectElement).value as PolicyArea)}>
+              {AREA_GROUPS.map((g) => <optgroup key={g.id} label={g.label}>{g.areas.map((x) => <option key={x.id} value={x.id} selected={x.id === area}>{x.label}</option>)}</optgroup>)}
+            </select>
+          </label>
+          <div>
+            <h2 class="portal-policy-title">{a.label}</h2>
+            <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{a.blurb}</div>
+          </div>
+          {editable && area === "data" && <SnapshotStorage key={org} org={org} />}
+          {!editable && <Note icon="lock">Only owners and admins can edit policies. You are seeing what is in force.</Note>}
+          <Async res={res} rows={5}>
+            {(rows) => {
+              const mine = rows.filter((r) => r.area === area).map<PolicyRow & { id?: string }>((r) => ({ version: r.version, isDraft: r.isDraft, json: r.json, publishedAt: r.publishedAt, publishedBy: r.publishedBy }));
+              return <PolicyEditor key={JSON.stringify([s.account, s.me.user.id, org, area, mine.map(r => [r.version, r.isDraft])])} area={area} rows={mine} editable={editable} onChanged={async () => { await res.reload(); }} />;
+            }}
+          </Async>
+        </div>
+      </div>
     </Page>
   );
 }
@@ -150,7 +173,7 @@ function PublishDialog({ area, version, changes, first, members, onClose, onPubl
         <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>{changes.length ? plural(changes.length, "change") : "Changes"}</div>
         {changes.length ? <div class="mono" style={{ fontSize: "var(--fs-sm)", display: "flex", flexDirection: "column", gap: 3, background: "var(--wash)", borderRadius: "var(--r-md)", padding: "9px var(--sp-3)" }}>{changes.map((c) => <div key={c}>{c}</div>)}</div> : <div class="muted" style={{ fontSize: 12.5 }}>No differences from the defaults.</div>}
       </div>
-      <TextArea label="Note for the audit log (optional)" rows={2} value={note} disabled={busy} onInput={(v) => { if (!publishing.current && !closed.current) { currentNote.current = v; paintNote(v); } }} placeholder="Why this changes" />
+      <TextArea label="Note for the activity log (optional)" rows={2} value={note} disabled={busy} onInput={(v) => { if (!publishing.current && !closed.current) { currentNote.current = v; paintNote(v); } }} placeholder="Why this changes" />
     </Dialog>
   );
 }

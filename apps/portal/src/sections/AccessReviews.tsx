@@ -22,7 +22,7 @@ export function AccessReviews({ org }: { org: string }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-        <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)", minWidth: 200 }}>Confirm, at least every quarter, that everyone who can reach your data still needs to. Each decision needs a reason for the audit log.</span>
+        <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)", minWidth: 200 }}>Confirm, at least every quarter, that everyone who can reach your data still needs to. Each decision needs a reason for the activity log.</span>
         {scopes.length > 0 && <Button kind="primary" icon="shield" onClick={() => setStarting(true)}>Start access review</Button>}
       </div>
       <Async res={res} rows={3} isEmpty={(d) => !d || d.length === 0}
@@ -108,7 +108,7 @@ function ReviewSheet({ org, id, onClose, onChanged }: { org: string; id: string;
     if (!r || !canCloseReview(r, r.items) || signal.aborted || lifetime.pending || account !== api.getAccount()) return;
     lifetime.pending = true;
     try {
-      const confirmed = await confirmDialog({ title: "Close this review?", body: p.remove ? `${plural(p.remove, "person loses", "people lose")} access as recorded. The decisions and reasons stay in the audit log.` : "Everyone keeps their access. The decisions and reasons stay in the audit log.", confirmLabel: "Close review", danger: p.remove > 0, signal });
+      const confirmed = await confirmDialog({ title: "Close this review?", body: p.remove ? `${plural(p.remove, "person loses", "people lose")} access as recorded. The decisions and reasons stay in the activity log.` : "Everyone keeps their access. The decisions and reasons stay in the audit log.", confirmLabel: "Close review", danger: p.remove > 0, signal });
       if (!confirmed || signal.aborted || account !== api.getAccount()) return;
       await wrap(() => run({ done: "Access review closed", signal }, () => api.closeAccessReview(r.id), after));
     } finally { lifetime.pending = false; }
@@ -191,7 +191,7 @@ function DecideDialog({ review, item, decision, onClose, onDone }: { review: Acc
       footer={<><Button onClick={close}>Cancel</Button><Button kind={decision === "remove" ? "danger" : "primary"} disabled={busy} onClick={save}>{decision === "keep" ? "Record keep" : "Record removal"}</Button></>}>
       <TextArea label="Reason" rows={3} value={note} onInput={setNote} placeholder={decision === "keep" ? "For example: on the support rota" : "For example: moved to another team"} />
       <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
-        {show && err ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{err}</span> : <span>Kept in the audit log with your name.</span>}
+        {show && err ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{err}</span> : <span>Kept in the activity log with your name.</span>}
         <span class="num" style={{ marginLeft: "auto" }}>{note.length} of {REVIEW_NOTE_MAX}</span>
       </div>
     </Dialog>

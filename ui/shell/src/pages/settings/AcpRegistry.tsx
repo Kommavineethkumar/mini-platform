@@ -37,7 +37,7 @@ export function AcpRegistry({ list, register }: AcpRegistryProps) {
   }
 
   return (
-    <SettingGroup id="acp-registry" title="ACP Registry" sub="Find third-party agents from the official ACP Registry.">
+    <SettingGroup id="acp-registry" title="Assistants you can add" sub="Third-party agents from the official ACP Registry.">
       {catalog.loading ? <Loading />
         : catalog.error ? <ErrorState title="Mini cannot load the ACP Registry" error={catalog.error} cause={catalog.cause} onRetry={catalog.reload} safe="Nothing was installed or changed." />
         : <>

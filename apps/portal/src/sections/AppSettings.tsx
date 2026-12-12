@@ -21,7 +21,7 @@ export function AppSettings() {
       <PageHead title="App settings" sub="Settings that apps ask your organisation to decide. Set a default for everyone, then override it for a workspace or a single project." />
       <Async res={res} rows={4}
         isEmpty={(apps) => apps.length === 0}
-        empty={<Empty icon="puzzle" title="No app has settings yet" sub="Apps list the settings they let an organisation choose in their manifest (orgSettings). Install one from the catalog and it shows up here." />}>
+        empty={<Empty icon="puzzle" title="No app has settings yet" sub="Some apps have settings an organisation can choose. Install one from the catalog and it shows up here." />}>
         {(apps) => {
           const current = apps.find((a) => a.appId === appId) ?? apps[0]!;
           return (
@@ -261,12 +261,12 @@ function JsonControl({ def, value, disabled, onChange }: { def: OrgSetting; valu
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       <div style={{ fontSize: 12.5 }}>{summarize(def, value)}</div>
-      {!open && <div><Button size="sm" kind="ghost" icon="code" disabled={disabled} onClick={show}>Advanced: edit JSON</Button></div>}
+      {!open && <div><Button size="sm" kind="ghost" icon="code" disabled={disabled} onClick={show} title="Edit this setting as JSON">Advanced: edit as code</Button></div>}
       {open && (
         <>
           <TextArea ariaLabel={`${def.title} JSON`} mono rows={10} value={text} disabled={disabled} onInput={(v) => { if (!disabled) { setText(v); setProblem(null); } }} />
           {problem && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{problem}</div>}
-          <div style={{ display: "flex", gap: "var(--sp-15)" }}><Button size="sm" kind="primary" disabled={disabled} onClick={apply}>Use this JSON</Button><Button size="sm" disabled={disabled} onClick={() => setOpen(false)}>Cancel</Button></div>
+          <div style={{ display: "flex", gap: "var(--sp-15)" }}><Button size="sm" kind="primary" disabled={disabled} onClick={apply} title="Use this JSON">Use this code</Button><Button size="sm" disabled={disabled} onClick={() => setOpen(false)}>Cancel</Button></div>
         </>
       )}
     </div>

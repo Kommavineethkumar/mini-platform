@@ -67,7 +67,7 @@ function MembershipPanel({ editable }: { editable: boolean }) {
   useEffect(() => { if (projects.data && !projects.data.some((p) => bare(p.id) === project)) setProject(bare(projects.data[0]?.id)); }, [projects.data]);
 
   return (
-    <Async res={wsRes} rows={3} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: 12.5 }}>There are no workspaces yet. Create one under Workspaces &amp; projects.</div>}>
+    <Async res={wsRes} rows={3} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: 12.5 }}>There are no workspaces yet. Create one under Workspaces.</div>}>
       {(list) => (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <Select label="Workspace" value={ws} options={list.map((w) => ({ value: bare(w.id), label: w.name }))} onChange={(v) => { setWs(v); setProject(""); }} />

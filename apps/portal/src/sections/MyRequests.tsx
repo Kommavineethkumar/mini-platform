@@ -45,7 +45,7 @@ function ScopedMyRequests() {
 
   return (
     <Page>
-      <PageHead title="My requests" sub={waiting ? `${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."}
+      <PageHead title="Requests" sub={waiting ? `${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."}
         right={<Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} />} />
       <MyAiSpend org={org} />
       {tab === "all" ? (

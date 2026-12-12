@@ -1,6 +1,6 @@
 import type { ComponentType } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Button, Empty, Icon, MenuItem, Popover, SubNav, Tabs, Tile } from "@mini/kit";
+import { Button, Disclosure, Empty, Icon, MenuItem, Popover, SubNav, Tabs, Tile } from "@mini/kit";
 import type { Context } from "@mini/sdk";
 import "./portal.css";
 import "./stage.css";
@@ -60,10 +60,16 @@ function NoOrganisation() {
           <Button size="lg" onClick={open}>Set up a portal</Button>
         </div>
         <div style={{ fontSize: 12.5, color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-          <div><b style={{ color: "var(--ink)" }}>Join:</b> open the invitation link you were sent, or enter the portal address, in Settings › Accounts › Add account.</div>
-          <div><b style={{ color: "var(--ink)" }}>Set up a portal:</b> run <span class="mono">mini portal --data ./portal --listen 127.0.0.1:7420</span> on a server, then add its address under Settings › Accounts.</div>
+          <div><b style={{ color: "var(--ink)" }}>Join:</b> open the invitation link you were sent, or enter the address your organisation gave you, in Settings › Accounts › Add account.</div>
+          <div><b style={{ color: "var(--ink)" }}>Set up a portal:</b> start one for your team, then add its address under Settings › Accounts.</div>
           {tried && <div style={{ color: "var(--ink)" }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts.</div>}
         </div>
+        <Disclosure title="For the person setting up the server">
+          <div style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", paddingTop: "var(--sp-2)" }}>
+            <div>Run this command on the server, then give your team its address:</div>
+            <code class="mono" style={{ overflowWrap: "anywhere", color: "var(--ink)" }}>mini portal --data ./portal --listen 127.0.0.1:7420</code>
+          </div>
+        </Disclosure>
       </div>
     </div>
   );

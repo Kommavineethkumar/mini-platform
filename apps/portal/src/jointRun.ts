@@ -33,7 +33,7 @@ export const GAP_TEXT: Record<string, string> = {
 export const gapText = (g?: string | null) => (g ? GAP_TEXT[g] ?? "The cost is unknown." : "");
 
 export const STATE_LABEL: Record<string, string> = {
-  proposed: "Waiting for the sponsor", approved: "Approved", declined: "Declined", cancelled: "Cancelled", reconciled: "Reconciled",
+  proposed: "Waiting for the sponsor", approved: "Approved", declined: "Declined", cancelled: "Cancelled", reconciled: "Costs settled",
 };
 export const stateLabel = (s: string) => STATE_LABEL[s] ?? s;
 

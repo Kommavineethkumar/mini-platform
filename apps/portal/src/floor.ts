@@ -202,7 +202,7 @@ export function buildFloor(input: FloorInput): Floor {
     const limit = gateway.gateway.monthlyBudgetMicros;
     const over = limit > 0 && u.spentMicros >= limit;
     const line = limit > 0 ? `${formatUsd(u.spentMicros)} of ${formatUsd(limit)} this month` : `${formatUsd(u.spentMicros)} this month, no monthly limit`;
-    fixtures.push({ id: "gateway", kind: "gateway", name: "AI Gateway", line, alert: over, label: `AI Gateway: ${line}${over ? ", over the monthly budget" : ""}.`, open: to("gateway") });
+    fixtures.push({ id: "gateway", kind: "gateway", name: "AI budgets", line, alert: over, label: `AI budgets: ${line}${over ? ", over the monthly budget" : ""}.`, open: to("gateway") });
   }
 
   // An empty lobby is not drawn.
@@ -232,7 +232,7 @@ function personLabel(name: string, you: boolean, lead: boolean, waiting: number,
   const role = lead ? ", team lead" : "";
   if (!waiting) return `${who}${role}.`;
   const what = `${plural(waiting, "agent request")} waiting for a decision`;
-  return `${who}${role}: ${what}${canApprove ? "" : you ? ", in My requests" : ""}.`;
+  return `${who}${role}: ${what}${canApprove ? "" : you ? ", in Requests" : ""}.`;
 }
 
 function roomLabel(r: FloorRoom): string {

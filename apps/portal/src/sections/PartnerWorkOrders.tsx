@@ -400,7 +400,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
             </li>)}
           </ul>
           {counterAttempt && <Button disabled={busy} onClick={() => void act(() => checkCounterDecision(counterAttempt))}>Check counteroffer decision</Button>}
-          {withdrawalAttempt && <Button disabled={busy} onClick={() => void act(() => checkWithdrawal(withdrawalAttempt))}>Check withdrawal receipt</Button>}
+          {withdrawalAttempt && <Button disabled={busy} onClick={() => void act(() => checkWithdrawal(withdrawalAttempt))}>Check that the withdrawal was saved</Button>}
           <Button disabled={busy || !!counterAttempt || !!withdrawalAttempt} onClick={() => void act(() => refreshHistory())}>Latest proposals</Button>{" "}
           {history?.next && <Button disabled={busy || !!counterAttempt || !!withdrawalAttempt} onClick={() => void act(() => refreshHistory(history.next ?? undefined))}>Older proposals</Button>}
         </Section>}

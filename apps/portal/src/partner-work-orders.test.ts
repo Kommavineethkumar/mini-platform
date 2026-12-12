@@ -440,7 +440,7 @@ it("sender withdraws the reviewed revision once and recovers the receipt", async
   await click("Confirm withdrawal");
   await vi.waitFor(() => expect(shown()).toContain("Portal did not confirm withdrawal."));
   expect(button("Withdraw reviewed revision")).toBeUndefined();
-  await click("Check withdrawal receipt");
+  await click("Check that the withdrawal was saved");
   await vi.waitFor(() => expect(shown()).toContain("Proposal withdrawn. The original message was not recalled."));
   expect(row.textContent).toContain("Withdrawn");
   expect(displayed?.revision).toBe(2);
@@ -553,7 +553,7 @@ it("sender attaches one reviewed existing result and recovers the receipt", asyn
   await click("Confirm result attachment");
   await vi.waitFor(() => expect(shown()).toContain("Portal did not confirm attachment."));
   expect(button("Attach reviewed result")).toBeUndefined();
-  await click("Check result attachment receipt");
+  await click("Check that the result was attached");
   await vi.waitFor(() => expect(shown()).toContain("Result attached to agreement revision 1. It has not been accepted."));
   expect(reviewedDigest).toMatch(/^[a-f0-9]{64}$/);
   expect(request.mock.calls.filter(([, , p]) => p === path).map(([a, m, , b]) => [a, m, b])).toEqual([

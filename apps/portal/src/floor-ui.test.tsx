@@ -85,7 +85,7 @@ describe("on Overview, for an admin", () => {
     expect(button(/^Dana Lee: 1 agent request waiting for a decision\. Opens Approvals\.$/)).toBeTruthy();
     expect(button(/^Team bot Scout, Triage\. Opens Team bots\.$/)).toBeTruthy();
     expect(button(/^Agent run “Nightly sweep”: running\. Opens Run desk\.$/)).toBeTruthy();
-    expect(button(/^AI Gateway: \$2\.00 this month, no monthly limit\. Opens AI budgets\.$/)).toBeTruthy();
+    expect(button(/^AI budgets: \$2\.00 this month, no monthly limit\. Opens AI budgets\.$/)).toBeTruthy();
     expect(root.querySelector(".floor-room[data-state=\"over\"]")?.textContent).toContain("Over budget");
   });
 
@@ -115,7 +115,7 @@ describe("on Overview, for an admin", () => {
     expect(list.textContent).toContain("Team Design: 1 person, 1 request waiting for a decision, over its AI budget ($2.00 of $1.00).");
     expect(list.textContent).toContain("Dana Lee: 1 agent request waiting for a decision.");
     expect(list.textContent).toContain("Agent run “Nightly sweep”: running.");
-    expect(list.textContent).toContain("AI Gateway: $2.00 this month, no monthly limit.");
+    expect(list.textContent).toContain("AI budgets: $2.00 this month, no monthly limit.");
     await act(async () => { must(seg("Numbers"), "Numbers").click(); });
     await flush();
     expect(root.querySelector(".floor-list")).toBeNull();

@@ -97,7 +97,7 @@ export function AssignmentOffer({ account, lead, order, workspace, proposal }: P
   return <section aria-label="Work-order handoff offer">
     {error && <p role="alert">{error}</p>}
     {pending && <><p>There’s a saved check for this order. Checking won’t resend the offer.</p>
-      <Button size="sm" disabled={!ready || busy} onClick={() => void action(false)}>Check offer receipt</Button></>}
+      <Button size="sm" disabled={!ready || busy} onClick={() => void action(false)}>Check that the offer was sent</Button></>}
     {receipt && <p role="status">{receipt.state === "offered" ? "Offer saved. The order hasn’t moved."
       : `Portal recorded this offer as ${receipt.state}.`}</p>}
     {ready && !pending && !receipt && proposal && <>

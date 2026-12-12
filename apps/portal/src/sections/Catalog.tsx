@@ -26,8 +26,8 @@ export function Catalog() {
   const pending = useResource(() => api.pendingListings(org), [org]);
   const refresh = async () => { await pending.reload(); await s.refreshBadges(); };
   const tabs: { value: Tab; label: any }[] = [
-    ...(s.isAdmin ? [{ value: "listings" as Tab, label: "Listings" }] : []),
-    { value: "review", label: <>Review queue{(pending.data?.length ?? 0) > 0 && <span class="num" style={{ marginLeft: "var(--sp-15)", color: "var(--agent-ink)" }}>{pending.data!.length}</span>}</> },
+    ...(s.isAdmin ? [{ value: "listings" as Tab, label: "All apps" }] : []),
+    { value: "review", label: <>Waiting for review{(pending.data?.length ?? 0) > 0 && <span class="num" style={{ marginLeft: "var(--sp-15)", color: "var(--agent-ink)" }}>{pending.data!.length}</span>}</> },
     ...(s.isAdmin ? [{ value: "templates" as Tab, label: "Templates" }] : []),
     ...(s.isAdmin || s.role === "approver" ? [{ value: "rollouts" as Tab, label: "Staged rollouts" }] : []),
   ];

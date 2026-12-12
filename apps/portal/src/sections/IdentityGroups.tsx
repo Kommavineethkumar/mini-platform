@@ -24,7 +24,7 @@ const validCheck = (value: unknown): value is ApplyCheck => {
     && typeof check.reviewBinding === "string" && /^[a-f0-9]{64}$/.test(check.reviewBinding);
 };
 
-export function IdentityGroupsSection({ editable }: { editable: boolean }) {
+export function IdentityGroupsSection({ editable, onInUse }: { editable: boolean; onInUse?: (inUse: boolean) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [workspace, setWorkspace] = useState(mini.context?.workspace);
@@ -32,16 +32,18 @@ export function IdentityGroupsSection({ editable }: { editable: boolean }) {
   const actor = bare(s.me.user.id);
   const scope = JSON.stringify([s.account, actor, org, workspace]);
   return <ScopedIdentityGroups key={JSON.stringify([scope, editable])} account={s.account} org={org}
-    scope={scope} workspace={workspace} editable={editable} />;
+    scope={scope} workspace={workspace} editable={editable} onInUse={onInUse} />;
 }
 
-function ScopedIdentityGroups({ account, org, editable, scope, workspace }: {
-  account: string; org: string; editable: boolean; scope: string; workspace?: string;
+function ScopedIdentityGroups({ account, org, editable, scope, workspace, onInUse }: {
+  account: string; org: string; editable: boolean; scope: string; workspace?: string; onInUse?: (inUse: boolean) => void;
 }) {
   const res = useResource(async () => ({
     mappings: await api.idpMappings(org, account), workspaces: await api.workspaces(org, account),
   }), [org, account]);
   const saved = res.data?.mappings ?? null;
+  const inUse = !!saved && saved.length > 0;
+  useEffect(() => { onInUse?.(inUse); }, [inUse]);
   const workspaces = res.data?.workspaces ?? [];
   const [rows, setRows] = useState<MappingRow[]>([]);
   const nextRowId = useRef(0);
@@ -261,7 +263,7 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace }: {
   };
 
   return (
-    <Section title="Identity provider groups" right={saved === null ? <Pill>Not available</Pill> : undefined}>
+    <Section title="Groups from your company directory" sub="Identity provider groups" right={saved === null ? <Pill>Not available</Pill> : undefined}>
       {editable && pending && <div>
         <p class="hint">A reviewed group application still needs confirmation. Checking does not apply it again.</p>
         <Button size="sm" disabled={busy} onClick={() => checkSaved()}>Check saved application</Button>

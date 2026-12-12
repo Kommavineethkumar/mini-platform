@@ -21,5 +21,5 @@ export function pilotGate(pilots: readonly Pilot[]): Gate {
   const works = pilots.filter((p) => pilotState(p) === "works").length;
   const open = total > 0 && works === total;
   const line = total === 0 ? "No pilot workspaces" : `${works} of ${total} pilot${total === 1 ? "" : "s"} report${total === 1 ? "s" : ""} it works`;
-  return { works, total, open, line, title: open ? "Gate open" : "Gate closed" };
+  return { works, total, open, line, title: open ? "Pilots passed" : "Waiting for pilots" };
 }

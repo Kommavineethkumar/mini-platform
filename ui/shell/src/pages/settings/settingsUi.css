@@ -69,6 +69,11 @@
 .set-layout details > summary:hover, .set-disc > summary:hover { color: var(--ink); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .set-layout details > summary:focus-visible, .set-disc > summary:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 2px; }
+/* "More options" (SettingsUi MoreOptions): whole cards inside keep the page's spacing; inside a card it is one more row,
+   with the card's hairline above it. */
+.set-disc-groups { display: flex; flex-direction: column; gap: var(--sp-5); margin-top: var(--sp-3); }
+.set-group > .set-disc { border-top: 1px solid var(--hair); }
+.set-group > .set-disc:first-child { border-top: 0; }
 /* A narrow Settings (a half or third pane; styles.css puts the section list on top and each control under its words): every
    control starts at the left edge under its words, and a control wider than the pane (Sidebar layout's six choices) tightens,
    then scrolls inside the row instead of pushing the page wider than its pane. */

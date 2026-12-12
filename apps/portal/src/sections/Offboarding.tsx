@@ -115,7 +115,7 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
           `Ownership moves first, to the person you choose, so nothing is orphaned.`,
           `Their access to ${s.org.name} ends at the time you choose.`,
           `Personal data on their devices is never touched.`,
-          `The action is written to the audit log.`,
+          `The action is written to the activity log.`,
         ].map((t) => <div key={t} style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-body)" }}><span style={{ color: "var(--ok)", display: "flex", paddingTop: "var(--sp-05)" }}><Icon name="check" size={13} /></span>{t}</div>)}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-3)" }}>

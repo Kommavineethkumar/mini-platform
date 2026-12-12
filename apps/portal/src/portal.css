@@ -745,3 +745,27 @@
 .pt-bundle-mark[data-state="passed"] { color: var(--ok); }
 .pt-bundle-mark[data-state="failed"] { color: var(--danger); }
 .pt-bundle-cmd { margin: 0; padding: var(--sp-2) var(--sp-3); background: var(--wash); border-radius: var(--r-in); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+
+/* Policies: the areas are a grouped list beside the editor; in a narrow pane the list gives way to one labelled select. */
+.portal-policy { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: var(--sp-6); align-items: start; }
+.portal-policy-nav { display: flex; flex-direction: column; gap: var(--sp-4); }
+.portal-policy-nav .cap { padding: 0 var(--sp-2) var(--sp-1); }
+.portal-policy-area { display: block; width: 100%; box-sizing: border-box; min-height: var(--row); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-body); text-align: left; }
+.portal-policy-area:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
+.portal-policy-area[aria-current="page"] { background: var(--c-row-sel-c, var(--sel)); color: var(--ink); font-weight: var(--fw-semibold); }
+.portal-policy-area:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.portal-policy-main { display: flex; flex-direction: column; gap: var(--sp-35); min-width: 0; }
+.portal-policy-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.portal-policy-pick { display: none; }
+.portal-policy-pick select { width: 100%; }
+@container (max-width: 640px) {
+  .portal-policy { grid-template-columns: minmax(0, 1fr); }
+  .portal-policy-nav { display: none; }
+  .portal-policy-pick { display: block; }
+}
+@media (forced-colors: active) {
+  .portal-policy-area[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
+/* A fold of settings sections (Organisation, Advanced): the same gap between sections as the page gives them. */
+.portal-fold-stack { display: flex; flex-direction: column; gap: var(--sp-6); padding-top: var(--sp-4); }

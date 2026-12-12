@@ -371,7 +371,7 @@ export function VersionBlock() {
     <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
       <Field label="Package" value={pkg} onInput={(value) => editDraft("pkg", value)} placeholder="com.example.app" mono disabled={busy} />
       <Field label="Version" value={version} onInput={(value) => editDraft("version", value)} placeholder="1.0.0" mono disabled={busy} />
-      <Field label="Reason" value={note} onInput={(value) => editDraft("note", value)} placeholder="Optional, kept in the audit log" disabled={busy} />
+      <Field label="Reason" value={note} onInput={(value) => editDraft("note", value)} placeholder="Optional, kept in the activity log" disabled={busy} />
     </div>
     <div style={{ display: "flex", gap: "var(--sp-2)" }}>
       <Button kind="danger" disabled={!ready || busy} onClick={() => void act(true)}>Block version</Button>

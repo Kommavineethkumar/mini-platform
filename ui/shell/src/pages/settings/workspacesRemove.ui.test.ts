@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Flow ACC-08 (start.html#flow=ACC-08): Settings › Workspaces › Remove… asks what happens to the workspace's data. "Keep"
 // (the default) copies its name, folder and layout to this device before the host removes it, offers Undo, and lists it under
-// "Removed, kept on this Mac" with Add back; "Delete" needs its name typed, and keeps nothing. Both go through the host's own
+// "Removed, kept on this computer" with Add back; "Delete" needs its name typed, and keeps nothing. Both go through the host's own
 // DELETE, which never touches files in the folder. A fake host stands in for the API.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
@@ -115,7 +115,7 @@ describe("the remove step (ACC-08)", () => {
     expect(text).toBe("Removed “Recipes”. Its data is kept on this Mac.");
     expect(action?.label).toBe("Undo");
     const group = q('[data-setting="kept-workspaces"]', "the kept group");
-    expect(group.textContent).toContain("Removed, kept on this Mac");
+    expect(group.textContent).toContain("Removed, kept on this computer");
     expect(group.textContent).toContain("Recipes");
     expect(group.textContent).toContain("Removed today · /Users/ana/Mini/Recipes");
     expect(document.querySelector('[data-setting="workspace-local:ws_b"]')).toBeNull();
@@ -200,7 +200,7 @@ describe("the remove step (ACC-08)", () => {
   });
 });
 
-describe("Removed, kept on this Mac", () => {
+describe("Removed, kept on this computer", () => {
   const seedKept = (extra: Record<string, unknown> = {}) => {
     localStorage.setItem(KEPT_KEY, JSON.stringify([{ key: "local:ws_old@5", was: "local:ws_old", name: "Garden", folder: "/Users/ana/Mini/Garden", layout: RECIPES_LAYOUT, removedAt: Date.now() - 2 * 86_400_000, ...extra }]));
     reloadKeptForTests();

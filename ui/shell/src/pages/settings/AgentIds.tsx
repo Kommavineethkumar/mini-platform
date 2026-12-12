@@ -74,7 +74,7 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (ms
     <SettingGroup id="agent-ids" title="Agent IDs" sub={`Each agent signs in with its own ID that Mini signs and that lasts ${data.ttlSeconds} seconds, instead of a shared key.`}>
       {step && <div class="muted" role="note" style={{ fontSize: textPx(12.5), padding: "var(--sp-1) 0" }}>Next: {step}</div>}
       <Setting id="agent-ids-issuer" title="Issuer address" sub="Where you publish Mini's public keys for the servers' sign-in services to read."
-        help="A server's sign-in service trusts this address once. Mini can't serve it from this Mac, so publish the two documents below there, on any https site you control."
+        help="A server's sign-in service trusts this address once. Mini can't serve it from this computer, so publish the two documents below there, on any https site you control."
         control={<Button size="sm" disabled={act.busy || !!problem || value.trim() === (data.issuer ?? "")} onClick={save}>Save</Button>} />
       <Field label="Issuer address" value={value} onInput={setDraft} placeholder="https://ids.example.com/mini" mono error={problem} />
       {data.discovery !== undefined && data.discoveryUrl && (
@@ -83,7 +83,7 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (ms
       )}
       {data.jwks !== undefined && (
         <Setting id="agent-ids-keys" title="Public keys" sub={data.jwksUrl ? <span class="mono">{data.jwksUrl}</span> : "Publish these next to the discovery document."}
-          help="Only the public half. The private key stays on this Mac."
+          help="Only the public half. The private key stays on this computer."
           control={<Button size="sm" icon="copy" onClick={() => void copy("Public keys", docText(data.jwks))}>Copy</Button>} />
       )}
       {data.kid && (

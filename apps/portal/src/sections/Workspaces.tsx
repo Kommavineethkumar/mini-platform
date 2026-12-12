@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, IconButton, Section, Select, Sheet, TextArea, Tile, Who } from "@mini/kit";
+import { Button, Dialog, IconButton, MenuItem, MenuSep, Popover, Section, Select, Sheet, TextArea, Tile, Who } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Page, confirmDialog, run, useResource, PageHead } from "../kitx";
 import { can } from "../perms";
@@ -36,6 +36,7 @@ export function Workspaces({ manage, back }: { manage: boolean; back?: Component
   const [orders, setOrders] = useState<WorkspaceView>();
   const [pilotChecks, setPilotChecks] = useState<WorkspaceView>();
   const [dlg, setDlg] = useState<Dlg>(null);
+  const [menu, setMenu] = useState<{ kind: "agent" | "more"; x: number; y: number } | null>(null);
   const [projectSheet, setProjectSheet] = useState<{ ws: Workspace; p: Project } | null>(null);
 
   useEffect(() => {
@@ -56,11 +57,29 @@ export function Workspaces({ manage, back }: { manage: boolean; back?: Component
   // A workspace is the team: its admins describe it, pick its lead and staff it from either page.
   const staffs = wsAdmin;
   const refresh = async () => { await list.reload(); await s.reloadMe(); };
+  const openMenu = (kind: "agent" | "more", e: MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setMenu(menu?.kind === kind ? null : { kind, x: r.left, y: r.bottom + 4 });
+  };
+  // The agent-operations screens for this workspace sit behind one "Agent tools" menu. Each keeps the permission it had as a button.
+  const view = (): WorkspaceView => ({ account: s.account, person: s.me.user.id, org, workspace: bare(ws?.id ?? "") });
+  const inWs = !!ws && (s.isAdmin || !!myRole(ws.id));
+  const agentTools: { label: string; sub: string; icon?: string; open: () => void }[] = !ws ? [] : [
+    ...(s.isAdmin || (s.role !== "guest" && (myRole(ws.id) === "admin" || myRole(ws.id) === "member"))
+      ? [{ label: "Agent services", sub: "Services other teams offer to this workspace", icon: "agent", open: () => setDirectory(view()) }] : []),
+    ...(canManageSharedActions ? [{ label: "Goal reviews", sub: "Goal proposals shared with this workspace", open: () => setGoalReviews(view()) }] : []),
+    ...(inWs ? [
+      { label: "Shared Agent actions", sub: "Previews of agent actions shared with this workspace", open: () => setSharedActions(view()) },
+      { label: "Rehearsal reviews", sub: "Practice runs waiting for a decision here", open: () => setRehearsals(view()) },
+      { label: "Work orders", sub: "Work agreed between teams, and its history", icon: "history", open: () => setOrders(view()) },
+      { label: "Pilot checks", sub: "Checks for apps on trial in this workspace", open: () => setPilotChecks(view()) },
+    ] : []),
+  ];
 
   return (
     <Page>
       {back}
-      <PageHead title={manage ? "Workspaces & projects" : "Workspaces"} sub={manage ? "Create, rename and remove workspaces and projects, and choose who is in them." : "Where your organisation works together."}
+      <PageHead title="Workspaces" sub={manage ? "Create, rename and remove workspaces and projects, and choose who is in them." : "Where your organisation works together."}
         right={canCreateWs ? <Button kind="primary" icon="plus" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />
       <Async res={list} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="layers" title="No workspaces yet" sub={canCreateWs ? "Create the first workspace for your team." : "An admin has not created a workspace you can see."} action={canCreateWs ? <Button kind="primary" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />}>
         {(items) => (
@@ -85,27 +104,24 @@ export function Workspaces({ manage, back }: { manage: boolean; back?: Component
                     <div style={{ fontSize: 17, fontWeight: 650 }}>{ws.name}</div>
                     <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{myRole(ws.id) ? <>You are {myRole(ws.id) === "admin" ? "a workspace admin" : myRole(ws.id) === "viewer" ? "a viewer" : "a member"}</> : s.isAdmin ? "You can manage this as an organisation admin" : "You are not a member of this workspace"}</div>
                   </div>
-                  {(s.isAdmin || (s.role !== "guest" && (myRole(ws.id) === "admin" || myRole(ws.id) === "member"))) &&
-                    <Button icon="agent" onClick={() => setDirectory({ account: s.account, person: s.me.user.id, org, workspace: bare(ws.id) })}>Agent services</Button>}
-                  {canManageSharedActions &&
-                    <Button onClick={() => setGoalReviews({ account: s.account, person: s.me.user.id, org, workspace: bare(ws.id) })}>Goal reviews</Button>}
-                  {(s.isAdmin || myRole(ws.id)) &&
-                    <Button onClick={() => setSharedActions({ account: s.account, person: s.me.user.id, org, workspace: bare(ws.id) })}>Shared Agent actions</Button>}
-                  {(s.isAdmin || myRole(ws.id)) &&
-                    <Button onClick={() => setRehearsals({ account: s.account, person: s.me.user.id, org, workspace: bare(ws.id) })}>Rehearsal reviews</Button>}
-                  {(s.isAdmin || myRole(ws.id)) &&
-                    <Button icon="history" onClick={() => setOrders({ account: s.account, person: s.me.user.id, org, workspace: bare(ws.id) })}>Work orders</Button>}
-                  {(s.isAdmin || myRole(ws.id)) && <Button onClick={() => setPilotChecks({
-                    account: s.account, person: s.me.user.id, org, workspace: bare(ws.id),
-                  })}>Pilot checks</Button>}
-                  {staffs && <Button icon="users" onClick={() => setDlg({ kind: "team", ws })}>Edit team</Button>}
-                  {editable && <>
-                    <Button icon="edit" onClick={() => setDlg({ kind: "renameWs", ws })}>Rename</Button>
-                    {s.isAdmin && <Button kind="danger" icon="trash" onClick={async () => {
-                      if (!(await confirmDialog({ title: `Delete ${ws.name}?`, body: "This removes the workspace, its projects and their memberships. Apps installed only for it stop being available there. This cannot be undone.", confirmLabel: "Delete workspace" }))) return;
-                      if (await run({ done: `${ws.name} deleted` }, () => api.deleteWorkspace(bare(ws.id)), refresh)) setSel("");
-                    }}>Delete</Button>}
-                  </>}
+                  {staffs && <Button kind="primary" icon="users" onClick={() => setDlg({ kind: "team", ws })}>Edit team</Button>}
+                  {agentTools.length > 0 && <Button icon="agent" haspopup="menu" expanded={menu?.kind === "agent"} onClick={(e) => openMenu("agent", e)}>Agent tools</Button>}
+                  {editable && <IconButton icon="more" label={`More for ${ws.name}`} haspopup="menu" expanded={menu?.kind === "more"} onClick={(e) => openMenu("more", e)} />}
+                  {menu?.kind === "agent" && (
+                    <Popover x={menu.x} y={menu.y} width={300} label={`Agent tools for ${ws.name}`} onClose={() => setMenu(null)}>
+                      {agentTools.map((t) => <MenuItem key={t.label} icon={t.icon} sub={t.sub} onClick={() => { setMenu(null); t.open(); }}>{t.label}</MenuItem>)}
+                    </Popover>
+                  )}
+                  {menu?.kind === "more" && editable && (
+                    <Popover x={menu.x} y={menu.y} width={220} label={`More for ${ws.name}`} onClose={() => setMenu(null)}>
+                      <MenuItem icon="edit" onClick={() => { setMenu(null); setDlg({ kind: "renameWs", ws }); }}>Rename</MenuItem>
+                      {s.isAdmin && <><MenuSep /><MenuItem danger icon="trash" onClick={async () => {
+                        setMenu(null);
+                        if (!(await confirmDialog({ title: `Delete ${ws.name}?`, body: "This removes the workspace, its projects and their memberships. Apps installed only for it stop being available there. This cannot be undone.", confirmLabel: "Delete workspace" }))) return;
+                        if (await run({ done: `${ws.name} deleted` }, () => api.deleteWorkspace(bare(ws.id)), refresh)) setSel("");
+                      }}>Delete</MenuItem></>}
+                    </Popover>
+                  )}
                 </div>
 
                 {(ws.description || ws.leadUserId) && (

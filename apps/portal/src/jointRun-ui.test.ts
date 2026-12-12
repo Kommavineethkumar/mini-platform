@@ -79,12 +79,12 @@ it("retries an unreadable saved proposal check without re-sending the proposal",
   });
   await show();
   await vi.waitFor(() => expect(root.textContent).toContain("couldn’t read the saved proposal check"));
-  expect(button("Check proposal receipt")).toBeUndefined();
+  expect(button("Check that the proposal was saved")).toBeUndefined();
   const reads = fx.get.mock.calls.length;
   await vi.waitFor(() => expect(button("Retry saved proposal check")?.disabled).toBe(false));
   const retry = need(button("Retry saved proposal check"), "retry");
   await act(() => { retry.click(); retry.click(); });
-  await vi.waitFor(() => expect(button("Check proposal receipt")?.disabled).toBe(false));
+  await vi.waitFor(() => expect(button("Check that the proposal was saved")?.disabled).toBe(false));
   expect(root.textContent).toContain("Saved check for work order older-order");
   expect(fx.get.mock.calls.length).toBe(reads + 1);
   expect(fx.saved.get(address)).toEqual(saved);
@@ -111,11 +111,11 @@ it.each(["approval", "settlement"])("retries a saved %s check without making the
   });
   await show("sponsor", "org", "fin");
   await vi.waitFor(() => expect(root.textContent).toContain(`couldn’t read the saved ${decision} check`));
-  const action = decision === "approval" ? "Approve and reserve" : "Reconcile";
+  const action = decision === "approval" ? "Approve and reserve" : "Settle costs";
   expect(button(action)?.disabled).toBe(true);
   fx.get.mockImplementation(async () => undefined);
   await click(`Retry saved ${decision} check`);
-  await vi.waitFor(() => expect(button(`Check ${decision} receipt`)?.disabled).toBe(false));
+  await vi.waitFor(() => expect(button(decision === "approval" ? "Check that the approval was saved" : "Check that the costs were settled")?.disabled).toBe(false));
   expect(button(action)?.disabled).toBe(true);
   expect(fx.saved.get(address)).toEqual(saved);
   expect(fx.request.mock.calls.every(call => call[1] === "GET" && !call[2].endsWith(id))).toBe(true);
@@ -165,7 +165,7 @@ it("never proposes the previous workspace's order or sends a stale ceiling befor
   await select("Requesting workspace", "first");
   await vi.waitFor(() => expect(opts()).toEqual(["", "first-order"]));
   await select("Accepted work order", "first-order");
-  await select("Sponsor (the one that pays)", "sponsor");
+  await select("Who pays (the sponsor)", "sponsor");
   await type("Cost ceiling (USD)", "0.05");
   const change = (control: HTMLInputElement | HTMLSelectElement, value: string, event: "change" | "input") => {
     control.value = value;
@@ -220,13 +220,13 @@ it("keeps the submitted proposal fixed while its confirmation is delayed or unco
   await select("Requesting workspace", "first");
   await vi.waitFor(() => expect(opts()).toEqual(["", "accepted-order"]));
   await select("Accepted work order", "accepted-order");
-  await select("Sponsor (the one that pays)", "sponsor");
+  await select("Who pays (the sponsor)", "sponsor");
   await type("Cost ceiling (USD)", "0.05");
   await type("Model (for the estimate)", "fixture-model");
   const submitted = () => fx.request.mock.calls.filter(call => call[1] === "POST");
   await click("Propose");
   await vi.waitFor(() => expect(submitted()).toHaveLength(1));
-  for (const name of ["Requesting workspace", "Accepted work order", "Sponsor (the one that pays)", "Cost ceiling (USD)",
+  for (const name of ["Requesting workspace", "Accepted work order", "Who pays (the sponsor)", "Cost ceiling (USD)",
     "Model (for the estimate)", "Expected input tokens", "Expected output tokens"]) {
     expect(field<HTMLInputElement | HTMLSelectElement>(name)?.disabled, name).toBe(true);
   }
@@ -237,22 +237,22 @@ it("keeps the submitted proposal fixed while its confirmation is delayed or unco
   expect(submitted()[0]?.[3]).toMatchObject({ ceilingMicros: 50_000, sponsorWorkspaceId: "sponsor",
     workOrder: { id: "accepted-order", requestingWorkspaceId: "first", producingWorkspaceId: "producing" } });
   await act(async () => loseReply(new Error("synthetic confirmation loss")));
-  await vi.waitFor(() => expect(button("Check proposal receipt")?.disabled).toBe(false));
+  await vi.waitFor(() => expect(button("Check that the proposal was saved")?.disabled).toBe(false));
   expect(field<HTMLInputElement>("Cost ceiling (USD)")?.disabled).toBe(true);
   expect(field<HTMLInputElement>("Cost ceiling (USD)")?.value).toBe("0.05");
   expect(button("Propose")?.disabled).toBe(true);
   expect(submitted()).toHaveLength(1);
-  await click("Check proposal receipt");
+  await click("Check that the proposal was saved");
   await vi.waitFor(() => expect(checks).toHaveLength(1));
-  await vi.waitFor(() => expect(button("Check proposal receipt")?.disabled).toBe(false));
+  await vi.waitFor(() => expect(button("Check that the proposal was saved")?.disabled).toBe(false));
   expect(field<HTMLInputElement>("Cost ceiling (USD)")?.disabled).toBe(true);
   expect(root.textContent).not.toContain("Proposal recorded for");
   expect(button("Propose who pays")?.disabled).toBe(true);
 
-  await click("Check proposal receipt");
+  await click("Check that the proposal was saved");
   await vi.waitFor(() => expect(root.textContent).toContain("Proposal recorded for accepted-order"));
   expect(field<HTMLInputElement>("Cost ceiling (USD)")).toBeNull();
-  expect(button("Check proposal receipt")).toBeUndefined();
+  expect(button("Check that the proposal was saved")).toBeUndefined();
   expect(checks).toEqual([0, 1].map(() => `/orgs/org/joint-runs/${proposalId}`));
   expect(submitted()).toHaveLength(1);
 
@@ -381,7 +381,7 @@ if (process.env.MINI_P58_PORTAL) it("recovers proposal, approval and reviewed se
   expect(opts()).not.toContain(pending);
   expect([...need(picker(), "picker").options].find(option => option.value === order)?.textContent).toContain(order);
   await select("Accepted work order", order);
-  await select("Sponsor (the one that pays)", sponsor);
+  await select("Who pays (the sponsor)", sponsor);
   await type("Cost ceiling (USD)", "0.05");
   await click("Propose");
   await vi.waitFor(() => expect(root.textContent).toContain("Mini couldn’t verify this proposal."));
@@ -396,21 +396,21 @@ if (process.env.MINI_P58_PORTAL) it("recovers proposal, approval and reviewed se
   expect(root.textContent).toContain(order);
   expect(root.textContent).not.toContain(neighbor);
   expect(root.textContent).toContain("Reserved $0.00");
-  expect(button("Check proposal receipt")).toBeUndefined();
+  expect(button("Check that the proposal was saved")).toBeUndefined();
 
   await restart("requester");
   await view("requester");
-  await vi.waitFor(() => expect(button("Check proposal receipt")).toBeDefined());
+  await vi.waitFor(() => expect(button("Check that the proposal was saved")).toBeDefined());
   expect(checks).toEqual([]);
   await click("Propose who pays");
   await vi.waitFor(() => expect([...need(field<HTMLSelectElement>("Requesting workspace"), "requesting workspace").options].some(o => o.value === from)).toBe(true));
   await select("Requesting workspace", from);
   await vi.waitFor(() => expect(opts()).toContain(neighbor));
   await select("Accepted work order", neighbor);
-  await select("Sponsor (the one that pays)", sponsor);
+  await select("Who pays (the sponsor)", sponsor);
   await type("Cost ceiling (USD)", "0.09");
   expect(button("Propose")?.disabled).toBe(true);
-  await click("Check proposal receipt");
+  await click("Check that the proposal was saved");
   await vi.waitFor(() => expect(root.textContent).toContain(`Proposal recorded for ${order}`));
   expect(checks).toEqual([`/orgs/${org}/joint-runs/${writes[0].requestId}`]);
   expect(need(picker(), "picker").value).toBe(neighbor);
@@ -425,19 +425,19 @@ if (process.env.MINI_P58_PORTAL) it("recovers proposal, approval and reviewed se
   await expectSaved(1);
   await view("requester");
   await vi.waitFor(() => expect(root.textContent).toContain("Reserved"));
-  expect(button("Check approval receipt")).toBeUndefined();
+  expect(button("Check that the approval was saved")).toBeUndefined();
   await restart("sponsor");
   await view("sponsor");
-  await vi.waitFor(() => expect(button("Check approval receipt")).toBeDefined());
+  await vi.waitFor(() => expect(button("Check that the approval was saved")).toBeDefined());
   expect(button("Approve and reserve")).toBeUndefined();
   expect(checks).toEqual([route]);
   wrongActor = true;
-  await click("Check approval receipt");
+  await click("Check that the approval was saved");
   await vi.waitFor(() => expect(root.textContent).toContain("Mini couldn’t verify your approval."));
   await expectSaved(1);
   expect(root.textContent).not.toContain("Approval recorded for");
   wrongActor = false;
-  await click("Check approval receipt");
+  await click("Check that the approval was saved");
   await vi.waitFor(() => expect(root.textContent).toContain(`Approval recorded for ${order}`));
   expect(root.textContent).toContain("original reservation $0.05");
   expect(checks).toEqual([route, route, route]);
@@ -451,32 +451,32 @@ if (process.env.MINI_P58_PORTAL) it("recovers proposal, approval and reviewed se
   legacyListing = true;
   await view("requester");
   await vi.waitFor(() => expect(root.textContent).toContain("Update Portal before reconciling here."));
-  expect(button("Reconcile")).toBeUndefined();
+  expect(button("Settle costs")).toBeUndefined();
   expect(settlements).toEqual([]);
   legacyListing = false;
   await view("sponsor");
-  await vi.waitFor(() => expect(button("Reconcile")?.disabled).toBe(false));
+  await vi.waitFor(() => expect(button("Settle costs")?.disabled).toBe(false));
   expect(root.textContent).toContain("charged $0.015");
   await attempt("synthetic-arrived-after-review");
-  await click("Reconcile");
+  await click("Settle costs");
   await vi.waitFor(() => expect(root.textContent).toContain("The settlement changed."));
   await vi.waitFor(() => expect(root.textContent).toContain("charged $0.03"));
   await expectSaved(0);
   expect(settlements).toHaveLength(1);
   expect(root.textContent).not.toContain("Settlement recorded for");
-  await click("Reconcile");
+  await click("Settle costs");
   await vi.waitFor(() => expect(root.textContent).toContain("Mini couldn’t verify settlement."));
   expect(settlements).toHaveLength(2);
   expect(settlements[1]).not.toEqual(settlements[0]);
   const checksBefore = [...checks];
   await view("requester");
-  await vi.waitFor(() => expect(root.textContent).toContain("Reconciled"));
-  expect(button("Check settlement receipt")).toBeUndefined();
+  await vi.waitFor(() => expect(root.textContent).toContain("Costs settled"));
+  expect(button("Check that the costs were settled")).toBeUndefined();
   await restart("sponsor");
   await view("sponsor");
-  await vi.waitFor(() => expect(button("Check settlement receipt")).toBeDefined());
+  await vi.waitFor(() => expect(button("Check that the costs were settled")).toBeDefined());
   expect(checks).toEqual(checksBefore);
-  await click("Check settlement receipt");
+  await click("Check that the costs were settled");
   await vi.waitFor(() => expect(root.textContent).toContain(`Settlement recorded for ${order} · charged $0.03 · released $0.02.`));
   expect(checks).toEqual([...checksBefore, route]);
   expect(settlements).toHaveLength(2);

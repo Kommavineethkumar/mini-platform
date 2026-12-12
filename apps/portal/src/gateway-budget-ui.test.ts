@@ -146,11 +146,11 @@ it("reopens an unreadable saved Gateway correction check without recording it ag
     close: () => {}, onRefresh: () => {} }), root));
   await vi.waitFor(() => expect(root.textContent).toContain("Mini couldn’t read the saved correction check."));
   const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
-  expect(button("Check correction receipt")?.disabled).toBe(true);
+  expect(button("Check that the correction was saved")?.disabled).toBe(true);
   const retry = need(button("Retry saved correction check"), "Retry correction");
   await act(() => { retry.click(); retry.click(); });
   await vi.waitFor(() => expect(root.textContent).toContain("A correction check is saved."));
-  expect(button("Check correction receipt")?.disabled).toBe(false);
+  expect(button("Check that the correction was saved")?.disabled).toBe(false);
   expect(fx.kvRead).toHaveBeenCalledTimes(2);
   expect(fx.kv.get(address)).toEqual(saved);
   expect(fx.request).not.toHaveBeenCalled();
@@ -458,7 +458,7 @@ it("does not show a Gateway save from the previous organization", async () => {
   await act(() => {
     for (const b of root.querySelectorAll("button")) if (b.textContent === "Dismiss") b.click();
   });
-  expect(notice()).not.toContain("AI Gateway saved");
+  expect(notice()).not.toContain("AI budgets saved");
   await type("3");
   await act(() => { need(save(), "Save changes").click(); });
   expect(fx.request.mock.calls.filter(([, method]) => method === "PUT")).toHaveLength(1);
@@ -470,7 +470,7 @@ it("does not show a Gateway save from the previous organization", async () => {
     await new Promise(resolve => setTimeout(resolve, 0));
   });
   expect(budget).toBe(3_000_000);
-  expect(notice()).not.toContain("AI Gateway saved");
+  expect(notice()).not.toContain("AI budgets saved");
   expect(read().value).toBe("8");
 });
 
@@ -761,7 +761,7 @@ it.skipIf(!process.env.MINI_P131_GATEWAY)(`recovers a lost committed Gateway ${p
     await vi.waitFor(() => expect(root.textContent).toContain("A correction check is saved"));
     expect(checks).toEqual([]);
     expect(button("Send the same correction again")).toBeUndefined();
-    await click("Check correction receipt");
+    await click("Check that the correction was saved");
     if (correctionRetry) {
       await vi.waitFor(() => expect(root.textContent).toContain("No correction receipt was found."));
       await vi.waitFor(() => expect(button("Send the same correction again")?.disabled).toBe(true));
@@ -782,7 +782,7 @@ it.skipIf(!process.env.MINI_P131_GATEWAY)(`recovers a lost committed Gateway ${p
       await vi.waitFor(() => expect(root.textContent).toContain("Mini couldn’t verify the correction."));
       expect(await saved()).toEqual(journalShape);
       wrongCase = false;
-      await click("Check correction receipt");
+      await click("Check that the correction was saved");
     }
     await vi.waitFor(() => expect(root.textContent).toContain(`Recorded correction for ${id}`));
     expect(root.textContent).toContain("$0.025001");
@@ -827,7 +827,7 @@ it.skipIf(!process.env.MINI_P131_GATEWAY)(`recovers a lost committed Gateway ${p
   expect(checks).toEqual([]);
   if (closure) {
     expect(button("Close this review and keep the hold")).toBeUndefined();
-    await click(`Check ${kind} receipt`);
+    await click(`Check that the ${kind} was saved`);
     await vi.waitFor(() => expect(button("Close this review and keep the hold")?.disabled).toBe(false));
     expect(await saved()).toEqual(journalShape);
     expect(closureWrites).toEqual([]);
@@ -896,7 +896,7 @@ it.skipIf(!process.env.MINI_P131_GATEWAY)(`recovers a lost committed Gateway ${p
   if (binary) expect(await saved("member")).toBeUndefined();
   await vi.waitFor(() => expect(root.textContent).toContain(booking ? "An administrator recorded provider-confirmed usage" : "Hold released"));
   expect(button(`Review recorded ${kind}`)).toBeUndefined();
-  expect(button(`Check ${kind} receipt`)).toBeUndefined();
+  expect(button(`Check that the ${kind} was saved`)).toBeUndefined();
   if (profiles.admin) {
     const profile = profiles.admin;
     const oldPid = profile.host.pid;
@@ -911,12 +911,12 @@ it.skipIf(!process.env.MINI_P131_GATEWAY)(`recovers a lost committed Gateway ${p
   await click(`Review recorded ${kind}`);
   await vi.waitFor(() => expect(root.textContent).toContain(`A ${kind} check is saved`));
   expect(checks).toEqual([]);
-  await click(`Check ${kind} receipt`);
+  await click(`Check that the ${kind} was saved`);
   await vi.waitFor(() => expect(root.textContent).toContain(`Mini couldn’t verify the ${kind}.`));
   expect(await saved()).toEqual(journalShape);
   expect(root.textContent).not.toContain(`Recorded ${kind} for`);
   wrongCase = false;
-  await click(`Check ${kind} receipt`);
+  await click(`Check that the ${kind} was saved`);
   await vi.waitFor(() => expect(root.textContent).toContain(`Recorded ${kind} for ${id}`));
   if (booking) expect(root.textContent).toContain("$0.025001");
   expect(checks).toEqual([route,route]);
