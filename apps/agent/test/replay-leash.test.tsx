@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { LeashRewoundBody } from "@mini/types";
 import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
 import { snapshotLabel } from "../src/core/replay";
-import { LEASH_BEFORE, LEASH_TASKS_MAX, leashHeadline, leashSub, reportRewound, rewoundBodies, stepsOfApps, stepsOfFiles } from "../src/core/replay-leash";
+import { LEASH_BEFORE, LEASH_TASKS_MAX, leashHeadline, leashLedgerParams, leashOpenLabel, leashSub, reportRewound, rewoundBodies, stepsOfApps, stepsOfFiles } from "../src/core/replay-leash";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
 import { ReplayPanel } from "../src/ui/Replay";
@@ -33,6 +33,7 @@ function stub(settings: Record<string, unknown>) {
   const files = new Map<string, string>();
   const writes: [string, unknown][] = [];
   const rewound: LeashRewoundBody[] = [];
+  const opened: unknown[] = [];
   const listeners = new Map<string, Set<(v: unknown) => void>>();
   const invoke = async (action: string, input: EditorInput) => {
     if (action === "editor.read.v1") return files.has(input.path) ? { status: "ok", output: { content: files.get(input.path) } } : { status: "denied", error: { code: "not_found", message: "no such file" } };
@@ -64,10 +65,10 @@ function stub(settings: Record<string, unknown>) {
     capStream: async function* () { yield { type: "text", text: "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
     actions: { list: async () => ACTIONS },
     activity: { list: async () => [] },
-    ui: { setTitle() {}, island() {}, toast() {}, openView() {} },
+    ui: { setTitle() {}, island() {}, toast() {}, openView(spec: unknown) { opened.push(spec); } },
     invoke,
   };
-  return { mini, files, writes, rewound };
+  return { mini, files, writes, rewound, opened };
 }
 
 const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
@@ -162,19 +163,34 @@ describe("Replay tells Trust: the pure parts", () => {
     const r = await reportRewound(async (b) => { calls.push(b); return b.task === "r1" ? { shortened: ["rule:a"], touched: ["req:t"] } : { shortened: ["rule:a"], touched: ["rule:b"] }; },
       [{ task: "r1", action: "a.b.v1" }, { task: "r2", action: "a.b.v1" }]);
     expect(calls.map((c) => c.task)).toEqual(["r1", "r2"]);
-    expect(r).toEqual({ shortened: 1, touched: 2 });
+    expect(r).toEqual({ shortened: 1, touched: 2, lines: ["rule:a"] });
     expect(await reportRewound(async () => { throw new Error("no such op"); }, [{ task: "r1", action: "a.b.v1" }])).toBeUndefined();
     expect(await reportRewound(async () => ({}), [])).toBeUndefined();
     // One run failing does not lose what another run's call said.
     expect(await reportRewound(async (b) => { if (b.task === "r1") throw new Error("x"); return { shortened: ["rule:z"] }; }, [{ task: "r1", action: "a.b.v1" }, { task: "r2", action: "a.b.v1" }]))
-      .toEqual({ shortened: 1, touched: 0 });
+      .toEqual({ shortened: 1, touched: 0, lines: ["rule:z"] });
   });
 
   it("speaks plainly, in sentence case, without dashes", () => {
-    expect(leashHeadline({ shortened: 0, touched: 3 })).toBeUndefined();
-    expect(leashHeadline({ shortened: 1, touched: 0 })).toBe("A lasting yes now asks every time again");
-    expect(leashHeadline({ shortened: 2, touched: 0 })).toBe("2 lasting yeses now ask every time again");
-    for (const t of [LEASH_BEFORE, leashSub({ shortened: 1, touched: 0 }), leashSub({ shortened: 2, touched: 0 })]) expect(t).not.toMatch(/[—–]/);
+    expect(leashHeadline({ shortened: 0, touched: 3, lines: [] })).toBeUndefined();
+    expect(leashHeadline({ shortened: 1, touched: 0, lines: [] })).toBe("A lasting yes now asks every time again");
+    expect(leashHeadline({ shortened: 2, touched: 0, lines: [] })).toBe("2 lasting yeses now ask every time again");
+    const texts = [LEASH_BEFORE, leashSub({ shortened: 1 }), leashSub({ shortened: 2 }), leashSub({ shortened: 1, lines: ["rule:a"] }), leashOpenLabel({ shortened: 1 }), leashOpenLabel({ shortened: 2 })];
+    for (const t of texts) expect(t).not.toMatch(/[—–]/);
+    // With a line to open, the note's button leads there; without one, the words say where to look.
+    expect(leashSub({ shortened: 1, lines: ["rule:a"] })).toBe("It let a step you took back run without asking. Undo does not change this.");
+    expect(leashSub({ shortened: 2, lines: [] })).toContain("you can see them in the Trust ledger in Settings");
+  });
+
+  it("keeps only the host's own line ids for the link, and opens the first in the Trust ledger", async () => {
+    const r = await reportRewound(async () => ({ shortened: ["rule:a", "bad id", "req:t_1", "http://x", 7], touched: [] }), [{ task: "r1", action: "a.b.v1" }]);
+    // Every line the host named counts in the headline; only well-formed ids are kept to open.
+    expect(r).toEqual({ shortened: 4, touched: 0, lines: ["rule:a", "req:t_1"] });
+    expect(leashLedgerParams(r)).toEqual({ section: "agent", row: "trust", line: "rule:a" });
+    expect(leashLedgerParams({ lines: ["javascript:x", ""] })).toBeUndefined();
+    expect(leashLedgerParams(undefined)).toBeUndefined();
+    expect(leashOpenLabel({ shortened: 1 })).toBe("Show it in the Trust ledger");
+    expect(leashOpenLabel({ shortened: 3 })).toBe("Show them in the Trust ledger");
   });
 });
 
@@ -195,6 +211,38 @@ describe("Replay tells Trust: in the Agent", () => {
     c.dismissReplayLeash();
     await settle();
     expect(toasts()?.textContent ?? "").not.toContain("A lasting yes now asks every time again");
+  });
+
+  it("the note's button opens the Trust ledger at the yes the take-back shortened, and changes nothing in Trust", async () => {
+    trustAnswer = () => ({ shortened: ["rule:edit"], touched: [] });
+    const { c, rewound, opened } = await setup();
+    await act(() => render(<Chat c={c} />, root));
+    expect((await c.replayTakeBackStep(must(c.state.conv), "r2:w1")).ok).toBe(true);
+    await settleUntil(() => !!c.state.replayLeash);
+    expect(c.state.replayLeash?.lines).toEqual(["rule:edit"]);
+    const btn = () => [...(toasts()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === "Show it in the Trust ledger");
+    await settleUntil(() => !!btn());
+    expect(toasts()?.textContent).toContain("Undo does not change this.");
+    await act(async () => { must(btn(), "the ledger button").click(); });
+    await settle();
+    expect(opened).toEqual([{ app: "core", view: "settings", params: { section: "agent", row: "trust", line: "rule:edit" } }]);
+    // Only a page opened: Trust was told once, by the take-back, and the note stays until dismissed.
+    expect(rewound).toHaveLength(1);
+    expect(toasts()?.textContent).toContain("A lasting yes now asks every time again");
+  });
+
+  it("offers no button when the host named no line the ledger could find, and opens nothing for another chat", async () => {
+    trustAnswer = () => ({ shortened: ["not a line"], touched: [] });
+    const { c, opened } = await setup();
+    await act(() => render(<Chat c={c} />, root));
+    expect((await c.replayTakeBackStep(must(c.state.conv), "r2:w1")).ok).toBe(true);
+    await settleUntil(() => !!toasts()?.textContent?.includes("A lasting yes now asks every time again"));
+    expect(toasts()?.textContent).toContain("you can see it in the Trust ledger in Settings");
+    expect([...(toasts()?.querySelectorAll("button") ?? [])].some((b) => /Trust ledger/.test(b.textContent ?? ""))).toBe(false);
+    expect(c.openReplayLeash()).toBe(false);
+    c.set({ replayLeash: { convId: "conv_other", shortened: 1, touched: 0, lines: ["rule:x"], n: 9 } });
+    expect(c.openReplayLeash()).toBe(false);
+    expect(opened).toEqual([]);
   });
 
   it("says nothing when Trust only ended a streak, or the host has no such op, and the take-back stands either way", async () => {
