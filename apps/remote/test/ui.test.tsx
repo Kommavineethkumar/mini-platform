@@ -383,6 +383,19 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(starts()).toHaveLength(2);
   });
 
+  it("retires the old pairing window controls before the close repaint", async () => {
+    const dialog = await openPairing();
+    const old = btn("Start Direct Link Pairing");
+    const close = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
+    expect(close).not.toBeNull();
+    await act(async () => { close?.click(); old.click(); });
+    expect(starts()).toHaveLength(0);
+    await click(byLabel("Pair a phone"));
+    await vi.waitFor(() => expect(btn("Start Direct Link Pairing")).toBeTruthy());
+    await click(btn("Start Direct Link Pairing"));
+    expect(starts()).toHaveLength(1);
+  });
+
   it("offers connected portals with phone addresses and shows the selected relay QR and devices", async () => {
     m.state.pairing.localPortalRunning = true;
     m.state.pairing.availablePortals = [
