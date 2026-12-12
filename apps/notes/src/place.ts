@@ -129,8 +129,7 @@ export function isSpot(v: unknown): v is NoteSpot {
 
 /**
  * Where a kept spot is in the note as it is now. `exact`: its words were found under its heading (or above every heading, as
- * kept); `heading`: the heading is there but the words are not, so the spot is the heading; `near`: the heading is gone or
- * renamed but the words were found once elsewhere; `moved`: nothing is left, so the spot is the top of the note.
+ * kept); `heading`: the heading is there but the words are not, so the spot is the heading; `near`: the words moved and were found once elsewhere; `moved`: nothing is left, so the spot is the top of the note.
  */
 export type SpotFound = "exact" | "heading" | "near" | "moved";
 export interface Resolved {
@@ -174,7 +173,15 @@ export function resolveSpot(text: string, s: NoteSpot): Resolved {
     if (h) {
       const end = hs[hs.indexOf(h) + 1]?.start ?? text.length;
       const w = findWords(text, h.start, end, s, false);
-      return w ? at(w.pos, w.exact, "exact", h) : { pos: h.start, end: h.start, found: "heading", heading: h };
+      if (w) return at(w.pos, w.exact, "exact", h);
+      // If the old heading remains, follow only the complete, unique saved context elsewhere.
+      const context = s.before + s.after;
+      const index = loose(context) ? once(text, context) : -1;
+      if (index >= 0) {
+        const pos = index + s.before.length;
+        return at(pos, true, "near", sectionAt(hs, pos, text.length).h ?? undefined);
+      }
+      return { pos: h.start, end: h.start, found: "heading", heading: h };
     }
   } else {
     const end = hs[0]?.start ?? text.length;
@@ -192,7 +199,7 @@ export function resolveSpot(text: string, s: NoteSpot): Resolved {
 export function spotNote(r: Resolved, s: NoteSpot): string {
   if (r.found === "moved") return s.heading ? `The heading “${s.heading.text}” is gone, so the note opens at the top.` : "Your spot here moved, so the note opens at the top.";
   if (r.found === "heading") return `The words you were at under “${r.heading!.text}” changed, so the note opens at that heading.`;
-  if (r.found === "near" && s.heading) return `The heading “${s.heading.text}” is gone, so the note opens where your words are now.`;
+  if (r.found === "near" && s.heading) return `The saved words moved from “${s.heading.text}”, so the note opens where they are now.`;
   return "";
 }
 
