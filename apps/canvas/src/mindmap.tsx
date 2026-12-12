@@ -234,7 +234,7 @@ export function useMindMap(host: MindMapHost): MindMap {
     },
     editKey: (e, id, text, done) => {
       const h = live.current;
-      if (e.isComposing || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || (e.key !== "Enter" && e.key !== "Tab")) return false;
+      if (e.isComposing || e.keyCode === 229 || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || (e.key !== "Enter" && e.key !== "Tab")) return false;
       if (!isMindNode(h.layout().doc.get(id))) return false;
       e.preventDefault();
       done(id, text);
