@@ -17,7 +17,7 @@ import { chooseFolderTarget, FOLDER_SEEN_KEY, NO_FOLDER_RETRY_MS, noFolderReason
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1) || "Workspace";
 
-type RestoreChoice = { checkpoint: Checkpoint; review: RestoreReview; diff: string };
+type RestoreChoice = { checkpoint: Checkpoint; review: RestoreReview; diff: string; workspace: string | undefined };
 
 type NameMode = "create" | "rename" | "copy";
 
@@ -434,11 +434,11 @@ export function App() {
     pendingNav();
   };
   const openNameDialog = (mode: NameMode, target: string) => { setNameDialog({ mode, target, workspace: mini.context?.workspace }); setNameValue(mode === "rename" ? target.split("/").at(-1) ?? "" : ""); setNameError(""); };
-  const restoreNow = async ({ checkpoint: target, review }: RestoreChoice) => {
-    if (restoreFlight.current) return;
+  const restoreNow = async ({ checkpoint: target, review, workspace }: RestoreChoice) => {
+    if (!mounted.current || restoreFlight.current || workspace !== mini.context?.workspace) return;
     restoreFlight.current = true;
     setRestoring(true);
-    const workspace = mini.context?.workspace, view = previewRequest.current, list = checkpointListRequest.current;
+    const view = previewRequest.current, list = checkpointListRequest.current;
     const current = (expectedView: number, expectedList: number) => mounted.current && workspace === mini.context?.workspace
       && previewRequest.current === expectedView && checkpointListRequest.current === expectedList && !activeRestoreTarget.current;
     const closeSpentConfirmation = () => { if (mounted.current && !activeRestoreTarget.current) setRestoreTarget(null); };
@@ -461,6 +461,12 @@ export function App() {
   const confirmRestore = (target: RestoreChoice) => {
     if (activeRestoreTarget.current !== target || restoreFlight.current) return;
     activeRestoreTarget.current = null;
+    if (target.workspace !== mini.context?.workspace) {
+      restoreComparison.current = null;
+      setRestoreTarget(null);
+      setError("The workspace changed. Reopen checkpoints and review the file again.");
+      return;
+    }
     if (dirtyRef.current) {
       setRestoreTarget(null);
       guard(() => void restoreNow(target));
@@ -596,31 +602,31 @@ export function App() {
     }
   };
   const inspectCheckpoint = async (id: string, forRestore = false) => {
-    const request = ++diffRequest.current;
+    const request = ++diffRequest.current, workspace = mini.context?.workspace;
     restoreComparison.current = null;
     setInspectId(id);
     setDiffText("");
     if (id === CURRENT_ID) return;
     try {
       const result = await api.diff(id);
-      if (request !== diffRequest.current) return;
+      if (request !== diffRequest.current || workspace !== mini.context?.workspace) return;
       setDiffText(result.diff);
       const checkpoint = checkpointRows.find(row => row.id === id);
       if (checkpoint && result.review?.path === checkpoint.path) {
-        const choice = { checkpoint, review: result.review, diff: result.diff };
+        const choice = { checkpoint, review: result.review, diff: result.diff, workspace };
         restoreComparison.current = choice;
         if (forRestore) setRestoreTarget(choice);
       } else if (forRestore) {
         setError("This comparison could not be verified. Refresh checkpoints before restoring.");
       }
     } catch (e) {
-      if (request === diffRequest.current) setError(explain(e));
+      if (request === diffRequest.current && workspace === mini.context?.workspace) setError(explain(e));
     }
   };
   const askRestore = (id: string) => {
     if (restoreFlight.current || !checkpointRows.some(row => row.id === id)) return;
     const compared = restoreComparison.current;
-    if (compared?.checkpoint.id === id) setRestoreTarget(compared);
+    if (compared?.checkpoint.id === id && compared.workspace === mini.context?.workspace) setRestoreTarget(compared);
     else void inspectCheckpoint(id, true);
   };
   const timeline = useMemo(() => rewindItems(checkpointRows, selection), [checkpointRows, selection]);

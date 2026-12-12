@@ -38,6 +38,13 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   const sharing = useRef(false);
   const adding = useRef(false);
   const savingEdit = useRef(false);
+  const closed = useRef(false);
+  useLayoutEffect(() => () => { closed.current = true; }, []);
+  const close = () => {
+    if (closed.current) return;
+    closed.current = true;
+    onClose?.();
+  };
   const recovering = useRef(false);
   const [sharePending, setSharePending] = useState(false);
   const [deletion, setDeletion] = useState<DeleteReview | null>(null);
@@ -128,7 +135,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
 
   async function save() {
     const edit = currentEdit.current;
-    if (!session || !edit || busy || savingEdit.current) return;
+    if (closed.current || !session || !edit || busy || savingEdit.current) return;
     savingEdit.current = true;
     setBusy(true);
     try {
@@ -147,7 +154,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   }
 
   async function add() {
-    if (!session || readOnly || edit || busy || adding.current) return;
+    if (closed.current || !session || readOnly || edit || busy || adding.current) return;
     adding.current = true;
     setBusy(true);
     try { const id = await session.add("New section", sel ?? undefined); setSel(id); const s = room?.get(id)?.value; if (s) startEdit(s); }
@@ -168,7 +175,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   }
 
   async function deleteReviewed() {
-    if (!session || !review || activeDelete.current !== review || !canDelete || busy || deleting.current) return;
+    if (closed.current || !session || !review || activeDelete.current !== review || !canDelete || busy || deleting.current) return;
     activeDelete.current = null;
     deleting.current = true;
     setBusy(true);
@@ -186,7 +193,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   }
 
   async function recover(draft: Draft, choice: "mine" | "both" | "theirs") {
-    if (!session || busy || recovering.current || !comparing || activeComparison.current !== comparing || comparing.sectionId !== draft.sectionId) return;
+    if (closed.current || !session || busy || recovering.current || !comparing || activeComparison.current !== comparing || comparing.sectionId !== draft.sectionId) return;
     recovering.current = true;
     setBusy(true);
     try {
@@ -207,7 +214,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
     onShareDone?.("cancelled");
   };
   async function confirmShare() {
-    if (!room || !share || activeShare.current !== share || busy || sharing.current) return;
+    if (closed.current || !room || !share || activeShare.current !== share || busy || sharing.current) return;
     sharing.current = true;
     setBusy(true);
     setError(null);
@@ -226,7 +233,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   }
 
   function onListKey(e: KeyboardEvent) {
-    if (edit || e.isComposing || e.keyCode === 229 || !(e.target instanceof HTMLElement)) return;
+    if (closed.current || edit || e.isComposing || e.keyCode === 229 || !(e.target instanceof HTMLElement)) return;
     const sectionId = e.target.dataset.section;
     const i = sections.findIndex((s) => s.id === sectionId);
     if (i < 0) return;
@@ -269,7 +276,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
         <h2 class="brief-title">Project brief{scopeLabel ? <span class="muted"> · {scopeLabel}</span> : null}</h2>
         <PresenceStack peers={others} />
         {room?.status === "offline" ? <span class="muted" role="status">Offline: edits wait and are sent when you reconnect.</span> : null}
-        {onClose ? <Button size="sm" kind="ghost" onClick={onClose}>Back to notes</Button> : null}
+        {onClose ? <Button size="sm" kind="ghost" onClick={close}>Back to notes</Button> : null}
       </header>
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
       <ErrorNote error={error} />
