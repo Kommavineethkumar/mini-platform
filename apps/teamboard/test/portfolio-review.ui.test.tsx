@@ -184,3 +184,45 @@ it("allows reviewing a different portfolio while the first portfolio confirmatio
     root.remove();
   }
 });
+
+it("keeps a dismissed goal proposal closed when returning to its portfolio", async () => {
+  const data = (id: string): PortfolioData => ({ portfolio: { id, name: id, leadUserId: "lead" },
+    view: "lead", items: [], projects: [], dependencies: [], reviewVersion: `visible-${id}` });
+  fx.request.mockReset().mockImplementation(async (_account, method, path) => {
+    if (method !== "GET") throw new Error("No proposal should be written");
+    if (path === "orgs/org/portfolios") return { portfolios: [
+      { id: "first", name: "First portfolio", role: "lead" }, { id: "second", name: "Second portfolio", role: "lead" },
+    ] };
+    if (path === "portfolios/first" || path === "portfolios/second") return data(path.split("/")[1]);
+    return { portfolioId: "first", requestingWorkspaceId: "ws", orders: [], next: null };
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const propose = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Propose goal change");
+  const dialog = () => root.querySelector('[role="dialog"][aria-label="Propose a goal change"]');
+  const select = (id: string, after?: () => void) => act(() => {
+    const picker = root.querySelector<HTMLSelectElement>('select[aria-label="Portfolio"]');
+    if (!picker) throw new Error("Missing portfolio selector");
+    picker.value = id;
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+    after?.();
+  });
+  try {
+    await act(() => render(<Portfolio ctx={{ account: "fixture", org: "fixture/org", workspace: "fixture/ws" }} />, root));
+    await vi.waitFor(() => expect(propose()).toBeTruthy());
+    const old = propose();
+    await act(() => old?.click());
+    expect(dialog()).not.toBeNull();
+    await select("second", () => old?.click());
+    await vi.waitFor(() => expect(propose()).toBeTruthy());
+    expect(dialog()).toBeNull();
+    await select("first");
+    await vi.waitFor(() => expect(propose()).toBeTruthy());
+    expect(dialog()).toBeNull();
+    await act(() => propose()?.click());
+    expect(dialog()).not.toBeNull();
+    expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
