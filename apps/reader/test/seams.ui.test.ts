@@ -115,7 +115,8 @@ describe("selectionSpot", () => {
     const root = document.createElement("div");
     root.innerHTML = '<section class="rpage" data-page="7"><p data-block-id="first">First paragraph.</p></section>'
       + '<section class="rpage" data-page="8"><p data-block-id="last">Last paragraph.</p></section>';
-    const [first, last] = [...root.querySelectorAll("p")].map((p) => p.firstChild!);
+    const [first, last] = [...root.querySelectorAll("p")].map((p) => p.firstChild);
+    if (!first || !last) throw new Error("Missing selection endpoints");
     const range = document.createRange();
     range.setStart(first, 0);
     range.setEnd(last, 4);

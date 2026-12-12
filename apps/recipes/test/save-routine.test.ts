@@ -49,7 +49,8 @@ describe("api.saveRoutine", () => {
     let finish!: () => void;
     const pending = new Promise<void>(resolve => { finish = resolve; });
     const cap = vi.mocked(mini.cap);
-    const invoke = cap.getMockImplementation()!;
+    const invoke = cap.getMockImplementation();
+    if (!invoke) throw new Error("Missing capability mock implementation");
     cap.mockImplementationOnce((async (name: string, op: string, args: object) => {
       await pending; return invoke(name, op, args);
     }) as typeof mini.cap);
