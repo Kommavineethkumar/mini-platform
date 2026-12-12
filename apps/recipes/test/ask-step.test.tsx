@@ -114,3 +114,27 @@ it("cannot start a direct recipe run from a sheet that just closed", async () =>
   await act(() => { fresh?.click(); fresh?.click(); });
   expect(run).toHaveBeenCalledExactlyOnceWith("tidy", {}, false);
 });
+
+it("runs with the completed recipe input, never the unfinished composition", async () => {
+  const run = vi.spyOn(api, "run").mockResolvedValue(OUT);
+  const plain: Recipe = { ...RECIPE, steps: [], inputs: [{ name: "title", label: "Title", type: "text", required: true }] };
+  await act(() => render(<Detail recipe={plain} installed={new Set()} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root));
+  const title = root.querySelector<HTMLInputElement>("input");
+  const runButton = byText("Run");
+  if (!title || !runButton) throw new Error("Missing recipe input controls");
+  await act(() => {
+    title.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    title.value = "ka";
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+    runButton.click();
+  });
+  expect(run).not.toHaveBeenCalled();
+  await act(() => {
+    title.value = "確認";
+    title.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    expect(run).not.toHaveBeenCalled();
+    runButton.click();
+    runButton.click();
+  });
+  expect(run).toHaveBeenCalledExactlyOnceWith("tidy", { title: "確認" }, false);
+});
