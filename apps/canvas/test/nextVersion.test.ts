@@ -207,6 +207,16 @@ describe("the lineage", () => {
     expect(lineage(loop, "c1:2" as ShapeId).length).toBeLessThanOrEqual(2);
   });
 
+  it("shows the same lineage to teammates who receive simultaneous forks in different orders", () => {
+    const root = "c1:1", left = "asha:1", right = "ben:1";
+    const first = { value: v(left, root, 2) }, second = { value: v(right, root, 2) };
+    const child = { value: v("asha:2", left, 3) };
+
+    expect(lineage(byFrame([first, second, child]), root)).toEqual([root, left, "asha:2"]);
+    expect(lineage(byFrame([second, first, child]), root)).toEqual([root, left, "asha:2"]);
+    expect(lineage(byFrame([first, second, child]), right)).toEqual([root, right]);
+  });
+
   it("validates records from teammates", () => {
     const ok = newVersion("c1:5" as ShapeId, F, ME, 1, { frame: F, summary: "s", w: 1, h: 1, shapes: [], answers: [] }, [["c1:6" as ShapeId, R]]);
     expect(validVersion("v:aaaaaaaa", ok)).toBeNull();
