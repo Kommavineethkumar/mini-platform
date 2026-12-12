@@ -42,8 +42,18 @@ it("keeps a cancelled file creation closed and uses the latest name on a fresh s
 
     await reopen();
     await act(() => type("obsolete.md"));
-    await act(() => { type("reviewed.md"); button("Create file").click(); });
-    expect(api.create).toHaveBeenCalledExactlyOnceWith("reviewed.md");
+    await act(() => {
+      input().dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      type("下書");
+      button("Create file").click();
+    });
+    expect(api.create).not.toHaveBeenCalled();
+    await act(() => {
+      input().value = "議事録.md";
+      input().dispatchEvent(new Event("compositionend", { bubbles: true }));
+      button("Create file").click();
+    });
+    expect(api.create).toHaveBeenCalledExactlyOnceWith("議事録.md");
   } finally {
     await act(() => render(null, root));
     root.remove();
