@@ -1,13 +1,13 @@
 // App state: signals backed by storage.kv, shared between the Browser's views (main, sidebar) through kv polling.
 import { computed, signal } from "@preact/signals";
 import { addBookmark, addFolder, emptyBookmarks, removeBookmark, removeFolder, moveBookmark, renameBookmark, renameFolder } from "./core/bookmarks";
-import { historyScope, historyTitle, historyWindow, recordVisit, restoreEntries, updateTitle } from "./core/history";
+import { historyScope, historyTitle, historyUrlKey, historyWindow, recordVisit, restoreEntries, updateTitle } from "./core/history";
 import { fromHost, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { emptyTabs, restoreTabs, splitPrivate, tabsReducer, type TabAction } from "./core/tabs";
 import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Settings, type Tab, type TabsState } from "./core/types";
-import { INTERNAL_SCHEME, urlKey } from "./core/url";
+import { INTERNAL_SCHEME } from "./core/url";
 import { loadIcons } from "./icons";
 import { loadAskedFrom, loadDownloads, loadSitePerms } from "./live";
 import { mini, ready as miniReady, standalone, viewInstance, viewParams } from "./mini";
@@ -300,9 +300,9 @@ export async function flushHistory(): Promise<void> {
       let list: HistoryEntry[] | undefined;
       try { list = readHistory(await mini.kv.get<unknown>(KV.history)); } catch { /* retried below */ }
       if (list) {
-        // updateTitle matches by URL key and preserves the reference when nothing changed.
+        // Use the same case-sensitive history key as updateTitle when combining several queued title updates.
         const stored = list;
-        const latest = new Map(titles.map(t => [t.scope + urlKey(t.url), t]));
+        const latest = new Map(titles.map(t => [t.scope + historyUrlKey(t.url), t]));
         for (const t of latest.values()) list = updateTitle(list, t.url, t.title, t.scope);
         try {
           if (list !== stored) {
