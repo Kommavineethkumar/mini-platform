@@ -202,7 +202,7 @@ it("says it could not clear, and does not ask again while a clear runs", async (
 
 const conv = (bot?: true): Conversation => ({ id: "c1", title: "Chat", createdAt: 1, updatedAt: 1, history: [], items: [], ...(bot ? { bot: true } : {}) }) as unknown as Conversation;
 const inspect = (c: ReturnType<typeof fake> | Record<string, unknown>, tab: string, issues: IssueView[], over: Record<string, unknown> = {}, cv: Conversation = conv()) =>
-  act(() => render(<Inspector c={c as unknown as Controller} s={state(issues, {}, { inspectorOpen: true, inspectorTab: tab, conv: cv, session: { running: false }, runs: {}, ...over })} />, root));
+  act(() => render(<Inspector c={{ mini: { context: {} }, ...c } as unknown as Controller} s={state(issues, {}, { inspectorOpen: true, inspectorTab: tab, conv: cv, session: { running: false }, runs: {}, ...over })} />, root));
 const tabLabels = () => [...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent);
 
 it("adds the tab after Context with the open count, and opens it", async () => {

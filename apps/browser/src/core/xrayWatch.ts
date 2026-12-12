@@ -3,7 +3,11 @@
 // an ad that refreshes) looks finished. Watch reads the same counts again every few seconds while site information stays
 // open, and this compares each read with the one taken at the press: which sites are new, and how many more requests
 // went to each. Pure. Nothing is stored or sent, and it only reads what the engine already counts (CONTRACT `origins`).
+// Round sixty-five: when each new site first turned up, so the person sees the order the page reached out in. The time is
+// noted at the read that first found it (every 2 seconds, so "about"), shown on its row and its thread, and carried into
+// Copy report while watching. Only the site and the seconds; kept in memory for the watch and dropped when it stops.
 import type { Xray } from "./xray";
+import { ownerNote } from "./xrayOwners";
 
 /** How often a watch reads the counts again. */
 export const WATCH_MS = 2000;
@@ -63,3 +67,92 @@ export const WATCH_TIMED_OUT = "Stopped watching after 10 minutes.";
 export const WATCH_FAILED = "Couldn't keep counting just now, so watching stopped.";
 export const WATCH_LABEL = "Watch";
 export const WATCH_TITLE = "Keep counting while this stays open, to see who the page talks to after it loaded. Nothing is kept.";
+
+/** When each new site first turned up: milliseconds after the watch began (or after the page loaded again). */
+export type FirstSeen = Readonly<Record<string, number>>;
+
+/** Adds the sites first found at this read, at `at` ms in; the same object when nothing is new, so a render can skip. */
+export function noteFirstSeen(seen: FirstSeen, d: WatchDelta, at: number): FirstSeen {
+  const fresh = d.fresh.filter((s) => seen[s] === undefined);
+  if (!fresh.length) return seen;
+  const next: Record<string, number> = { ...seen };
+  for (const s of fresh) next[s] = Math.max(0, at);
+  return next;
+}
+
+const unit = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+
+/** "4 seconds", "1 minute 12 seconds", "2 minutes". */
+export function afterWords(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return unit(s, "second");
+  const m = Math.floor(s / 60);
+  const rest = s % 60;
+  return rest ? `${unit(m, "minute")} ${unit(rest, "second")}` : unit(m, "minute");
+}
+
+/** A short clock for a row: "0:04", "1:12". */
+export function watchClock(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** When the first of these sites turned up, or undefined when none is noted. */
+export function firstSeenOf(seen: FirstSeen, sites: readonly string[]): number | undefined {
+  let first: number | undefined;
+  for (const s of sites) {
+    const at = seen[s];
+    if (at !== undefined && (first === undefined || at < first)) first = at;
+  }
+  return first;
+}
+
+/** What a row or a thread shows while watching: new (with when) when every one of its sites is new, else "+N". */
+export type WatchMarkOf = { kind: "new"; text: string; title: string; heard: string } | { kind: "grew"; text: string; title: string; heard: string };
+
+export function watchMarkOf(d: WatchDelta | null, seen: FirstSeen, sites: readonly string[]): WatchMarkOf | null {
+  if (!d) return null;
+  if (sites.length && sites.every((s) => d.fresh.includes(s))) {
+    const at = firstSeenOf(seen, sites);
+    if (at === undefined) return { kind: "new", text: "new", title: "New since you started watching", heard: "new since you started watching" };
+    const after = afterWords(at);
+    return { kind: "new", text: `new ${watchClock(at)}`, title: `First reached about ${after} after you started watching`, heard: `new, first reached about ${after} after you started watching` };
+  }
+  const n = grewFor(d, sites);
+  if (n <= 0) return null;
+  const more = `${n} more ${n === 1 ? "request" : "requests"}`;
+  return { kind: "grew", text: `+${n}`, title: `${more} since you started watching`, heard: `${more} since you started watching` };
+}
+
+/** The watch as Copy report gives it, while watching. */
+export interface ReportWatch {
+  /** How long it has watched since it began, or since the page loaded again. */
+  forMs: number;
+  delta: WatchDelta;
+  seen: FirstSeen;
+  /** The page loaded again while watching, so the counts start from then. */
+  restarted: boolean;
+}
+
+const named = (site: string) => (ownerNote(site) ? `${site} (${ownerNote(site)})` : site);
+
+/** The report's Watching part: how long, what changed, the new sites in the order they turned up, and the busier ones. */
+export function watchReportLines(w: ReportWatch): string[] {
+  const d = w.delta;
+  const out = [`Watching, for ${afterWords(w.forMs)}${w.restarted ? " since the page loaded again" : ""}`];
+  out.push(watchLine(d).replace(/^Watching: (.)/, (_m, c: string) => c.toUpperCase()).replace(/ since you started\.$/, " while watching."));
+  if (d.fresh.length) {
+    out.push("New sites, in the order they turned up:");
+    const order = [...d.fresh].sort((a, b) => (w.seen[a] ?? Number.MAX_SAFE_INTEGER) - (w.seen[b] ?? Number.MAX_SAFE_INTEGER));
+    for (const s of order) {
+      const at = w.seen[s];
+      out.push(`- ${named(s)}${at === undefined ? "" : `: about ${afterWords(at)} in`}, ${d.grew[s] ?? 0} ${(d.grew[s] ?? 0) === 1 ? "request" : "requests"}`);
+    }
+  }
+  const busier = Object.entries(d.grew).filter(([s]) => !d.fresh.includes(s)).sort((a, b) => b[1] - a[1]);
+  if (busier.length) {
+    out.push("More requests to sites it had already reached:");
+    for (const [s, n] of busier) out.push(`- ${named(s)}: ${n} more`);
+  }
+  return out;
+}

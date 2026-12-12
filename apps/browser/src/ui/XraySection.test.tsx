@@ -595,7 +595,7 @@ describe("X-ray Watch in site information", () => {
     await tick();
     expect(origins).toHaveBeenCalledTimes(2);
     expect(root.textContent).toContain("Watching: 1 new site and 8 more requests since you started.");
-    expect(rows()).toEqual(["ads.test · scripts+69", "cdn.test · scripts2", "chat.test · scriptsnew2"]);
+    expect(rows()).toEqual(["ads.test · scripts+69", "cdn.test · scripts2", "chat.test · scriptsnew 0:022"]);
     expect(found(root.querySelector("[role=status]")).textContent).toBe("New since you started watching: chat.test.");
     expect(cutState.noted.at(-1)?.[0]).toBe("wv_1");
     await act(async () => { found(watchBtn()).click(); });
@@ -652,5 +652,39 @@ describe("X-ray Watch in site information", () => {
     origins.mockRejectedValue({ code: "unsupported" });
     await show();
     expect(watchBtn()).toBeUndefined();
+  });
+
+  it("says when each new site turned up, on its row and its thread, starts over on a new load, and puts it in Copy report", async () => {
+    copied.texts = [];
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 3)]));
+    await show();
+    await act(async () => { found(watchBtn()).click(); });
+    await tick(4000);
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 3), o("https://chat.test", 1)]));
+    await tick();
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 5), o("https://chat.test", 2), o("https://late.test", 1)]));
+    await tick(4000);
+    const fresh = [...root.querySelectorAll(".xray-list .xray-new")];
+    expect(fresh.map((el) => el.textContent)).toEqual(["new 0:06", "new 0:08"]);
+    expect(fresh[0].getAttribute("title")).toBe("First reached about 6 seconds after you started watching");
+    await act(async () => { found([...root.querySelectorAll("button")].find((b) => b.textContent === "Copy report")).click(); });
+    await settle();
+    const text = found(copied.texts.at(-1));
+    expect(text).toContain("Watching, for 10 seconds\n2 new sites and 5 more requests while watching.\nNew sites, in the order they turned up:\n- chat.test: about 6 seconds in, 2 requests\n- late.test: about 8 seconds in, 1 request\nMore requests to sites it had already reached:\n- ads.test: 2 more\n");
+    xrayThreadsOn.value = true;
+    try {
+      await tick(0);
+      expect([...root.querySelectorAll(".xray-thread .xray-new")].map((el) => el.textContent)).toEqual(["new 0:06", "new 0:08"]);
+      expect(root.querySelectorAll('path[data-watch="new"]')).toHaveLength(2);
+    } finally { xrayThreadsOn.value = false; }
+    origins.mockResolvedValue(read(9, [o("https://ads.test", 1)]));
+    await tick();
+    origins.mockResolvedValue(read(9, [o("https://ads.test", 1), o("https://chat.test", 1)]));
+    await tick();
+    expect([...root.querySelectorAll(".xray-list .xray-new")].map((el) => el.textContent), "timed from the new load").toEqual(["new 0:02"]);
+    await act(async () => { found(watchBtn()).click(); });
+    await act(async () => { found([...root.querySelectorAll("button")].find((b) => b.textContent === "Copy report")).click(); });
+    await settle();
+    expect(found(copied.texts.at(-1)), "no watch part once it stops").not.toContain("Watching");
   });
 });

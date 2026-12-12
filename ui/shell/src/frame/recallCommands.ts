@@ -31,8 +31,9 @@
 // Not it (frame/recallPaletteNotIt.tsx): a "Bring back this layout" row's detail has Not it (also Delete with the caret at
 // the end of the field), which hides it for this search and ranks it lower next time; a line then names the clue the
 // clue form will offer to loosen, and only opens the form.
-// An "Open again" row has Not it too (round sixty-three): hidden for this search only, then a line names what the sketch
-// will offer to loosen (state/recallTypedThingNotIt.ts), and only opens the sketch.
+// An "Open again" row has Not it too (round sixty-three): hidden for this search, then a line names what the sketch will
+// offer to loosen (state/recallTypedThingNotIt.ts), and only opens the sketch. Since round sixty-five the thing also ranks
+// lower in later searches (state/recallThingNotIt.ts), as a layout does.
 // Forget (frame/recallPaletteForget.tsx): each "Bring back this layout" row, and each "Open again" row whose pane kept a
 // file, site, note or title, carries what Forget takes off this device (`recallRowForget`); the palette's detail has
 // Forget and Shift+Delete does the same, only on the person's press, with Undo while the palette stays open.
@@ -49,7 +50,7 @@ import { sketchThingKey, typedWordLoosening } from "../state/recallSketch";
 import { typedClueLoosening, typedLoosenLine, typedLoosenTitle } from "../state/recallTypedLoosen";
 import { WHY_MARK, splitWhy, typedWhy, withWhy } from "../state/recallWhy";
 import { shapeLabel } from "../state/savedLayouts";
-import { notItMarks, openRecalledThing, recallAppName, recallRecord, restoreRecalled, withRecallPresence } from "../state/layoutRecallStore";
+import { notItMarks, openRecalledThing, recallAppName, recallRecord, restoreRecalled, thingNotItMarks, withRecallPresence } from "../state/layoutRecallStore";
 import { openOnStage } from "../state/stageMode";
 import { paletteOpen } from "../state/store";
 
@@ -205,7 +206,7 @@ export function recallThingItems(query: string, now = Date.now(), o: { hidden?: 
   if (!record.entries.length) return [];
   const typed = clueWords(query);
   const hide = o.hidden ?? new Set<string>();
-  const found = besideRecall(record, query, now, { limit: RECALL_THING_ROWS + hide.size, appName: recallAppName });
+  const found = besideRecall(record, query, now, { limit: RECALL_THING_ROWS + hide.size, appName: recallAppName, notIt: thingNotItMarks(now) });
   const hits = found.filter((x) => !hide.has(sketchThingKey(x.view))).slice(0, RECALL_THING_ROWS);
   // Every row said Not it: the palette's Not it line names what the sketch will offer to loosen, not this list.
   if (!hits.length && found.length) return [];

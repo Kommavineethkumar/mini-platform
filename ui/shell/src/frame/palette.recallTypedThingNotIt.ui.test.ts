@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // Half-remembered, Not it on the palette's typed "Things I had" rows (labs.recall; command.html#recall: "Not it loosens
 // your weakest clue instead of starting over"). A selected "Open again" row has Not it in its detail, and Delete at the end
-// of the field does the same: the thing is hidden for this search only, and nothing is kept on this device. A line then
+// of the field does the same: the thing is hidden for this search, and (since round sixty-five) only a fingerprint mark is
+// kept on this device so it ranks lower next time (palette.recallThingNotItKept.ui.test.ts). A line then
 // names what the sketch will offer to loosen; its button only opens the sketch, which keeps the thing hidden and shows the
 // same offer. Nothing opens, and the clues change only on a press there.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +13,7 @@ import { columns, type ShellLayout, type ViewItem } from "../state/layout";
 import { layoutMode } from "../state/layoutModeModel";
 import { usageInfo } from "../state/usage";
 import { labRecall } from "../state/labs";
+import { THING_NOT_IT_KEY } from "../state/recallThingNotIt";
 import { NOT_IT_KEY, RECALL_KEY, captureRecall, emptyRecall, noteRecall, type RecallRecord } from "../state/layoutRecall";
 import { __resetRecallForTests } from "../state/layoutRecallStore";
 import { Palette } from "./Palette";
@@ -88,7 +90,7 @@ afterEach(() => {
 });
 
 describe("Half-remembered: Not it on the palette's typed Things I had rows", () => {
-  it("Not it hides the thing for this search, keeps nothing, and names the word the sketch will offer to take out", async () => {
+  it("Not it hides the thing for this search, keeps only a fingerprint mark, and names the word the sketch will offer to take out", async () => {
     await open(Q);
     expect(option(PLAIN)).toBeDefined();
     await select(FINAL);
@@ -98,9 +100,12 @@ describe("Half-remembered: Not it on the palette's typed Things I had rows", () 
     await act(async () => { btn.click(); });
     expect(option(FINAL)).toBeUndefined();
     expect(option(PLAIN)).toBeDefined();
-    expect(said()).toContain("Not it, noted. It is hidden for this search.");
-    // A thing keeps no Not it mark on this device.
+    expect(said()).toContain("Not it, noted. It is hidden for this search and will rank lower next time.");
+    // A thing keeps no layout mark; its own mark is a fingerprint, never the file name.
     expect(localStorage.getItem(NOT_IT_KEY)).toBeNull();
+    const kept = localStorage.getItem(THING_NOT_IT_KEY) ?? "";
+    expect(Object.keys(JSON.parse(kept))).toHaveLength(1);
+    expect(kept).not.toContain("budget");
     expect(must(offer(), "offer").textContent).toContain("Not that one? Take “budget” out of the name and 2 more things fit.");
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["dev.mini.term"]);
 

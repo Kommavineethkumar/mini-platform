@@ -14,6 +14,7 @@ import {
 } from "../library/appAskFirst";
 import { AppAgentTouch } from "../library/AppAgentTouch";
 import { ASK_FIRST_UNDO_MS } from "../common/touchAgents";
+import { resetAskedForTest } from "../library/askFirstPutBack";
 import { TOUCH_UNDO_MS } from "../common/touchMap";
 
 const DAY = 86_400_000;
@@ -82,7 +83,7 @@ describe("Ask me first in an app, the plan", () => {
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
-afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); vi.useRealTimers(); });
+afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); vi.useRealTimers(); resetAskedForTest(); });
 
 function must<T>(v: T | null | undefined): T { if (v == null) throw new Error("missing"); return v; }
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };

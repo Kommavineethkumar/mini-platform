@@ -5,7 +5,8 @@
 import { TEXT_SIZES, setTextSize, type TextSize } from "@mini/kit";
 import { ACCENTS, DENSITIES, accentPref, contrastPref, densityPref, setAccent, setContrast, setDensity, setTransparency, transparencyPref, type Accent, type Contrast, type Density, type Transparency } from "../../state/appearance";
 import { textSizePref } from "../../state/looks";
-import { setSidebarTint, sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarTint, themePref, type ThemePref } from "../../state/store";
+import { setSidebarTint, sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarTint, themePref, topbarRelayChip, topbarSearchEntry, topbarVoiceButton, type ThemePref } from "../../state/store";
+import { labPointLive } from "../../state/labSignals";
 import { setSidebarLayout, sidebarLayout } from "../../state/sidebar";
 import { LAB_LAYOUTS, LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
 import type { SidebarTint } from "../../state/sidebarTint";
@@ -26,6 +27,11 @@ export interface PartControl {
   set: (v: string) => void;
   /** Remember what is set now and return what puts it back (for Undo). Defaults to setting the current value again. */
   capture?: () => () => void;
+  /**
+   * Live only with Change it in place (`labs.pointlive`, off): a row that changes what the top bar shows. Without that switch it stays
+   * a link that opens Settings on its row, as pointing only shows and opens.
+   */
+  needsPointLive?: true;
 }
 
 const THEMES: ControlOption[] = [{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }];
@@ -62,12 +68,17 @@ export const PART_CONTROLS: Readonly<Record<string, PartControl>> = {
   },
   "appearance/sidebar-hover": { kind: "segmented", options: () => ON_OFF, get: () => (sidebarHoverReveal.value ? "on" : "off"), set: (v) => { sidebarHoverReveal.value = v === "on"; } },
   "appearance/sidebar-color": { kind: "select", options: () => TINTS, get: () => sidebarTint.value, set: (v) => setSidebarTint(v as SidebarTint) },
+  // What shows in the top bar: the same signals Settings › Appearance › Top bar writes, kept on this device as there.
+  "appearance/topbar-search": { kind: "segmented", needsPointLive: true, options: () => ON_OFF, get: () => (topbarSearchEntry.value ? "on" : "off"), set: (v) => { topbarSearchEntry.value = v === "on"; } },
+  "appearance/topbar-relay": { kind: "segmented", needsPointLive: true, options: () => ON_OFF, get: () => (topbarRelayChip.value ? "on" : "off"), set: (v) => { topbarRelayChip.value = v === "on"; } },
+  "appearance/topbar-voice": { kind: "segmented", needsPointLive: true, options: () => ON_OFF, get: () => (topbarVoiceButton.value ? "on" : "off"), set: (v) => { topbarVoiceButton.value = v === "on"; } },
 };
 
 /** The live control for a part's row, if it has one. */
 export function controlFor(s: Pick<PartSetting, "section" | "row">): PartControl | undefined {
   const k = `${s.section}/${s.row}`;
-  return Object.hasOwn(PART_CONTROLS, k) ? PART_CONTROLS[k] : undefined;
+  const c = Object.hasOwn(PART_CONTROLS, k) ? PART_CONTROLS[k] : undefined;
+  return c?.needsPointLive && !labPointLive.value ? undefined : c;
 }
 
 /** A value's words, as the control shows them. */

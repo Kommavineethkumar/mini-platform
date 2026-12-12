@@ -21,10 +21,14 @@
 // note or title) out of every layout kept on this device that held it (`forgetRecalledThing`); the layouts stay, with only
 // the app in its place. Only on the person's press. The line under the clues says what went, and Undo puts it back while
 // the sketch stays open; what was taken is held in memory only. Nothing is opened, fetched or sent.
+//
+// Round sixty-five, Not it remembered (state/recallThingNotIt.ts): Not it here also keeps a mark on this device, by the
+// thing's fingerprint, so the thing ranks lower in later sketches and typed searches ("You said Not it before." on its
+// line), never left out. Forget layout history clears the marks; forgetting the thing drops its mark, and Undo puts it back.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Kbd } from "@mini/kit";
 import { RECALL_WHEN_CHIPS, recallChoices, recallWhen, type RecallEntry } from "../state/layoutRecall";
-import { forgetRecalledThing, keepRecallTitles, recallAppName, recallRecord, unforgetRecalledThing, type ForgottenThing } from "../state/layoutRecallStore";
+import { forgetRecalledThing, keepRecallTitles, noteThingNotIt, recallAppName, recallRecord, thingNotItMarks, unforgetRecalledThing, type ForgottenThing } from "../state/layoutRecallStore";
 import { forgotThingLine, keepsThing } from "../state/recallForgetThing";
 import { paneLabel, viewsOf } from "../state/recallMatch";
 import {
@@ -32,6 +36,7 @@ import {
   notItLoosening, seedSketch, sketchClueName, sketchHasClue, sketchKey, sketchKeys, sketchLevel, sketchLine, sketchPlaces, sketchRecall, weakestSketchClue, whenChip,
   type Sketch, type SketchCell, type SketchHit, type SketchKind, type SketchLoosening, type SketchPlaceChoice,
 } from "../state/recallSketch";
+import { SKETCH_THING_NOT_IT_SAID, THING_NOT_IT_BEFORE } from "../state/recallThingNotIt";
 import { whoChoices, whoLabel } from "../state/recallWho";
 import { sketchWhy, withWhy } from "../state/recallWhy";
 import { ChipGroup } from "./RecallClue";
@@ -111,7 +116,9 @@ export function RecallSketch({ seed, onOpen, onForget, hidden: hiddenBefore, not
   const list = useRef<HTMLDivElement>(null);
 
   const appName = (id: string) => choices.apps.find((a) => a.id === id)?.name ?? id;
-  const results = useMemo(() => sketchRecall(record, sketch, now, { limit: SKETCH_ROWS, appName: recallAppName, hidden }), [record, sketch, now, hidden]);
+  // Not it said on things in earlier searches: they rank lower here. Read again after a Forget or its Undo.
+  const marks = useMemo(() => thingNotItMarks(now), [now, record]);
+  const results = useMemo(() => sketchRecall(record, sketch, now, { limit: SKETCH_ROWS, appName: recallAppName, hidden, notIt: marks }), [record, sketch, now, hidden, marks]);
   const cur = results[Math.min(active, results.length - 1)];
   const anyClue = sketchHasClue(sketch);
   useEffect(() => { setActive(0); }, [sketch]);
@@ -161,9 +168,10 @@ export function RecallSketch({ seed, onOpen, onForget, hidden: hiddenBefore, not
   const clueName = (k: string) => sketchClueName(sketch, k, appName);
 
   const notIt = (h: SketchHit) => {
+    noteThingNotIt(h.key);
     setHidden((x) => new Set([...x, h.key]));
     setNotItOn(sketch);
-    setNote("Not it, noted. It is hidden for this sketch.");
+    setNote(SKETCH_THING_NOT_IT_SAID);
     list.current?.focus({ preventScroll: true });
   };
   const loosen = useMemo(() => (!results.length && anyClue && record.entries.length ? weakestSketchClue(record, sketch, now, { appName: recallAppName, hidden }) : null),
@@ -329,7 +337,7 @@ export function RecallSketch({ seed, onOpen, onForget, hidden: hiddenBefore, not
               <div class="rcl-opt-main">
                 <span class="a">Open again: {h.label}</span>
                 <span class="b">{[recallWhen(h.at, now), h.entry.room ? `Room ${h.entry.room}` : "", h.entry.workspaceName ?? ""].filter(Boolean).join(" · ")}</span>
-                <span class="why">{sketchLine(h)}</span>
+                <span class="why">{[sketchLine(h), h.notIt ? THING_NOT_IT_BEFORE : ""].filter(Boolean).join(" ")}</span>
               </div>
               <span class="rcl-fit" role="img" aria-label={`${pc} percent fit`}><i style={{ width: `${pc}%` }} /></span>
               <span class="rcl-acts">

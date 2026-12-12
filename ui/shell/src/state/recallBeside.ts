@@ -6,11 +6,12 @@
 // again, beside the pane you are in (state/layoutRecallStore.ts `openRecalledThing`).
 //
 // Pure: the palette rows (frame/recallCommands.ts) call it.
-import type { RecallEntry, RecallRecord, RecallView } from "./layoutRecall";
+import type { NotItMarks, RecallEntry, RecallRecord, RecallView } from "./layoutRecall";
 import {
   FILLER, FUZZY_MIN, assignSureness, bestFacet, clueWords, describeWhen, paramFacets, readSureness, readTime, timeFit, titlePhrase, viewFacets, viewsOf,
   type Facet, type TimeSpec,
 } from "./recallMatch";
+import { thingNotItCount, thingNotItFactor } from "./recallThingNotIt";
 
 type AppName = (appId: string, recorded: string) => string;
 const keepName: AppName = (_a, r) => r;
@@ -164,12 +165,18 @@ export interface BesideHit {
   sure: string[];
   maybeFits: string[];
   maybeMisses: string[];
+  /** Times it was said Not it in earlier searches; `score` is already lowered by them. */
+  notIt?: number;
 }
 
 /** Two results are the same thing when the app, the view and the kept site or file match. */
 const thingKey = (v: RecallView) => `${v.appId}/${v.viewId}/${JSON.stringify(v.params ?? {})}`;
 
-type BesideOptions = { limit?: number; appName?: AppName; locale?: string; /** Read these clues as maybes, whatever was typed. */ asMaybe?: ReadonlySet<BesideClueKey> };
+type BesideOptions = {
+  limit?: number; appName?: AppName; locale?: string; /** Read these clues as maybes, whatever was typed. */ asMaybe?: ReadonlySet<BesideClueKey>;
+  /** Not it marks on things from earlier searches (state/recallThingNotIt.ts): each lowers that thing's fit, never leaves it out. */
+  notIt?: NotItMarks;
+};
 
 /**
  * The things a "beside" clue points to, best first, one per distinct thing (its best-fitting moment, the newest on a tie).
@@ -239,13 +246,16 @@ export function besideRecall(r: RecallRecord, query: string, now: number, o: Bes
         if (tf.fit < 1) misses.push(tf.fit > 0 ? `close to ${time.label}` : `not ${time.label}`);
         else (timeSure ? sure : maybeFits).push(time.label);
       }
-      const score = sum / weight;
-      if (score < FUZZY_MIN) continue;
+      const raw = sum / weight;
+      if (raw < FUZZY_MIN) continue;
       const key = thingKey(v);
+      // Said Not it in an earlier search: ranks lower, never left out (the threshold is met before the mark counts).
+      const marks = thingNotItCount(o.notIt, key);
+      const score = raw * thingNotItFactor(marks);
       const prev = best.get(key);
       if (prev && prev.score >= score) continue;
       const reason = `${SIDE_WORDS[nb.got.side]} ${nbName}, ${describeWhen(at, now, o.locale)}`;
-      best.set(key, { entry: e, index: a, view: v, label: thingLabel(v, appName), reason, misses, score, at, howSure, sure, maybeFits, maybeMisses: misses });
+      best.set(key, { entry: e, index: a, view: v, label: thingLabel(v, appName), reason, misses, score, at, howSure, sure, maybeFits, maybeMisses: misses, ...(marks ? { notIt: marks } : {}) });
     }
   }
   return [...best.values()].sort((x, y) => y.score - x.score || y.at - x.at).slice(0, o.limit ?? 5);

@@ -304,3 +304,28 @@ article button + button { margin-left: var(--sp-2); }
   /* The tab bar's own hover would dim the selected tab and drop its edge; under a look it keeps its thumb fill and shadow. */
   :where(:root[data-look]:not([data-contrast="more"])) .sections button[aria-current]:hover:not(:disabled) { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, 0 0 0 1px var(--hair)); }
 }
+
+/* The bar knows the pane: a dry run drawn while the command bar is open over Capital (BarDryRun.tsx). Only drawn: nothing in it
+   takes a press, and it goes when the bar moves on. */
+article.dry-mark { outline: 2px dashed var(--accent); outline-offset: var(--sp-05); }
+article.dry-ghost { border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); pointer-events: none; }
+article.dry-ghost:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.capital.dry { padding-bottom: 140px; /* style-ok: room under the last row for the strip */ }
+.capital > .bar-dry {
+  position: fixed; left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3); z-index: 5; /* style-ok: above the rows, below kit dialogs */
+  margin: 0 auto; max-width: 560px; /* style-ok: one readable column */ max-height: 45%; overflow: hidden;
+  display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25);
+  border: 2px dashed var(--accent); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); pointer-events: none;
+}
+.capital > .bar-dry[data-dry="refused"], .capital > .bar-dry[data-dry="unknown"] { border-color: var(--muted); }
+.bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.bar-dry-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-dry-sub { font-size: var(--fs-meta); color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .bar-dry { animation: mini-fade var(--dur-base) var(--ease); }
+}
+@media (forced-colors: active) {
+  .capital > .bar-dry, article.dry-ghost { border-color: Highlight; background: Canvas; color: CanvasText; }
+  article.dry-mark { outline-color: Highlight; }
+}

@@ -46,7 +46,7 @@ function harness() {
   const c = {
     healthOn: () => h.enabled(), runNotice: (r: Run) => h.runNotice(r), loadIssues: () => h.loadIssues(),
     changeIssue: (fp: string, ch: IssueChange) => h.changeIssue(fp, ch), clearHealthData: () => h.clearData(),
-    toggleInspector: vi.fn(), state: { actions: [], runs: {}, sessions: {} }, subscribeRun: () => () => {},
+    toggleInspector: vi.fn(), state: { actions: [], runs: {}, sessions: {} }, subscribeRun: () => () => {}, mini: { context: {} },
   } as unknown as Controller;
   return { kv, store, state, flags, h, c };
 }

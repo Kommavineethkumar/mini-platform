@@ -46,6 +46,10 @@ const S = {
   islandNotch: { section: "general", row: "island-notch", title: "Show the island at the notch", sub: "Live activity at the notch." },
   layoutMode: { section: "general", row: "layout-mode", title: "Layout mode", sub: "The full workspace, or one surface." },
   myLayout: { section: "general", row: "my-layout", title: "My layout", sub: "Your spacing, sizes, order and what shows." },
+  // What shows in the top bar (the hub's "a band that is too busy"): each changes in place only with Change it in place (labs.pointlive).
+  topbarSearch: { section: "appearance", row: "topbar-search", title: "Search entry", sub: "Shows Search in the top bar. It opens the same bar as the shortcut." },
+  topbarRelay: { section: "appearance", row: "topbar-relay", title: "Relay chip", sub: "Connected Mini Relay sessions at a glance. Hidden, Relay stays in Controls." },
+  topbarVoice: { section: "appearance", row: "topbar-voice", title: "Voice button", sub: "Starts Voice from the top bar. Hidden, the talk shortcut still works." },
   topbarAlerts: { section: "notifications", row: "topbar-alerts", title: "Alerts in the top bar", sub: "Short alerts from apps you allowed." },
 } satisfies Record<string, PartSetting>;
 
@@ -53,9 +57,9 @@ const S = {
 export const PARTS: Readonly<Record<string, Part>> = {
   "shell.topband": { name: "Top bar", settings: [S.look, S.transparency, S.island, S.myLayout] },
   "shell.topband.title": { name: "Title", settings: [S.textSize, S.appLooks] },
-  "shell.topband.centre": { name: "Island", settings: [S.island, S.islandNotch] },
+  "shell.topband.centre": { name: "Island", settings: [S.island, S.islandNotch, S.topbarVoice] },
   "shell.topband.status": { name: "Status", settings: [S.topbarAlerts, S.island] },
-  "shell.topband.right": { name: "Top-bar controls", settings: [S.topbarAlerts, S.myLayout, S.density] },
+  "shell.topband.right": { name: "Top-bar controls", settings: [S.topbarSearch, S.topbarRelay, S.topbarAlerts, S.myLayout, S.density] },
   "shell.topband.layouts": { name: "Layout buttons", settings: [S.layoutMode, S.myLayout] },
   "shell.banddock": { name: "Docked band", settings: [S.look, S.density, S.myLayout] },
   "shell.sidebar": { name: "Sidebar", settings: [S.sidebarLayout, S.sidebarColor, S.sidebarTransparency, S.sidebar, S.sidebarHover] },

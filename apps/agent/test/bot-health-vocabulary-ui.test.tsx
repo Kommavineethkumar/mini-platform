@@ -38,7 +38,7 @@ const inspectorPill = async (source: Record<string, unknown>, deadLetters: unkno
   document.body.append(root);
   const conv = { title: "Scout", createdAt: 1, updatedAt: 1, history: [], items: [], bot: true, ...source };
   const s = { inspectorOpen: true, inspectorTab: "bot", conv, session: { running: false }, sessions: {}, runs: {}, deadLetters } as unknown as UiState;
-  const c = { todoItems: () => [], canPreviewTaskGraphProgress: () => false } as unknown as Controller;
+  const c = { mini: { context: {} }, todoItems: () => [], canPreviewTaskGraphProgress: () => false } as unknown as Controller;
   try {
     await act(() => render(<Inspector c={c} s={s} />, root));
     const pill = root.querySelector("b")?.nextElementSibling;

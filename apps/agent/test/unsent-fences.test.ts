@@ -44,7 +44,7 @@ it("keeps the original queued route through a single claim without inventing leg
     await kv.set(UNSENT_KEY, [
       { ...record, id: "queued", reviewedModelRoute: "p::model" },
       { ...record, id: "legacy" },
-      { ...record, id: "bad", reviewedModelRoute: "p::" + "X".repeat(512) },
+      { ...record, id: "bad", reviewedModelRoute: `p::${"X".repeat(512)}` },
     ]);
     await Promise.all([a.load(), b.load()]);
     expect(a.offered().find(r => r.id === "legacy")).not.toHaveProperty("reviewedModelRoute");
