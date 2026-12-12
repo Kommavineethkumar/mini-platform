@@ -100,7 +100,7 @@ const TabChip = memo(function TabChip({ tab: t, selected, group: g, asking, onMe
       {asking && <AskMark line={asking} />}
       <MuteButton tab={t} />
       {t.agent && <span style={{ color: "var(--agent)", display: "flex" }}><Icon name="agent" size={12} /></span>}
-      <button type="button" class="x" aria-label={`Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); void closeTabWithUndo(t.id); }}><Icon name="x" size={10} /></button>
+      <button type="button" class="x" aria-label={t.private ? "Close private tab" : `Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); void closeTabWithUndo(t.id); }}><Icon name="x" size={10} /></button>
     </div>
   );
 });
