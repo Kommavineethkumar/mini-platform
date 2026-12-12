@@ -217,6 +217,20 @@ describe("usePageFind", () => {
     expect([out.count, out.searching]).toEqual(["1 of 1", ""]);
   });
 
+  it.each(["", "no matches for this input"])("starts from the current page when reusing a search after %j", async interim => {
+    read = [1, 2, 3, 4, 5];
+    await show({ extracted: 5, query: "needle", page: 3 });
+    await act(() => { out.step(1); });
+    expect(at(out.current)).toEqual([3, 1]);
+    const previousJump = out.go;
+    await show({ query: interim, page: 4 });
+    expect(out.current).toBeNull();
+    await show({ query: "needle" });
+    expect(at(out.current)).toEqual([4, 0]);
+    expect(out.go).toMatchObject({ page: 4, ordinal: 0 });
+    expect(out.go?.seq).toBeGreaterThan(previousJump?.seq ?? 0);
+  });
+
   it("is idle when off: nothing searched, nothing current, and coming back keeps the hit without going", async () => {
     read = [1, 2, 3, 4, 5];
     await show({ extracted: 5, query: "needle", page: 3 });
