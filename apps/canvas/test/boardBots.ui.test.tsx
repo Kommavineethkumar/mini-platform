@@ -8,7 +8,7 @@ import { BoardBotsBar } from "../src/BoardBotsBar";
 import { FeedbackPanel, type FeedbackProps, type FeedbackRoom } from "../src/FeedbackPanel";
 import { newReply, newThread, resolution, type Note, type Reply, type ReplyId, type Thread, type ThreadId, type ThreadView } from "../src/feedback";
 import type { BoardBot, TagStatus } from "../src/boardBots";
-import type { BoardBotsView } from "../src/useBoardBots";
+import { useBoardBots, type BoardBotsView } from "../src/useBoardBots";
 
 const need = <T,>(v: T | null | undefined, what: string): T => {
   if (v == null) throw new Error(`Missing ${what}`);
@@ -61,6 +61,29 @@ async function type(area: HTMLTextAreaElement, value: string) {
     area.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
+it("keeps a late personal bot list off the next Canvas board", async () => {
+  let reply!: (value: unknown) => void;
+  const pending = new Promise<unknown>(resolve => { reply = resolve; });
+  const mini = { on: () => () => {}, call: vi.fn().mockReturnValueOnce(pending)
+    .mockResolvedValueOnce({ bots: [{ id: "fresh", title: "Current bot" }] }) };
+  const first = fakeRoom([]), second = fakeRoom([]);
+  function Probe({ room, account }: { room: FeedbackRoom; account: string }) {
+    const v = useBoardBots({ on: true, mini, room, me: { id: account, name: account }, entries: [],
+      kv: undefined, frameName: () => "fixture" });
+    return <><button onClick={v.listMine}>List</button><output>{v.mine?.map(bot => bot.title).join(",") ?? "Not listed"}</output></>;
+  }
+  const el = document.createElement("div");
+  host = el;
+  document.body.append(el);
+  await act(() => render(<Probe room={first} account="account-one" />, el));
+  await act(() => must(el.querySelector("button")).click());
+  await act(() => render(<Probe room={second} account="account-two" />, el));
+  await act(async () => { must(el.querySelector("button")).click(); });
+  expect(el.querySelector("output")?.textContent).toBe("Current bot");
+  await act(async () => { reply({ bots: [{ id: "old", title: "Previous account bot" }] }); await pending; });
+  expect(el.querySelector("output")?.textContent).toBe("Current bot");
+});
 
 describe("Tag a bot on the board, in Comments", () => {
   it("shows pending confirmation and submits only one Canvas thread resolution", async () => {
