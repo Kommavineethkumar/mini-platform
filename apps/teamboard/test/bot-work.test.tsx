@@ -9,7 +9,7 @@ const sdk = vi.hoisted(() => ({
   mini: {
     context: { workspace: "acct/ws1", account: "acct", org: "org1" },
     view: { id: "main", params: undefined as unknown, slot: "full-page" },
-    kv: { get: vi.fn(async () => undefined), set: vi.fn(async () => {}), delete: vi.fn(async () => {}) },
+    kv: { get: vi.fn(async (_key?: string): Promise<unknown> => undefined), set: vi.fn(async () => {}), delete: vi.fn(async () => {}) },
     ui: { openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn() },
     call: vi.fn(async (_a: string, _b?: unknown): Promise<unknown> => ({})),
     on: () => () => {},
@@ -575,4 +575,32 @@ describe("a personal board's queue", () => {
     await board.api.updateTask(mine.id, { assignee: "bot:me/b1" });
     expect(await drivePersonalWork(board, run)).toBe(1);
   });
+});
+
+it("keeps the Bot Run badge on the replacement run when a previous lookup completes last", async () => {
+  const { BotRun, notifyBotRun } = await import("../src/parts");
+  const taskId = "fixture-reassigned";
+  let linked = "run_old";
+  const read = sdk.mini.kv.get.mockImplementation(async () => ({ runId: linked }));
+  let finish!: () => void;
+  const delayed = new Promise(resolve => { finish = () => resolve({ runs: [{ id: "run_old", status: "done" }] }); });
+  let loads = 0;
+  sdk.mini.call.mockImplementation(async (action) => {
+    if (action !== "agent.runs.list.v1") return {};
+    return ++loads === 1 ? delayed : { runs: [{ id: "run_new", status: "waiting" }] };
+  });
+  notifyBotRun(taskId);
+  try {
+    await act(() => render(h(BotRun, { taskId }), host));
+    await vi.waitFor(() => expect(loads).toBe(1));
+    linked = "run_new";
+    await act(() => notifyBotRun(taskId));
+    await vi.waitFor(() => expect(host.textContent).toContain("Needs approval"));
+
+    await act(async () => { finish(); await delayed; });
+    await flush();
+    expect(host.textContent).toContain("Needs approval");
+    await act(() => host.querySelector("button")!.click());
+    expect(sdk.mini.ui.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.agent", view: "run", params: { runId: "run_new" } });
+  } finally { finish(); read.mockReset(); read.mockResolvedValue(undefined); }
 });

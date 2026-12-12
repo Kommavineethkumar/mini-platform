@@ -7,7 +7,7 @@ import type { SeamQuote } from "@mini/types/seam";
 import { MAX_TEXT, type Doc, type ShapeId } from "./model";
 import { boxed } from "./spatial";
 import { LINE, wrapLines } from "./textLayout";
-import { wordsLanding } from "./seamWords";
+import { wordsLanding, wordsNonce } from "./seamWords";
 
 export function watchSeams(seam: Partial<SeamUi> | undefined = (mini as { seam?: SeamUi }).seam): () => void {
   // A paste or drop into the words of the shape being edited gets a landing token (seamWords.ts), for the ledger's Undo.
@@ -147,13 +147,19 @@ export function quoteCorner(doc: Doc, at: { x: number; y: number }): { x: number
 /** Where a quote landed: the board (its room and copy, as one key), the sticky, and the words it landed with. */
 export interface QuoteLanding { board: string; id: ShapeId; text: string }
 
+let quotePage: string | undefined;
+let quotePane = 0;
+
 /** The landings this pane remembers for the seam's Undo: a token each (ids only), the latest LIMIT kept. */
 export function createQuoteLandings(limit = 50) {
   const by = new Map<string, QuoteLanding>();
+  let pane: number | undefined;
   let n = 0;
   return {
     add(l: QuoteLanding): string {
-      const token = `canvas.q${++n}`;
+      quotePage ??= wordsNonce();
+      pane ??= ++quotePane;
+      const token = `canvas.q${quotePage}.${pane}.${++n}`;
       by.set(token, l);
       while (by.size > limit) { const first = by.keys().next().value; if (first === undefined) break; by.delete(first); }
       return token;

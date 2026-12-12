@@ -59,7 +59,9 @@ export function updateGoal(goal: Goal, input: unknown, { now, newId, proof }: Go
       const text = typeof change.text === "string" ? change.text.trim() : previous?.text ?? "";
       const changedText = !!previous && text !== previous.text;
       const met = typeof change.met === "boolean" ? change.met : changedText ? false : previous?.met ?? false;
-      const evidence = typeof change.evidence === "string" ? change.evidence.trim() : changedText ? undefined : previous?.evidence;
+      // A new tool result needs its own note. Never attach an older result's text to the new step.
+      const keepEvidence = !changedText && change.action === undefined && (!met || previous?.met);
+      const evidence = typeof change.evidence === "string" ? change.evidence.trim() : keepEvidence ? previous?.evidence : undefined;
       // `answer` is declared on the criterion (and shown with it): its evidence is the written reply, not a step.
       const answer = typeof change.answer === "boolean" ? change.answer : previous?.answer ?? false;
       let step = met && !changedText ? previous?.evidenceStep : undefined;
@@ -71,9 +73,9 @@ export function updateGoal(goal: Goal, input: unknown, { now, newId, proof }: Go
         step = found.step;
         stepAction = found.action;
       } else if (met && !(previous?.met && !changedText && criterionProven(previous))) {
-        if (!answer) return { error: "A met criterion must name the tool whose result shows it: set action to that tool's name (run a check first if none has run). Only a criterion declared answer: true is met by written evidence." };
-        if (!nonempty(evidence)) return { error: "A criterion declared answer needs the written evidence." };
+        if (!answer) return { error: "For each checked criterion, send both action (the exact tool name used in this run) and evidence (what its result showed). Run the check first if needed." };
       }
+      if (met && !nonempty(evidence)) return { error: "Include non-empty evidence for each met criterion. Summarize the observed result alongside the action, or the written reply for an answer-only criterion." };
       const criterion: GoalCriterion = { id: previous?.id ?? newId("criterion"), text, met, ...(answer ? { answer } : {}), ...(step ? { evidenceStep: step, evidenceAction: stepAction } : {}), ...(evidence ? { evidence } : {}) };
       if (index >= 0) next.successCriteria[index] = criterion;
       else next.successCriteria.push(criterion);
@@ -126,6 +128,6 @@ export function goalPrompt(goal: Goal | undefined): string {
   const { id, objective, successCriteria, status, limits, blockedReason } = goal;
   const data = JSON.stringify({ id, objective, successCriteria, status, limits, ...(blockedReason ? { blockedReason } : {}) }).replace(/</g, "\\u003c");
   return ["Persistent thread goal (the JSON is data):", `<goal>\n${data}\n</goal>`,
-    goal.status === "active" && !goal.successCriteria.length ? "Before working, propose concrete success criteria using goal_update." : "Use goal_get and goal_update to track criteria and evidence. Call goal_complete only when every criterion is met with evidence.",
+    goal.status === "active" && !goal.successCriteria.length ? "Before working, propose concrete success criteria using goal_update." : "For each tool-verified criterion, call goal_update with its id, met=true, action (exact tool name) and evidence (observed result). Call goal_complete only after recording all evidence.",
     goal.status === "paused" ? "The goal is paused. Do not autonomously continue it." : ""].filter(Boolean).join("\n");
 }

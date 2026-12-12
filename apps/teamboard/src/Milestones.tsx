@@ -208,7 +208,8 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
               <div class="cap">Tasks on this board · {mine.length}</div>
               {mine.length === 0 && <EmptyPanel size="compact" icon={null} title="No task on this board counts towards it yet." body="Set the milestone in a task to add it." />}
               <ul class="ms-tasks">{mine.map((t) => (
-                <li key={t.id}><button type="button" class={`ms-task${t.column === doneColumn ? " done" : ""}`} onClick={() => onOpenTask(t)}>{t.title}</button></li>
+                <li key={t.id}><button type="button" class={`ms-task${t.column === doneColumn ? " done" : ""}`}
+                  disabled={saving || !!confirmDelete} onClick={() => leave(() => onOpenTask(t))}>{t.title}</button></li>
               ))}</ul>
             </div>
           )}

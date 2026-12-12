@@ -25,6 +25,8 @@ extern crate self as mini_portal;
 mod collaboration_tests;
 #[cfg(test)]
 mod perf_bench;
+#[cfg(test)]
+mod stream_load;
 
 pub mod appconfig;
 pub mod boardcfg;

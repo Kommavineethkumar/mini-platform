@@ -84,14 +84,24 @@ describe("the person's time zone for what the agent schedules", () => {
 });
 
 describe("a chat scoped to a real project", () => {
-  it("runs its calls in that project's context, shows its memory to the project's chats only, and passes it to sub-agents", async () => {
+  it("dispatches in the pinned workspace without reading the foreground store, even for matching project ids", async () => {
+    const p = new FakePlatform({ actions: [notesCreate], script: [[tool("t1", "notes__create__v1", { text: "a" }), done("tool_use")], [text("ok"), done()]] });
+    await new AgentStore(p.store).saveConversation({ id: "c1", title: "Atlas", createdAt: 1, updatedAt: 1, items: [], history: [], projectId: "p_atlas", projectWorkspace: "ws_2" });
+    const e = new MemoryEngine({ kv: p.store, now: () => 5 });
+    expect((await e.save({ text: "Atlas deploys with release-9", scope: "project", pinned: true }, { workspace: "ws_1", project: "p_atlas" }, { author: "person" })).status).toBe("saved");
+    await runTurn(p, { text: "How does Atlas deploy?", conversationId: "c1", options: opts({ context: { workspace: "ws_1", project: "p_atlas" } }) });
+    expect(p.contexts[0]).toEqual({ workspace: "ws_2", project: "p_atlas" });
+    expect(JSON.stringify(p.requests)).not.toContain("release-9");
+  });
+
+  it("uses the pinned project's actions and memory when the workspace matches", async () => {
     const p = new FakePlatform({ actions: [notesCreate], script: [[tool("t1", "notes__create__v1", { text: "a" }), done("tool_use")], [text("ok"), done()]] });
     const store = new AgentStore(p.store);
     await store.saveConversation({ id: "c1", title: "Atlas", createdAt: 1, updatedAt: 1, items: [], history: [], project: "Atlas", projectId: "p_atlas", projectWorkspace: "ws_2" });
     const e = new MemoryEngine({ kv: p.store, now: () => 5 });
     await e.save({ text: "Atlas deploys with release-9", scope: "project" }, { project: "p_atlas" }, { author: "person" });
     await e.save({ text: "Borealis deploys with trunk", scope: "project" }, { project: "p_other" }, { author: "person" });
-    const r = await runTurn(p, { text: "How does Atlas deploy?", conversationId: "c1", options: opts({ context: { workspace: "ws_1", project: "p_view" } }) });
+    const r = await runTurn(p, { text: "How does Atlas deploy?", conversationId: "c1", options: opts({ context: { workspace: "ws_2", project: "p_view" } }) });
     expect(p.contexts[0]).toEqual({ workspace: "ws_2", project: "p_atlas" });
     // A project's facts are in the one-pager (system prompt); what matches the message beyond it rides with the message.
     const sent = JSON.stringify([p.requests[0].system, p.requests[0].messages]);

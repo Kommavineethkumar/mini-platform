@@ -57,7 +57,8 @@ export function loadEngines(): Promise<EngineInfo[]> {
 }
 
 async function fetchEngines(): Promise<EngineInfo[]> {
-  const revision = engineRevision;
+  // A newer request or host event supersedes this snapshot.
+  const revision = ++engineRevision;
   const raw = await hostGet<unknown>("/api/v1/engines");
   if (raw == null) return engines.value;
   const list = parseEngines(raw);

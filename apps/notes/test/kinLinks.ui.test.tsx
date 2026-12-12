@@ -67,6 +67,17 @@ describe("a link followed in a note, with Kin on", () => {
     expect(sdk.send).toHaveBeenCalledTimes(2);
   });
 
+  it("opens a bare link with balanced parentheses without sending the surrounding prose punctuation", async () => {
+    const url = "https://docs.example/wiki/Foo_(bar)";
+    apiMocks.list.mockResolvedValue([{ ...QUEUE, text: `${QUEUE.title}\nSee (${url}).` }]);
+    kinLab.set(true);
+    await mount("n_1");
+    const rendered = link(url);
+    expect(rendered.parentElement?.textContent).toContain(`See (${url}).`);
+    expect(await press(rendered)).toBe(false);
+    expect(sdk.send).toHaveBeenCalledExactlyOnceWith({ intent: "open.url", data: { url, kinFrom: "n_1" } });
+  });
+
   it("leaves a mail link to open as before", async () => {
     kinLab.set(true);
     await mount("n_1");

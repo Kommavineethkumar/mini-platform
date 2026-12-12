@@ -132,6 +132,19 @@ describe("usePageFind", () => {
     expect(out.go!.seq).toBeGreaterThan(again); // the same hit again is a new request to go
   });
 
+  it("moves one hit per quick step before a new render", async () => {
+    read = [1, 2, 3, 4, 5];
+    await show({ extracted: 5, page: 3, query: "needle" });
+    expect(at(out.current)).toEqual([3, 0]);
+    await act(() => {
+      const { step } = out;
+      expect(at(step(1)?.hit ?? null)).toEqual([3, 1]);
+      expect(at(step(1)?.hit ?? null)).toEqual([4, 0]);
+    });
+    expect(at(out.current)).toEqual([4, 0]);
+    expect(out.go).toMatchObject({ page: 4, ordinal: 0 });
+  });
+
   it("searches again as pages arrive at most once per 250 ms, and once more as reading ends", async () => {
     await arrive(1);
     await show({ query: "needle" });

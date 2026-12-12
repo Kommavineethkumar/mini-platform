@@ -45,6 +45,16 @@ describe("persistent goal logic", () => {
     if ("goal" in changed) expect(changed.goal.successCriteria[0]).not.toHaveProperty("evidenceStep");
   });
 
+  it("requires the observed result when citing a step and does not reuse stale evidence", () => {
+    const id = "criterion_a";
+    const action = "tests.run.v1";
+    const old = makeGoal({ successCriteria: [{ id, text: "Tests pass", met: true, evidenceStep: "old", evidenceAction: action, evidence: "17 passed" }] });
+    for (const change of [{ id, action }, { id, evidence: "  " }]) {
+      expect(updateGoal(old, { criteria: [change] }, withProof)).toMatchObject({ error: expect.stringContaining("evidence") });
+    }
+    expect(old.successCriteria[0].evidence).toBe("17 passed");
+  });
+
   it("lets a criterion be declared an answer, which needs written evidence and no step", () => {
     expect(updateGoal(makeGoal(), { criteria: [{ id: "criterion_a", answer: true, met: true }] }, withProof)).toHaveProperty("error");
     const declared = updateGoal(makeGoal(), { criteria: [{ id: "criterion_a", answer: true, met: true, evidence: "The summary is in the reply" }] }, withProof);
@@ -153,7 +163,11 @@ describe("goal in the agent loop", () => {
           expect(results(req.messages.at(-1)?.content ?? [])[0]).toMatchObject({ isError: true, content: expect.stringContaining("Run a check first") });
           return [tool("t", "tests__run__v1", { text: "all" }), done("tool_use")];
         },
-        [claim("late"), done("tool_use")],
+        [tool("no-note", "goal_update", { criteria: [{ id: "criterion_a", met: true, action: "tests__run__v1" }] }), done("tool_use")],
+        (req) => {
+          expect(results(req.messages.at(-1)?.content ?? [])[0]).toMatchObject({ isError: true, content: expect.stringContaining("evidence") });
+          return [claim("late"), done("tool_use")];
+        },
         [tool("complete", "goal_complete", {}), done("tool_use")],
         [text("Done."), done()],
       ],
@@ -162,7 +176,7 @@ describe("goal in the agent loop", () => {
     const result = await runTurn(p, { text: "Work", conversationId: "goal_chat", options: opts() });
     const step = result.run.steps.find((s) => s.action === "tests.run.v1");
     expect(step).toBeDefined();
-    expect(result.conversation.goal).toMatchObject({ status: "complete", successCriteria: [{ met: true, evidenceStep: step?.id, evidenceAction: "tests.run.v1" }] });
+    expect(result.conversation.goal).toMatchObject({ status: "complete", successCriteria: [{ met: true, evidenceStep: step?.id, evidenceAction: "tests.run.v1", evidence: "18 passed" }] });
   });
 
   it("returns a corrective tool error when completion is premature", async () => {

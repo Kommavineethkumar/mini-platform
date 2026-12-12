@@ -80,6 +80,15 @@ describe("AGT-09 · Halted safely: what finished and what was left", () => {
     expect(haltedSummary(run({ steps: [step("Move a.pdf", { status: "stopped", simulated: true })] })).title).toBe("Halted safely");
   });
 
+  it("does not report an unconfirmed send as the last completed step", () => {
+    const uncertain = step("Send report", { risk: "send_publish", unsettled: true });
+    const h = haltedSummary(run({ steps: [step("Read report", { risk: "read" }), uncertain] }));
+    expect(h.where).toBe("The last confirmed step was step 1 of 2, “Read report”.");
+    expect(h.unsure).toEqual(["“Send report” was started and did not confirm it took effect; it may still."]);
+    expect(h.made).toBeUndefined();
+    expect(haltedSummary(run({ steps: [uncertain] })).where).toBe("No step was confirmed complete.");
+  });
+
   it("says why, for the person's stop and for each limit", () => {
     expect(haltedWhy(run({ reason: "max_steps", maxSteps: 3 }))).toBe("Reached the step limit (3 steps).");
     expect(haltedWhy(run({ reason: "budget", budget: 20000 }))).toBe("Stopped at the token budget (20,000 tokens).");

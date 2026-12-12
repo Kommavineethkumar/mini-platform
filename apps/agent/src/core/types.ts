@@ -1187,6 +1187,8 @@ export interface AgentPlatform {
   saveSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string }>;
   /** Ask the person whether a run that reached its token budget may go on. Headless platforms omit it: the run stops. */
   askBudget?(q: BudgetQuestion, signal?: AbortSignal): Promise<"continue" | "stop">;
+  /** Display labels for an exact match with the foreground scope. Never persisted on the run. */
+  promptLabels?(scope: RunContext): { workspace: string; project?: string; person?: string } | undefined;
   listTools(): Promise<ActionInfo[]>;
   /**
    * `mode` is the run's mode now: the host applies it as a downgrade only (CR A4). `extra.stain` (Labs: Stain) says the input

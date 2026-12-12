@@ -149,6 +149,28 @@ it("does not record an access removal after canceling the member decision", asyn
     { decision: "remove", note: "Fixture moved to another team" }]]);
 });
 
+it.each(["review", "organisation"] as const)("does not open an access review for a different %s", async mismatch => {
+  const review = { id: "review-a", orgId: "org", title: "Selected access review", status: "open", scopeKind: "org", createdAt: 1,
+    items: [{ userId: "member-a", name: "Expected teammate", decision: "remove", note: "Moved teams" }] };
+  const different = { ...review, id: mismatch === "review" ? "review-b" : review.id, orgId: mismatch === "organisation" ? "other" : review.orgId,
+    title: "Other access review", items: [{ ...review.items[0], name: "Unrelated teammate" }] };
+  let exact = false;
+  fx.request.mockImplementation(async (_account, _method, path) =>
+    path === "/access-reviews/review-a" ? (exact ? review : different) : { reviews: [review] });
+  await act(() => render(h(AccessReviews, { org: "org" }), root));
+  const row = () => [...root.querySelectorAll("button")].find(b => b.textContent?.includes(review.title));
+  await vi.waitFor(() => expect(row()).toBeDefined());
+  await act(() => row()?.click());
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal did not return this access review."));
+  expect(root.textContent).not.toContain("Unrelated teammate");
+  expect(button("Close review")).toBeUndefined();
+  expect(fx.request.mock.calls.some(([, method]) => method === "POST")).toBe(false);
+
+  exact = true;
+  await click("Try again");
+  await vi.waitFor(() => expect(button("Close review")?.disabled).toBe(false));
+});
+
 it("does not finalize an access review when its sheet is dismissed before confirmation", async () => {
   const review = { id: "review-a", title: "Fixture access review", status: "open", scopeKind: "org", createdAt: 1, items: [
     { userId: "member-a", name: "Fixture member", decision: "remove", note: "Fixture moved to another team" },

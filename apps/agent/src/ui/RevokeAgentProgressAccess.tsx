@@ -10,6 +10,8 @@ export function RevokeAgentProgressAccess({ c, checkpointId, current, children }
   const [phase, setPhase] = useState<"ready" | "review" | "revoking" | "revoked" | "unknown" |
     "checking" | "not-recorded" | "check-unavailable">("ready");
   const mounted = useRef(false);
+  const review = useRef<object>();
+  const presentedReview = review.current;
   const started = useRef(false);
   const checking = useRef(false);
   useLayoutEffect(() => {
@@ -18,7 +20,8 @@ export function RevokeAgentProgressAccess({ c, checkpointId, current, children }
   }, []);
   const active = () => mounted.current && current() && c.canPreviewTaskGraphProgress();
   const confirm = () => {
-    if (phase !== "review" || started.current || !active()) return;
+    if (phase !== "review" || !presentedReview || review.current !== presentedReview || started.current || !active()) return;
+    review.current = undefined;
     started.current = true;
     setPhase("revoking");
     void c.revokeAgentProgress(checkpointId, active).then(
@@ -37,11 +40,19 @@ export function RevokeAgentProgressAccess({ c, checkpointId, current, children }
   };
   if (phase === "ready") return <>
     {children}
-    <Button size="sm" onClick={() => setPhase("review")}>Revoke checkpoint access</Button>
+    <Button size="sm" onClick={() => {
+      if (review.current || started.current || !active()) return;
+      review.current = {};
+      setPhase("review");
+    }}>Revoke checkpoint access</Button>
   </>;
   if (phase === "review") return <>
     <p>Revoke future access to this checkpoint? This won’t remove anything the teammate already copied.</p>
-    <Button size="sm" onClick={() => setPhase("ready")}>Keep access</Button>
+    <Button size="sm" onClick={() => {
+      if (review.current !== presentedReview) return;
+      review.current = undefined;
+      setPhase("ready");
+    }}>Keep access</Button>
     <Button size="sm" onClick={confirm}>Confirm revoke access</Button>
   </>;
   const uncertain = phase === "unknown" || phase === "check-unavailable";

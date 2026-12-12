@@ -340,7 +340,9 @@ pub fn resolve_context(
 pub fn catalog(tx: &mut dyn Tx, user: &User, q: &CatalogQuery) -> MiniResult<Value> {
     let (org, ws, project) = resolve_context(tx, user, q.org.as_deref(), q.workspace.as_deref(), q.project.as_deref())?;
     let items = catalog_items(tx, user, org.as_deref(), ws.as_deref(), project.as_deref(), q.q.as_deref())?;
-    Ok(json!({"context": {"org": org, "workspace": ws, "project": project}, "items": items}))
+    let mut result = json!({"context": {"org": org, "workspace": ws, "project": project}});
+    result["items"] = Value::Array(items);
+    Ok(result)
 }
 
 /// Visible catalog for an already-resolved context (permission checks done by the caller).
@@ -374,26 +376,42 @@ pub fn catalog_items(
         ScopeKind::Public => 4,
     };
     let mut best: HashMap<String, Listing> = HashMap::new();
-    let mut versions_cache: HashMap<(String, String), Option<PackageVersion>> = HashMap::new();
-    // operator-blocked versions this caller could otherwise see, per package: only the version and `blockedAt`
-    // (both public on the versions list); who blocked it stays in the audit log
+    // Filter within the authorized listing set before loading manifests and scan data.
+    let q = q.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
+    if listings.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<_> = listings.iter().map(|l| l.package_id.as_str()).collect();
+    let mut packages = HashMap::new();
+    for (p, publisher) in tx.catalog_packages(&ids)? {
+        if let Some(q) = &q {
+            let hay = format!("{} {} {} {}", p.id, p.name, p.description, p.category).to_lowercase();
+            if !hay.contains(q.as_str()) {
+                continue;
+            }
+        }
+        packages.insert(p.id.clone(), (p, publisher));
+    }
+    if packages.is_empty() {
+        return Ok(Vec::new());
+    }
+    let matches: Vec<_> = listings.iter()
+        .filter(|l| packages.contains_key(&l.package_id))
+        .map(|l| l.id.as_str())
+        .collect();
+    let mut versions = HashMap::new();
+    for v in tx.versions_for_listings(&matches)? {
+        versions.insert((v.package_id.clone(), v.version.clone()), v);
+    }
+    // Only expose blocked versions that the caller could otherwise see.
     let mut blocked: HashMap<String, BTreeMap<String, i64>> = HashMap::new();
     for l in listings {
         let key = (l.package_id.clone(), l.version.clone());
-        let ver = if let Some(v) = versions_cache.get(&key) {
-            v
-        } else {
-            let loaded = tx.version(&l.package_id, &l.version)?;
-            versions_cache.entry(key.clone()).or_insert(loaded)
-        };
-        // versions the portal operator blocked everywhere are not offered at all
-        if let Some(at) = ver.as_ref().and_then(|v| v.blocked_at) {
+        let Some(ver) = versions.get(&key) else { continue };
+        if let Some(at) = ver.blocked_at {
             if !gate.held.contains(&key) {
                 blocked.entry(l.package_id.clone()).or_default().insert(l.version.clone(), at);
             }
-            continue;
-        }
-        if ver.is_none() {
             continue;
         }
         if gate.held.contains(&key) {
@@ -413,28 +431,13 @@ pub fn catalog_items(
             best.insert(l.package_id.clone(), l);
         }
     }
-    let q = q.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(best.len());
     let mut ls: Vec<Listing> = best.into_values().collect();
     ls.sort_by(|a, b| a.package_id.cmp(&b.package_id));
-    let mut publishers: HashMap<String, Option<String>> = HashMap::new();
     for l in ls {
-        let Some(p) = tx.package_by_id(&l.package_id)? else { continue };
-        if let Some(q) = &q {
-            let hay = format!("{} {} {} {}", p.id, p.name, p.description, p.category).to_lowercase();
-            if !hay.contains(q.as_str()) {
-                continue;
-            }
-        }
+        let Some((p, publisher_name)) = packages.remove(&l.package_id) else { continue };
         let key = (l.package_id.clone(), l.version.clone());
-        let Some(v) = versions_cache.remove(&key).flatten() else { continue };
-        let publisher_name = if let Some(name) = publishers.get(&p.publisher_user_id) {
-            name.clone()
-        } else {
-            let name = tx.user_by_id(&p.publisher_user_id)?.map(|u| u.name);
-            publishers.insert(p.publisher_user_id.clone(), name.clone());
-            name
-        };
+        let Some(v) = versions.remove(&key) else { continue };
         let mut item = json!({
             "listingId": l.id, "packageId": p.id, "version": l.version, "name": p.name,
             "description": p.description, "category": p.category, "icon": p.icon_svg,
@@ -443,9 +446,10 @@ pub fn catalog_items(
                 "manifest": v.manifest.get("publisher").cloned(),
             },
             "scope": {"kind": l.scope_kind, "id": l.scope_id}, "scopeKind": l.scope_kind, "scopeId": l.scope_id,
-            "availability": l.availability, "sha256": v.sha256, "size": v.size, "manifest": v.manifest,
+            "availability": l.availability, "sha256": v.sha256, "size": v.size,
             "publishedAt": l.decided_at.unwrap_or(l.requested_at),
         });
+        item["manifest"] = v.manifest;
         // newest first; absent when none is blocked, so an older host sees the same entry as before
         if let Some(b) = blocked.get(&p.id) {
             let mut list: Vec<(&String, &i64)> = b.iter().collect();

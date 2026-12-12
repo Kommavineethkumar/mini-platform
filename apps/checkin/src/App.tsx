@@ -367,6 +367,18 @@ export function App() {
                 if (await journal.clear(saved) && isCurrent()) setHeldCheckin(null);
               }
             }
+            if (shareSnapshot && identity && isCurrent()) {
+              try {
+                const activeIdentity = await getScope();
+                if (!isCurrent()) return;
+                if (activeIdentity?.author !== identity.author) {
+                  if (revision === draftRevision.current) setForm(empty);
+                  throw new Error("The signed-in person changed.");
+                }
+              } catch (e) {
+                throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`);
+              }
+            }
             if (isCurrent()) {
               setFeed(f => f?.some(x => x.id === u.id) ? f : [u, ...(f ?? [])]);
               if (revision === draftRevision.current) setForm(empty);

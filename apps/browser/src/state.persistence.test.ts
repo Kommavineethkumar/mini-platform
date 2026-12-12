@@ -5,6 +5,7 @@ import { asHostRead } from "./test-support/hostJson";
 
 const storage = new Map<string, unknown>();
 let beforeWrite: ((view: string, key: string) => Promise<void>) | undefined;
+const listeners = new Map<string, (payload: unknown) => void>();
 let failGet = false;
 let failSet = false;
 let setCalls: string[] = [];
@@ -17,8 +18,13 @@ async function frame(view: string, cas = true) {
   vi.resetModules();
   vi.doMock("./mini", () => ({
     viewInstance: () => view,
+    viewParams: () => ({}),
+    standalone: false,
+    ready: async () => ({ settings: {} }),
     mini: {
-      on: () => () => {},
+      app: { id: "dev.mini.browser" },
+      context: { workspace: "desk" },
+      on: (name: string, fn: (payload: unknown) => void) => { listeners.set(`${view}:${name}`, fn); return () => {}; },
       kv: {
         get: async (key: string) => {
           if (failGet) throw new Error("storage unavailable");
@@ -49,8 +55,27 @@ type View = Awaited<ReturnType<typeof frame>>;
 const ids = (view: View) => view.tabs.value.tabs.map((t) => t.id).sort();
 const open = (view: View, id: string, now: number, isPrivate = false) => view.dispatch({ type: "open", id, url: `https://${id}.example/`, private: isPrivate, now });
 
-beforeEach(() => { storage.clear(); beforeWrite = undefined; failGet = false; failSet = false; setCalls = []; });
+beforeEach(() => { storage.clear(); listeners.clear(); beforeWrite = undefined; failGet = false; failSet = false; setCalls = []; });
 afterEach(() => { vi.doUnmock("./mini"); vi.restoreAllMocks(); });
+
+it("refreshes bookmarks in an already open peer pane only for matching storage events", async () => {
+  const a = await frame("a"), b = await frame("b");
+  await b.boot({ wipePrivate: false });
+  const item = { id: "saved", title: "Saved", url: "https://saved.example/", at: 1 };
+  await a.mutateBookmarks(s => a.bm.add(s, item));
+  const event = { appId: "dev.mini.browser", workspace: "desk", key: KV.bookmarks };
+  const handle = (payload: unknown) => listeners.get("b:storage.changed")?.(payload);
+  handle({ ...event, workspace: "another" });
+  handle({ ...event, appId: "another" });
+  handle({ ...event, key: KV.history });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(b.bookmarks.value.items).toEqual([]);
+  handle(event);
+  await vi.waitFor(() => expect(b.bookmarks.value.items).toMatchObject([{ id: "saved" }]));
+  await a.mutateBookmarks(s => a.bm.remove(s, item.id));
+  handle(event);
+  await vi.waitFor(() => expect(b.bookmarks.value.items).toEqual([]));
+});
 
 it.each([false, true])("keeps Peek local through refresh until promotion (private=%s)", async (privateTab) => {
   const a = await frame("a"), b = await frame("b");

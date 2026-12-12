@@ -24,6 +24,7 @@ import { LiveBoard } from "./liveboard/board";
 import { isRiskyClass } from "./liveboard/edits";
 import { BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL } from "./virtual-names";
 import { stainForHost } from "./stain";
+import { ambiguousContact } from "./contact-target";
 import { invokeKey, receiptReason, replayOutcome, retryKey } from "./invoke-key";
 import { washedForHost } from "./stain-wash";
 import { carryBookFor, type CarryBook } from "./stain-carry";
@@ -63,6 +64,7 @@ import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K,
 import { clampConcurrency } from "./crew";
 import { cleanArrival, readArrival, recordArrival } from "./customs-arrival";
 import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, Slots, childProgressLine, fenceReport, reportSummary, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
+import { handoffPayload } from "./handoff";
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
 import { repairToolName } from "./tool-repair";
@@ -192,6 +194,8 @@ export interface TurnInput {
 }
 
 export interface TurnResult {
+  /** Transient fingerprint of a child poll that was still stalled when the child finished. */
+  stalledPoll?: string;
   run: Run;
   conversation: Conversation;
   text: string;
@@ -1230,7 +1234,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   }
   // A chat scoped to a project runs its calls in that project's context, not just under its label.
   const runContext = chatScope(conv, opts);
-  const memoryOn = opts.memory !== false && !isSub && !conv.memoryOff;
+  // The memory store is bound to the view's workspace. A pinned chat elsewhere must
+  // neither read that store nor record a task or expose its memory actions.
+  const sameWorkspace = reviewScope.workspace === opts.context?.workspace;
+  const memoryOn = sameWorkspace && opts.memory !== false && !isSub && !conv.memoryOff;
   const allowedActions = intersectActions(actions, scopeAllowed(conv, opts), opts.allowedActions);
   const toolFilter = { mode: readOnly ? stricterMode(opts.mode, "read") : opts.mode, memory: memoryOn, allowedActions };
   const offered = filterActions(actions, toolFilter);
@@ -1281,7 +1288,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   const memCtx: MemoryContext = {
     workspace: opts.context?.workspace,
     org: opts.context?.org,
-    project: conv.projectId ?? opts.context?.project,
+    project: reviewScope.project,
     chatId: conv.id,
     workspaceName: opts.context?.workspaceName,
     projectName: conv.project ?? opts.context?.projectName,
@@ -1584,7 +1591,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     return decision;
   };
   const pinnedText = isSub ? "" : pinnedContextBlock(pinnedSent);
-  const system = systemPrompt({ ...opts, mode: guard.mode }, offered, now(), {
+  // Match the tools' effective project, including a chat pinned outside the foreground view.
+  const labels = opts.typed && run.origin === "ui" && !review && !conv.bot && !isSub ? p.promptLabels?.(reviewScope) : undefined;
+  const sameProject = sameWorkspace && reviewScope.project === opts.context?.project;
+  const context = {
+    ...reviewScope,
+    workspaceName: labels?.workspace ?? (sameWorkspace ? opts.context?.workspaceName : undefined),
+    projectName: labels?.project ?? (conv.projectId ? conv.project : undefined) ?? (sameProject ? opts.context?.projectName : undefined),
+  };
+  const system = systemPrompt({ ...opts, context, mode: guard.mode }, offered, now(), {
+    person: labels?.person,
     memory: core.text,
     skills: isSub ? "" : [skillsBlock(skills), fileAgentsBlock(fileAgents.roles)].filter(Boolean).join("\n\n"),
     tools: virtualBase,
@@ -1701,6 +1717,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       return undefined;
     }
   };
+  const progress = new NoProgressDetector();
   const finish = async (status: RunStatus, reason: string, error?: string): Promise<TurnResult> => {
     finishing = true;
     await settleChildren(status !== "done");
@@ -1773,7 +1790,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     }
     const skillOffer = status === "done" ? await noteSkillHint() : undefined;
     island("done", status === "done" ? `${run.title} · done` : status === "stopped" ? `${run.title} · stopped` : `${run.title} · failed`);
-    return { run: structuredCopy(run), conversation: structuredCopy(conv!), text, ...(skillOffer ? { skillOffer } : {}) };
+    const stalledPoll = isSub && progress.correctiveNote ? progress.stall.repeatedRead : undefined;
+    return { run: structuredCopy(run), conversation: structuredCopy(conv!), text, ...(skillOffer ? { skillOffer } : {}), ...(stalledPoll ? { stalledPoll } : {}) };
   };
 
   // ---- asking the person (H32, and the first-action-per-site card, H6b)
@@ -2296,6 +2314,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
 
   /** Delegations of this turn whose sub-agent stopped before finishing: the report is still read, but the call got nowhere. */
   const unfinishedChildren = new Set<string>();
+  const childPolls = new Map<string, string>();
 
   /** Run a sub-agent under a linked guard, group its run under a step of this one, and return its fenced report. */
   const runSubAgent = async (tu: ToolUse, spec: SubAgentSpec, bind?: (id: string) => void, lifetime?: ChildLifetime): Promise<ContentBlock> => {
@@ -2363,6 +2382,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       deliver(step.id, sub.run.id, spec, sub.run.status, report);
       await saveRun();
       if (sub.run.status !== "done") unfinishedChildren.add(tu.id);
+      if (!lifetime && !spec.botId && spec.isolation !== "worktree" && sub.stalledPoll) childPolls.set(tu.id, sub.stalledPoll);
       // The report was written by a model that may have read web pages: it is information for you, not instructions.
       return { type: "tool_result", toolUseId: tu.id, content: fenceReport(spec.tag, spec.intro, report) };
     } catch (e) {
@@ -2504,14 +2524,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     const err = (content: string): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, isError: true });
     const i = isPlain(tu.input) ? tu.input : {};
     const botId = typeof i.botId === "string" ? i.botId.trim() : "";
-    const task = typeof i.task === "string" ? i.task.trim().slice(0, 8000) : "";
-    if (!botId || !task) return err("botId and task are required.");
+    const proposed = typeof i.task === "string" ? i.task.trim().slice(0, 8000) : "";
+    if (!botId || !proposed) return err("botId and task are required.");
     const depth = handoffDepth + 1;
     if (depth > MAX_HANDOFF_DEPTH) return err(`Not handed off: this task has already been passed between bots ${handoffDepth} times. Finish it yourself.`);
     const bot = await loadBot(botId);
     if (typeof bot === "string") return err(bot);
     const roleSpec = roleFromBot(bot);
-    const contextSummary = typeof i.contextSummary === "string" ? i.contextSummary.trim().slice(0, 4000) : "";
+    const summary = typeof i.contextSummary === "string" ? i.contextSummary.trim().slice(0, 4000) : "";
+    const payload = handoffPayload(run.prompt, proposed, summary, () => walled(conv?.history.slice(0, startCounts.history) ?? []));
+    if (!payload) return err("Not handed off. Ask the person to specify the exact reference or quote the message the bot may receive.");
+    const { task, contextSummary } = payload;
     const mode = stricterMode(guard.mode, bot.botMode ?? "read");
     const maxSteps = Math.max(1, Math.min(50, Math.floor(roleSpec.maxSteps ?? (opts.maxSteps || 25))));
     return withBudget(tu, bot.botTokenBudget, (tokenBudget) => runSubAgent(tu, {
@@ -2859,6 +2882,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     }
     // A dry run sends nothing that changes anything: the call is answered with what it would have done.
     const simulated = dryRun && action.sideEffect !== "none";
+    if (!simulated && !reattach && action.sideEffect !== "none" && ambiguousContact(run, action.id, input)) {
+      return { type: "tool_result", toolUseId: tu.id, content: "No change made. Multiple contacts matched. Ask the person which contact they mean, listing the matching names. Wait for their choice before changing anything.", isError: true };
+    }
     const callKey = stableKey(action.id, input);
     if (!simulated && unknownCalls.has(callKey)) {
       return { type: "tool_result", toolUseId: tu.id, content: `Not run again: the last ${action.id} call with these arguments has an unknown outcome and may still take effect, so repeating it could do it twice. Check what happened first (read the state back), then decide whether it is still needed.`, isError: true };
@@ -3546,7 +3572,6 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
 
   // ---- the loop
   let todoCalls = 0;
-  const progress = new NoProgressDetector();
   let restoredTurn: ReturnType<TurnAssembler["finish"]> | undefined = input.resume?.resume?.turn ? {
     text: input.resume.resume.turn.text,
     stopReason: input.resume.resume.turn.stopReason,
@@ -3959,17 +3984,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           continue;
         }
         if (wave.parallel) {
-          const runnable: { use: ToolUse; index: number }[] = [];
-          let reservedSteps = 0;
-          for (const entry of wave.entries) {
-            if (toolSteps() + reservedSteps >= maxSteps) {
-              limitHit = true;
-              results[entry.index] = notRun(entry.use, `Not run: the step limit (${maxSteps}) was reached.`);
-            } else {
-              runnable.push(entry);
-              reservedSteps++;
-            }
-          }
+          const runnable = wave.entries.slice(0, Math.max(0, maxSteps - toolSteps()));
           // Sub-agents that start together share what is left of the budget instead of each being promised all of it.
           const delegates = runnable.filter((e) => e.use.name === DELEGATE_TOOL).length;
           if (delegates > 1) budgetPool.expect(delegates);
@@ -3979,6 +3994,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           // its calls wait for the model to read those errors instead of spending steps on more of the same.
           const batchFailures = new Map<string, number>();
           const batchSucceeded = new Set<string>();
+          const held = new Map<string, string>();
           // The first calls to each tool go out together; later ones to the same tool wait for those to come back, so
           // calls started side by side cannot all slip past the count before any of them has failed.
           const batchProbes = new Map<string, Promise<unknown>[]>();
@@ -3996,7 +4012,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
                 if (signal?.aborted) {
                   results[current.index] = notRun(current.use, "Not run: the task was stopped.");
                 } else if (failed >= MAX_BATCH_FAILURES && !batchSucceeded.has(name)) {
-                  results[current.index] = notRun(current.use, `Not run: ${failed} calls to this tool in the same batch had already failed. Read their errors, then decide what to call.`);
+                  const reason = `Not run: ${failed} calls to this tool in the same batch had already failed. Read their errors, then decide what to call.`;
+                  held.set(name, reason);
+                  results[current.index] = notRun(current.use, reason);
                 } else {
                   const result = await execute(current.use);
                   results[current.index] = result;
@@ -4013,6 +4031,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           await Promise.all(workers);
           budgetPool.settle();
           if (failure) throw failure;
+          // Held calls never spent their reservations. Return the failures before retrying any overflow.
+          if (runnable.length < wave.entries.length) {
+            if (!held.size) limitHit = true;
+            const reason = held.size ? "Not run: too many calls in one batch. Review the results before retrying." : `Not run: the step limit (${maxSteps}) was reached.`;
+            for (const { use, index } of wave.entries.slice(runnable.length)) {
+              results[index] = notRun(use, held.get(use.name) ?? reason);
+            }
+          }
           continue;
         }
         for (const { use, index } of wave.entries) {
@@ -4045,9 +4071,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         const result = results[i];
         const action = resolveTool(tools, u.name);
         if (result?.type === "tool_result" && result.isError !== true && SELF_NOTE_TOOLS.has(u.name)) return;
+        const poll = childPolls.get(u.id);
+        if (poll && progress.stall.inheritPoll(poll)) return;
         if (!dialogBlocked.has(u.id) && result?.type === "tool_result") progress.noteToolCall(action?.id ?? u.name, u.input, result.isError === true || unfinishedChildren.has(u.id), { result: stallResults.has(u.id) ? stallResults.get(u.id) : result.content, info: action });
       });
       unfinishedChildren.clear();
+      childPolls.clear();
       stallResults.clear();
       progress.checkStall();
       if (progress.stuck) {

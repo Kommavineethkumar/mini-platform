@@ -152,6 +152,27 @@ it.each(["confirmed", "reply lost"] as const)("does not repeat an Agent proposal
   else expect(root.textContent).toContain("Check the task’s proposals before reopening this view.");
 });
 
+it("does not send the previous proposal while the replacement task is loading", async () => {
+  const f = fixture();
+  f.request.mockImplementation(async (_account, method, path) => method === "GET"
+    ? { task: path === "/tasks/t2" ? { ...task, id: "t2", title: "Next review" } : task, reviewedRevision: rev }
+    : { proposal: { id: "s1", projectId: "p1" } });
+  const next = { ...params, taskId: "t2" };
+  await show(f.mini);
+  await draft();
+  await vi.waitFor(() => need(button("Share reviewed proposal"), "initial Share"));
+  await act(async () => {
+    render(<TaskProposalDraft mini={f.mini as unknown as Services} params={next} />, root);
+    button("Share reviewed proposal")?.click();
+  });
+  expect(f.request.mock.calls.filter(call => call[1] === "POST")).toEqual([]);
+  await vi.waitFor(() => expect(root.textContent).toContain("Next review"));
+  expect(button("Share reviewed proposal")).toBeUndefined();
+  await draft();
+  await click("Share reviewed proposal");
+  expect(f.request.mock.calls.filter(call => call[1] === "POST").map(call => call[2])).toEqual(["/tasks/t2/edit-proposals"]);
+});
+
 it("allows the next task to choose a model while the old catalog request is pending", async () => {
   const f = fixture();
   f.request.mockImplementation(async (_account, method, path) => method === "GET"

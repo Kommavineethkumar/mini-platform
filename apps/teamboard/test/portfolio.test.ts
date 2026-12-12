@@ -353,3 +353,39 @@ it("P67 records the exact reviewed proposal and privately checks a lost confirma
   expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].includes("/review-shares/"))).toHaveLength(1);
 
 });
+
+it("waits for goal text composition before requesting the proposal impact", async () => {
+  const { GoalChangeProposal } = await import("../src/GoalChangeProposal");
+  const request = sdk.mini.portal.request;
+  const workOrderId = "work-order-one";
+  const recipient = { id: "peer", name: "Peer team" };
+  const order = { workOrderId, label: "Fixture pilot", status: "queued", recipient };
+  request.mockImplementation(async (_account, method, path, body) => {
+    if (method === "GET" && path.includes("/goal-change-options")) return { portfolioId: "fixture", requestingWorkspaceId: "ws_1", orders: [order], next: null };
+    if (method === "POST" && path.endsWith("/goal-change-preview")) return {
+      portfolioId: "fixture", requestingWorkspaceId: "ws_1", proposedGoal: (body as { proposedGoal: string }).proposedGoal,
+      latestProposalRevision: 0, reviewBinding: "a".repeat(64), changesApplied: false, approvalsCarriedForward: false,
+      impact: [{ ...order, disposition: "review_before_dispatch", reusableUnderProposedGoal: false }],
+    };
+    throw new Error(`Unexpected fixture request: ${path}`);
+  });
+  const changes = () => request.mock.calls.filter(([, method]) => method === "POST");
+  await act(() => render(h(GoalChangeProposal, { ctx: { account: "acct", workspace: "acct/ws_1" }, portfolio: "fixture", owner: "lead", onClose() {} }), host));
+  await vi.waitFor(() => expect(host.querySelector('input[type="checkbox"]')).not.toBeNull());
+  await click(need(host.querySelector("input"), "work-order checkbox"));
+  const input = need(host.querySelector("textarea"), "goal text");
+  await act(() => { input.value = "Pilot "; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  const preview = need(button("Preview goal impact"), "preview");
+  await act(() => {
+    input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    input.value = "Pilot ka";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    preview.click();
+  });
+  expect(changes()).toHaveLength(0);
+  await act(() => { input.value = "Pilot 確認"; input.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+  await click(need(button("Preview goal impact"), "preview"));
+  expect(changes()).toEqual([["acct", "POST", "portfolios/fixture/goal-change-preview", {
+    proposedGoal: "Pilot 確認", requestingWorkspaceId: "ws_1", workOrderIds: [workOrderId],
+  }]]);
+});

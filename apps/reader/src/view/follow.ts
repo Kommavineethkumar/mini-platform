@@ -148,10 +148,14 @@ export function makeFollower(deps: FollowDeps): Follow {
     await copyOr(deps, url, LINK_COPIED);
   }
 
+  let newestActivation = 0;
   return async (target) => {
+    const activation = ++newestActivation;
     switch (target.kind) {
       case "dest": {
         const found = await findDest(deps.doc, target.dest);
+        // A slower first link must not move the reader after a newer link or PDF has taken over.
+        if (activation !== newestActivation || !deps.current()) return;
         if (!found) {
           deps.toast(MISSING_TARGET);
           return;

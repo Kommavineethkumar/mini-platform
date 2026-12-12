@@ -370,6 +370,9 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
 
     // packages, versions, listings
     fn package_by_id(&mut self, id: &str) -> MiniResult<Option<Package>>;
+    /// Package metadata and publisher names for the caller's scoped listings.
+    fn catalog_packages(&mut self, ids: &[&str]) -> MiniResult<Vec<(Package, Option<String>)>>;
+    fn versions_for_listings(&mut self, listing_ids: &[&str]) -> MiniResult<Vec<PackageVersion>>;
     fn insert_package(&mut self, p: &Package) -> MiniResult<()>;
     fn update_package(&mut self, p: &Package) -> MiniResult<()>;
     fn package_count(&mut self) -> MiniResult<i64>;
@@ -948,6 +951,8 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     // collab rooms (docs/design/collaborative-sdk-and-accessibility.md § 4.2)
     /// The room's head (highest `seq` handed out), `None` when the room does not exist.
     fn collab_room_head(&mut self, room: &CollabRoomKey) -> MiniResult<Option<i64>>;
+    /// A cursor is valid only within the same room generation, even if the head matches.
+    fn collab_room_cursor(&mut self, room: &CollabRoomKey) -> MiniResult<Option<(i64, String)>>;
     /// Creates the room with head 0 unless it exists.
     fn collab_room_create(&mut self, room: &CollabRoomKey, created_at: i64) -> MiniResult<()>;
     fn collab_room_set_head(&mut self, room: &CollabRoomKey, head: i64) -> MiniResult<()>;

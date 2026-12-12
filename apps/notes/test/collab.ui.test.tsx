@@ -30,7 +30,7 @@ vi.mock("@mini/sdk", async (actual) => ({
 import { createCollabRoom, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import { BRIEF_ROOM, validSection, type BriefArrangement, type Section } from "../src/brief";
-import type { NotesArrangement, NotesRoom } from "../src/collab";
+import { NOTE_ENTRY_BYTES, type NotesArrangement, type NotesRoom } from "../src/collab";
 import type { Note } from "../src/core";
 
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
@@ -129,9 +129,9 @@ const mount = async (scope: CollabScope) => {
   return c;
 };
 /** A teammate on another device. */
-const teammate = async (name = "Asha", role: CollabRole = "member") => {
+const teammate = async (name = "Asha", role: CollabRole = "member", maxEntryBytes?: number) => {
   const c = fakeCollab(teamScope(role, { id: `usr_${name.toLowerCase()}`, name }), net);
-  const room = await c.collab.room<Note, NotesArrangement>("notes") as NotesRoom;
+  const room = await c.collab.room<Note, NotesArrangement>("notes", { maxEntryBytes }) as NotesRoom;
   opened.push(room);
   return room;
 };
@@ -150,6 +150,30 @@ const click = async (b: Element | null | undefined) => { expect(b).toBeTruthy();
 const polite = () => host.querySelector('[role="status"][aria-live="polite"]')?.textContent ?? "";
 
 describe("Notes in a team workspace", () => {
+  it("keeps both choices and the original draft when combined text cannot fit a shared note", async () => {
+    const asha = await teammate("Asha", "member", NOTE_ENTRY_BYTES);
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    const mine = "私".repeat(12_000);
+    const theirs = "界".repeat(12_000);
+    await act(() => {
+      const ta = textarea();
+      ta.value = mine;
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await asha.update("n_a", note("n_a", theirs));
+    await vi.waitFor(() => expect(byText("Keep both")).toBeTruthy());
+    const writes = net.log.length;
+    await click(byText("Keep both"));
+    expect(host.querySelector('[data-testid="conflict-banner"]')?.textContent).toContain("Both versions together are too long");
+    expect(textarea().value).toBe(mine);
+    expect(net.log).toHaveLength(writes);
+    expect(asha.get("n_a")?.value.text).toBe(theirs);
+    await click(byText("Keep mine"));
+    expect(asha.get("n_a")?.value.text).toBe(mine);
+  });
+
   it("does not announce that a conflict choice was kept when its save was refused", async () => {
     const asha = await teammate();
     await asha.update("n_a", note("n_a", "Base note"));

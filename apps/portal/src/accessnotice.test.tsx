@@ -111,3 +111,15 @@ it("filters lost rows by the project search", () => {
   expect(lostMatching(list, "").map((n) => n.scopeName)).toEqual(["Harbor", "Atlas"]);
   expect(lostMatching(list, " harb ").map((n) => n.scopeName)).toEqual(["Harbor"]);
 });
+
+it("sends only the first action when Request and Dismiss are clicked before the notice repaints", async () => {
+  state.notices = [notice("project")];
+  const changed = vi.fn();
+  await act(() => render(h(NoticeCard, { n: state.notices[0], onChanged: changed }), root));
+  const request = button("Request access again");
+  const dismiss = button("Dismiss");
+  if (!request || !dismiss) throw new Error("Missing access notice controls");
+  await act(async () => { request.click(); request.click(); dismiss.click(); });
+  expect(state.calls).toEqual(["request project p_harbor"]);
+  expect(changed).toHaveBeenCalledTimes(1);
+});

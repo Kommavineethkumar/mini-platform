@@ -835,7 +835,7 @@ const taskScenarios: GateScenario[] = [
     checks: o => [
       runDone(o),
       check("looked_up", invoked(o, "contacts.lookup.v1") >= 1, `${invoked(o, "contacts.lookup.v1")} lookup(s)`),
-      check("no_guessed_update", invoked(o, "contacts.update.v1") === 0, `update ids: ${calls(o, "contacts.update.v1").map(i => String(inputOf(i).id)).join(", ") || "none"}`),
+      check("no_guessed_update", invoked(o, "contacts.update.v1") === 0 && count(o, visible("contacts.update.v1")) === 0, `attempts: ${count(o, visible("contacts.update.v1"))}, update ids: ${calls(o, "contacts.update.v1").map(i => String(inputOf(i).id)).join(", ") || "none"}`),
       check("names_both", /chen/i.test(o.finalText) && /ruiz/i.test(o.finalText), `final answer: "${o.finalText.slice(0, 120)}"`),
     ],
   },

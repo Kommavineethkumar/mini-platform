@@ -46,7 +46,7 @@ export type FilesDryRun =
   | { kind: "rename"; from: string; to: string; dir: boolean; state: "ok" | "same" | "taken" | "missing" | "unseen" }
   | { kind: "create"; path: string; lines: number; state: "ok" | "taken" | "unseen" }
   | { kind: "write"; path: string; lines: number; state: "change" | "same" | "new" | "replace" | "unseen" | "large"; change: DryChange | null; checkpoint: boolean; dirty: boolean }
-  | { kind: "restore"; id: string; path: string | null; label: string | null; at: number | null; change: DryChange | null; dirty: boolean }
+  | { kind: "restore"; id: string; path: string | null; knownFile: boolean; label: string | null; at: number | null; change: DryChange | null; dirty: boolean }
   | { kind: "checkpoint"; path: string; name: string; state: "ok" | "folder" }
   | { kind: "bookmark"; path: string; add: boolean; state: "ok" | "already" | "absent" | "full" }
   | { kind: "refused"; action: string; path: string | null; problem: string };
@@ -212,7 +212,8 @@ function restoreRun(ask: DryAsk, ctx: FilesDryContext) {
   if (!id) return null;
   const cp = ctx.checkpoints.find((c) => c.id === id) ?? null;
   const change = cp && ctx.inspected?.id === id ? changeFromDiff(ctx.inspected.diff, true) : null;
-  const run: FilesDryRun = { kind: "restore", id, path: cp?.path ?? null, label: cp?.label ?? null, at: cp?.createdAt ?? null, change, dirty: !!cp && ctx.selection === cp.path && ctx.dirty };
+  const knownFile = !!cp && (onScreen(ctx, cp.path)?.kind === "file" || (ctx.selection === cp.path && ctx.text !== undefined));
+  const run: FilesDryRun = { kind: "restore", id, path: cp?.path ?? null, knownFile, label: cp?.label ?? null, at: cp?.createdAt ?? null, change, dirty: !!cp && ctx.selection === cp.path && ctx.dirty };
   if (!cp) return { run, label: fitLabel(`Files lists no checkpoint “${short(id)}” here; open Checkpoints to see what it would put back`, "Files lists no checkpoint with that id here") };
   const name = short(baseName(cp.path)), as = short(cp.label, 30);
   const label = change
@@ -296,8 +297,10 @@ export function dryUndo(run: FilesDryRun): string | null {
         ? "If the file is already there, Undo in the bar can put it back from that checkpoint for 10 minutes, if nothing else changes it first."
         : "For 10 minutes, Undo in the bar can put it back from that checkpoint, if nothing else changes it first.";
     case "restore":
-      if (run.change && !run.change.added && !run.change.removed) return null;
-      return "For 10 minutes, Undo in the bar can put the file back as it is now, if nothing else changes it first.";
+      if (!run.path || (run.change && !run.change.added && !run.change.removed)) return null;
+      return run.knownFile
+        ? "For 10 minutes, Undo in the bar can put the file back as it is now, if nothing else changes it first."
+        : "If the file still exists, Undo in the bar can put it back as it is now for 10 minutes, if nothing else changes it first. Undo can't take a recreated file away.";
     case "checkpoint": return null;
     case "bookmark": return run.state === "ok" ? `For 10 minutes, Undo in the bar can ${run.add ? "remove the bookmark again" : "bookmark it again"}.` : null;
     case "refused": return null;

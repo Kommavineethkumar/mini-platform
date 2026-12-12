@@ -211,7 +211,8 @@ struct Draft {
 struct OrgLog {
     next: u64,
     buf: VecDeque<Arc<Event>>,
-    tx: broadcast::Sender<Arc<Event>>,
+    // A poll-only org needs replay history but no 1,024-slot broadcast ring.
+    tx: Option<broadcast::Sender<Arc<Event>>>,
     /// When the log was made or last got an event (`now_ms`), for [`EventHub::prune_idle`].
     last_active: i64,
 }
@@ -222,7 +223,7 @@ impl OrgLog {
         Self {
             next: head + 1,
             buf: VecDeque::new(),
-            tx: broadcast::channel(CHANNEL_CAPACITY).0,
+            tx: None,
             last_active: now_ms(),
         }
     }
@@ -244,7 +245,7 @@ enum OrgSlot {
 /// What the hub holds at one moment ([`EventHub::stats`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct HubStats {
-    /// Orgs with a broadcast channel and replay buffer.
+    /// Orgs with a live log, including those with no stream subscribers.
     pub live_orgs: usize,
     /// Orgs pruned down to their head.
     pub pruned_orgs: usize,
@@ -336,7 +337,7 @@ impl EventHub {
             let Ok(l) = log.try_lock() else {
                 return true;
             };
-            if l.tx.receiver_count() > 0 || now - l.last_active < IDLE_LOG_TTL_MS {
+            if l.tx.as_ref().is_some_and(|tx| tx.receiver_count() > 0) || now - l.last_active < IDLE_LOG_TTL_MS {
                 return true;
             }
             let head = l.head();
@@ -453,11 +454,12 @@ impl EventHub {
     /// `collab.presence`: sent to the open streams only. It gets no sequence number and is not kept, so
     /// heartbeats cannot flush the replay buffer.
     pub fn publish_collab_presence(&self, d: CollabDraft) {
-        let d = d.into_draft("collab.presence");
-        let bus = self.org_log(&d.org_id);
+        let OrgSlot::Live(bus) = self.slot(&d.org_id) else { return };
         let log = bus.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(tx) = &log.tx else { return };
+        let d = d.into_draft("collab.presence");
         let head = log.head();
-        let _ = log.tx.send(Arc::new(Event {
+        let _ = tx.send(Arc::new(Event {
             seq: head,
             org_id: d.org_id,
             kind: d.kind.to_string(),
@@ -502,16 +504,21 @@ impl EventHub {
         }
         // Broadcast under the per-org lock (never the global `EventHub.logs` lock) so live order
         // matches `seq` and `subscribe()` observes an atomic replay/live boundary.
-        let _ = log.tx.send(ev);
+        if let Some(tx) = &log.tx {
+            if tx.send(ev).is_err() {
+                // The last reader left. Future subscribers start from the replay log.
+                log.tx = None;
+            }
+        }
     }
 
     /// Subscribes to the org. With `since`, also returns the buffered events after that cursor; replay and
     /// receiver are taken under one lock, so nothing is missed or delivered twice.
     pub fn subscribe(&self, org_id: &str, since: Option<u64>) -> Subscription {
         let bus = self.org_log(org_id);
-        let log = bus.lock().unwrap_or_else(|e| e.into_inner());
+        let mut log = bus.lock().unwrap_or_else(|e| e.into_inner());
         let head = log.head();
-        let rx = log.tx.subscribe();
+        let rx = log.tx.get_or_insert_with(|| broadcast::channel(CHANNEL_CAPACITY).0).subscribe();
         let Some(since) = since else {
             return Subscription {
                 replay: Vec::new(),
@@ -1013,12 +1020,19 @@ where
     T: Send + 'static,
     F: FnOnce(&mut dyn Tx) -> MiniResult<T> + Send + Clone + 'static,
 {
-    let mut wait = Duration::from_millis(50);
+    retry_busy_read(|| store.read(f.clone())).await
+}
+
+// A logout invalidates the shared authentication cache. Spread simultaneous
+// session rechecks over the retry window without ever serving unchecked data.
+async fn retry_busy_read<T, F: std::future::Future<Output = MiniResult<T>>>(read: impl Fn() -> F) -> MiniResult<T> {
+    let mut wait_ms = 50;
     loop {
-        match store.read(f.clone()).await {
-            Err(e) if e.code == mini_contract::ErrorCode::RateLimited && wait <= Duration::from_millis(800) => {
-                tokio::time::sleep(wait).await;
-                wait *= 2;
+        match read().await {
+            Err(e) if e.code == mini_contract::ErrorCode::RateLimited && wait_ms <= 800 => {
+                let delay = wait_ms / 2 + rand::random::<u64>() % (wait_ms / 2);
+                tokio::time::sleep(Duration::from_millis(delay)).await;
+                wait_ms *= 2;
             }
             other => return other,
         }
@@ -1074,16 +1088,16 @@ pub(crate) fn snapshot_visible_for_test(tx: &mut dyn Tx, user: &User, ev: &Event
     Ok(r.floors.get(&user.id).is_some_and(|f| seq > f) && visible_in(tx, user, ev, &r.scope)?)
 }
 
-/// Keeps the events `user` may see.
-pub fn filter_visible(tx: &mut dyn Tx, user: &User, events: &[Arc<Event>]) -> Vec<Arc<Event>> {
+/// Keeps the events `user` may see. A failed check must not advance the caller's cursor.
+pub fn filter_visible(tx: &mut dyn Tx, user: &User, events: &[Arc<Event>]) -> MiniResult<Vec<Arc<Event>>> {
     let mut cache: HashMap<(&str, &Audience), bool> = HashMap::new();
-    let mut out = Vec::with_capacity(events.len());
+    let mut out = Vec::new();
     for e in events {
         let key = (e.org_id.as_str(), &e.audience);
         let ok = if let Some(&cached) = cache.get(&key) {
             cached
         } else {
-            let v = visible_to(tx, user, e);
+            let v = try_visible_to(tx, user, e)?;
             cache.insert(key, v);
             v
         };
@@ -1091,7 +1105,7 @@ pub fn filter_visible(tx: &mut dyn Tx, user: &User, events: &[Arc<Event>]) -> Ve
             out.push(e.clone());
         }
     }
-    out
+    Ok(out)
 }
 
 // ---------------------------------------------------------------- poll
@@ -1118,7 +1132,7 @@ pub async fn poll(
         page.last().map(|e| e.seq).unwrap_or(since.min(head))
     };
     let events = store
-        .read(move |tx| Ok(filter_visible(tx, &user, &page)))
+        .read(move |tx| filter_visible(tx, &user, &page))
         .await?;
     Ok(json!({
         "events": events.iter().map(|e| e.to_json()).collect::<Vec<_>>(),
@@ -1146,6 +1160,9 @@ struct StreamState {
     token_hash: Arc<str>,
     rx: broadcast::Receiver<Arc<Event>>,
     out: VecDeque<Bytes>,
+    // Retain events until delivery so a mid-replay permission change can be checked.
+    replay: std::vec::IntoIter<Arc<Event>>,
+    replay_perm_version: u64,
     last: u64,
     tick: tokio::time::Interval,
     closed: watch::Receiver<bool>,
@@ -1170,17 +1187,18 @@ impl Drop for LiveStream {
 }
 
 impl StreamState {
+    async fn session_user(&self) -> Option<User> {
+        let (caller, _, _) = retry_busy_read(|| self.store.authenticate_hash_cached(&self.token_hash)).await.ok()?;
+        (!caller.device_pending() && caller.user.id.as_str() == &*self.user_id).then_some(caller.user)
+    }
+
     /// Is the token still good and the user still in the org?
     /// Fast-path hits `Store`'s sharded `auth_version` + `perm_version` caches (0 SQLite queries, 0ms revocation lag).
     async fn still_authorized(&self) -> bool {
-        let Ok((caller, _, _)) = self.store.authenticate_hash_cached(&self.token_hash).await else {
+        let Some(user) = self.session_user().await else {
             return false;
         };
-        if caller.device_pending() || caller.user.id.as_str() != &*self.user_id {
-            return false;
-        }
         let org = self.org_id.to_string();
-        let user = caller.user;
         // A read that fails ends this stream (the client reconnects from its cursor) and is not remembered.
         cached_visibility(&self.store, &self.org_id, &self.user_id, &Audience::Org, true, move |tx| {
             perm::can(tx, &user, Perm::ReadOrg, &Target::Org(org))
@@ -1189,18 +1207,15 @@ impl StreamState {
         .unwrap_or(false)
     }
 
-    /// One live event: authorised and visible?
-    async fn deliverable(&self, ev: &Arc<Event>) -> Option<bool> {
-        let Ok((caller, _, _)) = self.store.authenticate_hash_cached(&self.token_hash).await else {
-            return None;
-        };
-        if caller.device_pending() || caller.user.id.as_str() != &*self.user_id {
-            return None;
+    /// Replay was filtered in one read. Reuse that decision only while access is unchanged.
+    async fn deliverable(&self, ev: &Arc<Event>, checked_at: Option<u64>) -> Option<bool> {
+        let user = self.session_user().await?;
+        if checked_at.is_some_and(|version| version == self.store.perm_version()) {
+            return Some(true);
         }
         if let Audience::Message(conversation, seq) = &ev.audience {
-            return self.message_deliverable(ev, conversation, *seq, caller.user).await;
+            return self.message_deliverable(ev, conversation, *seq, user).await;
         }
-        let user = caller.user;
         let ev_clone = ev.clone();
         // `None` (the stream ends, the client resumes from its cursor) rather than `Some(false)`, which would step
         // past an event this person may be allowed to see.
@@ -1241,29 +1256,21 @@ impl StreamState {
     }
 
     /// Re-attaches after the receiver fell behind: whatever is still buffered after `last` is replayed.
-    async fn catch_up(&mut self) {
+    async fn catch_up(&mut self) -> Option<()> {
         let sub = self.hub.subscribe(&self.org_id, Some(self.last));
         self.rx = sub.rx;
+        self.replay_perm_version = self.store.perm_version();
+        let user = self.session_user().await?;
         if sub.resync {
             self.out.push_back(resync_frame(sub.head, "lagged", self.hub.epoch()));
-            self.last = sub.head;
-            return;
+        } else {
+            // End the stream on a failed read so the client can resume from its last delivered id.
+            let replay = Arc::new(sub.replay);
+            let visible = read_patiently(&self.store, move |tx| filter_visible(tx, &user, &replay)).await.ok()?;
+            self.replay = visible.into_iter();
         }
-        let Ok((caller, _, _)) = self.store.authenticate_hash_cached(&self.token_hash).await else {
-            return;
-        };
-        let user = caller.user;
-        let replay = sub.replay;
-        let visible = self
-            .store
-            .read(move |tx| Ok(filter_visible(tx, &user, &replay)))
-            .await
-            .unwrap_or_default();
-        for ev in visible {
-            self.out.push_back(ev.to_sse_bytes());
-        }
-        // Advance past every replayed event (visible or not), matching `stream()` and `poll()`.
         self.last = self.last.max(sub.head);
+        Some(())
     }
 }
 
@@ -1289,22 +1296,21 @@ pub async fn stream(
     let sub = hub.subscribe(&org_id, since);
     let mut out = VecDeque::new();
     let last = sub.head;
-    let ready_data = json!({"orgId": org_id, "epoch": hub.epoch(), "head": sub.head, "resync": sub.resync}).to_string();
+    let replay_perm_version = store.perm_version();
+    let visible = if sub.replay.is_empty() {
+        Ok(Vec::new())
+    } else {
+        let (u, replay) = (user.clone(), Arc::new(sub.replay));
+        read_patiently(&store, move |tx| filter_visible(tx, &u, &replay)).await
+    };
+    let resync = sub.resync || visible.is_err();
+    let ready_data = json!({"orgId": org_id, "epoch": hub.epoch(), "head": sub.head, "resync": resync}).to_string();
     out.push_back(Bytes::from(format!(
         "event: ready\nretry: 3000\ndata: {ready_data}\n\n"
     )));
-    if sub.resync {
-        out.push_back(resync_frame(sub.head, "cursor", hub.epoch()));
-    } else if since.is_some() {
-        let (u, replay) = (user.clone(), sub.replay);
-        let visible = store
-            .read(move |tx| Ok(filter_visible(tx, &u, &replay)))
-            .await
-            .unwrap_or_default();
-        // Everything up to the head at subscribe time is covered by the replay (the receiver only gets newer ones).
-        for ev in visible {
-            out.push_back(ev.to_sse_bytes());
-        }
+    if resync {
+        let reason = if sub.resync { "cursor" } else { "replay" };
+        out.push_back(resync_frame(sub.head, reason, hub.epoch()));
     }
     let keepalive = hub.keepalive();
     // Spread initial keepalive phase slightly (up to 25% of interval for >=1s intervals) so 100k
@@ -1330,6 +1336,8 @@ pub async fn stream(
         org_id: Arc::from(org_id),
         token_hash,
         rx: sub.rx,
+        replay: visible.unwrap_or_default().into_iter(),
+        replay_perm_version,
         out,
         last,
         tick,
@@ -1346,6 +1354,15 @@ pub async fn stream(
             if *st.closed.borrow() {
                 return None;
             }
+            if let Some(ev) = st.replay.next() {
+                if st.replay.len() == 0 {
+                    st.replay = Default::default();
+                }
+                if st.deliverable(&ev, Some(st.replay_perm_version)).await? {
+                    return Some((Ok(ev.to_sse_bytes()), st));
+                }
+                continue;
+            }
             tokio::select! {
                 _ = st.closed.changed() => return None,
                 _ = st.tick.tick() => {
@@ -1358,7 +1375,7 @@ pub async fn stream(
                 got = st.rx.recv() => match got {
                     Ok(ev) => {
                         if ev.ephemeral {
-                            match st.deliverable(&ev).await {
+                            match st.deliverable(&ev, None).await {
                                 None => return None,
                                 Some(true) => {
                                     st.out.push_back(ev.to_sse_bytes());
@@ -1371,7 +1388,7 @@ pub async fn stream(
                         if ev.seq <= st.last {
                             continue;
                         }
-                        match st.deliverable(&ev).await {
+                        match st.deliverable(&ev, None).await {
                             None => return None,
                             Some(visible) => {
                                 st.last = ev.seq;
@@ -1384,7 +1401,7 @@ pub async fn stream(
                     }
                     Err(broadcast::error::RecvError::Lagged(_)) => {
                         st._live.0.stream_lagged(mini_contract::now_ms());
-                        st.catch_up().await
+                        st.catch_up().await?;
                     }
                     Err(broadcast::error::RecvError::Closed) => return None,
                 }
@@ -1427,6 +1444,25 @@ mod tests {
         let sub = hub.subscribe("a", Some(0));
         assert_eq!(sub.replay.iter().map(|e| e.seq).collect::<Vec<_>>(), [1, 2]);
         assert!(!sub.resync);
+    }
+
+    #[test]
+    fn broadcast_storage_follows_live_readers_without_losing_history() {
+        let hub = EventHub::new();
+        hub.publish_audit(&[task_row("a", 1)]);
+        let bus = hub.org_log("a");
+        assert!(bus.lock().unwrap().tx.is_none());
+        let mut sub = hub.subscribe("a", Some(0));
+        assert_eq!(sub.replay[0].seq, 1);
+        hub.publish_audit(&[task_row("a", 2)]);
+        assert_eq!(sub.rx.try_recv().unwrap().seq, 2);
+        drop(sub);
+        hub.publish_audit(&[task_row("a", 3)]);
+        assert!(bus.lock().unwrap().tx.is_none());
+        let mut resumed = hub.subscribe("a", Some(2));
+        assert_eq!(resumed.replay[0].seq, 3);
+        hub.publish_audit(&[task_row("a", 4)]);
+        assert_eq!(resumed.rx.try_recv().unwrap().seq, 4);
     }
 
     #[test]

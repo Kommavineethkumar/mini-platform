@@ -33,3 +33,15 @@ describe("Open in Reader hand-off", () => {
     expect(await handOffPdf(sender(null, null), path)).toBe("unavailable");
   });
 });
+
+it.each(["pending", "denied"] as const)("does not try a legacy PDF handler when the first handler is %s", async status => {
+  const send = sender({ ok: false, status }, { ok: true, status: "opened" });
+  expect(await handOffPdf(send, path)).toBe(status);
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "open.file", data: { path, mime: "application/pdf" } });
+});
+
+it.each(["pending", "denied"] as const)("reports a legacy PDF handler as %s rather than missing", async status => {
+  const send = sender({ ok: false, status: "none" }, { ok: false, status });
+  expect(await handOffPdf(send, path)).toBe(status);
+  expect(send.mock.calls.map(([request]) => request.intent)).toEqual(["open.file", "open.pdf"]);
+});

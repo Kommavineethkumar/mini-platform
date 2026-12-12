@@ -138,3 +138,36 @@ it("runs with the completed recipe input, never the unfinished composition", asy
   });
   expect(run).toHaveBeenCalledExactlyOnceWith("tidy", { title: "確認" }, false);
 });
+
+it("does not open Agent for a recipe result that arrived after its sheet closed", async () => {
+  const openView = vi.fn();
+  const toast = vi.fn();
+  Object.defineProperty(mini, "ui", { configurable: true, value: { openView, toast } });
+  const handoff = { app: "dev.mini.agent", view: "main", params: { prompt: "Fixture recipe handoff" } };
+  const result: RunOutput = { ...OUT, handoff };
+  let finish!: (out: RunOutput) => void;
+  const held = new Promise<RunOutput>(resolve => { finish = resolve; });
+  const run = vi.spyOn(api, "run").mockReturnValueOnce(held).mockResolvedValue(result);
+  const close = vi.fn();
+  const plain = { ...RECIPE, steps: [] };
+  const show = () => render(<Detail recipe={plain} installed={new Set()} onClose={close} onEdit={() => {}} onRoutine={() => {}} />, root);
+  try {
+    await act(show);
+    await act(() => byText("Run")?.click());
+    expect(run).toHaveBeenCalledTimes(1);
+    const closeControl = root.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
+    if (!closeControl) throw new Error("Missing recipe sheet Close button");
+    await act(() => closeControl.click());
+    expect(close).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(result); await held; });
+    expect(openView).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(run).toHaveBeenCalledTimes(1);
+
+    await act(() => render(null, root));
+    await act(show);
+    await act(() => byText("Run")?.click());
+    expect(openView).toHaveBeenCalledExactlyOnceWith({ ...handoff, slot: "pane" });
+    expect(toast).toHaveBeenCalledExactlyOnceWith("Sent to the agent");
+  } finally { finish(result); }
+});

@@ -1,5 +1,6 @@
 // What the pointer is doing, as one state machine instead of a handful of flags. `step` is pure: the app turns pointer
 // events into inputs (with hit tests already done) and carries out the effects (writes, selection, presence, panning).
+import { COLLAB_LIMITS } from "@mini/types";
 import { DEFAULT_SIZE } from "./kinds";
 import type { BoxKind, Rect, ShapeId, ShapeKind } from "./model";
 
@@ -213,7 +214,11 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
         const { dx, dy } = c.snap?.move(mode.ids, rawX, rawY) ?? { dx: rawX, dy: rawY };
         const effects: Effect[] = [];
         let { written, writtenAt } = mode;
-        if (c.now - writtenAt >= WRITE_EVERY_MS && (dx !== written.x || dy !== written.y)) {
+        // Each SDK batch can trigger a refetch per peer. Space out large drags, but checkpoint at least
+        // once a second while moving because the full selection may not fit in live presence.
+        const batches = Math.ceil(mode.ids.length / COLLAB_LIMITS.opsPerRequest);
+        const interval = Math.min(1000, WRITE_EVERY_MS * batches);
+        if (c.now - writtenAt >= interval && (dx !== written.x || dy !== written.y)) {
           effects.push({ type: "move", ids: mode.ids, dx: dx - written.x, dy: dy - written.y, final: false });
           written = { x: dx, y: dy };
           writtenAt = c.now;

@@ -18,6 +18,7 @@ export function GoalReviewHolds({ account, workspace, share, revision, row, refr
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [status, setStatus] = useState<string>();
+  const needsRefresh = useRef(false);
   const active = useRef(false);
   const lock = useRef(false);
   const host = useRef(mini.context?.workspace).current;
@@ -30,11 +31,20 @@ export function GoalReviewHolds({ account, workspace, share, revision, row, refr
     return () => { active.current = false; confirmation.current = undefined; };
   }, []);
   const perform = async (work: () => Promise<void>) => {
-    if (lock.current || !current()) return;
+    if (lock.current || needsRefresh.current || !current()) return;
     lock.current = true; setBusy(true); setError(undefined); setStatus(undefined);
     try { await work(); }
     catch (err) { if (current()) setError(toPortalError(err).message); }
     finally { lock.current = false; if (current()) setBusy(false); }
+  };
+  const report = async (message: string) => {
+    setStatus(message);
+    try { await refresh(); }
+    catch (err) {
+      if (!current()) return;
+      needsRefresh.current = true;
+      throw new Error(`Use Refresh reviews before making another hold change. ${toPortalError(err).message}`);
+    }
   };
   const verified = (h: Hold | undefined) => h?.workOrderId === order && !!h.holdId && h.scope === "new_acceptance_only" && h.runningWorkStopped === false;
   const place = (expected: HoldReview) => perform(async () => {
@@ -49,8 +59,7 @@ export function GoalReviewHolds({ account, workspace, share, revision, row, refr
     }
     if (!current()) return;
     if (!verified(found)) throw new Error("Portal did not confirm the exact acceptance hold.");
-    await refresh();
-    if (current()) setStatus(found.releasedAt === null ? "Acceptance held." : "This hold was already released.");
+    await report(found.releasedAt === null ? "Acceptance held." : "This hold was already released.");
   });
   const lift = (expected: Hold) => perform(async () => {
     if (confirmation.current !== expected || row.activeHold?.holdId !== expected.holdId) return;
@@ -66,14 +75,13 @@ export function GoalReviewHolds({ account, workspace, share, revision, row, refr
     if (!verified(found) || found.holdId !== expected.holdId || typeof found.releasedAt !== "number") {
       throw new Error("Portal did not confirm release of this exact hold.");
     }
-    await refresh();
-    if (current()) setStatus("Acceptance hold released. The request was not accepted automatically.");
+    await report("Acceptance hold released. The request was not accepted automatically.");
   });
   return <div>
     <ErrorNote error={error} />
     {status && <p role="status">{status}</p>}
-    {row.activeHold && <p>Acceptance held for goal review. Running work is not affected.</p>}
-    {release ? <>
+    {!needsRefresh.current && row.activeHold && <p>Acceptance held for goal review. Running work is not affected.</p>}
+    {needsRefresh.current ? null : release ? <>
       <p>Release only this hold. This does not accept the request or start work.</p>
       <Button size="sm" disabled={busy} onClick={() => { if (!lock.current && confirmation.current === release) setRelease(undefined); }}>Cancel release</Button>
       <Button size="sm" disabled={busy} onClick={() => void lift(release)}>Confirm hold release</Button>

@@ -9,6 +9,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Conversation, ConvItem, FileSnapshot, ModelMessage, Run, Step } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
+import { CheckpointPicker } from "../src/ui/Checkpoints";
 import { Rewind } from "../src/ui/RunReceipt";
 import { paletteCommands } from "../src/ui/CommandPalette";
 import { Controller } from "../src/ui/controller";
@@ -463,4 +464,39 @@ it.each(["cancel", "compose"] as const)("blocks old Agent checkpoint Add after %
   expect(addCheckpoint).toHaveBeenCalledExactlyOnceWith("確認");
   await settleUntil(() => c.state.conv?.marks?.[0]?.label === "確認");
   expect(c.state.conv?.marks).toMatchObject([{ label: "確認", afterItemId: "i3" }]);
+});
+
+it.each(["dismissed", "switched", "current"] as const)("forgets a named checkpoint only from its current picker: %s", async (scenario) => {
+  const el = document.body.appendChild(document.createElement("div"));
+  const mark = { id: "checkpoint", afterItemId: "i2", label: "Before review", at: 4 };
+  const conv = chat({ marks: [mark] });
+  const state = { conv, runs: {} } as unknown as Controller["state"];
+  let finish!: (ok: boolean) => void;
+  const held = new Promise<boolean>(resolve => { finish = resolve; });
+  const forgetCheckpoint = vi.fn(() => held);
+  const c = { state, forgetCheckpoint } as unknown as Controller;
+  const close = vi.fn();
+  try {
+    await act(() => render(<CheckpointPicker c={c} s={state} conv={conv} locked={false} onClose={close} />, el));
+    const forget = must(el.querySelector<HTMLButtonElement>('button[aria-label="Forget the checkpoint “Before review”"]'), "Forget checkpoint");
+    const closeButton = must([...el.querySelectorAll("button")].find(b => b.textContent === "Close"), "Close picker");
+    await act(() => {
+      if (scenario === "dismissed") closeButton.click();
+      if (scenario === "switched") state.conv = { ...conv, id: "next-chat" };
+      forget.click();
+      forget.click();
+    });
+    if (scenario === "current") {
+      expect(forgetCheckpoint).toHaveBeenCalledExactlyOnceWith(mark.id);
+      await act(async () => { finish(true); await held; });
+      expect(el.textContent).toContain("forgotten. No file or turn changed.");
+    } else {
+      expect(forgetCheckpoint).not.toHaveBeenCalled();
+      expect(el.textContent).not.toContain("forgotten");
+    }
+  } finally {
+    finish(false);
+    await act(() => render(null, el));
+    el.remove();
+  }
 });

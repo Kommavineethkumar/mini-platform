@@ -109,3 +109,27 @@ it("follows the root and the expanded tree folders as well as the folders of ope
   expect(crowded.slice(0, MAX_WATCHED_FOLDERS)).toContain("a");
   expect(crowded[0]).toBe("a");
 });
+
+it("keeps an exhausted watch out of later retries until its folder leaves the follow set", async () => {
+  vi.useFakeTimers();
+  try {
+    const start = vi.fn(async (folder: string) => {
+      if (folder === "gone") throw new Error("folder missing");
+      return () => {};
+    });
+    const w = watchFolders(start, () => {});
+    w.follow(["gone"]);
+    await vi.advanceTimersByTimeAsync(RETRY_MS);
+    expect(start.mock.calls.map(([folder]) => folder)).toEqual(["gone", "gone"]);
+
+    w.follow(["gone", "src"]);
+    await vi.advanceTimersByTimeAsync(RETRY_MS);
+    expect(start.mock.calls.map(([folder]) => folder)).toEqual(["gone", "gone", "src"]);
+
+    w.follow(["src"]);
+    w.follow(["src", "gone"]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(start.mock.calls.map(([folder]) => folder)).toEqual(["gone", "gone", "src", "gone"]);
+    w.close();
+  } finally { vi.useRealTimers(); }
+});

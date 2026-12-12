@@ -15,7 +15,7 @@ import { AccessNotices } from "./AccessNotices";
 import { HomeSummary } from "./HomeSummary";
 import { WhatNeedsMe } from "./WhatNeedsMe";
 import { whatNeedsMe, type NeedRow } from "../whatNeedsMe";
-import { CollaborationInbox } from "./CollaborationInbox";
+import { CollaborationInbox, type InboxLayoutProps } from "./CollaborationInbox";
 import { OutsideMail } from "./FederationSettings";
 import { openBoard } from "./Projects";
 import { PolicyYouCanRead, usePolicyReadSwitch } from "./PolicyRead";
@@ -31,6 +31,10 @@ function announcementOf(r: AuditRow, nameOf: (id?: string | null) => string): Ne
 }
 
 export function Home() {
+  return <CollaborationInbox layout={HomeContent} />;
+}
+
+function HomeContent({ inbox, section }: InboxLayoutProps) {
   const s = useSession();
   const org = bare(s.org.id);
   const wsList = s.org.workspaces;
@@ -74,7 +78,6 @@ export function Home() {
   const ws = wsList.find((w) => bare(w.id) === wsId);
   const work = useMemo(() => myWork(tasks.data ?? [], s.me.user.id, today), [tasks.data, s.me.user.id, today]);
   // What needs me: the same tasks and approvals count, plus the unread rows of the inbox below (read again on task changes).
-  const inbox = useResource(() => api.notifications(s.account, org).catch(() => []), [s.account, org], false, ["tasks"]);
   const needs = useMemo(() => whatNeedsMe({ tasks: tasks.data ?? [], meId: s.me.user.id, today, notifications: inbox.data ?? [], approvals: canApprove ? waiting.data : undefined }),
     [tasks.data, inbox.data, s.me.user.id, today, canApprove, waiting.data]);
   const openNeed = (r: NeedRow) => {
@@ -119,7 +122,7 @@ export function Home() {
       )}
 
       {readable && <PolicyYouCanRead policies={policy.data?.policies} orgName={s.org.name} failed={policyFailed} loading={policy.loading} onRetry={() => void policy.reload()} />}
-      <CollaborationInbox />
+      {section}
       <Section title="Your work" sub={tasks.data ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
         <Async res={tasks} rows={3}>
           {() => (

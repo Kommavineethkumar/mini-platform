@@ -30,17 +30,17 @@ export function watchFolders(
   retryMs = RETRY_MS,
 ): FolderWatches {
   const held = new Map<string, Held>();
-  const failed = new Set<string>();
+  const failed = new Map<string, 1 | 2>();
   let wanted = new Set<string>(), timer: ReturnType<typeof setTimeout> | undefined, closed = false;
   const end = (h: Held) => { h.ended = true; h.off?.(); h.off = null; };
   const watches: FolderWatches = {
     follow(folders) {
       if (closed) return;
       wanted = new Set(folders.slice(0, limit));
-      for (const folder of failed) if (!wanted.has(folder)) failed.delete(folder);
+      for (const folder of failed.keys()) if (!wanted.has(folder)) failed.delete(folder);
       for (const [folder, h] of held) if (!wanted.has(folder)) { end(h); held.delete(folder); }
       for (const folder of wanted) {
-        if (held.has(folder)) continue;
+        if (held.has(folder) || failed.get(folder) === 2) continue;
         const h: Held = { off: null, ended: false };
         held.set(folder, h);
         (async () => start(folder, (changes) => { if (!h.ended) onChange(folder, changes); }))().then(
@@ -48,8 +48,8 @@ export function watchFolders(
           () => {
             if (held.get(folder) !== h) return;
             held.delete(folder);
-            if (failed.has(folder)) return; // the second failure stays dropped
-            failed.add(folder);
+            if (failed.has(folder)) { failed.set(folder, 2); return; }
+            failed.set(folder, 1);
             clearTimeout(timer);
             timer = setTimeout(() => watches.follow([...wanted]), retryMs);
           },

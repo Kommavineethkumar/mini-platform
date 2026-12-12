@@ -120,7 +120,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
             <Button kind="primary" onClick={() => void save()} disabled={!dirty || problems.length > 0 || reviewInvalid || saving}>{saving ? "Saving…" : "Save"}</Button>
           </>
         )}>
-        <div class="bs">
+        <fieldset class="bs" disabled={saving} aria-busy={saving} style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
           <section class="bs-sec">
             <div class="bs-row">
               <div class="grow">
@@ -144,7 +144,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
               <Select label="Review column" value={reviewColumn} onChange={setReviewColumn} options={[{ value: "", label: "Choose a column" }, ...columns.map((c) => ({ value: c.id, label: c.name }))]} />
               <Select label="Done column" value={doneColumn} onChange={setDoneColumn} options={[{ value: "", label: "Choose a column" }, ...columns.map((c) => ({ value: c.id, label: c.name }))]} />
               <Select label="Reviewer" value={reviewerId} onChange={setReviewerId} options={[{ value: "", label: "Choose a teammate" }, ...data.people.map((p) => ({ value: p.id, label: `${p.name} · ${p.email}` }))]} />
-              {supportsExactReview && <Checkbox checked={exactReviewDraft ?? savedExactReview} onChange={setExactReviewDraft}
+              {supportsExactReview && <Checkbox checked={exactReviewDraft ?? savedExactReview} disabled={saving} onChange={setExactReviewDraft}
                 label="Require review of the exact task version"
                 sub="If the task changes during review, it stays in Review. Older Mini versions cannot mark it Done on this project." />}
             </>}
@@ -217,7 +217,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
 
           {problems.length > 0 && <ul class="bs-problems" role="alert">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
           <ErrorNote error={error} />
-        </div>
+        </fieldset>
       </Sheet>
 
       {editing && (

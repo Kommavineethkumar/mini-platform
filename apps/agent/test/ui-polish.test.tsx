@@ -724,6 +724,7 @@ describe("Long chats", () => {
       await act(() => { c.set({ conv: { ...c.state.conv, items } as Conv }); });
       await show(c);
       expect(root.querySelector(".ag-turnrail")).toBeNull();
+      Object.defineProperty(root.querySelector(".ag-scroll"), "clientHeight", { configurable: true, value: 600 });
       paneWidth = 900;
       await act(() => { for (const cb of observers) cb(); });
       expect(root.querySelector(".ag-turnrail")).not.toBeNull();

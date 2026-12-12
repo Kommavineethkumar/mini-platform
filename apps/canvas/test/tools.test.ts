@@ -51,6 +51,28 @@ describe("tool state machine", () => {
     expect(r.mode).toEqual(idle);
   });
 
+  it.each([[50, 250], [51, 500], [101, 750], [300, 1000]])("paces a %i-shape drag while keeping its live offset and final drop", (count, interval) => {
+    const selection = Array.from({ length: count }, (_, i): ShapeId => `a:${i + 1}`);
+    const r = run([
+      [down(0, 0, { hit: "a:1" }), { selection }],
+      [move(12, 2), { now: interval - 1 }],
+      [move(18, 3), { now: interval }],
+      [move(23, 5), { now: interval + 1 }],
+    ]);
+    expect(r.effects).toEqual([
+      { type: "live", live: { drag: { ids: selection, dx: 12, dy: 2 } } },
+      { type: "move", ids: selection, dx: 18, dy: 3, final: false },
+      { type: "live", live: { drag: { ids: selection, dx: 0, dy: 0 } } },
+      { type: "live", live: { drag: { ids: selection, dx: 5, dy: 2 } } },
+    ]);
+    expect(run([[{ type: "up" }]], r.mode).effects).toEqual([
+      { type: "move", ids: selection, dx: 5, dy: 2, final: true }, { type: "live", live: null },
+    ]);
+    expect(run([[{ type: "cancel" }]], r.mode).effects).toEqual([
+      { type: "move", ids: selection, dx: -18, dy: -3, final: true }, { type: "live", live: null },
+    ]);
+  });
+
   it("a click on a shape is not a move; Escape takes back what a long drag already wrote", () => {
     expect(run([[down(5, 5, { hit: "a:1" })], [{ type: "up" }]]).effects).toEqual([{ type: "select", ids: ["a:1"] }]);
     const esc = run([[down(0, 0, { hit: "a:1" }), { selection: ["a:1"] }], [move(30, 0), { now: WRITE_EVERY_MS }], [move(50, 0), { now: WRITE_EVERY_MS + 1 }], [{ type: "cancel" }]]);

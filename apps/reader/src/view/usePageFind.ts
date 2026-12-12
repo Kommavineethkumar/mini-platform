@@ -107,6 +107,9 @@ export function usePageFind(input: PageFindInput): PageFind {
     }
   }
   const current = index >= 0 ? hits[index]! : null;
+  // More than one navigation can arrive before the next render.
+  const cursor = useRef(index);
+  cursor.current = index;
 
   // Settle what render worked out: a new search's first hit is chosen and gone to; a fall-back is kept, staying put.
   useEffect(() => {
@@ -121,6 +124,7 @@ export function usePageFind(input: PageFindInput): PageFind {
 
   const choose = (i: number): FindStep => {
     const hit = hits[i]!;
+    cursor.current = i;
     setChosen({ key, page: hit.page, ordinal: hit.ordinal });
     setGo({ page: hit.page, ordinal: hit.ordinal, seq: ++seq.current });
     return { hit, n: i + 1, of: hits.length, atLeast: truncated };
@@ -128,7 +132,8 @@ export function usePageFind(input: PageFindInput): PageFind {
   const step = (dir: 1 | -1) => {
     const n = hits.length;
     if (n === 0) return null;
-    return choose(index < 0 ? (dir > 0 ? 0 : n - 1) : (index + dir + n) % n);
+    const i = cursor.current;
+    return choose(i < 0 ? (dir > 0 ? 0 : n - 1) : (i + dir + n) % n);
   };
   const pick = (hit: PageHit) => {
     const i = hits.findIndex((h) => same(h, hit));
