@@ -90,7 +90,7 @@ import {
   type Thinking,
 } from "./core/types";
 import { SKILL_NAME, asSkillBody, sourceLabel } from "./core/skills";
-import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, swapOrSet, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
+import { AgentStore, DEFAULT_SEARCH_LIMIT, K, childRunIds, MAX_SEARCH_LIMIT, searchWords, swapOrSet, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
 import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
 import { buildPrintout } from "./core/run-health-printout";
@@ -103,6 +103,7 @@ import { HEALTH_ALERT_EVENT, HEALTH_SWEEP_EVENT, syncHealthSweep } from "./core/
 import { createWorkerPlatform } from "./platform/worker";
 import { forgetAllCarriedIn, forgetCarriedIn, forgetInputOf, readCarriedFor, stainAppOf, type NoteStain } from "./core/stain-notes";
 import { stainOn } from "./core/stain-wash";
+import { copiesAskOf, copiesSaid, requestCopies } from "./core/stain-copies";
 import { avatarOfLook, botsWidget, needsYouWidget, runsWidget, type AvatarLookup } from "./core/widgets";
 import { botAddress, botPictureSrc, type Address, type BotAddress, type WidgetAvatar } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
@@ -2871,6 +2872,23 @@ export default {
     return { forgot: await forgetCarriedIn(store, workspace, Date.now(), want.value, want.origin) };
   },
 
+  /**
+   * Stain (labs, round eighty-two): for Mini's own card in the shell, where else the run put one marked value of the send it
+   * raised the host's request for (core/stain-copies.ts `requestCopies`), as one short line of app and step titles. Only the
+   * person may read it; nothing while the lab is off, for a request no waiting step of that run raised, or for a value that
+   * step does not mark. Reads only.
+   */
+  async "agent.stain.copies.v1"(input: { run?: string; request?: string; value?: string } | undefined, ctx: WorkerCtx): Promise<{ line: string }> {
+    if (ctx.actor?.kind !== "user") throw Object.assign(new Error("Only Mini's own window reads where else a run put a value."), { code: "forbidden" });
+    const ask = copiesAskOf(input);
+    if (!ask) throw invalid("give run and request (ids) and value (1 to 200 characters)");
+    if (!stainOn(ctx.settings)) return { line: "" };
+    const store = new AgentStore(createWorkerPlatform(ctx).store);
+    const run = await store.getRun(ask.run);
+    if (!run) return { line: "" };
+    return { line: copiesSaid(requestCopies(ask, run, await runTree(store, run))) };
+  },
+
   async "agent.conversations.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
     return { conversations: (await store.listConversations()).slice(0, clampInt(input?.limit, 1, 200, 50)) };
@@ -2916,6 +2934,36 @@ export default {
     return picture ? { picture } : {};
   },
 };
+
+/** The most runs `runTree` reads for one ask: a lead and its sub-agents. */
+const RUN_TREE_MAX = 64;
+
+/**
+ * Run `run` with its lead (up to eight `parentRunId` steps) and every sub-agent run under that lead, at most `RUN_TREE_MAX`
+ * runs read, for `stainCopies` (the Agent's own card looks at the same runs: ui/controller.ts `stainCopiesOf`).
+ */
+async function runTree(store: AgentStore, run: Run): Promise<Run[]> {
+  let root = run;
+  for (let i = 0; i < 8 && root.parentRunId; i++) {
+    const up = await store.getRun(root.parentRunId);
+    if (!up) break;
+    root = up;
+  }
+  const seen = new Map<string, Run>([[root.id, root]]);
+  const queue = [root];
+  while (queue.length && seen.size < RUN_TREE_MAX) {
+    const at = queue.shift();
+    for (const id of childRunIds(at)) {
+      if (seen.has(id) || seen.size >= RUN_TREE_MAX) continue;
+      const sub = id === run.id ? run : await store.getRun(id);
+      if (!sub) continue;
+      seen.set(id, sub);
+      queue.push(sub);
+    }
+  }
+  if (!seen.has(run.id)) seen.set(run.id, run);
+  return [...seen.values()];
+}
 
 /** Chat id to the bot's avatar, from one read of the bots (archived ones too: their runs keep their face). */
 async function botAvatars(kv: KvStore): Promise<AvatarLookup> {

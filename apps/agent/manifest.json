@@ -2725,6 +2725,30 @@
       "handler": "worker"
     },
     {
+      "id": "agent.stain.copies.v1",
+      "title": "Where else a run put a value",
+      "description": "Labs (Stain): for one value from a web page on the request a run of the agent is waiting on, one short line saying where else that run put it (a note or file it wrote, another send that waits), named by app and step only, so Mini's own card can say so. Only Mini's own window may read it; none while Stain is off. Reads only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "run": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "request": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "value": { "type": "string", "minLength": 1, "maxLength": 200 }
+        },
+        "required": ["run", "request", "value"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "line": { "type": "string", "maxLength": 600 }
+        },
+        "required": ["line"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "agent.memory.remember.v1",
       "title": "Remember something",
       "description": "Saves one short item to the agent's memory: a fact, a preference, a procedure (how the person likes something done) or an episode. It goes to this workspace, this project or this chat, or follows the person when it is a preference learned in a personal workspace. Pass `replaces` when it corrects an older item. Never for secrets or private details. It can be refused or turned into a suggestion for the person to confirm (for example after a page tried to instruct the agent). With kind \"task\" it keeps a finished task for 90 days.",

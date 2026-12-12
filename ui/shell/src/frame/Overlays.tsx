@@ -43,7 +43,8 @@ import { ARRANGE_CHORDS, DEFAULT_KEYS, EXTRA_COMMANDS, formatChord } from "../st
 import { buildSheet, filterSheet, type Keys, type RegistryEntry, type SheetRow } from "../state/shortcutsSheetModel";
 import { loadCommands } from "./commandsLoader";
 import { lassoPrefs } from "../state/lasso";
-import { ApprovalCardBody, ApprovalCardButtons, ScopeSheet, useClickGuard, type StainKeptLink, type StainSwapControls } from "./ApprovalCard";
+import { ApprovalCardBody, ApprovalCardButtons, ScopeSheet, useClickGuard, type StainCopyLines, type StainKeptLink, type StainSwapControls } from "./ApprovalCard";
+import { copiesAskFor, readStainCopies } from "../state/stainCopies";
 
 // ---------------------------------------------------------------- occlusion snapshots (CONTRACT § 5)
 /** Pictures of the native pages, painted exactly where the pages are while an overlay holds occlusion.
@@ -488,6 +489,25 @@ function useStainLab(wanted: boolean): boolean {
 }
 
 /**
+ * Round eighty-two (Labs Stain): where else the run put each marked value of a send of one of Mini's own Agent's runs, asked
+ * of the Agent as the person once the lab is on (state/stainCopies.ts), again when the request or its values change. Empty
+ * with the lab off, for any other caller, and until the Agent answers; a refusal or failure shows nothing.
+ */
+function useStainCopies(r: ApprovalRequest, values: readonly string[], on: boolean): StainCopyLines | undefined {
+  const [lines, setLines] = useState<StainCopyLines | undefined>();
+  const ask = on ? copiesAskFor(r) : undefined;
+  const key = ask ? `${ask.run}\n${ask.request}\n${values.join("\n")}` : "";
+  useEffect(() => {
+    setLines(undefined);
+    if (!key) return;
+    let live = true;
+    readStainCopies(r, values).then((m) => { if (live && m.size) setLines(m); }, () => { /* the Agent is away: nothing shows */ });
+    return () => { live = false; };
+  }, [key]);
+  return key ? lines : undefined;
+}
+
+/**
  * Every request but a question, as one approval card (TRUST-SPEC.md 5): the four cells, the preview, and the buttons the
  * matrix allows for the action's kind and risk. Esc closes without deciding; the request keeps waiting.
  *
@@ -514,6 +534,8 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const [keptClosed, setKeptClosed] = useState(0);
   const stainLab = useStainLab(!!card.stain?.values?.length);
   const kept: StainKeptLink | undefined = stainLab ? { onClose: () => setKeptClosed((n) => n + 1) } : undefined;
+  const marked = useMemo(() => (card.stain?.values ?? []).map((v) => v.value), [card.stain]);
+  const copies = useStainCopies(r, marked, stainLab);
   const armed = useClickGuard(card, keptClosed);
   const key = cardKey(card);
   // Initial focus (spec 5.10): Don't allow at high risk; the primary button at low and medium, once the guard lets it be pressed.
@@ -576,7 +598,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
         <span style={{ flex: 1 }} />
         {!sheet && <ApprovalCardButtons card={card} busy={busy} armed={armed} onPick={pick} />}
       </>}>
-      <ApprovalCardBody card={card} refusal={refused.at(-1)?.text} swap={swap} kept={kept}
+      <ApprovalCardBody card={card} refusal={refused.at(-1)?.text} swap={swap} kept={kept} copies={copies}
         extra={sheet && place ? <ScopeSheet card={card} offer={sheet} action={r.action ?? r.capability ?? ""} place={place} isSite={placeIsSite(r)} busy={busy}
           onCancel={() => setSheet(undefined)} onConfirm={(ms, parent) => void decide("allow_always", alwaysLimits(sheet, ms, !base.guest, parent))} /> : null} />
       <div class="muted" style={{ fontSize: textPx(12.5), display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>

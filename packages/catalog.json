@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.18.0",
-    "sha256": "3605e86c3300314856e7dc5400cd9854bbdc9c2d46656ec4088a492d8da69cea",
-    "size": 1331074,
+    "sha256": "1c86f1f3086931ada4815dbf3a88e5df158aa2983096a9619cb2073472610ead",
+    "size": 1332637,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -3335,6 +3335,51 @@
             ]
           },
           "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "agent.stain.copies.v1",
+          "title": "Where else a run put a value",
+          "description": "Labs (Stain): for one value from a web page on the request a run of the agent is waiting on, one short line saying where else that run put it (a note or file it wrote, another send that waits), named by app and step only, so Mini's own card can say so. Only Mini's own window may read it; none while Stain is off. Reads only.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "run": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "request": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "run",
+              "request",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "line": {
+                "type": "string",
+                "maxLength": 600
+              }
+            },
+            "required": [
+              "line"
+            ]
+          },
+          "sideEffect": "none",
           "handler": "worker"
         },
         {
