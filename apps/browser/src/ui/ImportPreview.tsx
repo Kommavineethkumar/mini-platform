@@ -36,6 +36,7 @@ export function ImportPreviewDialog(props: { file: string; imp: BookmarkImport; 
   const retired = useRef(false);
   useLayoutEffect(() => () => { retired.current = true; }, []);
   const [working, setWorking] = useState(false);
+  const [importUnconfirmed, setImportUnconfirmed] = useState(false);
   const toggle = (key: string, on: boolean) => {
     if (retired.current || busy.current) return;
     const next = new Set(currentUnticked.current);
@@ -51,7 +52,15 @@ export function ImportPreviewDialog(props: { file: string; imp: BookmarkImport; 
     if (!selected.items.length) return;
     busy.current = true;
     setWorking(true);
-    try { await props.onImport(selected); } finally { busy.current = false; if (!retired.current) setWorking(false); }
+    setImportUnconfirmed(false);
+    try {
+      await props.onImport(selected);
+    } catch {
+      if (!retired.current) setImportUnconfirmed(true);
+    } finally {
+      busy.current = false;
+      if (!retired.current) setWorking(false);
+    }
   };
   const close = () => {
     if (retired.current || busy.current) return;
@@ -66,6 +75,7 @@ export function ImportPreviewDialog(props: { file: string; imp: BookmarkImport; 
         <Button kind="primary" onClick={go} disabled={working || !chosen.items.length}>{working ? "Importing…" : "Import"}</Button>
       </>}>
       <div class="imp-line">{importPreviewLine(props.imp)}</div>
+      {importUnconfirmed && <p role="alert">Couldn’t confirm the bookmark import. Your folder selection is still here. Try Import again to check what’s saved and add only what’s missing.</p>}
       <ul class="imp-tree" aria-label="Folders in the file">
         {rows.map((r) => {
           const off = parentOff(r);
