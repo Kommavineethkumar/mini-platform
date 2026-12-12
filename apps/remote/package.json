@@ -15,6 +15,7 @@
     "@mini/sdk": "workspace:*",
     "@mini/types": "workspace:*",
     "@preact/signals": "^2.5.0",
+    "@xterm/xterm": "^6.0.0",
     "preact": "10.29.8"
   },
   "devDependencies": {

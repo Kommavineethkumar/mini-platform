@@ -677,6 +677,65 @@ describe("Long chats", () => {
     // An id the chat does not hold is left alone.
     expect(scrollToItem("nope")).toBe(false);
   });
+
+  it("jumps from a turn-rail dash to a message the window had dropped", async () => {
+    const { c } = await setup();
+    await act(async () => { await c.newChat(); });
+    // Each turn is a message and two notes, so the 30-item window holds only the last 10 turns while the rail reaches back 25.
+    const items = Array.from({ length: 60 }, (_, i) => [
+      { kind: "user" as const, id: `u${i}`, text: `Question ${i}`, at: i },
+      { kind: "note" as const, id: `a${i}`, text: `Answer ${i}`, at: i },
+      { kind: "note" as const, id: `b${i}`, text: `Aside ${i}`, at: i },
+    ]).flat();
+    await act(() => { c.set({ conv: { ...c.state.conv, items } as Conv }); });
+    await show(c);
+    Element.prototype.scrollIntoView = vi.fn();
+    const first = root.querySelector<HTMLButtonElement>(".ag-turnrail button");
+    expect(first?.getAttribute("aria-label")).toBe("Message 36: Question 35");
+    expect(root.querySelector('[data-item="u35"]')).toBeNull();
+    await act(() => first?.click());
+    await settle();
+    expect(root.querySelector('[data-item="u35"]')).not.toBeNull();
+    expect(root.querySelector('[data-item="u34"]')).toBeNull();
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+  });
+
+  it("hides the turn rail while the thread pane is narrower than its gutter needs, and shows it again when it widens", async () => {
+    const { c } = await setup();
+    await act(async () => { await c.newChat(); });
+    const items = [
+      { kind: "user" as const, id: "u1", text: "One", at: 1 },
+      { kind: "note" as const, id: "a1", text: "Reply", at: 1 },
+      { kind: "user" as const, id: "u2", text: "Two", at: 2 },
+      { kind: "note" as const, id: "a2", text: "Reply", at: 2 },
+    ];
+    let paneWidth = 800;
+    const observers: Array<() => void> = [];
+    const widthDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get(this: HTMLElement) { return this.classList.contains("ag-scroll") ? paneWidth : 0; },
+    });
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { observers.push(cb); } observe() {} disconnect() {} });
+    const wasInner = window.innerWidth;
+    try {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 1400 });
+      await act(() => { c.set({ conv: { ...c.state.conv, items } as Conv }); });
+      await show(c);
+      expect(root.querySelector(".ag-turnrail")).toBeNull();
+      paneWidth = 900;
+      await act(() => { for (const cb of observers) cb(); });
+      expect(root.querySelector(".ag-turnrail")).not.toBeNull();
+      paneWidth = 700;
+      await act(() => { for (const cb of observers) cb(); });
+      expect(root.querySelector(".ag-turnrail")).toBeNull();
+    } finally {
+      if (widthDesc) Object.defineProperty(HTMLElement.prototype, "clientWidth", widthDesc);
+      else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+      vi.unstubAllGlobals();
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: wasInner });
+    }
+  });
 });
 
 describe("Streamed tokens", () => {

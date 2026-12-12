@@ -84,7 +84,7 @@ import { sendReviewToEditor, toastOpenRun } from "./common";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
 import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
-import type { Address, GitDiff, GitStatus } from "@mini/types";
+import type { Address, GitDiff, GitMerged, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import { actionMessage, type SurfaceActed, type SurfaceShown } from "../core/surface";
 import { createSurfaceWaits } from "./surfaceModel";
@@ -103,7 +103,7 @@ import { addMark, removeMark, type AddMarkResult } from "../core/checkpoints";
 import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { evaluatePermissionRules } from "../core/permissions";
-import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
+import { DIRTY_MAIN_REFUSAL, UNSAVED_MOVE_NOTE, validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeeded, setupCommand, setupHash, setupTrusted, withSetupTrusted, worktreeSeedOn, type WorktreeSeedChoice, type WorktreeSeedPlan } from "../core/worktree-config";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
@@ -6166,22 +6166,10 @@ export class Controller {
   async newWorktreeThread(opts: { title?: string; branch?: string; base?: string; seed?: WorktreeSeedChoice } = {}): Promise<string | undefined> {
     let setupTask: string | undefined;
     try {
-      const g = this.git();
-      const seed = opts.seed && worktreeSeedOn(this.mini.settings) ? opts.seed : undefined;
-      const listed = await g.branches({}).catch(() => ({ branches: [], current: null }));
-      const branch = opts.branch?.trim() || worktreeBranchName(opts.title || "task", listed.branches.map((b) => b.name));
-      if (!validBranch(branch)) throw new Error(`“${branch}” is not a valid branch name.`);
-      if (listed.branches.some((b) => b.name === branch)) throw new Error(`A branch named ${branch} already exists.`);
-      const base = opts.base?.trim() || listed.current || undefined;
-      const added = await g.worktreeAdd({ branch, ...(base ? { base } : {}), ...(seed?.share.length ? { share: seed.share } : {}), ...(seed?.copy.length ? { copy: seed.copy } : {}) });
       const cur = this.state.conv;
-      const seeded = seed ? readSeeded(added.seeded) : [];
-      const setup = seed?.setupHash ? await this.startWorktreeSetup(added, seed.setupHash) : undefined;
-      setupTask = setup?.taskId;
-      const conv = worktreeConversation(
-        { path: added.path, branch: added.branch, ...(added.head ? { baseCommit: added.head } : {}), ...(base ? { base } : {}), repo: added.repo, createdAt: Date.now(), ...(seeded.length ? { seeded } : {}), ...(setup ? { setup } : {}) },
-        { id: partId("conv"), ...(opts.title ? { title: opts.title } : {}), ...(cur?.projectId ? { project: { project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace } } : {}) },
-      );
+      const info = await this.makeWorktree(opts);
+      setupTask = info.setup?.taskId;
+      const conv = worktreeConversation(info, { id: partId("conv"), ...(opts.title ? { title: opts.title } : {}), ...(cur?.projectId ? { project: { project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace } } : {}) });
       await this.store.saveConversation(conv);
       await this.refreshList();
       await this.open(conv.id);
@@ -6193,6 +6181,99 @@ export class Controller {
       this.set({ error: `Could not make a worktree thread: ${errMessage(e)}` });
       return undefined;
     }
+  }
+
+  /**
+   * Make a branch and its worktree (from `base`, else the branch checked out now), seed it from `seed` when the lab is on,
+   * and start the setup script the person approved. Throws before anything exists if the branch is unusable. The caller
+   * owns what comes back: a setup task it does not keep must be stopped.
+   */
+  private async makeWorktree(opts: { title?: string; branch?: string; base?: string; seed?: WorktreeSeedChoice }): Promise<WorktreeInfo> {
+    const g = this.git();
+    const seed = opts.seed && worktreeSeedOn(this.mini.settings) ? opts.seed : undefined;
+    const listed = await g.branches({}).catch(() => ({ branches: [], current: null }));
+    const branch = opts.branch?.trim() || worktreeBranchName(opts.title || "task", listed.branches.map((b) => b.name));
+    if (!validBranch(branch)) throw new Error(`“${branch}” is not a valid branch name.`);
+    if (listed.branches.some((b) => b.name === branch)) throw new Error(`A branch named ${branch} already exists.`);
+    const base = opts.base?.trim() || listed.current || undefined;
+    const added = await g.worktreeAdd({ branch, ...(base ? { base } : {}), ...(seed?.share.length ? { share: seed.share } : {}), ...(seed?.copy.length ? { copy: seed.copy } : {}) });
+    const seeded = seed ? readSeeded(added.seeded) : [];
+    const setup = seed?.setupHash ? await this.startWorktreeSetup(added, seed.setupHash) : undefined;
+    return { path: added.path, branch: added.branch, ...(added.head ? { baseCommit: added.head } : {}), ...(base ? { base } : {}), repo: added.repo, createdAt: Date.now(), ...(seeded.length ? { seeded } : {}), ...(setup ? { setup } : {}) };
+  }
+
+  /**
+   * Take the open chat, which works in the shared workspace folder, into a worktree of its own: its next runs work there
+   * and its history stays. Offered when another chat is working in the folder; nothing is made without the person's
+   * click. What `.mini/worktree.json` lists to link and copy (the only way a git-ignored file such as `.env` is brought
+   * over) is applied when Labs: Worktree setup file is on and the file is sound; its setup script is never run from here,
+   * because that needs the approval the dialog asks for. False, with the reason in `error`, when nothing was made.
+   */
+  async moveToWorktree(): Promise<boolean> {
+    const cur = this.state.conv;
+    if (!cur || cur.worktree) return false;
+    if (this.state.sessions[cur.id]?.running) {
+      this.set({ error: "Wait for the run to finish before moving this chat to a worktree." });
+      return false;
+    }
+    // A chat never saved has no stored copy to hold the worktree: say so before a folder is made, not after.
+    if (!this.state.convs.some((x) => x.id === cur.id)) {
+      this.set({ error: UNSAVED_MOVE_NOTE });
+      return false;
+    }
+    try {
+      const plan = await this.worktreeSeedPlan();
+      const info = await this.makeWorktree({ title: cur.title, ...(plan && !plan.problem ? { seed: { share: plan.share, copy: plan.copy } } : {}) });
+      try {
+        await this.patchConv(cur.id, { worktree: info });
+        // A chat that was never saved has no stored copy to update: patchConv then does nothing, and the folder would be orphaned.
+        if (this.state.conv?.id !== cur.id || !this.state.conv.worktree) throw new Error(UNSAVED_MOVE_NOTE);
+      } catch (e) {
+        // The chat does not hold the worktree, so nothing would ever remove it.
+        await this.git().worktreeRemove({ repo: info.repo, path: info.path, deleteBranch: true, force: true }).catch(() => {});
+        throw e;
+      }
+      this.announce();
+      return true;
+    } catch (e) {
+      this.set({ error: `Could not move this chat to a worktree: ${errMessage(e)}` });
+      return false;
+    }
+  }
+
+  /**
+   * Bring a worktree thread's work back: commit what is not committed in the worktree, then merge its branch into the
+   * branch checked out in the main checkout, which must be the branch the worktree was made from. A merge that clashes is
+   * undone by the host and thrown as a conflict naming the files; nothing is half-merged. With `cleanup`, the worktree and
+   * its now-merged branch are removed afterwards by `removeWorktree`, so its safety rules apply; a cleanup that cannot
+   * go ahead does not undo the merge (`removed` is false and `error` says why).
+   */
+  async applyWorktree(convId: string, opts: { message?: string; cleanup?: boolean } = {}): Promise<{ merged: GitMerged; committed: boolean; removed: boolean }> {
+    const conv = this.state.conv?.id === convId ? this.state.conv : this.state.convs.find((x) => x.id === convId);
+    const wt = conv?.worktree;
+    if (!wt) throw new Error("This chat has no worktree.");
+    if (!wt.base) throw new Error("This worktree has no base branch to merge into.");
+    const sharing = this.state.convs.filter((x) => x.worktree?.path === wt.path).map((x) => x.id).concat(convId);
+    if (sharing.some((id) => this.state.sessions[id]?.running)) throw new Error("Wait for the run to finish first.");
+    const g = this.git();
+    const into = (await g.branches({ repo: wt.repo })).current;
+    if (into !== wt.base) throw new Error(into ? `The main checkout is on ${into}, not ${wt.base}. Switch it back to ${wt.base} first.` : `The main checkout is not on a branch. Switch it to ${wt.base} first.`);
+    const files = (await g.status({ repo: wt.path })).files;
+    const pending = files.length > 0;
+    if (pending) {
+      if (files.some((f) => f.conflicted)) throw new Error("The worktree has unresolved conflicts. Resolve them first.");
+      const message = opts.message?.trim() || conv?.title?.trim() || `Work from ${wt.branch}`;
+      // `commit all` leaves new files out, and they are work too: stage every path git reports, then commit that.
+      await g.stage({ repo: wt.path, paths: files.map((f) => f.path) });
+      await g.commit({ repo: wt.path, message });
+    }
+    const merged = await g.merge({ repo: wt.repo, branch: wt.branch }).catch((e: unknown) => {
+      // Git refuses, naming no file, when the main checkout has edits the merge would overwrite: say what to do about it.
+      if (DIRTY_MAIN_REFUSAL.test(errMessage(e))) throw new Error(`The main checkout has uncommitted changes that this merge would overwrite. Commit or stash them in ${wt.repo}, then apply again. Nothing was merged.${pending ? " The worktree's changes are already committed on its branch." : ""}`);
+      throw e;
+    });
+    const removed = opts.cleanup ? await this.removeWorktree(convId, { deleteBranch: true }) : false;
+    return { merged, committed: pending, removed };
   }
 
   /**

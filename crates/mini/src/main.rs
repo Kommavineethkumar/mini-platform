@@ -29,6 +29,7 @@
 
 mod agentcmd;
 mod appdev;
+mod appdev_build;
 mod appdev_watch;
 mod datacmd;
 mod doctor;
@@ -215,9 +216,26 @@ fn run() -> Result<()> {
             "portal" => portal(p),
             "mcp" => mcp(p),
             "logs" => logs(p),
+            // Not for people: the detached terminal host a desktop Mini starts from itself (docs/ARCHITECTURE.md).
+            name if name == mini_host::terminals_quit::PTY_HOST_SUBCOMMAND => pty_host(p),
             other => bail!("unknown command {other}\n\n{USAGE}"),
         },
         other => Err(other.unexpected().into()),
+    }
+}
+
+/// `mini pty-host <folder>`: the process that keeps terminals running after Mini quits. No logging, no profile.
+fn pty_host(mut p: lexopt::Parser) -> Result<()> {
+    let dir: PathBuf = p.value()?.into();
+    #[cfg(unix)]
+    {
+        mini_host::terminals_quit::run_pty_host(&dir)?;
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        bail!("the detached terminal host is not available on this platform")
     }
 }
 
@@ -1012,14 +1030,17 @@ fn app_schema(mut p: lexopt::Parser) -> Result<()> {
 }
 
 /// `mini app dev`: link the folder into the running developer host and link it again after every settled save.
-/// `--json` prints one JSON object per line so an editor or a coding agent can follow along.
+/// `--json` prints one JSON object per line so an editor or a coding agent can follow along. `--build <command>` also runs the
+/// author's build (for example `pnpm build --watch`) in the folder and reports what it prints.
 fn app_dev(mut p: lexopt::Parser) -> Result<()> {
     let mut folder: Option<PathBuf> = None;
     let mut profile = None;
     let mut json_out = false;
+    let mut build: Option<String> = None;
     while let Some(arg) = p.next()? {
         match arg {
             Long("json") => json_out = true,
+            Long("build") => build = Some(p.value()?.string()?),
             Long("profile") => profile = Some(p.value()?.into()),
             Value(v) if folder.is_none() => folder = Some(v.into()),
             other => return Err(other.unexpected().into()),
@@ -1036,12 +1057,35 @@ fn app_dev(mut p: lexopt::Parser) -> Result<()> {
         Ok(())
     };
     // A failed write means whoever was reading the output has gone (Rust ignores SIGPIPE), so the watch ends.
-    let emit = |event: &appdev_watch::Event| {
+    let emit = Arc::new(move |event: &appdev_watch::Event| {
         let line = if json_out { event.to_json().to_string() } else { event.text() };
         let mut out = std::io::stdout().lock();
         writeln!(out, "{line}").and_then(|()| out.flush()).is_ok()
-    };
-    appdev_watch::watch(&folder, Duration::from_millis(400), link, emit, || false)
+    });
+    // Held until the watch ends: dropping it stops the build command.
+    let running = build.map(|command| appdev_build::Build::start(&folder, &command, Arc::clone(&emit))).transpose()?;
+    // The build runs in a process group of its own, so a Ctrl+C aimed at Mini does not reach it: stop its tree on the signal.
+    if let Some(build) = &running {
+        stop_build_on_signal(build.stopper());
+    }
+    appdev_watch::watch(&folder, Duration::from_millis(400), link, |event| emit(event), || false)
+}
+
+/// Stops the build's process tree and exits when Mini gets SIGINT or SIGTERM (Ctrl-C where there are no Unix signals).
+fn stop_build_on_signal(stopper: appdev_build::Stopper) {
+    std::thread::spawn(move || {
+        let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
+            return;
+        };
+        runtime.block_on(async {
+            let Ok(mut signals) = StopSignals::listen() else {
+                return;
+            };
+            signals.recv().await;
+            stopper.stop();
+            std::process::exit(130);
+        });
+    });
 }
 
 fn app_pack(mut p: lexopt::Parser) -> Result<()> {

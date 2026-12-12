@@ -6,9 +6,9 @@ Evidence: **read** = a research agent read the code; **inferred** = follows from
 
 | # | Bug | Evidence | Where | Fix in |
 |---|---|---|---|---|
-| 1 | A theme pack does not set `--sheet`, `--pop`, `--mat-*`, `--hair`, `--sel` or `--scrim`, so the palette, dialogs, launcher, menu-bar popover, menus and toasts keep Mini's default colours under any pack. | inferred | `ui/shell/src/state/themePack.ts:207-249` | Theme format |
-| 2 | Pane radius (`--pane-r` 14px) and the palette radius (16px) are literals, so panes and the palette ignore a pack's radius while menus, toasts and dialogs scale. | inferred | `ui/shell/src/styles.css:179,456` | Scales |
-| 3 | Pane radius is defined twice: literal 11px, then `var(--pane-r)` 14px overrides it. | read | `ui/shell/src/styles.css:104,466` | Scales |
+| 1 | A theme pack does not set `--sheet`, `--pop`, `--mat-*`, `--hair`, `--sel` or `--scrim`, so the palette, dialogs, launcher, menu-bar popover, menus and toasts keep Mini's default colours under any pack. | inferred. **Fixed**: `packTokens` writes `--sheet`, `--pop`, `--mat-*`, `--hair`, `--sel` and `--scrim` from the pack (`themePack.ts`, `themePack.test.ts`). | `ui/shell/src/state/themePack.ts:207-249` | Theme format |
+| 2 | Pane radius (`--pane-r` 14px) and the palette radius (16px) are literals, so panes and the palette ignore a pack's radius while menus, toasts and dialogs scale. | inferred. **Fixed**: `--pane-r` and `--stage-r` are `var(--r-2xl)` and `var(--r-3xl)`, and the pack scales `--r-3xl` with the rest (`paneRadiusToken.test.ts`). | `ui/shell/src/styles.css:539` | Scales |
+| 3 | Pane radius is defined twice: literal 11px, then `var(--pane-r)` 14px overrides it. | read. **Fixed**: one declaration remains. | `ui/shell/src/styles.css:539` | Scales |
 | 4 | No z-index scale. `.sl-modal` 10050, `.lightbox` 3000 and `.upd-tip` 2000 sit above toasts (80) and every other overlay. | read | `frame/shareLayout.css:2`, `styles.css:306`, `sidebar.css:292` | Scales |
 | 5 | Share-layout modal uses a literal scrim (`#000 28%`), literal shadow and radius 12 instead of the kit Dialog and tokens. | read | `ui/shell/src/frame/shareLayout.css:2-3` | Kit adoption |
 | 6 | Top-bar height 48px is a variable and also a literal in four places (`.main` top, `voice/geometry.ts`, `sidebar.css`, `voice.css`). | read | `ui/shell/src/styles.css:11` and callers | Scales |

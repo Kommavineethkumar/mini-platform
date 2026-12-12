@@ -138,6 +138,8 @@ export interface InstallReview {
   capabilities: { id: string; reason?: string; constraints?: unknown; label?: string; autoGranted: boolean; perUse?: boolean }[];
   scope: { kind: string; id?: string };
   source?: string;
+  /** The package's SHA-256, as the host computed it from the bytes it will install. */
+  sha256?: string;
   expiresAt?: number;
   /** Set when installing would take over another app's id: the app it removes, and the host's warning (shown above Install). */
   replaces?: ExistingApp;
@@ -168,6 +170,7 @@ export function normalizeReview(raw: any): InstallReview {
     capabilities: Array.isArray(raw?.capabilities) ? raw.capabilities.map((c: any) => ({ id: String(c.id), reason: c.reason || undefined, constraints: c.constraints, label: c.label, autoGranted: Boolean(c.autoGranted), perUse: c.perUse === true ? true : undefined })) : [],
     scope: raw?.scope ?? { kind: "user" },
     source: raw?.source,
+    ...(typeof raw?.sha256 === "string" && /^[0-9a-f]{64}$/i.test(raw.sha256) ? { sha256: raw.sha256.toLowerCase() } : {}),
     expiresAt: raw?.expiresAt,
     ...(raw?.replaces && typeof raw.replaces === "object" ? { replaces: raw.replaces as ExistingApp } : {}),
     ...(typeof raw?.warning === "string" && raw.warning ? { warning: raw.warning } : {}),
@@ -184,7 +187,9 @@ export interface UpdateOfferWire {
   permissionsAdded: AddedPermission[]; whatsNew?: string | null; policy: UpdatePolicy; pinned?: string | null;
   error?: { message: string; at?: number; version?: string } | null; firstSeenAt?: number | null;
 }
-/** `GET /api/v1/app-update`: Mini's own version and the newer one the last check found (a notice and a link, never an install). */
+/** How far fetching the newer Mini has got (host: `app_update_stage.rs`). `ready` is a downloaded file that matched the signed checksum. */
+export type AppUpdateStageState = "available" | "downloading" | "ready" | "failed";
+/** `GET /api/v1/app-update`: Mini's own version and the newer one the last check found, and how far its download has got. */
 export interface AppUpdateStatus {
   current: string;
   /** False in a build without a release repository: nothing is ever requested. */
@@ -193,6 +198,10 @@ export interface AppUpdateStatus {
   enabled: boolean;
   checkedAt: number | null;
   available: { version: string; url: string; prerelease: boolean; published: string | null } | null;
+  /** Only when `available` is set. `error` is a sentence for the person when the state is `failed`. */
+  stage: { state: AppUpdateStageState; error: string | null } | null;
+  /** False in a build without a release page or release key: it cannot check a download, so none is offered. */
+  canDownload: boolean;
   error: string | null;
 }
 export interface UpdatesPayload { updates: UpdateOfferWire[]; probation?: { appId: string; version: string; scope?: { kind: string; id?: string | null }; at?: number }[]; checkedAt?: number }
@@ -405,7 +414,7 @@ export function normalizeDetected(raw: unknown): DetectedView {
   return { locked: r.locked === true, agents, envProviders };
 }
 /** `GET /portal/local`: the portal Mini runs for a team on this computer. */
-export interface LocalPortalStatus { running: boolean; listenUrl?: string | null; dataDir: string; pid?: number | null; lastError?: string | null; setupCode?: string | null }
+export interface LocalPortalStatus { running: boolean; listenUrl?: string | null; dataDir: string; pid?: number | null; lastError?: string | null; setupCode?: string | null; demoAccounts?: { email: string; role: string; password?: string | null }[] }
 
 const HTTP_ONLY: RequestInit = { cache: "no-store" };
 
@@ -583,6 +592,8 @@ export const api = {
     return req<ShellApp[]>("GET", `/api/v1/apps?${q}`);
   },
   app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number; uninstallReview?: { keep: string; purge: string } }>("GET", `/api/v1/apps/${id}`),
+  /** Which of these program names are on this computer, found the way Mini finds the programs it starts. */
+  programsOnPath: (names: string[]) => req<{ programs: Record<string, boolean> }>("GET", `/api/v1/catalog/programs${q({ names: names.join(",") })}`),
   catalog: (search?: string) => req<CatalogEntry[]>("GET", `/api/v1/catalog${q({ context: "current", q: search })}`),
   catalogWithStatus: async (): Promise<CatalogWithStatus> => {
     const catalog = await req<CatalogWithStatus | CatalogEntry[]>("GET", "/api/v1/catalog?context=current&includeStatus=1");
@@ -618,6 +629,8 @@ export const api = {
   // updates (AK6): the offers, one click to update, the per-app policy, and the shell's report that the new version started.
   appUpdate: () => req<AppUpdateStatus>("GET", "/api/v1/app-update"),
   appUpdateCheck: () => req<AppUpdateStatus>("POST", "/api/v1/app-update/check"),
+  /** Start fetching the newer Mini; answers at once with stage `downloading`, the end comes as the `app.update.stage` event. */
+  appUpdateDownload: () => req<AppUpdateStatus>("POST", "/api/v1/app-update/download"),
   updates: () => req<UpdatesPayload>("GET", `/api/v1/updates${q({ context: "current" })}`),
   updateApp: async (id: string, o: { version?: string; scope?: { kind: string; id?: string }; expectedSource?: string; expectedSha256?: string } = {}): Promise<{ status: "updated"; app: InstalledApp } | { status: "review"; review: InstallReview }> => {
     const r = await req<any>("POST", `/api/v1/apps/${encodeURIComponent(id)}/update`, o);

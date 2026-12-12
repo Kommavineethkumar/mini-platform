@@ -3019,4 +3019,47 @@ mod tests {
             rt.shutdown_timeout(Duration::from_secs(1));
         }
     }
+    // ---------------------------------------------------------------- what an outside harness's edit leaves behind
+
+    /// CONTRACT.md ("Files outside Mini's checkpoints") says what Mini records when Claude Code asks to edit a file:
+    /// the person's answer, and nothing of the file itself. This pins it, so the measurement steps written there stay true.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_approved_harness_edit_is_recorded_as_a_request_and_two_ledger_rows_and_nothing_of_the_file() {
+        let (_dir, host) = host();
+        let state = host.state.clone();
+        let ask = PermissionAsk {
+            title: "Edit app.ts".into(),
+            kind: "edit".into(),
+            tool: Some("Edit".into()),
+            input: Some(json!({ "file_path": "/work/site/app.ts", "old_string": "SECRET-OLD", "new_string": "SECRET-NEW" })),
+            cwd: Some("/work/site".into()),
+            ..PermissionAsk::default()
+        };
+        let asking = tokio::spawn({
+            let state = state.clone();
+            async move { agent_permission(&state, &Actor::User, "Claude Code", ask).await }
+        });
+        let pending = loop {
+            if let Some(r) = state.store.request_list(Some(RequestStatus::Pending), 10).unwrap().into_iter().next() {
+                break r;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        decide(&state, &pending.id, Decision::AllowOnce, None, None).unwrap();
+        assert_eq!(asking.await.unwrap(), Permission::Once);
+
+        let row = state.store.request_list(Some(RequestStatus::Allowed), 10).unwrap().remove(0);
+        assert_eq!(row.id, pending.id);
+        assert_eq!(row.detail["tool"], "edit");
+        assert_eq!(row.detail["cardKind"], "edit");
+        assert!(is_harness_ask(&row));
+        // The card says Mini cannot undo it; the request keeps no copy of the file's text and no path outside the card.
+        assert_eq!(row.detail["card"]["undo"]["state"], "no");
+        let kept = row.detail.to_string();
+        assert!(!kept.contains("SECRET-OLD") && !kept.contains("SECRET-NEW"), "the file's text must not be kept: {kept}");
+
+        let ledger = state.store.activity_query(&mini_store::ActivityQuery { q: Some("its own tool".into()), limit: 20, ..Default::default() }).unwrap();
+        let kinds: Vec<&str> = ledger.iter().map(|e| e.kind.as_str()).collect();
+        assert!(kinds.contains(&"request.created") && kinds.contains(&"request.decided"), "{kinds:?}");
+    }
 }

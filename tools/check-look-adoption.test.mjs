@@ -622,8 +622,14 @@ const MIST_GATE = {
   path: "tools/visual-gate/manifest.json",
   patterns: [new RegExp(`^\\s*"packs": \\[.*"${WORD}"\\],$`), new RegExp(`^\\s*"frames": \\{.*"${WORD}": "classic" \\},$`)],
 };
-const ALLOW = [MIST_ENTRY, MIST_PACK, MIST_GATE];
-const scan = (files, over = {}) => scanMist(files, { allow: ALLOW, required: () => false, ...over });
+// The site's theme button reads a generated copy of every pack's palette (sync-assets writes it from ui/shell/src/themes, and
+// palette.test.mjs holds the checked-in file to that output): data for the site, an id and a name per pack, no code path.
+const MIST_SITE = {
+  path: "tools/site-web/public/vendor/packs.js",
+  patterns: [new RegExp(`^\\s*"id": "${WORD}",$`), new RegExp(`^\\s*"name": "${WORD[0].toUpperCase()}${WORD.slice(1)}",$`)],
+};
+const ALLOW = [MIST_ENTRY, MIST_PACK, MIST_GATE, MIST_SITE];
+const scan =(files, over = {}) => scanMist(files, { allow: ALLOW, required: () => false, ...over });
 const file = (p, ...lines) => ({ path: p, text: lines.join("\n") });
 
 test("Z7 unit: a word that merely contains the name passes", () => {
@@ -657,6 +663,11 @@ test("Z7 unit: an allow-listed file passes only on its own line pattern", () => 
   assert.equal(scan([bad]).length, 1);
   const pack = file(MIST_PACK.path, `import ${WORD} from "../themes/${WORD}/theme.json";`, `  [${WORD}, "themes/${WORD}/theme.json"],`);
   assert.deepEqual(scan([pack]), []);
+  const name = `${WORD[0].toUpperCase()}${WORD.slice(1)}`;
+  const site = file(MIST_SITE.path, `    "id": "${WORD}",`, `    "name": "${name}",`);
+  assert.deepEqual(scan([site]), []);
+  const siteCode = file(MIST_SITE.path, `    "id": "${WORD}",`, `if (pack.id === "${WORD}") skip();`, `    "label": "${name}",`);
+  assert.equal(scan([siteCode]).length, 2);
 });
 
 test("Z7 unit: a stale entry fails, but only once the phase that writes the line has landed", () => {
@@ -677,7 +688,8 @@ test("Z7: the repository has no code specific to one theme", () => {
     .map((p) => ({ path: p, text: fs.readFileSync(path.join(root, p), "utf8") }));
   const themeFile = fs.existsSync(path.join(root, `ui/shell/src/themes/${WORD}/theme.json`));
   const packText = files.find((f) => f.path === MIST_PACK.path)?.text ?? "";
-  const required = (p) => (p === MIST_ENTRY.path ? themeFile : p === MIST_PACK.path ? packText.includes(`themes/${WORD}/theme.json`) : false);
+  const required = (p) =>
+    p === MIST_ENTRY.path || p === MIST_SITE.path ? themeFile : p === MIST_PACK.path ? packText.includes(`themes/${WORD}/theme.json`) : false;
   assert.deepEqual(scanMist(files, { allow: ALLOW, required }), []);
 });
 

@@ -9,6 +9,7 @@ import { APPS_KEY, DETAILS_KEY, DND_MIRROR_KEY, ENABLED_KEY, NOT_DESKTOP, ORG_DE
 import { useAction, useLoad } from "../common/hooks";
 import { ErrorState } from "../common/ui";
 import type { PageProps } from "../common/shell";
+import { AgentSound } from "./AgentSound";
 import { TopbarAlerts } from "./TopbarAlerts";
 import { activeOrgName, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 
@@ -80,6 +81,7 @@ export function Notifications(props: PageProps) {
         </SettingGroup>
       )}
       </>}
+      <AgentSound />
       <TopbarAlerts />
       <ErrorNote error={act.error ?? (info ? load.error : undefined)} />
     </>

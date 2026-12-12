@@ -8,7 +8,7 @@ import { useAction, useLoad } from "../common/hooks";
 import { Loading } from "../common/ui";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { useCoreSettings } from "./core";
-import { APP_UPDATE_SETTING, appUpdate, appUpdateLine, checkAppUpdate, refreshAppUpdate } from "../../state/appUpdate";
+import { APP_UPDATE_SETTING, appUpdate, appUpdateLine, checkAppUpdate, downloadAction, downloadAppUpdate, refreshAppUpdate } from "../../state/appUpdate";
 import { DataLocation, realDeps as dataDeps } from "./AboutData";
 import { NO_RELEASE_PAGE, UPDATES_MANUAL, buildLine, engineLine, hostLine, releasePage, versionLine, versionText } from "./aboutModel";
 import type { ShellOs } from "./dataLocationModel";
@@ -151,21 +151,23 @@ export function BuildRows({ deps = realBuildDeps }: { deps?: BuildDeps }) {
 }
 
 /** Mini's own updates: the newer version if the host found one, a link to its release page, and the off switch. */
-function Updates() {
+export function Updates() {
   const cs = useCoreSettings();
   const act = useAction();
   const [checking, setChecking] = useState(false);
   const s = appUpdate.value;
+  const dl = downloadAction(s);
   useEffect(() => { void refreshAppUpdate(); }, []);
   const check = async () => { setChecking(true); try { await checkAppUpdate(); } finally { setChecking(false); } };
   return (
     <SettingGroup id="updates-group" title="Updates">
       <ManualUpdates available={s?.available} />
       <Setting id="app-update" title="Mini updates" sub={appUpdateLine(s) || "Looks at the release page for a newer Mini."}
-        help="Mini only tells you about a new version and links to its release page. It does not download or install anything by itself."
+        help="Mini tells you about a new version and links to its release page. It downloads one only when you ask, and keeps it only if it matches the checksum the project signed. It does not install anything by itself."
         control={
           <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}>
             {s?.available && <a class="btn" href={s.available.url} target="_blank" rel="noopener noreferrer">See Mini {s.available.version}</a>}
+            {dl && <Button kind="primary" disabled={dl.disabled} onClick={() => void downloadAppUpdate()}>{dl.label}</Button>}
             {s?.configured !== false && <Button disabled={checking} onClick={() => void check()}>{checking ? "Checking..." : "Check now"}</Button>}
           </span>} />
       {s?.configured !== false && (

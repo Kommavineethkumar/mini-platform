@@ -116,7 +116,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .lg-body .grp { display: flex; align-items: center; gap: var(--sp-05); }
 .lg-body .grp:nth-child(2) { margin: 0 auto; }
 .lg-body .grp:last-child { margin-left: auto; }
-.tool { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-05); min-width: 32px; height: 30px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-btn-r, 7px); background: transparent; color: var(--lg-ink); font: inherit; cursor: pointer; transition: background-color 120ms ease; }
+.tool { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-05); min-width: 32px; height: 30px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-btn-r, 7px); background: transparent; color: var(--lg-ink); font: inherit; cursor: pointer; transition: background-color var(--t-swap, 0ms); }
 .tool:hover:not(:disabled) { background: var(--lg-hover); }
 .tool:active:not(:disabled) { background: var(--lg-active); }
 .tool.on { background: var(--lg-on); }

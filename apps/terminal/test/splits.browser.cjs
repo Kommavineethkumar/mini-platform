@@ -34,7 +34,7 @@ const assert = require('node:assert/strict');
           spawn:async(o)=>{ const s={id:'s'+(++window.mock.n),cwd:'/tmp',shell:'/bin/bash',status:'running'}; window.mock.sessions.push(s); persist(); return s; },
           rename:async(id,name)=>{ window.mock.renamed.push([id,name]); const s=window.mock.sessions.find(x=>x.id===id); s.customName=name; persist(); return s; },
           snapshot:async(id)=>({id,text:'',bytes:0,truncated:false}) },
-        sidebar:{set:async()=>{},on:()=>()=>{}}, actions:{list:async()=>[]}, activities:{trigger:async()=>{}}, intents:{send:async()=>({ok:true})}, ui:{setTitle(){},toast(){}} };
+        sidebar:{set:async()=>{},on:()=>()=>{}}, actions:{list:async()=>[]}, activities:{trigger:async()=>{}}, intents:{send:async()=>({ok:true})}, ui:{setTitle(){},toastError(){},toast(){}} };
     ` }));
     await page.goto(`${process.env.TEST_BASE_URL}/`);
     await page.locator('.pane-term:not(.hidden)').waitFor();

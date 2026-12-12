@@ -1681,6 +1681,12 @@ impl Finisher {
             return;
         }
         self.done = true;
+        // Terminals kept in the background (setting: ask): ask before anything is hidden. Only "End them" ends them.
+        if let Some(count) = mini_host::terminals_quit::quit_prompt(&self.profile) {
+            if crate::quit_prompt::ask(count) == crate::quit_prompt::Answer::End {
+                mini_host::terminals_quit::end_terminals_on_quit();
+            }
+        }
         let start = Instant::now();
         self.quit_at = Some(start);
         // The safety net: if teardown stalls, the process still ends. The window-state files were flushed (or given

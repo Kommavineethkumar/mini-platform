@@ -69,6 +69,12 @@ export function arrangeOptionsFor(app: ShellApp): ArrangeOption[] {
 }
 
 const ARRANGED: Record<ArrangeTarget, string> = { "attach-right": "opened to the right", split: "opened in a split", "dock-bottom": "docked at the bottom", window: "opened in its own window" };
+/** The pane already showing `app`'s main view, if any: opening it again focuses that pane (state/layout.ts `openView`) rather than adding one. */
+export function paneShowing(app: ShellApp): string | null {
+  const main = app.manifest.views[0]?.id;
+  return layout.value.items.find((i) => i.slot === "pane" && i.appId === app.id && i.viewId === main)?.id ?? null;
+}
+
 /** Open `app` at `target`. False (with the reason said) when the target is not available. */
 export function arrangeApp(app: ShellApp, target: ArrangeTarget): boolean {
   const current = appById.value.get(app.id);
@@ -81,6 +87,12 @@ export function arrangeApp(app: ShellApp, target: ArrangeTarget): boolean {
     return false;
   }
   const main = current.manifest.views[0]?.id;
+  if (target === "attach-right" && paneShowing(current)) {
+    // Already on screen: "beside" would not move or copy it, so focus it and say that, not that it opened to the right.
+    openOnStage(() => { openView({ appId: app.id }); });
+    announce(`${name} is already open; showing it.`);
+    return true;
+  }
   openOnStage(() => {
     if (target === "attach-right") openView({ appId: app.id, placement: "beside" });
     else if (target === "split") { if (layout.value.mode === 1) setMode(2); openView({ appId: app.id, placement: "beside", newInstance: true }); }

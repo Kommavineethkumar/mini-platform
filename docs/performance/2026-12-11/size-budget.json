@@ -1,0 +1,327 @@
+{
+  "measured": {
+    "date": "2026-12-11",
+    "commit": "b7a45bdd2",
+    "platform": "macOS arm64 (Apple silicon)",
+    "build": "pnpm build, then cargo build --release -p mini, in the working tree of branch feat/vibe-ideas (b7a45bdd2 plus other lanes' uncommitted edits to crates/mini and crates/mini-host)",
+    "command": "node tools/binary-budget.mjs --binary <that build's mini> --json"
+  },
+  "budgetBytes": 26214400,
+  "binary": {
+    "path": "target/release/mini",
+    "present": true,
+    "bytes": 31218944,
+    "budget": 26214400,
+    "headroom": -5004544,
+    "percent": 119.0908203125,
+    "status": "fail"
+  },
+  "packages": {
+    "dir": "packages",
+    "present": true,
+    "files": [
+      {
+        "name": "dev.mini.agent.minipkg",
+        "bytes": 1143752,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.browser.minipkg",
+        "bytes": 476289,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.builder.minipkg",
+        "bytes": 305521,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.canvas.minipkg",
+        "bytes": 285313,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.capital.minipkg",
+        "bytes": 129425,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.checkin.minipkg",
+        "bytes": 142551,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.creative.minipkg",
+        "bytes": 144257,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.dashboard.minipkg",
+        "bytes": 226754,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.editor.minipkg",
+        "bytes": 433866,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.engine.chromium.minipkg",
+        "bytes": 117023,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.files.minipkg",
+        "bytes": 151451,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.focus.minipkg",
+        "bytes": 123157,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.island.minipkg",
+        "bytes": 136103,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.moldable.minipkg",
+        "bytes": 221735,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.notes.minipkg",
+        "bytes": 227556,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.portal.minipkg",
+        "bytes": 536251,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.reader.minipkg",
+        "bytes": 716271,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.recipes.minipkg",
+        "bytes": 171107,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.remote.minipkg",
+        "bytes": 181970,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.schedule.minipkg",
+        "bytes": 155672,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.sysmon.minipkg",
+        "bytes": 181459,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.teamboard.minipkg",
+        "bytes": 255021,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.terminal.minipkg",
+        "bytes": 343270,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.theme-dusk.minipkg",
+        "bytes": 1026,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.vault.minipkg",
+        "bytes": 125583,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.voice.minipkg",
+        "bytes": 163802,
+        "limit": 2097152,
+        "status": "ok"
+      }
+    ],
+    "total": 7096185,
+    "totalLimit": 8388608,
+    "totalStatus": "ok"
+  },
+  "embedded": {
+    "found": 26,
+    "bytes": 7096185,
+    "names": [
+      "dev.mini.agent.minipkg",
+      "dev.mini.browser.minipkg",
+      "dev.mini.builder.minipkg",
+      "dev.mini.canvas.minipkg",
+      "dev.mini.capital.minipkg",
+      "dev.mini.checkin.minipkg",
+      "dev.mini.creative.minipkg",
+      "dev.mini.dashboard.minipkg",
+      "dev.mini.editor.minipkg",
+      "dev.mini.engine.chromium.minipkg",
+      "dev.mini.files.minipkg",
+      "dev.mini.focus.minipkg",
+      "dev.mini.island.minipkg",
+      "dev.mini.moldable.minipkg",
+      "dev.mini.notes.minipkg",
+      "dev.mini.portal.minipkg",
+      "dev.mini.reader.minipkg",
+      "dev.mini.recipes.minipkg",
+      "dev.mini.remote.minipkg",
+      "dev.mini.schedule.minipkg",
+      "dev.mini.sysmon.minipkg",
+      "dev.mini.teamboard.minipkg",
+      "dev.mini.terminal.minipkg",
+      "dev.mini.theme-dusk.minipkg",
+      "dev.mini.vault.minipkg",
+      "dev.mini.voice.minipkg"
+    ],
+    "percentOfBinary": 22.730381271064136
+  },
+  "sections": {
+    "tool": "size -m",
+    "segments": [
+      {
+        "name": "__TEXT",
+        "bytes": 29605888,
+        "sections": [
+          {
+            "name": "__text",
+            "bytes": 17546500
+          },
+          {
+            "name": "__stubs",
+            "bytes": 5196
+          },
+          {
+            "name": "__stub_helper",
+            "bytes": 5220
+          },
+          {
+            "name": "__const",
+            "bytes": 11367476
+          },
+          {
+            "name": "__gcc_except_tab",
+            "bytes": 26344
+          },
+          {
+            "name": "__cstring",
+            "bytes": 350777
+          },
+          {
+            "name": "__unwind_info",
+            "bytes": 185680
+          },
+          {
+            "name": "__eh_frame",
+            "bytes": 108512
+          }
+        ]
+      },
+      {
+        "name": "__DATA_CONST",
+        "bytes": 1081344,
+        "sections": [
+          {
+            "name": "__const",
+            "bytes": 1080096
+          },
+          {
+            "name": "__objc_imageinfo",
+            "bytes": 8
+          },
+          {
+            "name": "__got",
+            "bytes": 944
+          }
+        ]
+      },
+      {
+        "name": "__DATA",
+        "bytes": 98304,
+        "sections": [
+          {
+            "name": "__la_symbol_ptr",
+            "bytes": 3464
+          },
+          {
+            "name": "__data",
+            "bytes": 58104
+          },
+          {
+            "name": "__thread_vars",
+            "bytes": 768
+          },
+          {
+            "name": "__thread_data",
+            "bytes": 729
+          },
+          {
+            "name": "__thread_bss",
+            "bytes": 496
+          },
+          {
+            "name": "__bss",
+            "bytes": 18872
+          },
+          {
+            "name": "__common",
+            "bytes": 424
+          }
+        ]
+      },
+      {
+        "name": "__LINKEDIT",
+        "bytes": 475136,
+        "sections": []
+      }
+    ]
+  },
+  "symbols": {
+    "tool": "nm",
+    "symbols": 1,
+    "largest": []
+  },
+  "warnings": [],
+  "failures": [
+    "binary is 31,218,944 B, 5,004,544 B over the 26,214,400 B budget"
+  ],
+  "ok": false
+}

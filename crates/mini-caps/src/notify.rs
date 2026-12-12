@@ -475,6 +475,12 @@ impl Capability for NotifyCap {
                     if call.args.get("deliver").and_then(Value::as_bool) == Some(true) {
                         payload["deliver"] = json!(true);
                     }
+                    // `tone: "error"`: the toast is drawn with the failure icon and colour. It is the only tone there is.
+                    match call.args.get("tone") {
+                        None | Some(Value::Null) => {}
+                        Some(Value::String(t)) if t == "error" => payload["tone"] = json!("error"),
+                        Some(_) => return Err(MiniError::invalid("`tone` is \"error\" or left out")),
+                    }
                     call.env
                         .emit(Event::new("toast", payload).for_app(&app));
                 }

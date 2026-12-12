@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { APP_KINDS, deriveKind, effectiveKind, engineBlock, kindProblems, PACK_TYPES, type AppKind } from "@mini/types/kinds";
-import { validRange } from "../src/link";
+import { satisfies, validRange } from "../src/link";
 import { check } from "./jsonSchema";
 
 const repo = (p: string) => new URL(`../../../${p}`, import.meta.url);
@@ -17,12 +17,12 @@ describe("kinds: the cases the Rust side is checked against too", () => {
     it(c.name, () => {
       const m = manifestOf(c);
       if (c.kind) {
-        expect(kindProblems(m, { validRange })).toEqual([]);
+        expect(kindProblems(m, { validRange, satisfies })).toEqual([]);
         const d = deriveKind(m);
         expect("kind" in d && d.kind).toBe(c.kind);
         expect(effectiveKind(m)).toBe(c.kind);
       } else {
-        expect(kindProblems(m, { validRange })[0]).toBe(c.error);
+        expect(kindProblems(m, { validRange, satisfies })[0]).toBe(c.error);
       }
     });
   }

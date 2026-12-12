@@ -1,6 +1,7 @@
 // The homepage's "Binary size" figure, checked against the things it claims to come from.
 //   - the stated limit is the limit tools/binary-budget.mjs enforces
-//   - the stated size is the size written in the dated performance record, and is within the limit
+//   - the stated size is the size written in the dated performance record
+//   - a size over the limit is allowed on the page only when the page says so, by exactly how much
 //   - when a release binary is given, the stated size is within TOLERANCE of what that binary measures
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,10 +12,16 @@ export const TOLERANCE = 0.05;
 
 const toNumber = (text) => Number(text.replace(/,/g, ""));
 
-/** Reads the Binary size stat from the homepage: { bytes, limit }, or null when it is missing or unreadable. */
+/**
+ * Reads the Binary size stat from the homepage: { bytes, limit, over }, or null when it is missing or unreadable.
+ * `over` is how many bytes the page says the binary is over its limit, or null when the page says "Limit N bytes".
+ */
 export function readBinaryClaim(html) {
-  const stat = /<div class="stat"><p class="stat-v">([\d,]+)<small>[^<]*<\/small><\/p><p class="stat-k">Binary size<\/p><p class="stat-s">Limit ([\d,]+) bytes<\/p><\/div>/.exec(html);
-  return stat ? { bytes: toNumber(stat[1]), limit: toNumber(stat[2]) } : null;
+  const head = '<div class="stat"><p class="stat-v">([\\d,]+)<small>[^<]*<\\/small><\\/p><p class="stat-k">Binary size<\\/p>';
+  const within = new RegExp(`${head}<p class="stat-s">Limit ([\\d,]+) bytes<\\/p><\\/div>`).exec(html);
+  if (within) return { bytes: toNumber(within[1]), limit: toNumber(within[2]), over: null };
+  const exceeds = new RegExp(`${head}<p class="stat-s">Over the ([\\d,]+)-byte limit by ([\\d,]+) bytes<\\/p><\\/div>`).exec(html);
+  return exceeds ? { bytes: toNumber(exceeds[1]), limit: toNumber(exceeds[2]), over: toNumber(exceeds[3]) } : null;
 }
 
 /** Reads the newest dated record (docs/performance/<date>/size-budget.json) under the repository root `root`. */
@@ -40,9 +47,11 @@ export function checkBinaryClaim(html, record, measured = null) {
   if (claim.limit !== DEFAULTS.budget) problems.push(`the page limits the binary to ${fmt(claim.limit)} bytes but tools/binary-budget.mjs enforces ${fmt(DEFAULTS.budget)}`);
   if (record.budgetBytes !== undefined && record.budgetBytes !== claim.limit) problems.push(`the page limits the binary to ${fmt(claim.limit)} bytes but the performance record it cites says ${fmt(record.budgetBytes)}`);
   if (claim.bytes !== record.binary.bytes) problems.push(`the page says the binary is ${fmt(claim.bytes)} bytes but the performance record it cites says ${fmt(record.binary.bytes)}`);
-  if (claim.bytes > claim.limit) problems.push(`the page's binary size ${fmt(claim.bytes)} is over its own limit of ${fmt(claim.limit)} bytes`);
+  if (claim.bytes > claim.limit && claim.over === null) problems.push(`the page's binary size ${fmt(claim.bytes)} is over its own limit of ${fmt(claim.limit)} bytes; say so ("Over the ${fmt(claim.limit)}-byte limit by ${fmt(claim.bytes - claim.limit)} bytes")`);
+  if (claim.over !== null && claim.over !== claim.bytes - claim.limit) problems.push(`the page says the binary is over the limit by ${fmt(claim.over)} bytes but ${fmt(claim.bytes)} - ${fmt(claim.limit)} is ${fmt(claim.bytes - claim.limit)}`);
   if (measured !== null) {
-    if (measured > claim.limit) problems.push(`the release binary is ${fmt(measured)} bytes, over the ${fmt(claim.limit)}-byte limit the page promises`);
+    if (measured > claim.limit && claim.over === null) problems.push(`the release binary is ${fmt(measured)} bytes, over the ${fmt(claim.limit)}-byte limit the page promises`);
+    if (measured <= claim.limit && claim.over !== null) problems.push(`the page says the binary is over its limit but the release binary is ${fmt(measured)} bytes, within ${fmt(claim.limit)}; update the Numbers section from a fresh measurement`);
     if (Math.abs(measured - claim.bytes) > claim.bytes * TOLERANCE) {
       problems.push(`the page says the binary is ${fmt(claim.bytes)} bytes but the release binary is ${fmt(measured)}; update the Numbers section from a fresh measurement`);
     }

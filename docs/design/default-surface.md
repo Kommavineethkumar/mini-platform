@@ -4,9 +4,12 @@ What a new person sees in Mini before they change anything. This list is a budge
 `ui/shell/src/state/defaultSurface.ui.test.ts` fails when the code and this page disagree, so a feature cannot become
 default-on without someone editing this page and saying why.
 
-Idea I63 from `docs/research/vibe-teardown-2026-12-11.md`. Only the published list and the cap are built. Nothing is
-removed, hidden or turned off on its own: the usage counters are per app and per action, not per lab, so retiring a lab
-from silence would act on a number that does not exist. That, and a release-note "what we removed" line, stay open.
+Idea I63 from `docs/research/vibe-teardown-2026-12-11.md`. Nothing is removed, hidden or turned off on its own. Settings ›
+Labs does say, on the row of a lab that is on, "Not used on this device in N days" once it has been quiet for 60 days, and
+leaves the switch to the person. Only labs with a palette command report use (Change it by pointing, the data receipt,
+Quiet, Cairn, Focus dim; `state/labUse.ts`), so the other labs are not measured and never called quiet. The record is day
+numbers in this device's localStorage and goes when the usage counters are deleted. A release-note "what we removed" line is
+a release step and is not built.
 
 ## Sidebar layout
 

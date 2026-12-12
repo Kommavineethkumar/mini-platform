@@ -30,10 +30,14 @@ use tokio::sync::{broadcast, mpsc};
 /// session), so this does not make a shell survive quitting. And the terminal
 /// app's view keeps only its own `scrollback` lines (5000 by default, about
 /// 400 KiB at 80 columns), so at the default setting part of a full replay is
-/// dropped by the view. The worst case held is `MAX_RUNNING` sessions of this
-/// size, sent to a client as one snapshot message on attach.
+/// dropped by the view. The most held is `MAX_RUNNING` sessions of this size
+/// (an upper bound from these two constants, not a measurement); a client is
+/// sent it as one snapshot message on attach.
 pub const SCROLLBACK_BYTES: usize = 1024 * 1024;
 pub const MAX_FINISHED: usize = 8;
+/// The subcommand of the desktop binary that is the detached terminal host (`mini pty-host <folder>`).
+pub const HELPER_SUBCOMMAND: &str = "pty-host";
+
 pub(crate) const MAX_RUNNING: usize = 32;
 const MAX_WRITE: usize = 1024 * 1024;
 /// Bytes of [`PtyManager::write`] calls a session holds before they reach the terminal. A program that stops reading
@@ -68,6 +72,11 @@ pub struct Meta {
     pub bells: u64,
     /// When output last arrived (ms since the epoch).
     pub last_output_at: i64,
+    /// How many commands the shell has reported finished (OSC 133;D). A caller that typed a command compares this with
+    /// the count it saw before, which tells a new finish from the previous command's leftover exit code.
+    pub commands_ended: u64,
+    /// The shell has sent at least one OSC 133 mark, so `command_running` and `commands_ended` can be trusted.
+    pub integrated: bool,
 }
 
 /// Most bytes of an unfinished escape sequence carried over to the next chunk.
@@ -208,6 +217,10 @@ impl Meta {
         self.last_output_at = now;
         self.bells += ev.bells;
         let mut changed = false;
+        if !self.integrated && (ev.prompt || ev.command_start || ev.command_end.is_some()) {
+            self.integrated = true;
+            changed = true;
+        }
         if let Some(t) = &ev.title {
             let next = (!t.is_empty()).then_some(t.as_str());
             if self.title.as_deref() != next {
@@ -226,6 +239,8 @@ impl Meta {
             changed = true;
         }
         if let Some(code) = ev.command_end {
+            self.commands_ended += 1;
+            changed = true;
             if self.command_running || self.last_exit_code != code {
                 self.command_running = false;
                 self.last_exit_code = code;
@@ -308,6 +323,240 @@ struct Session {
     master: SharedMaster,
     /// The foreground program as last read, and when.
     foreground: Mutex<(Option<Instant>, Option<Foreground>)>,
+    /// The detached terminal host this session lives in, if any (see [`crate::pty_host`]).
+    remote: Option<RemoteHandle>,
+    /// Lets go of the host's connection without ending the session (set for sessions that live in the host).
+    detach: Option<Box<dyn Fn() + Send + Sync>>,
+}
+
+#[cfg(unix)]
+type RemoteHandle = Arc<crate::pty_remote::Remote>;
+#[cfg(not(unix))]
+type RemoteHandle = std::convert::Infallible;
+
+/// What a session is made of besides its streams.
+struct Link {
+    pid: Option<u32>,
+    killer: Box<dyn ChildKiller + Send + Sync>,
+    master: SharedMaster,
+    remote: Option<RemoteHandle>,
+    detach: Option<Box<dyn Fn() + Send + Sync>>,
+}
+
+/// The byte streams of a session and the wait for its end (its exit code).
+struct Io {
+    reader: Box<dyn Read + Send>,
+    writer: Box<dyn Write + Send>,
+    wait: Box<dyn FnOnce() -> i32 + Send>,
+}
+
+struct SessionInit {
+    id: String,
+    owner: Option<String>,
+    profile: PathBuf,
+    cwd: String,
+    shell: String,
+    started_at: i64,
+    size: (u16, u16),
+    meta: Meta,
+    patterns: Vec<UserPattern>,
+}
+
+struct Chans {
+    in_rx: mpsc::UnboundedReceiver<PtyInput>,
+    out_tx: broadcast::Sender<Vec<u8>>,
+}
+
+/// A killer for a session that lives in the detached host: the shell is this user's child, so the signal reaches it.
+#[derive(Debug)]
+struct PidKiller(Option<u32>);
+
+impl ChildKiller for PidKiller {
+    fn kill(&mut self) -> std::io::Result<()> {
+        #[cfg(unix)]
+        if let Some(pid) = self.0 {
+            signal_group(pid, libc::SIGKILL);
+        }
+        Ok(())
+    }
+
+    fn clone_killer(&self) -> Box<dyn ChildKiller + Send + Sync> {
+        Box::new(PidKiller(self.0))
+    }
+}
+
+/// What happens to a profile's shells when Mini quits. Stored per profile (`keep-shells` in its folder).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeepMode {
+    /// Shells end with Mini.
+    Off,
+    /// Shells live in the detached host; Mini asks at each quit whether to keep them.
+    Ask,
+    /// Shells live in the detached host and are kept.
+    On,
+}
+
+impl KeepMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            KeepMode::Off => "off",
+            KeepMode::Ask => "ask",
+            KeepMode::On => "on",
+        }
+    }
+    pub fn parse(s: &str) -> Option<KeepMode> {
+        match s {
+            "off" => Some(KeepMode::Off),
+            "ask" => Some(KeepMode::Ask),
+            "on" => Some(KeepMode::On),
+            _ => None,
+        }
+    }
+}
+
+/// The person chose, at the quit prompt, to end the shells this once.
+static END_ON_QUIT: AtomicBool = AtomicBool::new(false);
+
+/// Called by the desktop when the quit prompt was answered "end them": the next [`PtyManager::shutdown_profile`] kills
+/// the detached shells too.
+pub fn end_shells_on_quit() {
+    END_ON_QUIT.store(true, Ordering::SeqCst);
+}
+
+#[cfg(test)]
+pub(crate) fn reset_end_shells_on_quit_for_tests() {
+    END_ON_QUIT.store(false, Ordering::SeqCst);
+}
+
+/// The profile's keep-shells setting; always `Off` where there is no detached host (not Unix).
+pub fn keep_mode(profile: &Path) -> KeepMode {
+    #[cfg(unix)]
+    {
+        crate::pty_remote::keep_mode(profile)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = profile;
+        KeepMode::Off
+    }
+}
+
+/// Change the setting. It applies to shells opened from now on (a shell already running in Mini stays in Mini).
+pub fn set_keep_mode(profile: &Path, mode: KeepMode) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        crate::pty_remote::set_keep_mode(profile, mode)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (profile, mode);
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "terminals cannot outlive Mini on this system"))
+    }
+}
+
+fn keep_shells(profile: &Path) -> bool {
+    keep_mode(profile) != KeepMode::Off
+}
+
+/// Does a quit end the detached shells (the person said so at the prompt)?
+fn keep_at_quit(profile: &Path) -> bool {
+    keep_shells(profile) && !END_ON_QUIT.load(Ordering::SeqCst)
+}
+
+/// The detached host for `profile` when "keep shells" is on and this build has one to start.
+#[cfg(unix)]
+fn detached_host(profile: &Path) -> Option<RemoteHandle> {
+    if !crate::pty_remote::keep_shells(profile) {
+        return None;
+    }
+    let host = crate::pty_remote::Remote::for_profile(profile)?;
+    match host.ensure() {
+        Ok(()) => Some(Arc::new(host)),
+        Err(e) => {
+            tracing::warn!("terminal host unavailable, keeping shells in Mini only: {e}");
+            None
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn detached_host(_profile: &Path) -> Option<RemoteHandle> {
+    None
+}
+
+/// Attach to session `id` in the host: its link and streams. The replay of what the host kept arrives first.
+#[cfg(unix)]
+fn remote_link(host: &RemoteHandle, id: &str, pid: Option<u32>) -> Result<(Link, Io), String> {
+    let (stream, _) = host.attach(id)?;
+    let (tx, rx) = std::sync::mpsc::channel::<i32>();
+    let writer = stream.try_clone().map_err(|e| e.to_string())?;
+    let closer = stream.try_clone().map_err(|e| e.to_string())?;
+    Ok((
+        Link {
+            pid,
+            killer: Box::new(PidKiller(pid)),
+            master: Arc::new(Mutex::new(None)),
+            remote: Some(host.clone()),
+            detach: Some(Box::new(move || {
+                let _ = closer.shutdown(std::net::Shutdown::Both);
+            })),
+        },
+        Io {
+            reader: Box::new(crate::pty_remote::StreamReader::new(stream, tx)),
+            writer: Box::new(crate::pty_remote::StreamWriter(writer)),
+            wait: Box::new(move || rx.recv().unwrap_or(-1)),
+        },
+    ))
+}
+
+impl Session {
+    fn new(init: SessionInit, link: Link) -> (Session, Chans) {
+        let (in_tx, in_rx) = mpsc::unbounded_channel::<PtyInput>();
+        let (out_tx, _) = broadcast::channel::<Vec<u8>>(256);
+        let mut tracker = Tracker::default();
+        tracker.set_patterns(init.patterns);
+        let session = Session {
+            id: init.id,
+            owner: init.owner,
+            profile: init.profile,
+            cwd: init.cwd,
+            shell: init.shell,
+            pid: link.pid,
+            started_at: init.started_at,
+            size: Mutex::new(init.size),
+            state: Mutex::new(State::default()),
+            exited: AtomicBool::new(false),
+            input: in_tx,
+            queued_input: Mutex::new(0),
+            out: out_tx.downgrade(),
+            scrollback: Mutex::new(Scrollback::default()),
+            meta: Mutex::new(init.meta),
+            agent: Mutex::new(tracker),
+            flow: Arc::new(FlowGate::default()),
+            killer: Mutex::new(link.killer),
+            master: link.master,
+            foreground: Mutex::new((None, None)),
+            remote: link.remote,
+            detach: link.detach,
+        };
+        (session, Chans { in_rx, out_tx })
+    }
+
+    /// Tell the host what a returning Mini needs to know about this session (best effort, off the caller's thread).
+    fn push_meta(&self) {
+        #[cfg(unix)]
+        if let Some(host) = self.remote.clone() {
+            let m = lock(&self.meta).clone();
+            let meta = json!({
+                "startedAt": self.started_at, "startCwd": self.cwd, "shell": self.shell,
+                "cwd": m.cwd, "title": m.title, "customName": m.custom_name,
+            });
+            let id = self.id.clone();
+            let _ = std::thread::Builder::new().name("pty-meta".into()).spawn(move || {
+                let _ = host.call(&crate::pty_host::Req::SetMeta { id, meta });
+            });
+        }
+    }
 }
 
 type SharedMaster = Arc<Mutex<Option<Box<dyn MasterPty + Send>>>>;
@@ -320,6 +569,10 @@ impl Session {
     /// every [`FOREGROUND_TTL`]. `None` as well once the session ended or where the platform cannot say.
     #[cfg(unix)]
     fn group_leader(&self) -> Option<i32> {
+        if let Some(host) = &self.remote {
+            let r = host.call(&crate::pty_host::Req::Pgid { id: self.id.clone() }).ok()?;
+            return r.get("pgid").and_then(Value::as_i64).map(|p| p as i32);
+        }
         lock(&self.master).as_ref().and_then(|m| m.process_group_leader())
     }
 
@@ -375,6 +628,8 @@ impl Session {
             "oscTitle": m.title,
             "lastExitCode": m.last_exit_code,
             "commandRunning": m.command_running,
+            "commandsEnded": m.commands_ended,
+            "shellIntegration": m.integrated,
             // The running command's text (shell integration names it) and the agent it started; null otherwise.
             // Terminal text (D7): handed only to the app that owns the session, as `snapshot` is, and never stored.
             "command": command,
@@ -504,6 +759,13 @@ impl PtyManager {
         v.iter().map(|s| s.info()).collect()
     }
 
+    /// How many of `profile`'s shells are still running, and how many of those live in the detached host.
+    pub fn running_for(&self, profile: &Path) -> (usize, usize) {
+        let reg = lock(&self.reg);
+        let live = reg.sessions.values().filter(|s| s.profile == profile && !s.exited.load(Ordering::SeqCst));
+        live.fold((0, 0), |(all, kept), s| (all + 1, kept + usize::from(s.detach.is_some())))
+    }
+
     /// Every session with the app that spawned it (`None` for sessions without an owner), oldest first.
     pub fn list_with_owner(&self) -> Vec<(Option<String>, Value)> {
         let mut v: Vec<Arc<Session>> = lock(&self.reg).sessions.values().cloned().collect();
@@ -536,6 +798,7 @@ impl PtyManager {
         let s = self.get(id)?;
         let name = name.map(clean_text).filter(|n| !n.is_empty());
         lock(&s.meta).custom_name = name;
+        s.push_meta();
         Ok(s.info())
     }
 
@@ -552,6 +815,7 @@ impl PtyManager {
             if let Some(c) = cwd { m.cwd = c.to_string(); }
             if let Some(t) = title { let t = clean_text(t); m.title = (!t.is_empty()).then_some(t); }
         }
+        s.push_meta();
         Ok(s.info())
     }
 
@@ -642,6 +906,14 @@ impl PtyManager {
         let s = self.get(id)?;
         if s.exited.load(Ordering::SeqCst) {
             lock(&self.reg).sessions.remove(id);
+            #[cfg(unix)]
+            if let Some(host) = s.remote.clone() {
+                // The host keeps a finished session until told it was seen; closing it is that.
+                let id = id.to_string();
+                let _ = std::thread::Builder::new().name("pty-forget".into()).spawn(move || {
+                    let _ = host.call(&crate::pty_host::Req::Forget { id });
+                });
+            }
             return Ok(());
         }
         self.kill(id)
@@ -676,8 +948,15 @@ impl PtyManager {
                 .cloned()
                 .collect()
         };
+        // With "keep shells" on, the sessions that live in the detached host stay there: Mini only lets go of them.
+        let keep = keep_at_quit(profile);
         for session in &sessions {
-            let _ = self.kill(&session.id);
+            match &session.detach {
+                Some(detach) if keep => detach(),
+                _ => {
+                    let _ = self.kill(&session.id);
+                }
+            }
         }
         let drained = tokio::time::timeout(SHUTDOWN_TIMEOUT, async {
             while sessions
@@ -755,17 +1034,9 @@ impl PtyManager {
     ) -> MiniResult<Value> {
         let (shell, mut args) = shell_command(opts.shell, opts.args);
         // Dropped (and its folder removed) when the session ends, or on any early return below.
-        let bootstrap = if term.shell_integration { integrate(&shell, &mut args, &opts.env) } else { None };
+        let mut bootstrap = if term.shell_integration { integrate(&shell, &mut args, &opts.env) } else { None };
 
-        let pty = portable_pty::native_pty_system();
-        let pair = pty
-            .openpty(PtySize {
-                rows: opts.rows,
-                cols: opts.cols,
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .map_err(|e| MiniError::internal(format!("could not open a terminal: {e}")))?;
+        let id = new_id("pty");
         let mut cmd = CommandBuilder::new(&shell);
         cmd.args(&args);
         cmd.cwd(&opts.cwd);
@@ -783,19 +1054,25 @@ impl PtyManager {
         for (k, v) in bootstrap.iter().flat_map(|(_, vars)| vars) {
             cmd.env(k, v);
         }
-        let mut reader = pair
-            .master
-            .try_clone_reader()
-            .map_err(|e| MiniError::internal(format!("terminal reader: {e}")))?;
-        let writer = pair
-            .master
-            .take_writer()
-            .map_err(|e| MiniError::internal(format!("terminal writer: {e}")))?;
-        let master: SharedMaster = Arc::new(Mutex::new(Some(pair.master)));
-
-        let (in_tx, mut in_rx) = mpsc::unbounded_channel::<PtyInput>();
-        let (out_tx, _) = broadcast::channel::<Vec<u8>>(256);
-        let id = new_id("pty");
+        // With "keep shells" on (and a helper to hold them) the terminal lives in the detached host instead.
+        let remote = detached_host(&profile);
+        let local = match remote {
+            Some(_) => None,
+            None => {
+                let pair = portable_pty::native_pty_system()
+                    .openpty(PtySize { rows: opts.rows, cols: opts.cols, pixel_width: 0, pixel_height: 0 })
+                    .map_err(|e| MiniError::internal(format!("could not open a terminal: {e}")))?;
+                let reader = pair
+                    .master
+                    .try_clone_reader()
+                    .map_err(|e| MiniError::internal(format!("terminal reader: {e}")))?;
+                let writer = pair
+                    .master
+                    .take_writer()
+                    .map_err(|e| MiniError::internal(format!("terminal writer: {e}")))?;
+                Some((pair, reader, writer))
+            }
+        };
         // Process creation and registration must be atomic with respect to the shutdown snapshot.
         let mut reg = lock(&self.reg);
         if ticket.load(Ordering::SeqCst) {
@@ -808,43 +1085,160 @@ impl PtyManager {
                 format!("too many open terminals (limit {MAX_RUNNING})"),
             ));
         }
-        let mut child = pair
-            .slave
-            .spawn_command(cmd)
-            .map_err(|e| MiniError::invalid(format!("could not start `{shell}`: {e}")))?;
-        // The slave end must be closed here, otherwise the reader never sees EOF.
-        drop(pair.slave);
-        let pid = child.process_id();
-        let killer = child.clone_killer();
-        let session = Arc::new(Session {
-            id: id.clone(),
-            owner: opts.owner.clone(),
-            profile,
-            cwd: opts.cwd.to_string_lossy().into_owned(),
-            shell: shell.clone(),
-            pid,
-            started_at: now_ms(),
-            size: Mutex::new((opts.cols, opts.rows)),
-            state: Mutex::new(State::default()),
-            exited: AtomicBool::new(false),
-            input: in_tx,
-            queued_input: Mutex::new(0),
-            out: out_tx.downgrade(),
-            scrollback: Mutex::new(Scrollback::default()),
-            meta: Mutex::new(Meta { cwd: opts.cwd.to_string_lossy().into_owned(), ..Meta::default() }),
-            agent: Mutex::new({
-                let mut t = Tracker::default();
-                t.set_patterns(term.agent_patterns);
-                t
-            }),
-            flow: Arc::new(FlowGate::default()),
-            killer: Mutex::new(killer),
-            master: master.clone(),
-            foreground: Mutex::new((None, None)),
-        });
-        reg.sessions.insert(id.clone(), session.clone());
+        let started_at = now_ms();
+        let cwd_text = opts.cwd.to_string_lossy().into_owned();
+        let (link, io) = match (remote, local) {
+            #[cfg(unix)]
+            (Some(host), _) => {
+                let cleanup = bootstrap.take().map(|(dir, _)| dir.into_path());
+                let req = crate::pty_host::SpawnReq {
+                    id: id.clone(),
+                    owner: opts.owner.clone(),
+                    shell: shell.clone(),
+                    args: args.clone(),
+                    cwd: cwd_text.clone(),
+                    env: cmd.iter_full_env_as_str().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+                    cols: opts.cols,
+                    rows: opts.rows,
+                    meta: json!({ "startedAt": started_at, "startCwd": cwd_text, "shell": shell }),
+                    cleanup: cleanup.as_ref().map(|p| p.to_string_lossy().into_owned()),
+                };
+                let reply = match host.call(&crate::pty_host::Req::Spawn(req)) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        if let Some(dir) = cleanup {
+                            let _ = std::fs::remove_dir_all(dir);
+                        }
+                        return Err(MiniError::invalid(format!("could not start `{shell}`: {e}")));
+                    }
+                };
+                let pid = reply.get("pid").and_then(Value::as_u64).map(|p| p as u32);
+                match remote_link(&host, &id, pid) {
+                    Ok(pair) => pair,
+                    Err(e) => {
+                        let _ = host.call(&crate::pty_host::Req::Forget { id: id.clone() });
+                        return Err(MiniError::internal(e));
+                    }
+                }
+            }
+            (_, Some((pair, reader, writer))) => {
+                let master: SharedMaster = Arc::new(Mutex::new(Some(pair.master)));
+                let mut child = pair
+                    .slave
+                    .spawn_command(cmd)
+                    .map_err(|e| MiniError::invalid(format!("could not start `{shell}`: {e}")))?;
+                // The slave end must be closed here, otherwise the reader never sees EOF.
+                drop(pair.slave);
+                let pid = child.process_id();
+                let killer = child.clone_killer();
+                (
+                    Link { pid, killer, master, remote: None, detach: None },
+                    Io {
+                        reader: Box::new(reader),
+                        writer,
+                        wait: Box::new(move || match child.wait() {
+                            Ok(st) => st.exit_code() as i32,
+                            Err(_) => -1,
+                        }),
+                    },
+                )
+            }
+            _ => return Err(MiniError::internal("no terminal backend")),
+        };
+        let (session, chans) = Session::new(
+            SessionInit {
+                id: id.clone(),
+                owner: opts.owner.clone(),
+                profile,
+                cwd: cwd_text.clone(),
+                shell: shell.clone(),
+                started_at,
+                size: (opts.cols, opts.rows),
+                meta: Meta { cwd: cwd_text, ..Meta::default() },
+                patterns: term.agent_patterns,
+            },
+            link,
+        );
+        let session = Arc::new(session);
+        reg.sessions.insert(id, session.clone());
         drop(reg);
         let info = session.info();
+        self.run_session(session, chans, io, env, bootstrap.map(|(dir, _)| dir))?;
+        self.prune();
+        Ok(info)
+    }
+
+    /// Take back the sessions a detached host kept running since Mini last quit (or since this process last let go of
+    /// them): each comes back with the output the host kept. Returns how many were attached. Starts no host.
+    #[cfg(unix)]
+    pub fn restore_detached(&self, env: Arc<dyn HostEnv>) -> usize {
+        let profile = env.profile_dir();
+        let host = Arc::new(crate::pty_remote::Remote::existing(&profile));
+        let Ok(list) = host.list() else { return 0 };
+        let ticket = self.spawn_ticket(&profile);
+        let mut restored = 0;
+        for d in list {
+            let Some(id) = d.get("id").and_then(Value::as_str).map(String::from) else { continue };
+            let meta = d.get("meta").cloned().unwrap_or(Value::Null);
+            let text = |k: &str| meta.get(k).and_then(Value::as_str).map(String::from);
+            let mut reg = lock(&self.reg);
+            if ticket.load(Ordering::SeqCst) {
+                break;
+            }
+            match reg.sessions.get(&id) {
+                Some(have) if !have.exited.load(Ordering::SeqCst) => continue,
+                Some(_) => {
+                    reg.sessions.remove(&id);
+                }
+                None => {}
+            }
+            let pid = d.get("pid").and_then(Value::as_u64).map(|p| p as u32);
+            let (link, io) = match remote_link(&host, &id, pid) {
+                Ok(pair) => pair,
+                Err(e) => {
+                    tracing::warn!(%id, "could not take back a terminal: {e}");
+                    continue;
+                }
+            };
+            let cwd = text("startCwd").unwrap_or_default();
+            let (session, chans) = Session::new(
+                SessionInit {
+                    id: id.clone(),
+                    owner: d.get("owner").and_then(Value::as_str).map(String::from),
+                    profile: profile.clone(),
+                    cwd: cwd.clone(),
+                    shell: text("shell").unwrap_or_default(),
+                    started_at: meta.get("startedAt").and_then(Value::as_i64).unwrap_or_else(now_ms),
+                    size: (
+                        d.get("cols").and_then(Value::as_u64).unwrap_or(80) as u16,
+                        d.get("rows").and_then(Value::as_u64).unwrap_or(24) as u16,
+                    ),
+                    meta: Meta {
+                        cwd: text("cwd").unwrap_or(cwd),
+                        title: text("title"),
+                        custom_name: text("customName"),
+                        ..Meta::default()
+                    },
+                    patterns: Vec::new(),
+                },
+                link,
+            );
+            let session = Arc::new(session);
+            reg.sessions.insert(id, session.clone());
+            drop(reg);
+            if self.run_session(session, chans, io, env.clone(), None).is_ok() {
+                restored += 1;
+            }
+        }
+        restored
+    }
+
+    /// Start the threads that move a session's bytes (reader, flusher, writer) and reap it (waiter).
+    fn run_session(&self, session: Arc<Session>, chans: Chans, io: Io, env: Arc<dyn HostEnv>, bootstrap: Option<BootstrapDir>) -> MiniResult<()> {
+        let Io { mut reader, writer, wait } = io;
+        let master = session.master.clone();
+        let remote = session.remote.clone();
+        let Chans { mut in_rx, out_tx } = chans;
 
         // pty -> pipe (coalescing); pipe -> scrollback + subscribers (honouring client flow control)
         let (reaped_tx, reaped_rx) = std::sync::mpsc::channel::<()>();
@@ -901,7 +1295,7 @@ impl PtyManager {
         {
             let s = session.clone();
             let env = env.clone();
-            let mut io = PtyIo { writer, master: master.clone() };
+            let mut io = PtyIo { writer, master: master.clone(), remote: remote.map(|r| (r, s.id.clone())) };
             // Only on a multi-thread runtime: a current-thread runtime whose one thread blocks (a synchronous
             // caller waiting on the terminal) would never get to run the writer task.
             let rt = tokio::runtime::Handle::try_current()
@@ -956,10 +1350,7 @@ impl PtyManager {
             let s = session.clone();
             let mgr = self.clone();
             spawn_thread("pty-waiter", move || {
-                let code = match child.wait() {
-                    Ok(st) => st.exit_code() as i32,
-                    Err(_) => -1,
-                };
+                let code = wait();
                 {
                     let mut st = lock(&s.state);
                     st.exited = true;
@@ -985,8 +1376,7 @@ impl PtyManager {
                 env.emit(ev);
             })?;
         }
-        self.prune();
-        Ok(info)
+        Ok(())
     }
 }
 
@@ -994,6 +1384,8 @@ impl PtyManager {
 struct PtyIo {
     writer: Box<dyn Write + Send>,
     master: SharedMaster,
+    /// The host that holds the terminal (and the session's id there), which resizes it when there is no local master.
+    remote: Option<(RemoteHandle, String)>,
 }
 
 impl Drop for PtyIo {
@@ -1018,6 +1410,10 @@ impl PtyIo {
                 }
                 if let Some(m) = lock(&self.master).as_ref() {
                     let _ = m.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 });
+                }
+                #[cfg(unix)]
+                if let Some((host, id)) = &self.remote {
+                    let _ = host.call(&crate::pty_host::Req::Resize { id: id.clone(), cols, rows });
                 }
                 false
             }
@@ -1300,17 +1696,37 @@ fn env_pairs(args: &Value) -> MiniResult<Vec<(String, String)>> {
     Ok(out)
 }
 
+/// Can this build keep shells beyond Mini (a Unix system with a host to start)?
+fn keep_available() -> bool {
+    #[cfg(unix)]
+    {
+        crate::pty_remote::available()
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
+}
+
+fn keep_status(profile: &Path) -> Value {
+    #[cfg(unix)]
+    let forced = crate::pty_remote::keep_forced_by_env();
+    #[cfg(not(unix))]
+    let forced = false;
+    json!({ "mode": keep_mode(profile).as_str(), "available": keep_available(), "forcedByEnvironment": forced })
+}
+
 impl Capability for PtyCap {
     fn id(&self) -> &'static str {
         "host.pty"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["spawn", "write", "resize", "kill", "list", "info", "rename", "update", "snapshot"]
+        &["spawn", "write", "resize", "kill", "list", "info", "rename", "update", "snapshot", "keep", "setKeep"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
             "spawn" | "write" => SideEffect::External,
-            "kill" | "rename" | "update" => SideEffect::Local,
+            "kill" | "rename" | "update" | "setKeep" => SideEffect::Local,
             _ => SideEffect::None,
         }
     }
@@ -1445,6 +1861,26 @@ impl Capability for PtyCap {
                     let tail = &raw[raw.len().saturating_sub(max)..];
                     json(json!({ "id": id, "text": strip_ansi(tail), "bytes": raw.len(), "truncated": truncated }))
                 }
+                "keep" => {
+                    let profile = call.env.profile_dir();
+                    json(keep_status(&profile))
+                }
+                "setKeep" => {
+                    // Shells that outlive Mini are the person's call (or the terminal app they use): an agent cannot
+                    // leave processes running on its own say.
+                    if matches!(call.actor, Actor::Agent { .. } | Actor::External { .. }) {
+                        return Err(MiniError::forbidden("only the person or an app can change whether terminals outlive Mini"));
+                    }
+                    let mode = opt_str(&call.args, "mode")
+                        .and_then(KeepMode::parse)
+                        .ok_or_else(|| MiniError::invalid("`mode` must be \"off\", \"ask\" or \"on\""))?;
+                    let profile = call.env.profile_dir();
+                    if mode != KeepMode::Off && !keep_available() {
+                        return Err(MiniError::new(ErrorCode::Conflict, "this build has no terminal host to keep shells in"));
+                    }
+                    set_keep_mode(&profile, mode).map_err(|e| MiniError::internal(format!("could not save the setting: {e}")))?;
+                    json(keep_status(&profile))
+                }
                 other => Err(unknown_op("host.pty", other)),
             }
         })
@@ -1476,6 +1912,31 @@ mod meta_tests {
         long.extend(std::iter::repeat(b'x').take(OSC_MAX * 2));
         long.extend(b"\x07\x1b]2;ok\x07");
         assert_eq!(sc.feed(&long).title.as_deref(), Some("ok"));
+    }
+
+    #[test]
+    fn meta_counts_finished_commands_and_notes_shell_integration() {
+        let mut m = Meta::default();
+        assert!(!m.integrated);
+        // Output with no OSC 133 mark says nothing about the shell.
+        m.apply(&OscEvents::default(), 1);
+        assert_eq!((m.integrated, m.commands_ended), (false, 0));
+        m.apply(&OscEvents { command_start: true, ..Default::default() }, 2);
+        m.apply(&OscEvents { command_end: Some(Some(0)), ..Default::default() }, 3);
+        // The same exit code again still counts: a caller can tell a new finish from the last command's leftover.
+        m.apply(&OscEvents { command_end: Some(Some(0)), ..Default::default() }, 4);
+        assert_eq!((m.integrated, m.commands_ended, m.last_exit_code), (true, 2, Some(0)));
+    }
+
+    #[test]
+    fn scrollback_holds_at_most_scrollback_bytes_per_session() {
+        let mut sb = crate::pty_stream::Scrollback::default();
+        let chunk = vec![b'x'; 300 * 1024];
+        for _ in 0..10 {
+            sb.push(&chunk, SCROLLBACK_BYTES);
+        }
+        assert_eq!(sb.len(), SCROLLBACK_BYTES);
+        assert_eq!(sb.total(), 10 * chunk.len() as u64);
     }
 
     #[test]

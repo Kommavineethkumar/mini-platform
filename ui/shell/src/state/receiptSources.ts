@@ -13,6 +13,7 @@ import { dissolve } from "./journal";
 import { TAPE_DAYS } from "./deskTape";
 import { forgetTape, keptTape } from "./deskTapeStore";
 import { loadUsage } from "./usage";
+import { clearLabUse } from "./labUse";
 import { forgetAllKept, keptWorkspaces } from "./keptWorkspacesStore";
 import { appById } from "./store";
 import { createReceiptRegistry, startOfDay, type Receipt, type ReceiptContext, type ReceiptLine, type ReceiptSource } from "./receipt";
@@ -155,7 +156,7 @@ export const usageSource: ReceiptSource = {
       id: "usage", label: "App use counts", count: u.apps.length, unit: ["app", "apps"],
       where: onDevice(ctx), keepsFor: `for ${u.windowDays} days`, undoable: false, forgetWhat: "the app use counts",
       note: "How often you opened each app and pressed its actions. Numbers only, no content.",
-      forget: async () => { await api.usageClear(); await loadUsage(); return { forgot: true }; },
+      forget: async () => { await api.usageClear(); clearLabUse(); await loadUsage(); return { forgot: true }; },
     };
   },
 };

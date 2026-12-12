@@ -357,9 +357,9 @@ body { overflow: hidden; }
   display: grid;
   place-items: center;
   pointer-events: none;
-  border: 2px dashed var(--accent);
+  border: 2px dashed var(--a-drop-edge);
   border-radius: var(--r-xl);
-  background: linear-gradient(var(--sel), var(--sel)), var(--term-bg);
+  background: linear-gradient(var(--a-drop), var(--a-drop)), var(--term-bg);
   color: var(--accent-text);
   font-family: var(--font, inherit);
   font-size: var(--fs-body);

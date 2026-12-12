@@ -30,6 +30,7 @@ vi.mock("../../state/store", async (orig) => ({
 }));
 
 import { labGravity } from "../../state/labSignals";
+import { clearLabUse, quietDays } from "../../state/labUse";
 import { sidebarCommand } from "./commands";
 import { PlacesSection } from "./Places";
 import { offerPlaceUndo, placeUndoOf, runRowAction } from "./placeUndo";
@@ -47,7 +48,7 @@ const flush = async () => { for (let i = 0; i < 4; i++) await Promise.resolve();
 const actionsSent = () => vi.mocked(sidebarCommand).mock.calls.map((c) => (c[2] as { action?: string } | undefined)?.action);
 
 beforeEach(() => {
-  vi.mocked(sidebarCommand).mockClear(); labGravity.value = true; state.toasts.length = 0;
+  vi.mocked(sidebarCommand).mockClear(); labGravity.value = true; state.toasts.length = 0; clearLabUse();
   state.answer = { ok: true, undo: "undoPlace" };
 });
 
@@ -128,5 +129,26 @@ describe("removing a place in the Places section", () => {
     await act(async () => { x.click(); await flush(); });
     expect(actionsSent()).toEqual(["unpin"]);
     expect(state.toasts).toEqual([]);
+  });
+});
+
+describe("use of Gravity (labUse)", () => {
+  // A mark exists only if recordLabUse ran: with one, 60 days on the day counts quiet; without, quietDays is null.
+  const used = () => quietDays("gravity", true, Date.now() + 60 * 86_400_000) === 60;
+  it("a place action that the app answered counts as use", async () => {
+    await runRowAction(bulk(), "unpin");
+    expect(used()).toBe(true);
+    clearLabUse();
+    await runRowAction(away(), "rehome");
+    expect(used()).toBe(true);
+  });
+  it("an unrelated row action (close, rename, move) does not count", async () => {
+    for (const a of ["close", "rename", "move"]) await runRowAction(bulk(), a);
+    expect(used()).toBe(false);
+  });
+  it("unpin on a pinned tab that keeps no place (the Browser's plain row menu) does not count", async () => {
+    const plain = bulk({ actions: [{ id: "unpin", label: "Unpin tab" }] });
+    await runRowAction(plain, "unpin");
+    expect(used()).toBe(false);
   });
 });

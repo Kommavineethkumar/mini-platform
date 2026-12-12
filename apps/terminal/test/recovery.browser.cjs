@@ -23,7 +23,7 @@ const assert = require('node:assert/strict');
         window.mock = { calls: 0, spawns: 0, sessions: ${empty ? '[]' : "[{id:'one',cwd:'/tmp/one',shell:'/bin/zsh',status:'running'}, {id:'two',cwd:'/tmp/two',shell:'/bin/bash',status:'running'}]"} };
         export const mini = { theme:'light', settings:{renderer:'dom'}, kv:{ get:async()=>undefined, set:async()=>{} }, view:{slot:'pane',params:{sessionId:'two'}}, ready:async()=>{}, onActive:(fn)=>(fn(true),()=>{}), on:(name,fn)=>(handlers[name]=fn,()=>{}), handle:()=>()=>{}, updateSettings:async()=>{}, wsUrl:()=> 'ws://mock',
           pty:{list:async()=>{ if (++window.mock.calls === 1) throw Error('list failed'); return [...window.mock.sessions]; }, kill:async()=>{}, spawn:async()=>{ window.mock.spawns++; const s={id:'new',cwd:'/tmp',shell:'/bin/zsh',status:'running'}; window.mock.sessions.push(s); return s; }},
-          sidebar:{set:async()=>{},on:()=>()=>{}}, actions:{list:async()=>[]}, activities:{trigger:async()=>{}}, intents:{send:async()=>({ok:true})}, ui:{setTitle(){},toast(){}} };
+          sidebar:{set:async()=>{},on:()=>()=>{}}, actions:{list:async()=>[]}, activities:{trigger:async()=>{}}, intents:{send:async()=>({ok:true})}, ui:{setTitle(){},toastError(){},toast(){}} };
       ` }));
       await page.goto(`${process.env.TEST_BASE_URL}/`);
       await page.getByText('list failed').waitFor();
@@ -67,7 +67,7 @@ const assert = require('node:assert/strict');
             kill:async(id)=>{ window.mock.kills.push(id); const s = window.mock.sessions.find((x) => x.id === id);
               if (s && s.status === 'running') s.status = 'exited'; else window.mock.sessions = window.mock.sessions.filter((x) => x.id !== id); },
             spawn:async()=>{ throw Error('no spawn expected'); } },
-          sidebar:{set:async()=>{},on:()=>()=>{}}, actions:{list:async()=>[]}, activities:{trigger:async()=>{}}, intents:{send:async()=>({ok:true})}, ui:{setTitle(){},toast(){}} };
+          sidebar:{set:async()=>{},on:()=>()=>{}}, actions:{list:async()=>[]}, activities:{trigger:async()=>{}}, intents:{send:async()=>({ok:true})}, ui:{setTitle(){},toastError(){},toast(){}} };
       ` }));
       return page;
     };

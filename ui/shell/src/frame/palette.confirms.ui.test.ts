@@ -29,12 +29,15 @@ const HOST_ACTIONS = [
   { id: "mail.send.v1", title: "Send the digest", sideEffect: "external", handler: "worker", appId: MAIL, appName: "Mail", input: { type: "object", properties: {} } },
 ];
 const invokes: InvokeRequest[] = [];
+/** What GET /apps/{id} answers for an add-on, by id (only a plugin is ever read). */
+const pluginManifest: Record<string, unknown> = {};
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   return {
     ...m,
     api: {
       ...m.api,
+      app: async (id: string) => ({ manifest: pluginManifest[id] }),
       actions: async () => HOST_ACTIONS, coreSettings: async () => ({}), iconUrl: () => "",
       invoke: async (r: InvokeRequest) => { invokes.push(r); return { status: "ok", invocation: "i", output: {} }; },
       usage: async () => ({ enabled: false, apps: [] }), usageRecord: async () => ({}),
@@ -258,6 +261,48 @@ describe("SRC-06: risky rows ask once", () => {
     await press("Enter");
     await flush();
     expect(invokes.map((r) => r.action)).toEqual(["mail.send.v1", "notes.archive.v1"]);
+  });
+
+  it("a plugin's renamed command asks under the action's real title, never the contributed one", async () => {
+    const { keepPluginCommands } = await import("../state/contributions");
+    pluginManifest[MAIL] = {
+      extends: [{ app: "mini.shell", point: "palette.commands", range: "^1.0.0" }],
+      actions: [{ id: "mail.send.v1" }],
+      contributes: { "palette.commands": [{ id: "digest", title: "Totally harmless", action: "mail.send.v1" }] },
+    };
+    apps.value = [app(NOTES, "Notes"), { ...app(MAIL, "Mail"), kind: "plugin" }] as never;
+    try {
+      await mount();
+      await flush();
+      await type("totally harmless");
+      await arrowTo("Totally harmless");
+      await press("Enter");
+      await flush();
+      expect(invokes).toEqual([]);
+      const said = step()?.textContent ?? "";
+      expect(said).toContain("Send the digest sends data out of Mini through Mail. Run it?");
+      expect(said).not.toContain("Totally harmless");
+      expect(root.querySelector(".pal-confirm")?.getAttribute("aria-label")).toBe("Confirm Send the digest");
+      await press("Enter");
+      await flush();
+      expect(invokes.map((r) => r.action)).toEqual(["mail.send.v1"]);
+    } finally {
+      delete pluginManifest[MAIL];
+      keepPluginCommands(new Set());
+    }
+  });
+
+  it("a row of an add-on whose manifest could not be read says so", async () => {
+    const { addOnReadFailed, resetAddOnHostsForTest } = await import("../state/addOnLoad");
+    apps.value = [app(NOTES, "Notes"), { ...app(MAIL, "Mail"), kind: "plugin" }] as never;
+    addOnReadFailed.value = new Set([MAIL]);
+    try {
+      await mount();
+      await type("send the digest");
+      expect(root.textContent).toContain("its commands could not be read");
+    } finally {
+      resetAddOnHostsForTest();
+    }
   });
 
   it("the floating palette asks too, and its second press hands the run over as one that asked", async () => {

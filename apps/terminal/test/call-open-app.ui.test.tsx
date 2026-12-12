@@ -24,7 +24,7 @@ vi.mock("@mini/sdk", () => ({
     on: (ev: string, fn: (cmd: { name: string; args?: unknown }) => void) => { if (ev === "command") fixture.command = fn; return () => {}; },
     handle: (name: string, fn: Handler) => { fixture.handlers.set(name, fn); return () => { fixture.handlers.delete(name); }; },
     onActive: (notify: (value: boolean) => void) => { notify(fixture.looking); return () => {}; },
-    pty: { snapshot: vi.fn(), rename: vi.fn(), spawn: vi.fn(), list: async () => fixture.sessions.map((s) => ({ ...s })), kill: vi.fn() },
+    pty: { snapshot: vi.fn(), rename: vi.fn(), spawn: vi.fn(), list: async () => fixture.sessions.map((s) => ({ ...s })), kill: vi.fn(), keep: async () => ({ mode: "off" as const, available: true, forcedByEnvironment: false }), setKeep: async (mode: "off" | "ask" | "on") => ({ mode }) },
     kv: { get: async () => undefined, set: async () => {}, delete: async () => {} },
     actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: vi.fn(), toastError: vi.fn() },
     updateSettings: vi.fn(async () => {}),

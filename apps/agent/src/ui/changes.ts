@@ -1,6 +1,7 @@
 // The Changes pane as data: git status and diff (host.git) merged into one list of changed files, each with its state,
 // line counts and its own part of the patch. Pure, so it is tested without a host.
 import { parsePatch, type GitDiff, type GitStatus } from "@mini/types";
+import type { Run } from "../core/types";
 
 /** What the pane compares: the work tree with the index, the index with HEAD, or the branch with where it started. */
 export type ChangeScope = "unstaged" | "staged" | "base";
@@ -114,4 +115,16 @@ export function commentsContext(comments: readonly LineComment[]): string {
 
 export function prPrefill(title: string, summary: string, evidence: readonly string[] = []) {
   return { title: (summary.trim().split("\n")[0] || title).slice(0, 120), body: [summary, ...evidence].filter(Boolean).join("\n\n") };
+}
+
+/** How long after a tool result the open Changes pane waits before it reads git again: one burst of edits is one read. */
+export const LIVE_RELOAD_MS = 300;
+
+/**
+ * How many tool calls (and local-agent reports of its own tool calls) of the run going have finished. A finished call
+ * is the moment its files are on disk, so a change of this number is when the pane is stale. Zero when no run is going.
+ */
+export function settledToolCalls(running: boolean, run: Run | undefined): number {
+  if (!running || !run) return 0;
+  return run.steps.filter((s) => (s.kind === "tool" || s.kind === "agent") && s.status !== "running" && s.status !== "waiting").length;
 }

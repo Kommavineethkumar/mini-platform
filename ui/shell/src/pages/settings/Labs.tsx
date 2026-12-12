@@ -4,6 +4,7 @@ import { Fragment } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Section, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
+import { quietDays } from "../../state/labUse";
 import { LABS, labNeeds, labOn, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
 import { apps, boot, readSetting } from "../../state/store";
 import { humanError } from "../common/errors";
@@ -83,9 +84,11 @@ export function Labs(props: PageProps) {
           const state = needs ? `Needs ${needs}, which is not installed.`
             : unread ? "Mini could not read this switch. Leave Labs and come back to try again."
             : on ? `On${lab.defaultOn ? " by default" : ""}.` : "Off.";
+          const quiet = on ? quietDays(lab.id, true) : null;
           const sub = (
             <>
               {state} Where: {lab.where}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, which is off, so it does nothing yet.`) : ""}
+              {quiet !== null && <span style={{ display: "block" }}>Not used on this device in {quiet} days. It stays on until you turn it off.</span>}
               {failed?.id === lab.id && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{failed.text}</span>}
             </>
           );

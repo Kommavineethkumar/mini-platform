@@ -87,10 +87,12 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/{id}/org-config", get(app_org_config))
         .route("/apps/{id}/token", post(app_token))
         .route("/catalog", get(catalog))
+        .route("/catalog/programs", get(catalog_programs))
         .route("/catalog/{id}/listing/{*file}", get(listing_file))
         .route("/updates", get(updates_list))
         .route("/app-update", get(app_update_status))
         .route("/app-update/check", post(app_update_check))
+        .route("/app-update/download", post(app_update_download))
         .route("/apps/{id}/update", post(update_app))
         .route("/apps/{id}/update-policy", get(get_update_policy).put(put_update_policy))
         .route("/apps/{id}/started", post(app_started))
@@ -1243,6 +1245,18 @@ async fn catalog(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<V
     })
 }
 
+/// Which of the programs a catalogue entry says it needs (`?names=python3,npx`) are on this computer, found the way the
+/// programs Mini starts are (the shell's search path, not the bare one of an app opened from the desktop).
+async fn catalog_programs(c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let names: Vec<&str> = q.get("names").map(|n| n.split(',').filter(|n| !n.is_empty()).collect()).unwrap_or_default();
+    if names.len() > crate::listing::NEEDS_MAX || names.iter().any(|n| !crate::listing::program_name_ok(n)) {
+        return Err(err(ErrorCode::InvalidInput, "names must be up to 8 program names in lower case, separated by commas."));
+    }
+    let found: serde_json::Map<String, Value> = names.into_iter().map(|n| (n.to_string(), json!(crate::acp_registration::find_executable(n).is_some()))).collect();
+    ok(json!({ "programs": found }))
+}
+
 /// `GET /api/v1/catalog/{packageId}/listing/screenshots/{name}`: a screenshot from the package (bundled catalogue first, then the
 /// installed copy). Public like the app icon, so an `<img>` can load it; only files the listing rules allow are served.
 async fn listing_file(State(s): State<S>, Path((id, file)): Path<(String, String)>) -> Response {
@@ -1282,6 +1296,13 @@ async fn app_update_status(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
 async fn app_update_check(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     ok(app_update::check(&s, true).await?)
+}
+
+/// `POST /api/v1/app-update/download`: fetch the newer Mini, check it against the release key and hold it ready. Returns at once with
+/// the stage `downloading`; the end arrives as an `app.update.stage` event.
+async fn app_update_download(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(crate::app_update_stage::download(&s).await?)
 }
 
 /// `GET /api/v1/updates`: the updates on offer for the installed apps (with the permissions each adds and the policy in force)

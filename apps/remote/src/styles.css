@@ -430,3 +430,9 @@ textarea { resize: vertical; min-height: 64px; }
 .rc-last.st-approval, .rc-last.st-denied, .rc-last.st-ended, .rc-last.st-failed { color: var(--warn-ink); }
 .rc-last.st-steered, .rc-last.st-stopping { color: var(--ok-ink); }
 @media (prefers-reduced-motion: reduce) { .rc-bar > i { transition: none; } }
+
+.phone-terminal-screen { border-radius: var(--r-sm); padding: var(--sp-1); overflow: hidden; min-height: 8rem; background: var(--field); }
+.phone-terminal-screen:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.phone-terminal-screen[hidden] { display: none; }
+.phone-term-keys { border: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-15); }
+.phone-term-key { min-width: var(--touch); justify-content: center; font-family: var(--mono); }

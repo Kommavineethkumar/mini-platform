@@ -106,7 +106,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .tb-center:hover .island.rest, .tb-center:focus-within .island.rest, .island.rest:hover, .island.rest:focus-visible { background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); }
 .tb-center:hover .island.rest .rest-label, .tb-center:focus-within .island.rest .rest-label, .island.rest:hover .rest-label, .island.rest:focus-visible .rest-label { max-width: 96px; opacity: 1; margin-left: var(--sp-15); }
 :root[data-motion="reduced"] .island.rest .rest-label { transition: opacity var(--dur-base) linear; }
-.island-card { position: absolute; left: 50%; top: calc((48px - var(--isl-h, 30px)) / 2); transform: translateX(-50%); transform-origin: top center; width: min(470px, calc(100vw - 24px)); box-sizing: border-box; border-radius: var(--c-pop-r, var(--r-2xl)); background: var(--c-pop-c, var(--mat-regular)); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-35); z-index: 31; animation: isl-in var(--dur-layout) var(--ease-pop); display: flex; flex-direction: column; gap: var(--sp-2); -webkit-app-region: no-drag; }
+.island-card { position: absolute; left: 50%; top: calc((var(--band-h) - var(--isl-h, 30px)) / 2); transform: translateX(-50%); transform-origin: top center; width: min(470px, calc(100vw - 24px)); box-sizing: border-box; border-radius: var(--c-pop-r, var(--r-2xl)); background: var(--c-pop-c, var(--mat-regular)); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-35); z-index: 31; animation: isl-in var(--dur-layout) var(--ease-pop); display: flex; flex-direction: column; gap: var(--sp-2); -webkit-app-region: no-drag; }
 @keyframes isl-in { from { opacity: 0; transform: translateX(-50%) scale(.94) } to { opacity: 1; transform: translateX(-50%) scale(1) } }
 /* Narrower than the card plus the window buttons' room on both sides (470 + 2 x 80), the card spans under the buttons: hang it below them. */
 @media (max-width: 640px) { .shell.traffic .island-card { top: calc(var(--traffic-h) + var(--sp-1)); } }
@@ -204,6 +204,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .panes > .slot-empty[data-join-left] { border-top-left-radius: 0 !important; border-bottom-left-radius: 0 !important; box-shadow: inset 0 var(--slot-ring-w, 1.5px) 0 0 var(--slot-ring, var(--hair2)), inset 0 calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 var(--slot-ring, var(--hair2)), inset calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 0 var(--slot-ring, var(--hair2)); }
 .panes > .slot-empty[data-join-left][data-join-right] { box-shadow: inset 0 var(--slot-ring-w, 1.5px) 0 0 var(--slot-ring, var(--hair2)), inset 0 calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 var(--slot-ring, var(--hair2)); }
 .slot-empty .apps { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: center; max-width: 320px; }
+.slot-empty .slot-recents { border: 0; margin: 0; padding: 0; min-inline-size: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--sp-1) var(--sp-2); max-width: 320px; }
+.slot-recents-label { flex-basis: 100%; color: var(--muted); font-size: var(--fs-sm, 12px); }
 .frame-note { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--sp-25); align-items: center; justify-content: center; text-align: center; color: var(--muted); padding: var(--sp-6); background: var(--ground); }
 /* A quiet notice over a page that threw after it loaded (AppFrame `app.error`): the kit's toast card, pinned to the pane's top edge (the bottom is where toasts stack). */
 .frame-fault { position: absolute; left: 50%; top: var(--sp-3); transform: translateX(-50%); width: max-content; max-width: calc(100% - var(--sp-6)); }
@@ -377,7 +379,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .shot { flex: none; width: 240px; aspect-ratio: 16 / 10; padding: 0; border: 1px solid var(--hair); border-radius: var(--r-md); overflow: hidden; background: var(--fill); cursor: zoom-in; scroll-snap-align: start; }
 .shot img { width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }
 .shot:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 2px; }
-.lightbox { position: fixed; inset: 0; z-index: var(--z-lightbox); background: rgba(8, 10, 14, .78); display: flex; align-items: center; justify-content: center;
+.lightbox { position: fixed; inset: 0; z-index: var(--z-lightbox); background: var(--scrim-lightbox); display: flex; align-items: center; justify-content: center;
   padding: calc(40px + var(--safe-top)) calc(64px + var(--safe-right)) calc(40px + var(--safe-bottom)) calc(64px + var(--safe-left)); }
 .lightbox figure { margin: 0; max-width: 100%; max-height: 100%; display: flex; flex-direction: column; gap: var(--sp-2); align-items: center; }
 .lightbox img { max-width: min(1100px, 100%); max-height: calc(var(--vvh) - 140px - var(--safe-top) - var(--safe-bottom)); border-radius: var(--r-md); box-shadow: 0 10px 40px rgba(0,0,0,.5); background: var(--ground); }
@@ -403,6 +405,8 @@ button { -webkit-tap-highlight-color: transparent; }
 
 /* ---- settings navigation and search (G4) ---- */
 .set-responsive { flex: 1; min-width: 0; min-height: 0; display: flex; container-type: inline-size; }
+/* The section beside the list. Its box is drawn here, not inline, so the phone-width drill-down below can hide it. */
+.set-layout > .set-pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 @container (max-width: 620px) {
   .set-layout { flex-direction: column; }
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
@@ -421,7 +425,8 @@ button { -webkit-tap-highlight-color: transparent; }
   /* The kit's SubNav sets `flex: none` inline, so the list fills the pane by its height. */
   .set-responsive[data-drill="list"] .set-layout > nav { height: 100%; max-height: 100%; border-bottom: 0; }
   .set-responsive[data-drill="list"] .set-layout > nav + div { display: none; }
-  .set-responsive[data-drill="page"] .set-layout > nav { display: none; }
+  /* biome-ignore lint/complexity/noImportantStyles: the kit's SubNav sets `display: flex` inline, which only !important can hide */
+  .set-responsive[data-drill="page"] .set-layout > nav { display: none !important; }
   .set-responsive[data-drill="list"] .set-layout > nav .row::after { content: ""; flex: none; width: 6px; height: 6px; margin: 0 var(--sp-1) 0 auto; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
 }
 /* Only a really narrow Settings (third pane, phone) puts every control under its title. At half width a row wraps
@@ -480,7 +485,7 @@ button { -webkit-tap-highlight-color: transparent; }
    palette (and the launcher, launcher.css) fit the visible height above the keyboard instead of clipping. */
 body { overscroll-behavior: none; }
 .topband { top: var(--safe-top); right: var(--safe-right); left: calc(var(--sbw) + var(--safe-left)); }
-.main { top: calc(48px + var(--safe-top)); left: calc(var(--sbw) + var(--safe-left)); right: var(--safe-right); bottom: var(--safe-bottom); }
+.main { top: calc(var(--band-h) + var(--safe-top)); left: calc(var(--sbw) + var(--safe-left)); right: var(--safe-right); bottom: var(--safe-bottom); }
 .shell.nosb .main { left: var(--safe-left); }
 /* In a phone-width window the centred island (142px with its Voice half) leaves 4px short of the right group and sits over the view's "More actions" button;
    Edit layout (also in the palette) steps aside until it is on, which is the one state that must keep its way out. */
@@ -552,7 +557,7 @@ body { overscroll-behavior: none; }
    (the kit's --side, let through a little so a wallpaper or the window's vibrancy reads), and the sidebar's tint washes
    the whole plane instead of stopping at the sidebar's edge. The stage sits inside that L-shaped plane with soft corners
    and no dividing border, so the selected sidebar row joins the first pane seamlessly. */
-.shell { --shell-tint: transparent; --shell-glass: color-mix(in srgb, var(--side) 64%, transparent); --stage-r: 16px; --pane-r: 14px;
+.shell { --shell-tint: transparent; --shell-glass: color-mix(in srgb, var(--side) 64%, transparent); --stage-r: var(--r-3xl); --pane-r: var(--r-2xl);
   background: linear-gradient(var(--shell-tint), var(--shell-tint)), var(--shell-glass); }
 .shell[data-tint="orange"], .shell:has(> .sidebar[data-tint="orange"]) { --shell-tint: rgba(255, 149, 0, .14); }
 .shell[data-tint="green"], .shell:has(> .sidebar[data-tint="green"]) { --shell-tint: rgba(52, 199, 89, .13); }

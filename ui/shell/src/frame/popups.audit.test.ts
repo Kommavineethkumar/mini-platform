@@ -57,6 +57,7 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "frame/firstHint.css": { holder: "frame/FirstHint.tsx", matches: /occlude\("first-hint"\)/ }, // a first-run hint (flow ONB-22), only while no free side was left and it covers a page
   "frame/pastedPerform.css": { holder: "frame/PastedPerform.tsx", matches: /useOverlayHold\("pasted-perform"\)/ }, // the hand on its way to a pasted line's button (labs.copycall)
   "frame/native.css": { why: "the occlusion pictures themselves" },
+  "frame/frameOpensOverlay.css": { why: "the ?perf=1 app-open table, a corner diagnostic: holding occlusion would swap the native pages being timed for pictures and skew the numbers, so over a native page it may sit under it" },
   "frame/approvalCard.css": { why: "the layer that \"See what Stain kept\" draws its sheet and confirm in, over the review dialog (pages/settings/StainKept.tsx): it draws nothing and takes no pointer itself; the kit Sheet and Dialog in it hold occlusion, as the review dialog under it does all along" },
   "frame/circleIt.css": { holder: "frame/CircleIt.tsx", matches: /useOverlayHold\("circleit", /, }, // Circle it's prompt while it asks (labs.circleit); the pen trace takes no pointer events and may sit under a native page
   "frame/pointerTail.css": { holder: "frame/PointerTail.tsx", matches: /useOverlayHold\("pointer-tail-steer"\)/ }, // the Steer box (labs.pointertail); its menu is the kit's Popover, and the folded tail takes no pointer but its own and may sit under a native page
@@ -144,7 +145,12 @@ describe("menus all go through the kit's Popover", () => {
 
 describe("the stacking order the menus rely on", () => {
   const css = readFileSync(join(KIT, "tokens.css"), "utf8");
-  const z = (sel: string) => Number(new RegExp(`${sel.replace(/[.]/g, "\\.")}\\s*\\{[^}]*?z-index:\\s*(\\d+)`).exec(css)?.[1]);
+  /** A layer's number: written out, or named by a `--z-*` token that tokens.css defines once. */
+  const z = (sel: string) => {
+    const value = new RegExp(`${sel.replace(/[.]/g, "\\.")}\\s*\\{[^}]*?z-index:\\s*([^;}]+)`).exec(css)?.[1]?.trim() ?? "";
+    const token = /^var\((--z-[\w-]+)\)$/.exec(value)?.[1];
+    return Number(token ? new RegExp(`${token}:\\s*(\\d+)`).exec(css)?.[1] : value);
+  };
 
   it("a menu is above dialogs, sheets and the occlusion pictures, and its backdrop is just under it", () => {
     expect(z(".mini-menu")).toBeGreaterThan(z(".mini-dialog"));

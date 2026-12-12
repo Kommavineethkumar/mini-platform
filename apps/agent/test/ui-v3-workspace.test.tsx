@@ -471,6 +471,38 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     expect((await c.restoreCheckpointFiles("cp_gone")).errors).toEqual(["That checkpoint is no longer kept."]);
   });
 
+  it("the receipt's Undo puts back untouched files for real and never writes a file edited since the turn", async () => {
+    const { c, mini } = await setup();
+    type Input = { path: string } & Record<string, unknown>;
+    const calls: [string, Input][] = [];
+    const current: Record<string, string> = { "src/a.ts": "after", "src/b.ts": "edited by hand" };
+    const invoke = async (action: string, input: Input) => {
+      calls.push([action, input]);
+      return action === "editor.read.v1" ? { status: "ok", output: { content: current[input.path] } } : { status: "ok", output: {} };
+    };
+    mini.actions.list = (async () => [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }]) as never;
+    const storageCap = mini.cap;
+    mini.cap = (async (cap: string, op: string, arg: { action: string; input: Input }) => {
+      if (cap === "storage.kv" && op === "compareExchange") return storageCap(cap, op, arg);
+      if (cap === "actions.invoke" && op === "invoke") return invoke(arg.action, arg.input);
+      return { actions: [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }] };
+    }) as never;
+    mini.invoke = invoke as never;
+    const second = { ...snapshot, path: "src/b.ts", beforeContent: "b before", afterContent: "b after" };
+    await seed(c, chat({ checkpoints: [{ ...checkpoint, files: [snapshot, second] }] as never }), [editRun()]);
+    await show(c);
+    const row = need(root.querySelector<HTMLElement>(".ag-rewind-row"), "the rewind row");
+    await click(byLabel("Undo this turn's changes to 2 files: Before the edit", row));
+    await vi.waitFor(() => expect(row.textContent).toContain("Put back 1 of 2 files? 1 edited since is left alone."));
+    expect(calls.some(([a]) => a === "editor.write.v1")).toBe(false);
+    await click(btn("Yes, undo", row));
+    await settle();
+    const writes = calls.filter(([a]) => a === "editor.write.v1").map(([, input]) => input);
+    expect(writes).toEqual([{ path: "src/a.ts", content: "before" }]);
+    expect(row.textContent).toContain("Put back 1 file. 1 changed since and was left alone.");
+    expect((await c.store.getConversation(need(c.state.conv, "the open chat").id))?.fileNotes).toEqual([expect.stringContaining("src/a.ts")]);
+  });
+
   it("Inspector: a changed file can be reverted on its own, and project instruction files are listed", async () => {
     const { c, views } = await setup();
     await seed(c, chat({ checkpoints: [checkpoint] as never, projectContext: { files: [{ path: "AGENTS.md", bytes: 1234, loadedAt: Date.now() }], text: "Be brief." } }), [editRun()]);

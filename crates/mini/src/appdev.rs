@@ -706,10 +706,13 @@ mod tests {
         (tmp, dir, files)
     }
 
+    /// One template under test: its label, the kind it must scaffold as, and how it differs from a plain app.
+    type TemplateCase = (&'static str, AppKind, Box<dyn Fn(&mut NewApp)>);
+
     #[test]
     fn every_template_passes_check_with_no_edits() {
         let editor = || Some("dev.mini.editor".to_string());
-        let cases: Vec<(&str, AppKind, Box<dyn Fn(&mut NewApp)>)> = vec![
+        let cases: Vec<TemplateCase> = vec![
             ("app", AppKind::App, Box::new(|_| {})),
             ("app+surfaces", AppKind::App, Box::new(|a| a.surfaces = vec!["widget".into(), "status".into()])),
             ("plugin", AppKind::Plugin, Box::new(move |a| { a.kind = Some(AppKind::Plugin); a.host = editor(); })),

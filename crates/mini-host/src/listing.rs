@@ -24,6 +24,9 @@ pub const ALT_MAX: usize = 200;
 pub const SURFACE_MAX: usize = 40;
 pub const WHATS_NEW_MAX: usize = 600;
 pub const URL_MAX: usize = 200;
+/// How many host programs a listing may name in `needs`, and the longest name.
+pub const NEEDS_MAX: usize = 8;
+pub const NEED_LEN: usize = 64;
 /// How many leading bytes of a screenshot `check` needs (PNG signature + IHDR, RIFF header).
 pub const HEAD_BYTES: usize = 32;
 
@@ -58,10 +61,30 @@ pub struct Listing {
     pub license: Option<String>,
     pub screenshots: Vec<Screenshot>,
     pub whats_new: Option<String>,
+    /// Programs on the person's computer the app runs (`python3`, `npx`), so the Library can say so before the install.
+    pub needs: Vec<String>,
 }
 
 fn mb(n: u64) -> String {
     format!("{:.1} MB", n as f64 / (1024.0 * 1024.0))
+}
+
+/// A program name as `needs` lists it: lower case, starting with a letter or digit, no path and no spaces.
+pub fn program_name_ok(name: &str) -> bool {
+    let first_ok = name.chars().next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
+    first_ok && name.len() <= NEED_LEN && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '-' | '_' | '+'))
+}
+
+/// The `needs` of a listing a catalogue sent, for the Library: the valid names, in order and without repeats, at most
+/// [`NEEDS_MAX`]. One bad name (or a `needs` that is not a list) is left out and never costs the entry its place.
+pub fn clean_needs(raw: &Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for n in raw.as_array().into_iter().flatten().filter_map(Value::as_str) {
+        if program_name_ok(n) && !out.iter().any(|o| o == n) && out.len() < NEEDS_MAX {
+            out.push(n.to_string());
+        }
+    }
+    out
 }
 
 fn name_ok(name: &str) -> bool {
@@ -175,6 +198,25 @@ pub fn check(files: &[File]) -> Result<Option<Listing>, String> {
             out.support = text_field(&v, "support", URL_MAX, "support")?;
             out.license = text_field(&v, "license", 64, "license")?;
             out.whats_new = text_field(&v, "whatsNew", WHATS_NEW_MAX, "whatsNew")?;
+            match v.get("needs") {
+                None | Some(Value::Null) => {}
+                Some(Value::Array(a)) => {
+                    if a.len() > NEEDS_MAX {
+                        return Err(format!("listing.json: {} needs; the most is {NEEDS_MAX}.", a.len()));
+                    }
+                    for n in a {
+                        let n = n.as_str().ok_or("listing.json: each need must be text.")?;
+                        if !program_name_ok(n) {
+                            return Err(format!("listing.json: a need must be a program name in lower case (such as python3), not {n:?}."));
+                        }
+                        if out.needs.iter().any(|o| o == n) {
+                            return Err(format!("listing.json: {n} is listed twice in needs."));
+                        }
+                        out.needs.push(n.to_string());
+                    }
+                }
+                Some(_) => return Err("listing.json: needs must be a list.".into()),
+            }
             match v.get("keywords") {
                 None | Some(Value::Null) => {}
                 Some(Value::Array(a)) => {
@@ -300,6 +342,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn needs_are_checked_strictly_in_a_package_and_cleaned_in_a_catalogue() {
+        let listing = |needs: Value| {
+            let body = json!({ "summary": "S", "needs": needs }).to_string().into_bytes();
+            check(&[File { path: "listing/listing.json".into(), size: body.len() as u64, head: vec![], body: Some(body) }])
+        };
+        assert_eq!(listing(json!(["python3", "npx"])).unwrap().unwrap().needs, ["python3", "npx"]);
+        for bad in [json!("python3"), json!([7]), json!(["/usr/bin/python3"]), json!(["Python3"]), json!(["a", "a"]), json!((0..9).map(|i| format!("p{i}")).collect::<Vec<_>>())] {
+            assert!(listing(bad.clone()).is_err(), "{bad} should be refused");
+        }
+        assert_eq!(clean_needs(&json!(["python3", 7, "../sh", "npx", "python3", "Bad Name"])), ["python3", "npx"]);
+        assert!(clean_needs(&json!("python3")).is_empty());
+        assert!(clean_needs(&Value::Null).is_empty());
+        assert_eq!(clean_needs(&json!((0..12).map(|i| format!("p{i}")).collect::<Vec<_>>())).len(), NEEDS_MAX);
     }
 
     #[test]
