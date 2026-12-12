@@ -412,3 +412,41 @@ export function editorQuoteRefusal(s: { active: string | null; name?: string; ki
   if (!style) return /\.(json|jsonc|webmanifest)$/i.test(s.name ?? s.active) ? "A JSON file has no comments, so the Editor can't quote into it." : "The Editor doesn't know how to write a quote in that kind of file.";
   return null;
 }
+
+// ---------------------------------------------------------------- the file and line a quote names (round seventy-four)
+//
+// A quote out of the Editor (the Lasso card's "Quote into Notes on the right") landed as "From Editor": a selection in the
+// Editor's text carries no title or address, so the person had to find the file and line again to say where the code came
+// from. The Reader already names its paper and page (round seventy-two). On the person's press of that row, and only with
+// the lab on, the shell asks this pane alone `seam.cite { place }`, the place a selection here gave itself, and the Editor
+// answers one plain line: the file's name (never its folder) and the line the selection starts on ("seams.ts, line 42").
+// Only for a file id this frame made in this workspace. The line passes through the shell for that press only; the
+// Editor opens, edits and keeps nothing for it.
+export { SEAM_CITE } from "@mini/types/seam";
+
+/** The longest line the Editor answers with (the quote title's own limit). */
+export const EDITOR_CITE_MAX = 120;
+
+export type EditorCite = { ok: true; title: string } | { ok: false; reason: string };
+
+/** `name` cut so that it and `tail` fit in `max` characters together, keeping its extension when it can. */
+function fitFileName(name: string, tail: string, max: number): string {
+  const room = max - tail.length;
+  if (name.length <= room) return name;
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 && name.length - dot <= 12 ? name.slice(dot) : "";
+  const keep = Math.max(1, room - 3 - ext.length);
+  return `${name.slice(0, keep)}...${ext}`;
+}
+
+/** The Editor's answer to `seam.cite { place }`: "seams.ts, line 42" for a file id this frame made; a reason otherwise. */
+export function editorCite(input: unknown, refs: FileRefs): EditorCite {
+  const place = input && typeof input === "object" && !Array.isArray(input) ? (input as { place?: unknown }).place : undefined;
+  const back = seamTarget(place, refs);
+  if (back === "gone") return { ok: false, reason: "The Editor no longer knows which file that came from." };
+  if (!back) return { ok: false, reason: "That is not a place in the Editor." };
+  const name = (back.path.split(/[\\/]/).pop() ?? "").replace(/\s+/g, " ").trim();
+  if (!name) return { ok: false, reason: "That file has no name the Editor can give." };
+  const tail = back.line ? `, line ${back.line}` : "";
+  return { ok: true, title: `${fitFileName(name, tail, EDITOR_CITE_MAX)}${tail}` };
+}

@@ -6,6 +6,8 @@ import { api, explain } from "./api";
 import { COPY_ROOM, NOTES_ROOM, NOTE_ENTRY_BYTES, arrangeNotes, askWhom, deniedSentence, modeSentence, roomStore, scopeName, validNote, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
 import { CURRENT_REVISION, KEY_PREFIX, type Note, type NoteView, type PlaceState, type RevisionView, type SearchHit, backlinksFor, sidebarEntries, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, revisionTimeline, sortNotes, tagCounts, titleOf, toggleTaskLine } from "./core";
 import { ConflictBanner, type ConflictView } from "./ConflictBanner";
+import { RewindLookPanel } from "./RewindLookPanel";
+import { rewindLookOf, type RewindLook } from "./rewindLook";
 import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
 import { Markdown } from "./markdown";
 import { addMorePlace, forgetMorePlace, isSpot, placeStateOf, MAX_MORE_PLACES, morePlacesIn, morePlaceStates, placesKey, resolveSpot, restoreMorePlace, sameSpot, spotAt, spotKey, spotNote, type NoteSpot } from "./place";
@@ -20,7 +22,7 @@ import { makeInkActs } from "./inkView";
 import { makeNotesDuplicate, type DuplicateDeps } from "./duplicate";
 import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, surfaceTargets, type SurfaceState, type SurfaceStep, type SurfaceTakeAnswer } from "@mini/types/oneSurface";
 import { BOARD_APP, CANVAS_APP, NOTES_APP, NOTES_WHERE, TOO_LONG, deleteWords, separateWords, surfaceRefusal, takeRefusal, takenWords, tooLongForSticky } from "./surface";
-import { createLandings, createSources, insertQuote, landedEdit, landSeams, parseSeamQuote, placeSeams, quoteAt, quoteBlock, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamQuoteRefusal, seamUndoRefusal, sourceChangedSeam, sourceSeams, swapLanding, undoLanding } from "./seams";
+import { createLandings, createSources, insertQuote, landedEdit, landSeams, notesCite, parseSeamQuote, placeSeams, quoteAt, quoteBlock, SEAM_CITE, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamQuoteRefusal, seamUndoRefusal, sourceChangedSeam, sourceSeams, swapLanding, undoLanding } from "./seams";
 import { SEAM_TAKE_MAX } from "@mini/types/seam";
 import type { BriefArrangement, BriefRoom, Section } from "./brief";
 import type { BriefEdit } from "./BriefPanel";
@@ -109,6 +111,8 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<Sel>({ kind: "none" });
   const [draft, setDraft] = useState("");
+  // Replay (Agent labs): a take-back drawn over the open note, asked for by view params (rewindLook.ts). Only shows.
+  const [rewindLook, setRewindLook] = useState<RewindLook | undefined>(undefined);
   const [query, setQuery] = useState("");
   /** The answer to a search, with the exact query it answers: it is shown only while the box still holds that query. */
   const [hits, setHits] = useState<{ query: string; list: SearchHit[]; error?: string } | null>(null);
@@ -540,7 +544,7 @@ export function App() {
     if (typeof a.tag === "string") { setViewScope("notes"); setTag(a.tag.replace(/^#/, "").trim().toLowerCase().slice(0, 80) || null); }
     if (typeof a.query === "string") { setViewScope("notes"); setQuery(a.query.slice(0, 200)); }
     if (a.trash === true) void acts.current.openTrash();
-    if (typeof a.noteId === "string") void openNote(a.noteId);
+    if (typeof a.noteId === "string") { setRewindLook(rewindLookOf(p)); void openNote(a.noteId); }
   }
 
   const trashedForTitle = sel.kind === "trash" ? trash?.find((n) => n.id === sel.id) : undefined;
@@ -1247,7 +1251,14 @@ export function App() {
       return sources.current.take((input as { source?: unknown } | null | undefined)?.source);
     });
     const offUpdate = mini.handle(SEAM_UPDATE, (input: unknown) => seamUpdateActs.current(input));
-    return () => { offQuote(); offLand(); offUndo(); offSource(); offUpdate(); };
+    // A quote's source (round seventy-four): the shell asks only on the person's press of "Quote into ...", for the note a
+    // selection here named; Notes answers that note's title (the open note as it reads now) and opens nothing.
+    const offCite = mini.handle(SEAM_CITE, (input: unknown) => notesCite(input, (id) => {
+      const open = shownSel.current;
+      if (open.kind === "note" && open.id === id) return titleOf(draftRef.current);
+      return notesRef.current?.find((n) => n.id === id)?.title ?? null;
+    }));
+    return () => { offQuote(); offLand(); offUndo(); offSource(); offUpdate(); offCite(); };
   }, []);
   // Baton (labs, core setting `labs.baton`; src/baton.ts): the person holds the pen while they type. An edit the Agent
   // makes to the note open here (stamped by the worker as an agent's) is held instead of landing under their cursor: the
@@ -1554,6 +1565,8 @@ export function App() {
 
   // ---- history: earlier versions of the open note (kept by the worker on save), stepped through with the RewindScrubber
   const selId = sel.kind === "note" ? sel.id : null;
+  // Replay's drawing belongs to one note: opening another one takes it away.
+  useEffect(() => { if (selId && rewindLook && selId !== rewindLook.noteId) setRewindLook(undefined); }, [selId, rewindLook]);
 
   // ---- collaboration: follow the scope, the room and the people in it
   useEffect(() => {
@@ -2094,6 +2107,10 @@ export function App() {
                       if (currentBatonBatch()) batonDrop(batonItems.map((item) => item.id), "Dropped the Agent's edits. They are still in History.");
                     }}
                     onUndo={batonUndoTake} onClose={() => setBatonReview(false)} />
+                )}
+                {rewindLook && sel.kind === "note" && sel.id === rewindLook.noteId && (
+                  <RewindLookPanel look={rewindLook} note={current ? { text: draft, updatedAt: current.updatedAt, saved: draft === current.text } : undefined}
+                    loadVersions={(id) => api.revisions(id)} onHide={() => setRewindLook(undefined)} />
                 )}
                 {conflict && sel.kind === "note" && conflict.id === sel.id && <ConflictBanner conflict={conflict} onChoose={(c) => void settle(c, conflict)} error={conflictErr} readOnly={readOnly} />}
                 <div class={`panes mode-${mode}`} data-mini-region="editor/body" data-mini-region-label="Note text">

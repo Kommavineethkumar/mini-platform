@@ -305,6 +305,10 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .hist-row .lnk .ti { font-weight: 450; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hist-row .lnk .ho { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .hist-row .lnk .hist-changes { flex: none; margin-left: var(--sp-1); }
+.la-hist-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); border: 0; margin: 0 0 var(--sp-1); padding: var(--sp-1) var(--sp-2) var(--sp-1) calc(44px + var(--sp-25) + var(--sp-2)); min-width: 0; font-size: var(--fs-sm); } /* style-ok: lines up with the row's 44px time column */
+.la-hist-q { color: var(--muted); line-height: var(--lh); flex: 1 1 240px; min-width: 0; } /* style-ok: wraps before the buttons get squeezed */
+.la-hist-acts { display: flex; align-items: center; gap: var(--sp-1); flex: none; }
+.la-hist-note { color: var(--ink); line-height: var(--lh); }
 
 /* Quick-access tiles: compact 8px-radius on --raised with 1px hairline and monochrome initial badge */
 .qgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr)); gap: var(--sp-2); }

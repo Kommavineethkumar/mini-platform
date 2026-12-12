@@ -96,6 +96,23 @@ describe("reading where the Editor's and the Reader's kept spots are", () => {
     expect([...placeMarks.value].map(([k]) => k)).toEqual(["dev.mini.reader\u001epapers/spec.pdf\u001fp1"]);
   });
 
+  it("keeps the Agent's word for its pinned chats apart from the others, and forgets it with the lab", () => {
+    frame("dev.mini.notes", "nt").say({ type: "gravity.spots", marks: [{ row: "c1", place: null, at: 0.25 }] });
+    const ag = frame("dev.mini.agent", "ag");
+    ag.say({ type: "gravity.spots", marks: [{ row: "c1", place: null, at: 0.6 }, { row: "c1", place: "k3x9", at: 0.95 }] });
+    expect([...placeMarks.value]).toEqual([
+      ["dev.mini.notes\u001ec1\u001f", 0.25],
+      ["dev.mini.agent\u001ec1\u001f", 0.6], ["dev.mini.agent\u001ec1\u001fk3x9", 0.95],
+    ]);
+    ag.say({ type: "gravity.spots", marks: [] });
+    expect([...placeMarks.value].map(([k]) => k)).toEqual(["dev.mini.notes\u001ec1\u001f"]);
+    ag.say({ type: "gravity.spots", marks: [{ row: "c1", place: null, at: 0.6 }] });
+    labGravity.value = false;
+    expect(placeMarks.value.size).toBe(0);
+    ag.say({ type: "gravity.spots", marks: [{ row: "c1", place: null, at: 0.6 }] });
+    expect(placeMarks.value.size).toBe(0);
+  });
+
   it("reads nothing while the lab is off, and forgets every app's word when it goes off", () => {
     frame("dev.mini.editor", "ed").say({ type: "gravity.spots", marks: [{ row: "a.ts", place: null, at: 0 }] });
     expect(placeMarks.value.size).toBe(1);

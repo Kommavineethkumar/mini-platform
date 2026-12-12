@@ -1,6 +1,6 @@
 // Look again (Labs) on the History page: which rows are looked up, the words, and what a click does.
 import { describe, expect, it } from "vitest";
-import { HISTORY_LOOKUPS, historyLookups, historyOpensAtChange, historyRowTitle } from "./lookAgainHistory";
+import { HISTORY_LOOKUPS, historyForgetLabel, historyForgetQuestion, historyLookups, historyOpensAtChange, historyRowTitle } from "./lookAgainHistory";
 
 const you = (url: string, profile?: string) => ({ url, by: "you" as const, ...(profile ? { profile } : {}) });
 
@@ -48,5 +48,14 @@ describe("a row with a chip", () => {
   it("says what a click and an Option-click do; a row without one keeps its address", () => {
     expect(historyRowTitle("https://a.example/", c, now)).toBe("https://a.example/\n2 changes since yesterday. Click opens the page at the change; Option-click opens it as it is now.");
     expect(historyRowTitle("https://a.example/", undefined, now)).toBe("https://a.example/");
+  });
+});
+
+describe("forgetting a row's page", () => {
+  it("names the page and asks once, saying the visit stays and what unseen changes go with it", () => {
+    expect(historyForgetLabel("Harbour story")).toBe("Forget what Mini kept of Harbour story");
+    expect(historyForgetQuestion(0)).toBe("Forget the text Mini kept of this page? The visit stays in History. This can't be undone.");
+    expect(historyForgetQuestion(1)).toBe("Forget the text Mini kept of this page? The visit stays in History. The change you haven't looked at yet will go too. This can't be undone.");
+    expect(historyForgetQuestion(3)).toMatch(/ The 3 changes you haven't looked at yet will go too\. /);
   });
 });

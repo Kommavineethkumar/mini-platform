@@ -302,3 +302,37 @@ export function seamQuoteRefusal(s: { readOnly: boolean; conflict: boolean; tras
 export function quoteAt(caret: { noteId: string; at: number; text: string } | null, noteId: string, draft: string): number {
   return caret && caret.noteId === noteId && caret.text === draft ? Math.min(caret.at, draft.length) : draft.length;
 }
+
+// ---------------------------------------------------------------- the note a quote names (round seventy-four)
+//
+// A quote out of Notes (the Lasso card's "Quote into Editor on the right") landed as "From Notes": a selection in a note's
+// text carries no title or address, so the person had to find the note again to say where the passage came from. The
+// Reader already names its paper and page (round seventy-two). On the person's press of that row, and only with the lab
+// on, the shell asks this pane alone `seam.cite { place }`, the place a selection here gave itself (`{ noteId }`), and
+// Notes answers one plain line: that note's title as Notes lists it. Only for a note this pane still has, and not for an
+// untitled one, where "From Notes" says as much. The line passes through the shell for that press only; Notes opens,
+// edits and keeps nothing for it.
+export { SEAM_CITE } from "@mini/types/seam";
+
+/** The longest line Notes answers with (the quote title's own limit). */
+export const NOTES_CITE_MAX = 120;
+
+export type NotesCite = { ok: true; title: string } | { ok: false; reason: string };
+
+/**
+ * Notes' answer to `seam.cite { place }`: the title of note `place.noteId`, read with `titleOf` (null when this pane does
+ * not have that note now); a reason otherwise.
+ */
+export function notesCite(input: unknown, titleOf: (noteId: string) => string | null): NotesCite {
+  const place = input && typeof input === "object" && !Array.isArray(input) ? (input as { place?: unknown }).place : undefined;
+  const id = place && typeof place === "object" && !Array.isArray(place) ? (place as { noteId?: unknown }).noteId : undefined;
+  if (typeof id !== "string" || !id) return { ok: false, reason: "That is not a place in Notes." };
+  const raw = titleOf(id);
+  if (raw === null) return { ok: false, reason: "That note is not in Notes now." };
+  const title = raw.replace(/\s+/g, " ").trim();
+  if (!title || title === "Untitled") return { ok: false, reason: "That note has no title." };
+  if (title.length <= NOTES_CITE_MAX) return { ok: true, title };
+  const cut = title.slice(0, NOTES_CITE_MAX - 3);
+  const at = cut.lastIndexOf(" ");
+  return { ok: true, title: `${(at > cut.length / 3 ? cut.slice(0, at) : cut).replace(/[\s.,;:]+$/, "")}...` };
+}
