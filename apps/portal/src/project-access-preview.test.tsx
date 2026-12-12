@@ -138,3 +138,55 @@ it("does not show a late access preview after the operator changes the selected 
     root.remove();
   }
 });
+
+it.each(["different person", "different action", "different role"] as const)("refuses a preview for a %s", async (mismatch) => {
+  fx.preview.mockReset();
+  fx.apply.mockReset();
+  fx.confirm.mockReset();
+  const person = { id: "target", name: "Target Reviewer", email: "target@example.test" };
+  fx.list.mockResolvedValue({
+    project: { id: "fixture-project", name: "Fixture", workspaceId: "fixture-space", workspaceName: "Workspace" },
+    surfaces: [], operatorNote: "", fingerprint: "fixture",
+    people: [{ user: person, orgRole: "member", canOpen: true, reasons: [{ kind: "project", role: "viewer", text: "can view this project" }], surfaces: [], agents: [] }],
+  });
+  const result = (change: AccessChange): AccessPreview => ({
+    change, summary: "Unmatched review", person, membershipChanges: true, accessChanges: true, canOpenAfter: true,
+    keptBecause: [], lost: [], kept: [], gained: [], agents: [], workspace: null, leadsCleared: [],
+    history: { tasksCreated: 0, comments: 0, tasksAssigned: 0, text: "", assignedText: null },
+    stillReachable: [], exported: { withdrawn: "", notWithdrawable: [] },
+    canApply: true, applyNote: null, fingerprint: "fixture-review",
+  });
+  fx.preview.mockImplementationOnce(async (_project, change) => {
+    const receipt = result(change);
+    if (mismatch === "different person") return { ...receipt, person: { ...person, id: "other" }, change: { ...change, userId: "other" } };
+    if (mismatch === "different action") return { ...receipt, change: { kind: "removeWorkspaceMember", userId: person.id } };
+    if (change.kind !== "setProjectRole") throw new Error("Role was not selected");
+    return { ...receipt, change: { ...change, role: change.role === "viewer" ? "member" : "viewer" } };
+  }).mockImplementationOnce(async (_project, change) => ({ ...result(change), summary: "Matching review" }));
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (name: string) => [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === name) as HTMLButtonElement | undefined;
+  try {
+    await act(() => render(<ProjectAccess projectId="fixture-project" />, root));
+    await vi.waitFor(() => expect(button("Preview a change…")).toBeDefined());
+    await act(() => button("Preview a change…")?.click());
+    if (mismatch === "different role") await act(() => {
+      const action = document.querySelector<HTMLSelectElement>('[role="dialog"] select');
+      if (!action) throw new Error("Missing access action");
+      action.value = "setProjectRole";
+      action.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(() => button("Preview change")?.click());
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Portal returned an access preview that did not match the selected change."));
+    expect(document.body.textContent).not.toContain("Unmatched review");
+    expect(button("Apply change…")?.disabled).toBe(true);
+    expect(fx.confirm).not.toHaveBeenCalled();
+    expect(fx.apply).not.toHaveBeenCalled();
+    await act(() => button("Preview change")?.click());
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Matching review"));
+    expect(button("Apply change…")?.disabled).toBe(false);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    fx.preview.mockReset();
+  }
+});
