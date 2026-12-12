@@ -319,7 +319,8 @@ export async function findInterruptedRuns(store: AgentStore, now = Date.now()): 
     const chat = chats.get(summary.conversationId);
     const unfinishedChat = chat?.lastRunId === summary.id && (chat.lastStatus === "running" || chat.lastStatus === "waiting" || chat.lastStatus === "interrupted");
     if (summary.status !== "running" && summary.status !== "waiting" && summary.status !== "interrupted" && !unfinishedChat) continue;
-    const run = await store.getRun(summary.id);
+    // Leave an unreadable record untouched for a later pass; it cannot stop recovery of other chats.
+    const run = await store.getRun(summary.id).catch(() => undefined);
     if (!run?.resume || run.conversationId !== summary.conversationId) continue;
     if (run.status === "interrupted") {
       const conv = await store.getConversation(run.conversationId);
