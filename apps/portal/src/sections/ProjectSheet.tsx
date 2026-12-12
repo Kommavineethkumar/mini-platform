@@ -272,6 +272,16 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
   const [busy, wrap] = useBusy();
   const [confirmation, setConfirmation] = useState<{ recent?: ProjectUpdate[]; error?: boolean } | null>(null);
   const posting = useRef(false);
+  const composition = useRef<"title" | "body">();
+  const [unfinished, setUnfinished] = useState(false);
+  const startText = (field: "title" | "body") => { composition.current = field; setUnfinished(true); };
+  const finishText = (field: "title" | "body", text: string) => {
+    if (composition.current !== field) return;
+    edit({ [field]: text });
+    if (field === "body") setSecret(false);
+    composition.current = undefined;
+    setUnfinished(false);
+  };
   const active = useRef(true);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const errors = updateErrors({ health, title, body });
@@ -292,7 +302,7 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
     } finally { posting.current = false; }
   };
   const post = async () => {
-    if (posting.current || (confirmation && !confirmation.recent)) return;
+    if (!active.current || posting.current || composition.current || (confirmation && !confirmation.recent)) return;
     setShow(true);
     setSecret(false);
     const finished = latestDraft.current;
@@ -320,7 +330,7 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
 
   return (
     <Dialog title={`Check in on ${row.name}`} sub="Everyone in the project sees it. It sets the project's health unless a manager set it directly." width={540} onClose={dismiss}
-      footer={<><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy || (!!confirmation && !confirmation.recent)} onClick={() => void post()}>{confirmation?.recent ? "Post again" : busy && !confirmation ? "Posting…" : "Post check-in"}</Button></>}>
+      footer={<><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy || unfinished || (!!confirmation && !confirmation.recent)} onClick={() => void post()}>{confirmation?.recent ? "Post again" : busy && !confirmation ? "Posting…" : "Post check-in"}</Button></>}>
       {confirmation && <div class="portal-fieldset">
         <p role="status">Portal did not confirm this check-in. Your draft is still here. Check recent posts before trying again.</p>
         <Button disabled={busy} onClick={() => void checkRecent()}>{busy ? "Checking…" : "Check recent posts"}</Button>
@@ -341,8 +351,9 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
           ))}
         </div>
       </fieldset>
-      <Field label="Title" disabled={busy} value={title} onInput={title => edit({ title })} placeholder="Optional, for example Beta shipped" error={show ? errors.title : undefined} />
-      <div>
+      <Field label="Title" disabled={busy} value={title} onInput={title => edit({ title })} onCompositionStart={() => startText("title")} onCompositionEnd={text => finishText("title", text)} placeholder="Optional, for example Beta shipped" error={show ? errors.title : undefined} />
+      <div onCompositionStart={event => { if (event.target instanceof HTMLTextAreaElement) startText("body"); }}
+        onCompositionEnd={event => { if (event.target instanceof HTMLTextAreaElement) finishText("body", event.target.value); }}>
         <TextArea label="Update" disabled={busy} rows={7} value={body} onInput={(v) => { edit({ body: v }); setSecret(false); }} placeholder={"What moved this week\nWhat is next\nWhat is in the way"} />
         <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
           {secret ? <span role="alert" style={{ color: "var(--danger-ink)" }}>This looks like it contains a password, token or key. Remove it, then post again.</span>
