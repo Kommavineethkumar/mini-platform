@@ -2817,12 +2817,11 @@ export class Controller {
     const convId = conv?.id;
     const explicit = this.pickedModel;
     const delegatesToBot = (opts.attachments ?? this.state.attachments).some(a => a.kind === "bot" && a.refId && a.refId !== convId);
-    if (explicit && this.state.model === explicit && !conv?.bot && !delegatesToBot && !(opts.how === "steer" && sess.snapshot.running)) {
-      const model = this.state.models.find(m => modelKey(m) === explicit);
-      if (!model || this.state.modelProviders?.some(p => p.id === model.provider && !p.available)) {
-        this.set({ error: "Your chosen model is unavailable. Choose a model before sending again." });
-        return false;
-      }
+    const reviewedModel = explicit && this.state.model === explicit && !conv?.bot && !delegatesToBot &&
+      !(opts.how === "steer" && sess.snapshot.running) ? explicit : undefined;
+    if (reviewedModel && !this.reviewedModelCurrent(reviewedModel)) {
+      this.set({ error: "Your chosen model is unavailable. Choose a model before sending again." });
+      return false;
     }
     // Taken before any await: an edit made while a skill is read or the message is saved is newer than what was sent.
     const draftRev = this.draftRevs.get(this.draftKey(convId));
@@ -2841,7 +2840,7 @@ export class Controller {
     const fromSlot = !convId && !this.binding;
     if (fromSlot) this.starting.set(sess, (this.starting.get(sess) ?? 0) + 1);
     try {
-      const out = await this.deliver(text, t, opts, sess, conv, draftRev, fenced, sendMode);
+      const out = await this.deliver(text, t, opts, sess, conv, draftRev, fenced, sendMode, reviewedModel);
       if (out && draftRec && this.imageLoss.delete(draftRec)) {
         this.set({});
         void this.unsent.schedule(0);
@@ -2858,7 +2857,13 @@ export class Controller {
   }
 
   /** The rest of `send`, for the chat, session and draft version it captured before anything was awaited. */
-  private async deliver(text: string, t: string, opts: SendOptions, sess: AgentSession, conv: Conversation | undefined, draftRev: number | undefined, fenced: Fence | undefined, sendMode: UiState["interactionMode"]): Promise<boolean | void> {
+  private reviewedModelCurrent(key: string): boolean {
+    const model = this.state.models.find(m => modelKey(m) === key);
+    return this.state.model === key && this.pickedModel === key && !!model &&
+      !this.state.modelProviders?.some(p => p.id === model.provider && !p.available);
+  }
+
+  private async deliver(text: string, t: string, opts: SendOptions, sess: AgentSession, conv: Conversation | undefined, draftRev: number | undefined, fenced: Fence | undefined, sendMode: UiState["interactionMode"], reviewedModel?: string): Promise<boolean | void> {
     const convId = conv?.id;
     const own = opts.attachments;
     let attachments = own ?? this.state.attachments;
@@ -2895,6 +2900,10 @@ export class Controller {
           return;
         }
       }
+    }
+    if (reviewedModel && !this.reviewedModelCurrent(reviewedModel)) {
+      this.note("The chosen model changed or became unavailable while the message was prepared. It was not sent.");
+      return false;
     }
     // A bot's message is journaled first: its run only ever delivers a message still in the journal (`runTurn`), so one
     // this view then may not send is taken out of it again and can never run.
