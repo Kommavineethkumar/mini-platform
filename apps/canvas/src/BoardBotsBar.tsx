@@ -22,7 +22,7 @@ export function BoardBotsBar({ view, readOnly, canEdit }: { view: BoardBotsView;
   const bot = useRef<HTMLSelectElement>(null);
   const reason = useRef<HTMLInputElement>(null);
   const canWrite = () => !currentReadOnly.current && (canEdit?.() ?? true);
-  const open = () => { if (!canWrite() || writing.current) return; editing.current = true; setAdding(true); setProblem(null); if (view.mine === null) view.listMine(); };
+  const open = () => { if (!canWrite() || writing.current) return; editing.current = true; setAdding(true); setProblem(null); if (view.mine === null || view.mineError) view.listMine(); };
   const close = () => { compose(false); editing.current = false; setAdding(false); setProblem(null); };
   const chosen = view.mine?.find((b) => b.id === pick) ?? view.mine?.find((b) => !botUnavailable(b));
   const add = async () => {
@@ -81,6 +81,9 @@ export function BoardBotsBar({ view, readOnly, canEdit }: { view: BoardBotsView;
             </label>
           </>}
           <ErrorNote error={view.mineError} />
+          {view.mineError && <Button type="button" size="sm" kind="ghost" disabled={pending} onClick={() => {
+            if (canWrite() && editing.current && !writing.current) view.listMine();
+          }}>Retry bot list</Button>}
           <Button size="sm" kind="ghost" disabled={pending} onClick={() => { if (!writing.current) close(); }}>Cancel</Button>
           <Button type="submit" size="sm" kind="primary" disabled={!chosen || pending || composing}>{pending ? "Adding…" : "Add"}</Button>
         </form>
