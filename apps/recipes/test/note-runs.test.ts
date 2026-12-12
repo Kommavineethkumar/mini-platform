@@ -2,6 +2,7 @@
 // asks-first steps, the agent part), only for the person (Notes' view or Recipes' own, never an agent run), stoppable
 // between steps, its runs kept under the note. And Recipes as a kept.items provider, every reply passing Notes' parser.
 import { describe, expect, it } from "vitest";
+import type { WorkerCtx } from "@mini/sdk/worker";
 import { parseKeptList } from "@mini/sdk/kept";
 import { RUN_ACTIONS, parseRecipeNote, parseRecipeRun, recipeNoteText } from "@mini/sdk/runs";
 import manifest from "../manifest.json";
@@ -10,7 +11,7 @@ import { BUILTIN } from "../src/core";
 import { NOT_YOURS, noteRecipeId } from "../src/noteRuns";
 import { fakeCtx } from "./fake-ctx";
 
-const NOTES_APP = { kind: "app", appId: "dev.mini.notes" } as any;
+const NOTES_APP: WorkerCtx["actor"] = { kind: "app", appId: "dev.mini.notes" };
 const ACTIONS = [
   { id: "notes.create.v1", appId: "dev.mini.notes", sideEffect: "local" },
   { id: "notes.list.v1", appId: "dev.mini.notes", sideEffect: "none" },
@@ -32,12 +33,17 @@ Five lines for the call.
 Mode: ask
 `;
 
-const run = (input: Record<string, unknown>, ctx: any) => worker["recipes.note.run.v1"]({ noteId: "n_abc", ...input } as any, ctx);
+type RunIn = Parameters<(typeof worker)["recipes.note.run.v1"]>[0];
+const run = (input: Record<string, unknown>, ctx: WorkerCtx) => worker["recipes.note.run.v1"]({ noteId: "n_abc", ...input } as RunIn, ctx);
 
 describe("recipes.note.run.v1", () => {
   it("runs the note's steps as Notes asked, keeps the run under the note, and answers what Notes can draw", async () => {
     const created: string[] = [];
-    const { ctx, invoked } = fakeCtx({ actor: NOTES_APP, actions: ACTIONS, invoke: (a, i) => (a === "notes.create.v1" ? (created.push(i.text), { id: "n_new" }) : { notes: [] }) });
+    const { ctx, invoked } = fakeCtx({ actor: NOTES_APP, actions: ACTIONS, invoke: (a, i) => {
+      if (a !== "notes.create.v1") return { notes: [] };
+      created.push(i.text);
+      return { id: "n_new" };
+    } });
     const out = await run({ text: STANDUP, inputs: { focus: "ship" } }, ctx);
     expect(out.status).toBe("ok");
     expect(out.recipeId).toBe(noteRecipeId("n_abc"));
@@ -71,22 +77,26 @@ describe("recipes.note.run.v1", () => {
     const { ctx } = fakeCtx({ actor: NOTES_APP, actions: ACTIONS });
     const out = await run({ text: "# Ask\n\n## Ask the Agent\nSay hello to {{name}}.\n\n## Inputs\n- name: Name (required)" , inputs: { name: "Ada" } }, ctx);
     expect(out.status).toBe("handoff");
-    expect(parseRecipeRun(out)!.handoff).toMatchObject({ app: "dev.mini.agent", view: "panel" });
-    expect(String(out.handoff!.params.prompt)).toContain("Say hello to Ada.");
+    expect(parseRecipeRun(out)?.handoff).toMatchObject({ app: "dev.mini.agent", view: "panel" });
+    expect(String(out.handoff?.params.prompt)).toContain("Say hello to Ada.");
   });
 
   it("refuses an agent run, another app, a call with a run behind it, and an external agent", async () => {
-    for (const [actor, task] of [[{ kind: "agent", appId: "dev.mini.agent", runId: "r1" }, "r1"], [{ kind: "app", appId: "dev.mini.browser" }, undefined], [NOTES_APP, "r1"], [{ kind: "external" }, undefined]] as const) {
-      const { ctx, invoked } = fakeCtx({ actor: actor as any, actions: ACTIONS, invoke: () => ({}) });
-      if (task) (ctx as any).task = task;
+    const refused: [WorkerCtx["actor"], string | undefined][] = [
+      [{ kind: "agent", appId: "dev.mini.agent", runId: "r1" }, "r1"], [{ kind: "app", appId: "dev.mini.browser" }, undefined], [NOTES_APP, "r1"], [{ kind: "external" } as WorkerCtx["actor"], undefined],
+    ];
+    for (const [actor, task] of refused) {
+      const made = fakeCtx({ actor, actions: ACTIONS, invoke: () => ({}) });
+      const ctx: WorkerCtx = task ? { ...made.ctx, task } : made.ctx;
+      const { invoked } = made;
       await expect(run({ text: STANDUP }, ctx)).rejects.toThrow(NOT_YOURS);
       await expect(worker["recipes.note.runs.v1"]({ noteId: "n_abc" }, ctx)).rejects.toThrow(NOT_YOURS);
       await expect(worker["recipes.note.stop.v1"]({ runKey: "key_12345" }, ctx)).rejects.toThrow(NOT_YOURS);
       expect(invoked).toEqual([]);
     }
     // the person and Recipes' own view may
-    for (const actor of [{ kind: "user" }, { kind: "app", appId: "dev.mini.recipes" }]) {
-      const { ctx } = fakeCtx({ actor: actor as any, actions: ACTIONS, invoke: () => ({}) });
+    for (const actor of [{ kind: "user" }, { kind: "app", appId: "dev.mini.recipes" }] as WorkerCtx["actor"][]) {
+      const { ctx } = fakeCtx({ actor, actions: ACTIONS, invoke: () => ({}) });
       expect((await run({ text: STANDUP }, ctx)).status).toBe("ok");
     }
   });
@@ -105,14 +115,14 @@ describe("recipes.note.run.v1", () => {
     let stopNow: (() => unknown) | null = null;
     const { ctx, store, invoked } = fakeCtx({
       actor: NOTES_APP, actions: ACTIONS,
-      invoke: async (action) => { if (action === "notes.list.v1") await stopNow!(); return {}; },
+      invoke: async (action) => { if (action === "notes.list.v1") await stopNow?.(); return {}; },
     });
     stopNow = () => worker["recipes.note.stop.v1"]({ runKey: "key_12345" }, ctx);
     const out = await run({ text: STANDUP, runKey: "key_12345" }, ctx);
     expect(invoked.map((i) => i.action)).toEqual(["notes.list.v1"]);
     expect(out.stopped).toBe(true);
     expect(out.steps.map((s) => s.status)).toEqual(["ok", "skipped"]);
-    expect(out.steps[1]!.error).toBe("you stopped the run");
+    expect(out.steps[1]?.error).toBe("you stopped the run");
     expect(out.summary).toMatch(/^Stopped\./);
     expect([...store.keys()].filter((k) => k.startsWith("note-stop:") || k.startsWith("note-running:"))).toEqual([]);
     // a Stop after the run ended changes nothing
@@ -149,14 +159,16 @@ describe("recipes.kept.list.v1", () => {
     expect(parseKeptList(json), "list reply against @mini/sdk/kept").toEqual(json);
     return raw;
   };
-  const list = async (input: unknown, ctx: any) => meetsContract(await worker["recipes.kept.list.v1"](input as any, ctx));
+  type ListIn = Parameters<(typeof worker)["recipes.kept.list.v1"]>[0];
+  const list = async (input: unknown, ctx: WorkerCtx) => meetsContract(await worker["recipes.kept.list.v1"](input as ListIn, ctx));
 
   it("lists your recipes first, then the built-in ones, opening each in Recipes", async () => {
     const { ctx } = fakeCtx({ actor: NOTES_APP });
-    await worker["recipes.save.v1"]({ recipe: { title: "Mine <b>bold</b>\nline", description: "Desc\u202e", prompt: "Hi", steps: [], actions: [], inputs: [] } as any }, { ...ctx, actor: { kind: "user" } } as any);
+    type SaveIn = Parameters<(typeof worker)["recipes.save.v1"]>[0];
+    await worker["recipes.save.v1"]({ recipe: { title: "Mine <b>bold</b>\nline", description: "Desc\u202e", prompt: "Hi", steps: [], actions: [], inputs: [] } } as unknown as SaveIn, { ...ctx, actor: { kind: "user" } });
     const out = await list({}, ctx);
     expect(out.sources).toEqual([{ id: "recipes", label: "Recipes", icon: "wand", count: BUILTIN.length + 1 }]);
-    expect(out.items[0]).toMatchObject({ title: "Mine <b>bold</b> line", snippet: "Desc", badge: "Yours", open: { view: "main", params: { recipeId: out.items[0]!.id } } });
+    expect(out.items[0]).toMatchObject({ title: "Mine <b>bold</b> line", snippet: "Desc", badge: "Yours", open: { view: "main", params: { recipeId: out.items[0]?.id } } });
     expect(out.items.slice(1).every((i) => i.badge === "Built in")).toBe(true);
     expect(out.total).toBe(BUILTIN.length + 1);
     // never a prompt or a step
@@ -169,17 +181,17 @@ describe("recipes.kept.list.v1", () => {
     expect(first.items).toHaveLength(2);
     expect(first.nextCursor).toBe("2");
     const next = await list({ limit: 2, cursor: first.nextCursor }, ctx);
-    expect(next.items[0]!.id).not.toBe(first.items[0]!.id);
+    expect(next.items[0]?.id).not.toBe(first.items[0]?.id);
     expect((await list({ query: "terminal error" }, ctx)).items.map((i) => i.id)).toEqual(["explain-terminal-error"]);
     expect((await list({ source: "memory" }, ctx)).items).toEqual([]);
     expect((await list({ limit: 1e9, cursor: "nonsense" }, ctx)).items.length).toBeLessThanOrEqual(100);
   });
 
   it("is declared as Notes finds it: read-only, answered by the worker, and kept.items is provided", () => {
-    const a = manifest.actions.find((x) => x.id === "recipes.kept.list.v1")!;
+    const a = manifest.actions.find((x) => x.id === "recipes.kept.list.v1");
     expect(a).toMatchObject({ sideEffect: "none", handler: "worker" });
-    expect((manifest as any).provides).toEqual([{ id: "kept.items", version: "1.0.0", features: ["list"] }]);
+    expect((manifest as { provides?: unknown }).provides).toEqual([{ id: "kept.items", version: "1.0.0", features: ["list"] }]);
     for (const id of [RUN_ACTIONS.recipe.run, RUN_ACTIONS.recipe.stop, RUN_ACTIONS.recipe.runs]) expect(manifest.actions.some((x) => x.id === id), id).toBe(true);
-    expect(manifest.actions.find((x) => x.id === RUN_ACTIONS.recipe.run)!.sideEffect).toBe(manifest.actions.find((x) => x.id === "recipes.run.v1")!.sideEffect);
+    expect(manifest.actions.find((x) => x.id === RUN_ACTIONS.recipe.run)?.sideEffect).toBe(manifest.actions.find((x) => x.id === "recipes.run.v1")?.sideEffect);
   });
 });

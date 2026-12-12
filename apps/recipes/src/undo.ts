@@ -77,6 +77,8 @@ export interface KeptRoutine<R = unknown, H = unknown> {
   keptAt: number;
   /** Who deleted it, as Recipes names callers ("you", "agent", "app:<id>"). */
   deletedBy: string;
+  /** A note routine's copy of the note's text (kept apart from the routine), so it comes back with it. */
+  definition?: string;
 }
 
 /** A routine just made: delete it again, only while it is as made. */

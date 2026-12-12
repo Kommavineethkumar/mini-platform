@@ -3,7 +3,7 @@ import { Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, MenuIt
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Mode, type Recipe, CATEGORIES, KEY, isHeartbeat, MODE_INFO, describeSchedule, deviceTzOffset, deviceZone, formatWhen, isZoned, runFailure } from "../core";
-import { type DeletedRoutine, type RoutineRow, api, explain } from "./api";
+import { type DeletedRoutine, NOTES_APP, type RoutineRow, api, explain } from "./api";
 import { Detail } from "./Detail";
 import { Editor } from "./Editor";
 import { HeartbeatSheet } from "./Heartbeat";
@@ -189,7 +189,11 @@ export function App() {
             </>
           ) : (
             <Routines rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} tz={tz} refresh={d.refresh} dry={dryRoutine}
-              onEdit={(r) => setPanel(isHeartbeat(r) ? { kind: "heartbeat", routineId: r.id } : { kind: "routine", recipeId: r.recipeId, routineId: r.id })}
+              onEdit={(r) => {
+                // A note's schedule is changed where the note is: its copy, inputs and time are set from the note's run block.
+                if (r.note) mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId: r.note.noteId } });
+                else setPanel(isHeartbeat(r) ? { kind: "heartbeat", routineId: r.id } : { kind: "routine", recipeId: r.recipeId, routineId: r.id });
+              }}
               onNew={() => setTab("recipes")} onHeartbeat={() => setPanel({ kind: "heartbeat" })}
               onDeleted={(d) => { deleted.current = d; mini.ui.toast(`Deleted “${d.routine.label}”`, UNDO); }} />
           )}
@@ -297,7 +301,10 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
       {rows.map((r) => {
         const busy = runningRows.has(r.id) ? r.id : otherBusy;
         const hb = isHeartbeat(r);
-        const recipe = hb ? undefined : recipes.find((x) => x.id === r.recipeId);
+        const note = r.note;
+        const recipe = hb || note ? undefined : recipes.find((x) => x.id === r.recipeId);
+        const editable = hb || !!recipe || !!note;
+        const editLabel = note ? `Open the note of ${r.label} in Notes` : `Edit ${r.label}`;
         const paused = !r.enabled ? (r.pausedReason ?? r.host?.pausedReason ?? null) : null;
         const expanded = open === r.id;
         const last = r.history[0];
@@ -313,6 +320,7 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
                   <span><Icon name="clock" size={11} />{isZoned(r.schedule) ? describeSchedule(r.schedule) : r.host?.describe ?? describeSchedule(r.schedule)}</span>
                   <span>{r.enabled ? (r.host?.nextAt ? `Next ${formatWhen(r.host.nextAt, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : paused ? <span class="rc-err">Paused: {paused}</span> : "Paused"}</span>
                   {hb ? <span title={r.heartbeat?.prompt}><Icon name="agent" size={11} />{r.heartbeat?.chatTitle ?? r.heartbeat?.conversationId}: {clip(r.heartbeat?.prompt ?? "", 60)}</span>
+                    : note ? <span title="Runs a copy of the note, taken when it was scheduled in Notes"><Icon name="note" size={11} />A recipe note in Notes</span>
                     : <span>{recipe ? recipe.title : <span class="rc-err">Recipe deleted</span>}</span>}
                   <span>{plural(r.host?.runs ?? r.history.length, "run")}</span>
                   {r.createdBy === "agent" && <span>Created by the agent</span>}
@@ -323,7 +331,7 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
               <StatusPill status={last?.status ?? r.host?.lastStatus} />
               <Toggle on={r.enabled} label={r.enabled ? `Pause ${r.label}` : `Resume ${r.label}`} onChange={(v) => void toggle(r, v)} />
               <Button size="sm" icon={failed ? "refresh" : "play"} label={`${runLabel}: ${r.label}`} onClick={() => void runNow(r)} disabled={busy === r.id}>{busy === r.id ? "Running…" : runLabel}</Button>
-              <IconButton icon="edit" label={`Edit ${r.label}`} onClick={() => onEdit(r)} disabled={!hb && !recipe} />
+              <IconButton icon={note ? "note" : "edit"} label={editLabel} onClick={() => onEdit(r)} disabled={!editable} />
               <IconButton icon="more" label={`More for ${r.label}`} haspopup="menu" expanded={menu?.id === r.id}
                 onClick={(e) => {
                   const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -334,7 +342,7 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
               <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label={`More for ${r.label}`} onClose={() => setMenu(null)}>
                 <MenuItem icon={failed ? "refresh" : "play"} disabled={busy === r.id} onClick={() => { setMenu(null); void runNow(r); }}>{runLabel}</MenuItem>
                 <MenuItem icon={r.enabled ? "pause" : "play"} onClick={() => { setMenu(null); void toggle(r, !r.enabled); }}>{r.enabled ? "Pause" : "Resume"}</MenuItem>
-                <MenuItem icon="edit" disabled={!hb && !recipe} onClick={() => { setMenu(null); onEdit(r); }}>Edit</MenuItem>
+                <MenuItem icon={note ? "note" : "edit"} disabled={!editable} onClick={() => { setMenu(null); onEdit(r); }}>{note ? "Open the note" : "Edit"}</MenuItem>
                 <MenuSep />
                 <MenuItem icon="trash" danger disabled={busy === r.id} onClick={() => { setMenu(null); setAsking(r); }}>Delete…</MenuItem>
               </Popover>
@@ -346,7 +354,7 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
                 {failed.action && failed.action !== failed.label && <code class="rc-mono">{failed.action}</code>}
                 <div class="rc-fail-acts">
                   <Button size="sm" kind="primary" icon="refresh" onClick={() => void runNow(r)} disabled={busy === r.id}>{busy === r.id ? "Running…" : "Run again"}</Button>
-                  <Button size="sm" icon="edit" onClick={() => onEdit(r)} disabled={!hb && !recipe}>{hb ? "Edit" : "Edit inputs"}</Button>
+                  <Button size="sm" icon={note ? "note" : "edit"} onClick={() => onEdit(r)} disabled={!editable}>{hb ? "Edit" : note ? "Open the note" : "Edit inputs"}</Button>
                 </div>
               </section>
             )}
