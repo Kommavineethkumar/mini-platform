@@ -101,6 +101,31 @@ describe("One surface in Notes", () => {
     expect(sent("surface.put")).toEqual([{ place: { scope: "local:ws_1", item: PLAN.id, where: "Notes", params: { noteId: PLAN.id } }, text: edited, to: "dev.mini.canvas" }]);
   });
 
+  it("does not place the previous note when another note was selected while its save was pending", async () => {
+    const next = { ...PLAN, id: "n_2", title: "Second note", text: "Second note" };
+    apiMocks.list.mockResolvedValue([PLAN, next]);
+    await act(async () => { render(null, host); });
+    await act(async () => { render(<App />, host); });
+    await state({ on: true, objects: [] });
+    let finish!: (note: typeof PLAN) => void;
+    apiMocks.update.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const edited = "Plan: Keep these words local";
+    await act(() => {
+      textarea().value = edited;
+      textarea().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => { need(button(/Put on a canvas/), "Put on a canvas").click(); });
+    expect(apiMocks.update).toHaveBeenCalledWith(PLAN.id, { text: edited }, "local:ws_1");
+    const other = [...host.querySelectorAll<HTMLButtonElement>("button.item")].find(row => row.textContent?.includes(next.title));
+    await act(() => need(other, "second note").click());
+    await act(async () => { finish({ ...PLAN, text: edited }); });
+    await vi.waitFor(() => expect(textarea().value).toBe(next.text));
+    expect(sent("surface.put")).toEqual([]);
+    await act(async () => { need(button(/Put on a canvas/), "Put on a canvas").click(); });
+    await tick();
+    expect(sent("surface.put")).toEqual([{ place: { scope: "local:ws_1", item: next.id, where: "Notes", params: { noteId: next.id } }, text: next.text, to: "dev.mini.canvas" }]);
+  });
+
   it("a linked note says where else it lives and opens it there", async () => {
     await state(linked(PLAN.text));
     expect(host.querySelector(".surface-also")?.textContent).toBe("Also on: Launch canvas");

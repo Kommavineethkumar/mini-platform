@@ -1,4 +1,4 @@
-import { useMemo, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Card, DateTimeField, Icon, KV, Pill, Select, Sheet, Table, Who } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, Page, confirmDialog, run, useBusy, useResource, PageHead } from "../kitx";
@@ -68,6 +68,10 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
   const [when, setWhen] = useState(options[2]?.value ?? "now");
   const [custom, setCustom] = useState("");
   const [busy, wrap] = useBusy();
+  const activeReview = useMemo(() => ({ open: true }), [org, member.userId]);
+  const confirming = useRef(false);
+  useLayoutEffect(() => () => { activeReview.open = false; }, [activeReview]);
+  const close = () => { activeReview.open = false; onClose(); };
   // "What moves" (PTL-27): counted from reads the portal already answers; a source that fails says so on its card.
   const sources = useResource(async () => {
     const [people, devices, listings] = await Promise.all([
@@ -86,15 +90,19 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
   const cards = sources.data ? offboardPreview(member, sources.data, { toName, when: sooner ? "as soon as you confirm" : `at ${fmtTime(at)}`, nameOf: s.nameOf }) : [];
 
   const submit = async () => {
-    if (!(await confirmDialog({ title: `Offboard ${member.name}?`, body: sooner ? `${member.name} loses access now, and their work moves to ${toName}.` : `${member.name} keeps access until ${fmtTime(at)}. Then their access ends and their work moves to ${toName}.`, confirmLabel: sooner ? "Offboard now" : "Schedule offboarding" }))) return;
-    const note = offboardDoneNote(member.name || member.email, sooner, fmtTime(at));
-    const ok = await wrap(() => run({ done: sooner ? `${member.name} offboarded` : `Offboarding scheduled for ${fmtTime(at)}` }, () => api.offboardMember(org, member.userId, { transferTo: to, at: sooner ? undefined : at }), () => onDone(note)));
-    if (ok) onClose();
+    if (bad || !activeReview.open || confirming.current) return;
+    confirming.current = true;
+    try {
+      if (!(await confirmDialog({ title: `Offboard ${member.name}?`, body: sooner ? `${member.name} loses access now, and their work moves to ${toName}.` : `${member.name} keeps access until ${fmtTime(at)}. Then their access ends and their work moves to ${toName}.`, confirmLabel: sooner ? "Offboard now" : "Schedule offboarding" })) || !activeReview.open) return;
+      const note = offboardDoneNote(member.name || member.email, sooner, fmtTime(at));
+      const ok = await wrap(() => run({ done: sooner ? `${member.name} offboarded` : `Offboarding scheduled for ${fmtTime(at)}` }, () => api.offboardMember(org, member.userId, { transferTo: to, at: sooner ? undefined : at }), () => onDone(note)));
+      if (ok && activeReview.open) close();
+    } finally { confirming.current = false; }
   };
 
   return (
-    <Sheet title={`Offboard ${member.name}`} sub={`Members › ${member.name}`} width={460} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="danger" disabled={bad || busy} onClick={submit}>{sooner ? "Offboard now" : "Schedule offboarding"}</Button></>}>
+    <Sheet title={`Offboard ${member.name}`} sub={`Members › ${member.name}`} width={460} onClose={close}
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="danger" disabled={bad || busy} onClick={submit}>{sooner ? "Offboard now" : "Schedule offboarding"}</Button></>}>
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
         <Who name={member.name} sub={member.email} size={36} />
       </div>

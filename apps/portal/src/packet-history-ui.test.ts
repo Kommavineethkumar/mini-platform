@@ -3,15 +3,16 @@ import { h, render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { AccessReviews } from "./sections/AccessReviews";
 import { Shared, SnapshotSheet } from "./sections/Shared";
 import { ConfirmHost } from "./kitx";
 import { setAccount } from "./portal";
 import { comparePacketEntries } from "./packetComparison";
 import { packetOf } from "./collab";
 
-const fx = vi.hoisted(() => ({ navParams: {} as Record<string, string>, request: vi.fn(), openView: vi.fn(), user: "reader", orgId: "org", account: "reader-account", active: new Set<(shown: boolean) => void>(), store: new Map<string, unknown>() }));
+const fx = vi.hoisted(() => ({ navParams: {} as Record<string, string>, role: "member", request: vi.fn(), openView: vi.fn(), user: "reader", orgId: "org", account: "reader-account", active: new Set<(shown: boolean) => void>(), store: new Map<string, unknown>() }));
 vi.mock("./session", () => ({ useSession: () => ({
-  nav: { params: fx.navParams }, account: fx.account, me: { user: { id: fx.user } },
+  nav: { params: fx.navParams }, account: fx.account, role: fx.role, me: { user: { id: fx.user } },
   org: { id: fx.orgId, role: "member", workspaces: [{ id: "alpha", name: "Alpha workspace", projects: [] }, { id: "beta", name: "Beta workspace", projects: [] }] }, nameOf: () => "Author",
 }), useLive: () => {} }));
 vi.mock("@mini/sdk", async (orig) => ({
@@ -44,6 +45,7 @@ let unavailable: boolean, latestReadable: boolean, revokeRevisionOne: boolean;
 
 beforeEach(() => {
   fx.navParams = {};
+  fx.role = "member";
   unavailable = false; latestReadable = false; revokeRevisionOne = false; fx.user = "reader"; fx.orgId = "org"; fx.account = "reader-account"; fx.openView.mockClear();
   setAccount("reader-account"); fx.store.clear();
   fx.request.mockReset().mockImplementation(async (_account: string, method: string, path: string) => {
@@ -80,6 +82,72 @@ async function click(label: string) {
   expect(btn, label).toBeDefined();
   await act(async () => { btn?.click(); });
 }
+
+it("does not publish an organization skill from its canceled editor", async () => {
+  fx.role = "admin";
+  fx.navParams = { tab: "skills" };
+  fx.request.mockImplementation(async (_account, method, _path, body) =>
+    method === "POST" ? { skill: { ...body, version: 1, publishedAt: 1 } } : { skills: [] });
+  await act(async () => render(h(Shared, null), root));
+  const editor = () => root.querySelector('[role="dialog"][aria-label="New team skill"]') ??
+    [...root.querySelectorAll('[role="dialog"]')].find(d => d.textContent?.includes("New team skill"));
+  const action = (label: string) => need([...need(editor(), "skill editor").querySelectorAll("button")]
+    .find(b => b.textContent?.trim() === label), label);
+  const open = async () => {
+    await vi.waitFor(() => expect(button("New skill")?.disabled).toBe(false));
+    await click("New skill");
+    await act(() => {
+      const name = need(need(editor(), "skill editor").querySelector("input"), "skill name");
+      const body = need(need(editor(), "skill editor").querySelector("textarea"), "skill body");
+      name.value = "fixture-skill";
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+      body.value = "Use the reviewed release notes.";
+      body.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const posts = () => fx.request.mock.calls.filter(c => c[1] === "POST");
+  await open();
+  await act(async () => { const old = action("Publish v1"); action("Cancel").click(); old.click(); });
+  expect(posts()).toEqual([]);
+  await open();
+  const instructions = need(need(editor(), "skill editor").querySelector("textarea"), "skill body");
+  await act(async () => {
+    const publish = action("Publish v1");
+    instructions.value = "Use only the approved changelog.";
+    instructions.dispatchEvent(new Event("input", { bubbles: true }));
+    publish.click();
+    publish.click();
+  });
+  expect(posts()).toHaveLength(1);
+  expect(posts()[0]?.[3]).toMatchObject({ name: "fixture-skill", body: "Use only the approved changelog." });
+});
+
+it("does not record an access removal after canceling the member decision", async () => {
+  const member = { userId: "member-a", name: "Fixture member", email: "member@example.test", role: "member" };
+  const review = { id: "review-a", title: "Fixture access review", status: "open", scopeKind: "org", createdAt: 1, items: [member] };
+  fx.request.mockImplementation(async (_account, method, path) => {
+    if (method === "POST") return {};
+    return path === "/access-reviews/review-a" ? review : { reviews: [review] };
+  });
+  await act(async () => render(h(AccessReviews, { org: "org" }), root));
+  const row = () => [...root.querySelectorAll("button")].find(b => b.textContent?.includes(review.title));
+  await vi.waitFor(() => expect(row()).toBeDefined());
+  await act(async () => { row()?.click(); });
+  const openDecision = async () => {
+    await vi.waitFor(() => expect(button("Remove")).toBeDefined());
+    await click("Remove");
+    const reason = need(root.querySelector("textarea"), "reason");
+    await act(() => { reason.value = "Fixture moved to another team"; reason.dispatchEvent(new Event("input", { bubbles: true })); });
+  };
+  const posts = () => fx.request.mock.calls.filter(c => c[1] === "POST");
+  await openDecision();
+  await act(async () => { const old = need(button("Record removal"), "record"); need(button("Cancel"), "cancel").click(); old.click(); });
+  expect(posts()).toEqual([]);
+  await openDecision();
+  await act(async () => { const record = need(button("Record removal"), "record"); record.click(); record.click(); });
+  expect(posts()).toEqual([["reader-account", "POST", "/access-reviews/review-a/items/member-a/decide",
+    { decision: "remove", note: "Fixture moved to another team" }]]);
+});
 
 function fixtureRequest() {
   const request = fx.request.getMockImplementation();

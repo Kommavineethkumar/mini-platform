@@ -57,6 +57,23 @@ it("previews what moves before the confirm, and keeps a done note after", async 
   expect(world.calls).toContain("POST /orgs/org/members/ines/offboard");
 });
 
+it("does not offboard a member from a confirmation after its sheet closes", async () => {
+  await openSheet();
+  await vi.waitFor(() => expect(preview()).toContain("1 device"));
+  const when = [...document.body.querySelectorAll("select")][0];
+  if (!when) throw new Error("Missing time picker");
+  await act(async () => { when.value = "now"; when.dispatchEvent(new Event("change")); });
+  const cancelSheet = button("Cancel");
+  await act(async () => { button("Offboard now").click(); });
+  const confirm = () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    .find(b => b.textContent === "Offboard now");
+  await vi.waitFor(() => expect(confirm()).toBeDefined());
+  const stale = confirm();
+  await act(async () => { cancelSheet.click(); stale?.click(); });
+  expect(world.calls.filter(c => c.startsWith("POST "))).toEqual([]);
+  expect(root.textContent).not.toContain("Done. Ines Ferreira");
+});
+
 it("says a source could not be read rather than showing a count", async () => {
   world.peopleFails = true;
   await openSheet();

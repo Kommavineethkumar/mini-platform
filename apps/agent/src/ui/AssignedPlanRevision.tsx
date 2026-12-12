@@ -49,6 +49,7 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
   const [editing,setEditing] = useState(false);
   const [text,paintText] = useState("");
   const inputText = useRef("");
+  const composing = useRef(false);
   const setText = (value: string) => { inputText.current = value; paintText(value); };
   const [preview,paintPreview] = useState<Preview>();
   const exactPreview = useRef<Preview>();
@@ -130,7 +131,7 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
   };
   const run = async (action: "preview" | "save" | "check") => {
     const candidateText = inputText.current;
-    if (!here() || !ready || lock.current || (action !== "check" && ((pending && !saveMissing) || saved || !plainPlan(candidateText))) ||
+    if (!here() || !ready || lock.current || (action !== "check" && (composing.current || (pending && !saveMissing) || saved || !plainPlan(candidateText))) ||
         (action === "save" && (!preview || exactPreview.current !== preview || candidateText !== preview.output || (pending && !sameSave(pending,preview))))) return;
     lock.current = true;
     setBusy(true); setStatus("");
@@ -147,7 +148,7 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
         }
         const exact = await checkPreview(candidate);
         if (pending && exact.previewDigest !== pending.previewDigest) throw new Error("The pending review changed.");
-        if (here() && inputText.current === candidateText) setPreview({output:candidateText, digest:candidate, ...exact});
+        if (here() && !composing.current && inputText.current === candidateText) setPreview({output:candidateText, digest:candidate, ...exact});
         return;
       }
       const key = await address();
@@ -348,7 +349,13 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
       {pending && !saveMissing ? <p>A private revision save needs checking before another can be made.</p> :
         editing ? <>
           {pending && <p>Enter the exact text again to review a retry of the private save.</p>}
-          <TextArea label={parent ? "Version 3 plan text" : "Revised plan text"} value={text} rows={4} disabled={busy} onInput={value => { if (!lock.current) { setText(value); setPreview(undefined); } }} />
+          <div onCompositionStart={() => { composing.current = true; setPreview(undefined); }}
+            onCompositionEnd={e => {
+              composing.current = false;
+              if (!lock.current && e.target instanceof HTMLTextAreaElement) { setText(e.target.value); setPreview(undefined); }
+            }}>
+            <TextArea label={parent ? "Version 3 plan text" : "Revised plan text"} value={text} rows={4} disabled={busy} onInput={value => { if (!lock.current) { setText(value); setPreview(undefined); } }} />
+          </div>
           {!preview ? <Button disabled={!ready || busy || !plainPlan(text)} onClick={() => void run("preview")}>{parent ? (pending ? "Review version 3 save retry" : "Preview private version 3") :
             (pending ? "Review private save retry" : "Preview private revision")}</Button> : <>
             <p>This revision is intended for {preview.reviewerName}. Saving keeps it private and does not send it for review.</p>

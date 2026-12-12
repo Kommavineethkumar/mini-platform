@@ -56,6 +56,29 @@ async function burst() {
 beforeEach(() => { vi.useFakeTimers(); sdk.setVisible(true); });
 afterEach(() => { render(null, root); vi.useRealTimers(); sdk.handlers.clear(); sdk.active.clear(); vi.clearAllMocks(); });
 
+it("posts the latest held bot report text from the personal Task Sheet", async () => {
+  const held: Task = { ...task, work: { state: "waiting_owner", wait: "result" } };
+  const api = boardApi({ request: (async () => ({ members: [], comments: [] })) as PortalClient["request"] },
+    { account: "acct", org: "org_1", workspace: "w1" });
+  const onPostReport = vi.fn();
+  await act(async () => {
+    render(<TaskSheet task={held} data={{ ...data(true), tasks: [held] }} meId="p" api={api} today="2026-12-03" agents={[]}
+      onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}}
+      heldReport={async () => "Earlier bot report"} onPostReport={onPostReport} />, root);
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  const textarea = root.querySelector<HTMLTextAreaElement>("#ts-held");
+  const post = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post report");
+  if (!textarea || !post) throw new Error("Missing held report controls");
+  await act(() => {
+    textarea.value = "Reviewed bot report.";
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    post.click();
+  });
+  expect(onPostReport).toHaveBeenCalledExactlyOnceWith(held, "Reviewed bot report.");
+});
+
 describe("onTaskChanges", () => {
   it("is one refetch for a burst, for this org's tasks scope only", async () => {
     const refresh = vi.fn();
