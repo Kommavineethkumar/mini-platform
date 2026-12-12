@@ -171,3 +171,28 @@ it.each(["create", "close"] as const)("creates at most one Bot when %s happens b
     vi.restoreAllMocks();
   }
 });
+
+it("saves the newly selected heartbeat chat even when Save is clicked before repaint", async () => {
+  vi.spyOn(mini, "call").mockResolvedValue({ conversations: [
+    { id: "old-chat", title: "Old chat" }, { id: "new-chat", title: "New chat" },
+  ] });
+  vi.spyOn(mini, "settings", "get").mockReturnValue({});
+  const save = vi.spyOn(api, "saveRoutine").mockRejectedValue(new Error("Fixture stops after capturing payload"));
+  const root = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(() => render(<HeartbeatSheet presetChat="old-chat" initialPrompt="Check test results" initialSchedule="Every hour"
+      onClose={() => {}} onSaved={() => {}} />, root));
+    const picker = chatSelect(root)!;
+    expect(picker.value).toBe("old-chat");
+    await vi.waitFor(() => expect([...picker.options].some(option => option.value === "new-chat")).toBe(true));
+    const commit = [...root.querySelectorAll("button")].find(b => b.textContent === "Save")!;
+    await act(() => {
+      picker.value = "new-chat";
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+      commit.click();
+    });
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      heartbeat: { conversationId: "new-chat", prompt: "Check test results" },
+    }));
+  } finally { await act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); }
+});

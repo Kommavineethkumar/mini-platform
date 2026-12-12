@@ -16,7 +16,9 @@ type Kind = "interval" | "daily" | "weekdays" | "days" | "cron";
 export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initialPrompt, initialSchedule, initialMode, onClose, onSaved }: { routine?: RoutineRow; presetChat?: string; bot?: boolean; initialLabel?: string; initialPrompt?: string; initialSchedule?: string; initialMode?: Mode; onClose: () => void; onSaved: () => void }) {
   const sug: ScheduleForm = routine?.schedule ?? parseSchedulePreset(initialSchedule) ?? { kind: "weekdays", at: "09:00" };
   const [label, setLabel] = useState(routine?.label ?? initialLabel ?? "");
-  const [chat, setChat] = useState(routine?.heartbeat?.conversationId ?? presetChat ?? "");
+  const [chat, paintChat] = useState(routine?.heartbeat?.conversationId ?? presetChat ?? "");
+  const currentChat = useRef(chat);
+  const setChat = (id: string) => { currentChat.current = id; paintChat(id); };
   const [conversations, setConversations] = useState<{ id: string; title: string; bot?: boolean }[] | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [advanced, setAdvanced] = useState(false);
@@ -85,7 +87,8 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
   const save = async () => {
     if (!active.current || saving.current || postingBot.current) return;
     setError(null);
-    if (!chat.trim()) { setError("Say which chat to continue. Its id is in the chat's menu."); return; }
+    const conversationId = currentChat.current.trim();
+    if (!conversationId) { setError("Say which chat to continue. Its id is in the chat's menu."); return; }
     if (!prompt.trim()) { setError("Write the message to send each time."); return; }
     const bad = validateSchedule(form);
     if (bad) { setError(bad); return; }
@@ -95,7 +98,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       id: routine?.id ?? newId("rt", now),
       kind: "heartbeat",
       recipeId: "",
-      heartbeat: { conversationId: chat.trim(), prompt: prompt.trim(), ...(routine?.heartbeat?.chatTitle ? { chatTitle: routine.heartbeat.chatTitle } : {}) },
+      heartbeat: { conversationId, prompt: prompt.trim(), ...(routine?.heartbeat?.chatTitle ? { chatTitle: routine.heartbeat.chatTitle } : {}) },
       mode,
       createdBy: routine?.createdBy ?? "you",
       label: (label.trim() || prompt.trim()).slice(0, 80),

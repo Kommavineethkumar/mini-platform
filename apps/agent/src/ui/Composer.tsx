@@ -895,9 +895,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     sendText(text, { fromBox: true, chosen: how });
     ta.current?.focus();
   };
-  // Prompt 35: a launched review sent the text it was opened with; the box empties only if it still holds that text.
+  // The launch handler keeps this callback while sending. Identical words typed again are a new draft.
+  const reviewedEdit = edits.current;
   const reviewLaunched = (sentText: string) => {
-    if (!ta.current || ta.current.value !== sentText) return;
+    if (!ta.current || edits.current !== reviewedEdit || ta.current.value !== sentText) return;
     setText("");
     c.saveDraft(convId, "");
   };
