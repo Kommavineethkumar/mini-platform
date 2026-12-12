@@ -26,10 +26,10 @@ type Host = Awaited<ReturnType<Fixture["open"]>>;
 type Kv = Awaited<ReturnType<Host["appKv"]>>;
 const fixtures: Fixture[] = [];
 
-const fx = vi.hoisted(() => ({ request: vi.fn(), go: vi.fn(), role: "admin", account: "fixture", org: "org-1", person: "fixture-synthetic", context: {workspace:"fixture-workspace"}, device: {} as { kv?: Kv }, kv: new Map<string, unknown>() }));
+const fx = vi.hoisted(() => ({ request: vi.fn(), kvRead: vi.fn(), go: vi.fn(), role: "admin", account: "fixture", org: "org-1", person: "fixture-synthetic", context: {workspace:"fixture-workspace"}, device: {} as { kv?: Kv }, kv: new Map<string, unknown>() }));
 vi.mock("./session", () => ({ useSession: () => ({ account: fx.account, org: { id: fx.org }, role: fx.role, me: { user: { id: fx.person } }, isOperator: false, go: fx.go }) }));
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: { context:fx.context, portal: { request: fx.request }, kv: {
-  get: async (key: string, workspace: string) => fx.device.kv ? fx.device.kv.get(key, workspace) : fx.kv.get(workspace + key),
+  get: async (key: string, workspace: string) => { await fx.kvRead(key, workspace); return fx.device.kv ? fx.device.kv.get(key, workspace) : fx.kv.get(workspace + key); },
   compareExchange: async (key: string, before: unknown, after: unknown, workspace: string) => {
     if (fx.device.kv) return fx.device.kv.compareExchange(key, before, after, workspace);
     const address = workspace + key;
@@ -47,7 +47,7 @@ let providers: GatewayProvider[];
 beforeEach(() => {
   fx.account = "fixture";
   fx.org = "org-1";
-  fx.person = "fixture-synthetic"; fx.kv.clear();
+  fx.person = "fixture-synthetic"; fx.kv.clear(); fx.kvRead.mockReset();
   setAccount(fx.account);
   fx.role = "admin";
   fx.go.mockReset();
@@ -133,6 +133,27 @@ it("a usage-only refresh updates the totals without losing a typed budget", asyn
     providers: [], expectedUpdatedAt: 1,
   })));
   await vi.waitFor(() => expect(save()?.disabled).toBe(true));
+});
+
+it("reopens an unreadable saved Gateway correction check without recording it again", async () => {
+  const request = normGatewayRequest({ id: "correction-fixture", workspaceId: "ws-1", reason: "usage_attested_correction" });
+  const address = fx.context.workspace + "gateway-estimate-correction:" + createHash("sha256")
+    .update(JSON.stringify([fx.account, fx.person, fx.org, fx.context.workspace, request.id])).digest("hex");
+  const saved = { witness: "a".repeat(64) };
+  fx.kv.set(address, saved);
+  fx.kvRead.mockRejectedValueOnce(new Error("Temporary local read failure"));
+  await act(() => render(h(GatewayEstimateReview, { account: fx.account, person: fx.person, org: fx.org, request,
+    close: () => {}, onRefresh: () => {} }), root));
+  await vi.waitFor(() => expect(root.textContent).toContain("Mini couldn’t read the saved correction check."));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  expect(button("Check correction receipt")?.disabled).toBe(true);
+  const retry = need(button("Retry saved correction check"), "Retry correction");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("A correction check is saved."));
+  expect(button("Check correction receipt")?.disabled).toBe(false);
+  expect(fx.kvRead).toHaveBeenCalledTimes(2);
+  expect(fx.kv.get(address)).toEqual(saved);
+  expect(fx.request).not.toHaveBeenCalled();
 });
 
 it("requires fresh Gateway estimate confirmation after editing a reviewed amount", async () => {

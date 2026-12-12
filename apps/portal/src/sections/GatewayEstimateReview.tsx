@@ -25,6 +25,7 @@ export function GatewayEstimateReview({ account, person, org, request, close, on
   const scope = useRef(0);
   const lock = useRef(false);
   const [ready,setReady] = useState(false);
+  const [failedRead,setFailedRead] = useState<number>();
   const [busy,setBusy] = useState(false);
   const [pending,setPending] = useState<Pending>();
   const [receipt,setReceipt] = useState<GatewayEstimateCorrectionReceipt>();
@@ -42,18 +43,18 @@ export function GatewayEstimateReview({ account, person, org, request, close, on
     if (saved != null && !/^[a-f0-9]{64}$/.test(saved.witness)) throw new Error("Invalid saved correction check.");
     return saved ?? undefined;
   };
+  const load = async () => {
+    const turn = ++scope.current;
+    setReady(false); setBusy(false); setFailedRead(undefined); setPending(undefined); setReceipt(undefined); setMissing(false); setDraft(undefined); setError("");
+    if (!active()) return;
+    try {
+      const saved = await read(await address());
+      if (current(turn)) { setPending(saved); setReady(true); }
+    } catch {
+      if (current(turn)) { setFailedRead(turn); setError("Mini couldn’t read the saved correction check."); }
+    }
+  };
   useEffect(() => {
-    const load = async () => {
-      const turn = ++scope.current;
-      setReady(false); setBusy(false); setPending(undefined); setReceipt(undefined); setMissing(false); setDraft(undefined); setError("");
-      if (!active()) return;
-      try {
-        const saved = await read(await address());
-        if (current(turn)) { setPending(saved); setReady(true); }
-      } catch {
-        if (current(turn)) setError("Mini couldn’t read the saved correction check.");
-      }
-    };
     void load();
     const stop = mini.on?.("context",() => void load());
     return () => { scope.current++; stop?.(); };
@@ -139,6 +140,9 @@ export function GatewayEstimateReview({ account, person, org, request, close, on
     right={<Button size="sm" kind="ghost" onClick={close}>Close estimate review</Button>}>
     {active() && <>
       {error && <p role="alert">{error}</p>}
+      {failedRead !== undefined && <Button size="sm" onClick={() => { if (current(failedRead)) void load(); }}>
+        Retry saved correction check
+      </Button>}
       {receipt && <p role="status">Recorded correction for <code>{receipt.requestId}</code> · {receipt.billingDay} (UTC).
         <br />Was {amounts(receipt.before)}. Now {amounts(receipt.after)}. No payment was sent.</p>}
       {!receipt && (correct || pending) && <>
