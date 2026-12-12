@@ -116,8 +116,8 @@ export function stepGlyph(step: Pick<Step, "kind" | "action" | "virtual" | "virt
   // The verb: the last word of the id that names a doing (`notes.revisions.restore` → restore, `browser.tabs.list` → list).
   for (let i = parts.length - 1; i >= 1; i--) {
     // `read_file` reads as `read`.
-    const word = parts[i]!;
-    const head = word.split("_")[0]!;
+    const word = parts[i] ?? "";
+    const head = word.split("_")[0] ?? "";
     for (const [re, g] of VERBS) {
       if (!re.test(word) && !re.test(head)) continue;
       if (g === "file" && web) return "globe";
@@ -127,17 +127,19 @@ export function stepGlyph(step: Pick<Step, "kind" | "action" | "virtual" | "virt
     }
   }
   if (step.diff) return "edit";
-  if (APPS[app]) return APPS[app]!;
+  const own = APPS[app];
+  if (own) return own;
   if (app === "agent") return "agent";
   if (web) return "globe";
-  if (step.risk && RISK[step.risk]) return RISK[step.risk]!;
+  const risky = step.risk && RISK[step.risk];
+  if (risky) return risky;
   return stepFamily(step as Step) === "read" ? "file" : "tool";
 }
 
 /** The glyph of a batch of reads: the one they share ("search" for searches alone), else a stack. */
 export function batchGlyph(steps: readonly Step[]): StepGlyph {
   const kinds = new Set(steps.map((s) => stepGlyph(s)));
-  return kinds.size === 1 ? [...kinds][0]! : "layers";
+  return kinds.size === 1 ? ([...kinds][0] ?? "layers") : "layers";
 }
 
 /** What the mark on the icon's corner says, for a step's state. `undefined`: no mark (a finished step). */
