@@ -1,4 +1,4 @@
-import { useId, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useState } from "preact/hooks";
 import { BotAvatar, Button, Card, Field, IconButton, Pill, Range, Segmented, Select, Sheet, TextArea, botLook } from "@mini/kit";
 import { BOT_HUES } from "@mini/types";
 import * as api from "../portal";
@@ -13,7 +13,13 @@ const MAX_CHIPS = 5;
 
 export function TeamBots() {
   const s = useSession();
+  return <ScopedTeamBots key={JSON.stringify([s.account, s.me.user.id, s.org.id, s.role])} s={s} />;
+}
+
+function ScopedTeamBots({ s }: { s: ReturnType<typeof useSession> }) {
   const org = bare(s.org.id);
+  const [lifetime] = useState(() => new AbortController());
+  useLayoutEffect(() => () => lifetime.abort(), [lifetime]);
   const res = useResource(() => api.teamBots(org), [org]);
   const wsRes = useResource<Workspace[]>(() => api.workspaces(org), [org]);
   const [q, setQ] = useState("");
@@ -32,8 +38,12 @@ export function TeamBots() {
     return undefined;
   };
   const remove = async (bot: TeamBot) => {
-    if (!(await confirmDialog({ title: `Delete “${bot.name}”?`, body: "It disappears for everyone. Agents that already added it keep their own copy.", confirmLabel: "Delete bot" }))) return;
-    await run({ done: "Bot deleted" }, () => api.deleteBot(org, bot.id), res.reload);
+    const { signal } = lifetime;
+    const active = () => !signal.aborted && api.getAccount() === s.account;
+    if (!active()) return;
+    const confirmed = await confirmDialog({ signal, title: `Delete “${bot.name}”?`, body: "It disappears for everyone. Agents that already added it keep their own copy.", confirmLabel: "Delete bot" });
+    if (!confirmed || !active()) return;
+    await run({ done: "Bot deleted", signal }, () => api.deleteBot(org, bot.id), res.reload);
   };
 
   return (

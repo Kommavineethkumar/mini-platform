@@ -2,10 +2,17 @@
 // PTL-16: each team bot says who owns it and who may use it, and that the person reading it can.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { botAccessLine } from "./bots";
-import { BotCard } from "./sections/TeamBots";
+import { BotCard, TeamBots } from "./sections/TeamBots";
 import type { TeamBot } from "./types";
+
+import { ConfirmHost } from "./kitx";
+import { setAccount } from "./portal";
+import { SessionProvider, type Session } from "./session";
+
+const { request } = vi.hoisted(() => ({ request: vi.fn() }));
+vi.mock("./host", async original => ({ ...await original<typeof import("./host")>(), mini: { portal: { request } } }));
 
 const bot = (o: Partial<TeamBot> = {}) => ({ id: "bot_1", orgId: "o", workspaceId: null, name: "Standup bot", role: "Runs the standup", instructions: "", defaultMode: "read",
   recommendedModel: null, scheduleHint: null, allowedActions: [], createdBy: "u", createdByUser: { id: "u", name: "Aiko Tanaka" }, createdAt: 1, updatedAt: 1, tagline: "", ...o }) as unknown as TeamBot;
@@ -40,4 +47,41 @@ describe("team bot card", () => {
     expect(root.querySelector("[data-testid=bot-access]")).toBeNull();
     expect(root.textContent).not.toContain("You can use");
   });
+});
+
+
+it("retires a pending team bot deletion when the Portal switches members on the same account", async () => {
+  request.mockImplementation(async (_account, method, path) => {
+    if (method === "GET" && path.endsWith("/bots")) return { bots: [bot({ canEdit: true })], canPublish: true };
+    if (method === "GET" && path.endsWith("/workspaces")) return { workspaces: [] };
+    if (method === "DELETE") return {};
+    throw new Error("Unexpected team bots fixture call");
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const show = (name: string) => render(h("div", null, h(ConfirmHost, null), h(SessionProvider, {
+    session: { account: "fixture", me: { user: { id: name } }, org: { id: "o", name: "Fixture org" }, role: "admin" } as Session,
+  }, h(TeamBots, null))), root);
+  const open = () => root.querySelector<HTMLButtonElement>('[aria-label="Delete Standup bot"]');
+  const confirm = () => [...root.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(b => b.textContent?.trim() === "Delete bot");
+  try {
+    setAccount("fixture");
+    await act(() => show("first-member"));
+    await vi.waitFor(() => expect(open()).toBeTruthy());
+    await act(() => open()?.click());
+    const stale = await vi.waitFor(() => {
+      const current = confirm();
+      if (!current) throw new Error("Missing delete confirmation");
+      return current;
+    });
+    await act(async () => { show("second-member"); stale.click(); });
+    expect(request.mock.calls.filter(([, method]) => method === "DELETE")).toEqual([]);
+
+    await vi.waitFor(() => expect(open()).toBeTruthy());
+    await act(() => open()?.click());
+    await act(() => confirm()?.click());
+    expect(request.mock.calls.filter(([, method]) => method === "DELETE")).toEqual([["fixture", "DELETE", "/orgs/o/bots/bot_1", undefined]]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove(); setAccount(""); request.mockReset();
+  }
 });
