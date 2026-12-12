@@ -1106,6 +1106,10 @@
           },
           "title": {
             "type": "string"
+          },
+          "unlisted": {
+            "description": "Not offered on its own in the command palette: a view that only makes sense opened by an app with params. It still opens through openView, intents and links. Off when absent.",
+            "type": "boolean"
           }
         },
         "required": [

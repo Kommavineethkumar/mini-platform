@@ -229,6 +229,8 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
     out.push({ id: `app:${a.id}`, kind: "app", title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? ""], data: { appId: a.id } });
     for (const v of a.manifest.views) {
       if (v.title === a.manifest.name && a.manifest.views.length === 1) continue;
+      // A view that only makes sense opened by an app with params (`unlisted`, CONTRACT § 5) is not a command of its own.
+      if (v.unlisted === true) continue;
       out.push({ id: `view:${a.id}/${v.id}`, kind: "view", title: `${a.manifest.name} · ${v.title}`, sub: `${a.id}/${v.id}`, data: { appId: a.id, viewId: v.id } });
     }
   }

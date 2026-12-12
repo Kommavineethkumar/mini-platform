@@ -352,3 +352,11 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** sdk-apps (branch `claude/notes-shelf-s4-runs`).
 - **Needs:** Integrator: regenerate `packages/catalog.json`, and bump versions. Notes (1.5.0) adds six exact ids to `actions.invoke` (a wider permission: an existing install keeps the old manifest until a new version is reviewed, KI2) and maps `kind` in its `create.note` intent. Recipes (1.3.2) adds four actions and `provides: kept.items`; Moldable (0.2.0) adds four actions and `provides: kept.items`.
 - **Status:** open
+
+## palette-PL1 — a view can stay out of the command palette (`ViewDef.unlisted`)
+
+- **From:** sdk-apps (branch `claude/notes-shelf-s5-polish`).
+- **Why:** the palette listed every view of every app, so "Notes · Kept about this" and "Notes · Save to Notes" were offered with nothing to be about or to save. Those views only make sense opened by another app with params. No manifest field let a view opt out (the launcher and the sidebar open `views[0]` only; the palette's `buildItems` listed all views).
+- **What:** one optional boolean on `ViewDef`, off when absent, like `keepAlive` and `outsideLinks`: `crates/mini-contract` (`ViewDef::unlisted`, `#[serde(default, skip_serializing_if = "Not::not")]`, round-trip test), the schema (`schema.rs`, `sdk/types/manifest.schema.json` regenerated), `sdk/types` `ViewDef.unlisted?`, the shell palette skips such views (`ui/shell/src/frame/Palette.tsx`, test `palette.unlisted.ui.test.ts`), docs (CONTRACT § 5 frame list, developer/manifest.md, sdk-notes.json). Notes' `capture` and `about` views set it. Nothing else reads it: `openView`, intents, links and the host are unchanged. No contract version bump: the field is optional and an older host or shell ignores it (an older host drops it when it re-serialises the manifest, so the view is listed as before).
+- **Needs:** Integrator: review and record the additive field; regenerate `packages/catalog.json` (Notes' manifest changed); rebuild the host binary (the field passes through `ViewDef`). The "Kept about this" panel keeps its paste-a-link field for when it is opened with no subject (after a restart).
+- **Status:** open

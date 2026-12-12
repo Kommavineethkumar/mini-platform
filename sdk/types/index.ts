@@ -61,7 +61,7 @@ export type Slot = "full-page" | "pane" | "dock" | "sidebar-panel" | "topbar-isl
 export type SideEffect = "none" | "local" | "external" | "destructive";
 export type Handler = "worker" | "ui";
 
-export interface ViewDef { id: string; title: string; slots: Slot[]; default?: Slot; /** Never discard this view's frame while hidden (CONTRACT § 5, "Frame lifecycle"). */ keepAlive?: boolean; /** A `mini://open` link clicked outside Mini may open this view (CONTRACT § 5, "Links from outside Mini"). Off when absent. */ outsideLinks?: boolean }
+export interface ViewDef { id: string; title: string; slots: Slot[]; default?: Slot; /** Never discard this view's frame while hidden (CONTRACT § 5, "Frame lifecycle"). */ keepAlive?: boolean; /** A `mini://open` link clicked outside Mini may open this view (CONTRACT § 5, "Links from outside Mini"). Off when absent. */ outsideLinks?: boolean; /** Not offered on its own in the command palette: a view that only makes sense opened by an app with params. It still opens through `openView`, intents and links. Off when absent. */ unlisted?: boolean }
 export interface ActionDef {
   id: string; title: string; description?: string;
   input?: unknown; output?: unknown;
