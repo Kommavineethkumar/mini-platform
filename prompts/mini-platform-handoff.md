@@ -17046,3 +17046,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If organization-wide scope becomes unavailable during review, block the old confirmation. Ask for a new, permitted target, and do not carry over task moves or resets the operator previously reviewed for the old scope.
 
 **Verification:** The old mock submitted an organization-wide request after the allowed scope changed. Ten focused tests and strict Team Board TypeScript passed; no live access or backend test.
+
+## Prompt 1983: Apply Bot Studio recovery only to the exact firing reviewed
+
+**Status:** Verified on main (ece3cf7f8). Not deployed.
+
+**Prompt:** Tie It ran and Let it run again to the firing actually shown, not the reusable trigger key. Recheck that evidence during each atomic update; a replacement firing needs fresh review and keeps its duplicate protection.
+
+**Verification:** Two rendered control cases reproduced stale decisions on the replacement. Eighty-two focused tests and full Agent TypeScript passed; no real bot ran.
