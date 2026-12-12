@@ -35,6 +35,7 @@ import { BookmarkDialog, bookmarkedToast, type BookmarkChoice } from "./Bookmark
 import { BookmarksPage, HistoryPage, StartPage } from "./Pages";
 import { IdentityChip } from "./IdentityChip";
 import { XraySection } from "./XraySection";
+import { CutQuick } from "./CutQuick";
 import { historyFor, identityOf, labelOf, linkOfIntent, sameIdentity, type LinkPlan } from "../core/identity";
 import { openIn, planFor, refreshProfiles } from "../profiles";
 import { openedByOf, type OpenedBy } from "../core/kinOpened";
@@ -158,7 +159,7 @@ const shellSidebar = signal<boolean | null>(null);
 /** The shell carries this view's bar in the top band (`toolbar.hosted`): the in-pane bar and tab strip step aside. */
 const hostedBar = signal<{ on: boolean; tabs: boolean }>({ on: false, tabs: false });
 
-type Menu = null | { kind: "more" | "site" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login"; x: number; y: number };
+type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login"; x: number; y: number };
 
 let markMounted!: () => void;
 /** Resolves once Main's page effects are running: hand-offs wait for it (main.tsx subscribes before the handshake). */
@@ -872,7 +873,7 @@ export function Main() {
         </>}
         <ReloadControl tab={tab} loading={!!info?.loading} disabled={!web} reload={(id) => control(id, "reload")} stop={(id) => control(id, "stop")} onError={toastErr} />
         <IdentityChip tab={tab ?? undefined} active={menu?.kind === "identity"} onOpen={(el) => open("identity", el, 300)} />
-        <Omnibox tab={tab} engineBadge={badge?.label} lens={lens} onLens={(el) => open("lens", el, 320)} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} />
+        <Omnibox tab={tab} engineBadge={badge?.label} lens={lens} onLens={(el) => open("lens", el, 320)} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} onCuts={(el) => open("cuts", el, 300)} />
         <LookAgainChip tab={tab} />
         <LookAgainLinksChip tab={tab} />
         {holeAt && <HolePiece hole={hole} active={menu?.kind === "exthole"} onOpen={(el) => open("exthole", el, 320)} />}
@@ -1118,6 +1119,8 @@ export function Main() {
       <RegionLasso />
       {menu?.kind === "login" && offer && <LoginOfferPanel offer={offer} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "site" && tab && <SitePanel tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+      {/* Labs, X-ray: the address field shield's quick view, with Site information for the rest (BRW-20). */}
+      {menu?.kind === "cuts" && tab && <CutQuick tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onMore={() => setMenu({ kind: "site", x: menu.x, y: menu.y })} />}
       {menu?.kind === "reader" && (
         <Popup label="Reader settings" x={menu.x} y={menu.y} width={280} onClose={() => setMenu(null)}>
           <LazyReaderControls prefs={prefs} typeset={settings.value.labsTypeset} onChange={setPrefs}

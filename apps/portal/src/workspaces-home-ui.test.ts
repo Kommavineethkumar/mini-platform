@@ -282,6 +282,36 @@ it.each(["latest", "too long", "cancel"] as const)("honors the %s workspace team
   else expect(state.patchTeam).not.toHaveBeenCalled();
 });
 
+it("saves a team description only after composition finishes", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin")];
+  state.patchTeam.mockClear();
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("Edit team");
+  await click("Edit team");
+  const editor = root.querySelector('[role="dialog"]');
+  const text = editor?.querySelector("textarea");
+  const save = [...(editor?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Save team");
+  if (!text || !save) throw new Error("Missing team editor controls");
+  await act(() => {
+    text.value = "Earlier description";
+    text.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    text.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    text.value = "shin";
+    text.dispatchEvent(new Event("input", { bubbles: true }));
+    save.click();
+  });
+  expect(state.patchTeam).not.toHaveBeenCalled();
+  await act(async () => {
+    text.value = "新しいチーム";
+    text.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    save.click(); save.click();
+  });
+  expect(state.patchTeam).toHaveBeenCalledExactlyOnceWith({ description: "新しいチーム" });
+});
+
 const buttons = () => [...root.querySelectorAll<HTMLButtonElement>("button")];
 const withdrawWrites = () => state.requests.filter((r) => r === "POST /workspaces/platform/access-requests/war_1/withdraw");
 

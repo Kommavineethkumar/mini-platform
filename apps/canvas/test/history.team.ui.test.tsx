@@ -227,6 +227,80 @@ describe("restoring with two editors on the board", () => {
     expect(asha.ids()).toEqual(reviewed);
   });
 
+
+  it("does not apply a restore reviewed against a replaced shared board generation", async () => {
+    const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
+    await asha.draw([10, 20], [130, 100]);
+    await pass(L.quietMs + 2 * WATCH_MS);
+    expect(shapesAt(0)).toBe(1);
+    await asha.draw([300, 20], [420, 100]);
+    const reviewed = asha.ids();
+    expect(reviewed).toHaveLength(2);
+
+    await asha.click("Board history");
+    await asha.scrub(0);
+    await asha.click("Restore this moment");
+    const history = net.room(HISTORY_ROOM);
+    history.pause();
+    try {
+      await asha.click("Restore");
+      await vi.waitFor(() => expect(history.waiting).toBe(1));
+      // A board can be recreated with the same entries, but it is a different
+      // generation. The SDK delivers that exact distinction to the open view.
+      net.replace();
+      await vi.waitFor(() => expect(document.body.textContent).toContain("This canvas was replaced"));
+      expect(asha.ids()).toEqual(reviewed);
+      expect(mine.ids()).toEqual(reviewed);
+    } finally { history.resume(); }
+    await tick(120);
+    expect(shapesAt(1)).toBe(2);
+    expect(asha.ids()).toEqual(reviewed);
+    expect(mine.ids()).toEqual(reviewed);
+    expect(document.querySelector('section[aria-label="Board history"]')).toBeNull();
+
+    await asha.click("Board history");
+    await asha.scrub(0);
+    await asha.click("Restore this moment");
+    await asha.click("Restore");
+    await vi.waitFor(() => expect(asha.ids()).toEqual(reviewed.slice(0, 1)));
+    expect(mine.ids()).toEqual(asha.ids());
+  });
+
+  it("does not restore the shared board when its recovery snapshot was only queued", async () => {
+    const history = net.room(HISTORY_ROOM);
+    const open = history.driver;
+    let queued = 0;
+    vi.spyOn(history, "driver").mockImplementation(ctx => {
+      const driver = open(ctx);
+      return { ...driver, send: async ops => {
+        if (ctx.scope.self?.id === ASHA.id && ops.some(op =>
+          op.op === "set" && (op.value as { note?: string }).note === "before-restore")) {
+          queued++;
+          return { head: history.log.at(-1)?.seq ?? 0, applied: [], rejected: [], queued: true };
+        }
+        return driver.send(ops);
+      } };
+    });
+    const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
+    await asha.draw([10, 20], [130, 100]);
+    await pass(L.quietMs + 2 * WATCH_MS);
+    expect(shapesAt(0)).toBe(1);
+    await asha.draw([300, 20], [420, 100]);
+    const original = asha.ids();
+    expect(original).toHaveLength(2);
+
+    await asha.click("Board history");
+    await asha.scrub(0);
+    await asha.click("Restore this moment");
+    await asha.click("Restore");
+    await vi.waitFor(() => expect(queued).toBe(1));
+    await tick(120);
+    expect(timeline().moments).toHaveLength(1);
+    expect(asha.ids()).toEqual(original);
+    expect(mine.ids()).toEqual(original);
+    expect(document.body.textContent).toContain("Nothing was restored: Mini could not confirm a backup");
+  });
+
   it("reaches the other person as one change, and the restorer's undo takes it back for both", async () => {
     const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
     await asha.draw([10, 20], [130, 100]);

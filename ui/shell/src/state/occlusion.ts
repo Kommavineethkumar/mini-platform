@@ -373,6 +373,8 @@ function installRegionReports(): void {
   effect(() => {
     const next = lifted.value;
     if (next === seq) return;
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
     seq = next;
     last = "";
     const root = document.documentElement;
@@ -389,7 +391,9 @@ function installRegionReports(): void {
       observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style", "data-ready", "hidden"] });
       for (const e of events) window.addEventListener(e, schedule, true);
     }
-    schedule();
+    // A background WKWebView can suspend animation frames. Install the initial mask
+    // immediately, then coalesce movement and animation updates on the next frame.
+    report();
   });
 }
 

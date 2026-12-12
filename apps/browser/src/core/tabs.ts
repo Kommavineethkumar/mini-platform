@@ -18,14 +18,14 @@ const numOrNull = (v: unknown): v is number | null => v === null || num(v);
 const bool = (v: unknown): v is boolean => typeof v === "boolean";
 const isRun = (v: unknown): v is NonNullable<Tab["run"]> => isObj(v) && str(v.id) && (v.name === undefined || str(v.name)) && (v.foundBy === undefined || isFoundBy(v.foundBy));
 const isControl = (v: unknown): v is "agent" | "person" => v === "agent" || v === "person";
-const isHome = (v: unknown): v is NonNullable<Tab["home"]> =>
+export const isTabHome = (v: unknown): v is NonNullable<Tab["home"]> =>
   isObj(v) && str(v.url) && !!v.url && str(v.title) && (v.spot === undefined || isSpot(v.spot)) && (v.moved === undefined || v.moved === true)
   && (v.more === undefined || isMorePlaces(v.more)) && (v.gone === undefined || isGonePlace(v.gone));
 
 /** Optional tab fields, each kept only when it has its declared type: a wrong one could break the tab strip or the page. */
 const OPTIONAL: { [K in keyof Tab]?: (v: unknown) => boolean } = {
   group: strOrNull, control: isControl, paused: bool, sleeping: bool, zoom: num, muted: bool, muteAsk: num, openedAt: num,
-  parentId: strOrNull, openedBy: isOpenedBy, forkedFrom: (v) => str(v) && !!v, snoozedUntil: numOrNull, run: isRun, profile: str, engine: strOrNull, home: isHome, given: isGivenPlace,
+  parentId: strOrNull, openedBy: isOpenedBy, forkedFrom: (v) => str(v) && !!v, snoozedUntil: numOrNull, run: isRun, profile: str, engine: strOrNull, home: isTabHome, given: isGivenPlace,
 };
 
 const optionalFields = Object.entries(OPTIONAL) as [keyof Tab, (v: unknown) => boolean][];
@@ -84,7 +84,7 @@ export function restoreTabs(raw: unknown, kind: "shared" | "private"): TabsState
 }
 
 export type TabAction =
-  | { type: "open"; peek?: true; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string; openedBy?: Tab["openedBy"]; forkedFrom?: string }
+  | { type: "open"; peek?: true; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; home?: Tab["home"]; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string; openedBy?: Tab["openedBy"]; forkedFrom?: string }
   | { type: "close"; id: string }
   | { type: "activate"; id: string; now: number }
   | { type: "update"; id: string; patch: Partial<Pick<Tab, "url" | "title" | "zoom" | "muted" | "muteAsk" | "engine" | "run" | "peek">> }
@@ -157,6 +157,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       const tab: Tab = {
         id: a.id, url: a.url, title: historyTitle(a.title ?? ""), group: a.group ?? null, pinned: !!a.pinned,
         private: !!a.private, agent: !!a.agent, control: a.agent ? "agent" : undefined, lastActive: a.now,
+        ...(a.pinned && !a.private && !a.agent && isTabHome(a.home) ? { home: a.home } : {}),
         ...(a.peek ? { peek: true } : {}), openedAt: a.now, ...(a.parentId ? { parentId: a.parentId } : {}), ...(a.agent && a.run ? { run: a.run } : {}),
         ...(a.profile && !a.private && !a.agent ? { profile: a.profile } : {}),
         ...(a.openedBy && !a.private && !a.agent && isOpenedBy(a.openedBy) ? { openedBy: { appId: a.openedBy.appId, id: a.openedBy.id } } : {}),

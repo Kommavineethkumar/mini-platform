@@ -16,6 +16,8 @@ const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle:
 export function Portfolio({ ctx }: { ctx: Ctx }) {
   const api = useMemo(() => portfolioApi(viewClient(ctx.account ?? ""), ctx), [ctx.account, ctx.org]);
   const [listing, setListing] = useState<PortfolioListing[] | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const listScope = useMemo(() => ({ active: false, reading: false }), [api]);
   const [id, setId] = useState<string>("");
   const [data, setData] = useState<PortfolioData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -47,13 +49,24 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
     } catch (e) { if (isCurrent()) setError(explain(e)); }
   }, [api]);
 
-  useEffect(() => {
-    api.list().then((l) => {
-      setListing(l);
+  const loadListing = useCallback(async () => {
+    if (!listScope.active || listScope.reading) return;
+    listScope.reading = true;
+    setListError(null);
+    try {
+      const listings = await api.list();
+      if (!listScope.active) return;
+      setListing(listings);
       const wanted = (mini.view.params as { portfolio?: string } | undefined)?.portfolio;
-      setId((cur) => cur || (l.find((p) => p.id === wanted) ?? l[0])?.id || "");
-    }).catch((e) => { setError(explain(e)); setListing([]); });
-  }, [api]);
+      setId((cur) => cur || (listings.find((p) => p.id === wanted) ?? listings[0])?.id || "");
+    } catch (e) { if (listScope.active) setListError(explain(e)); }
+    finally { listScope.reading = false; }
+  }, [api, listScope]);
+  useEffect(() => {
+    listScope.active = true;
+    void loadListing();
+    return () => { listScope.active = false; };
+  }, [loadListing, listScope]);
   useEffect(() => {
     if (!id) return;
     setData(null);
@@ -115,7 +128,8 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
           ctx={ctx} portfolio={id} owner={data.portfolio.leadUserId} onClose={() => setGoalFor(undefined)} />}
       <div class="pf-body">
         <ErrorNote error={error} />
-        {!data && !error && <Skeleton width={320} height={120} />}
+        {listError && <><ErrorNote error={listError} /><Button onClick={() => void loadListing()}>Retry portfolio list</Button></>}
+        {!data && !error && !listError && <Skeleton width={320} height={120} />}
         {data && timeline && <PortfolioTimelineView timeline={timeline} selected={selected} onSelect={setSelected} />}
         {data && <PortfolioTable data={data} rows={rows} lead={!!lead} selected={selected} onSelect={setSelected} />}
         {data && lead && data.removedSince && (data.removedSince.items.length > 0 || data.removedSince.dependencies.length > 0) && (

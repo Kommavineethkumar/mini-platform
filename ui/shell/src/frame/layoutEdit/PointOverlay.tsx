@@ -18,15 +18,15 @@ import { controlFor, type PartControl } from "./pointControls";
 import { boxOf } from "./shellRegions";
 import { appPartFrom, changePartSetting, closePart, leavePointing, openAppSettings, openPart, openSetting, openedFrom, partName, partOf, pointPhase, pointTarget, pointTargets, pointUndo, stopPointing, targetAt, undoPointChange } from "./point";
 import { appControlKind, appPartValues, appValueOf, changeAppPartSetting, forgetAppPartValues, heldReason, heldWords, loadAppPartValues, numberRange, rangeWords, readTypedNumber, stepNumber, typedWords, valueWords, type AppControlKind, type AppValue, type NumberRange } from "./pointAppControls";
-import { labPointLive } from "../../state/labSignals";
+import { labPoint, labPointLive } from "../../state/labSignals";
 import { paneAround, paneOfFramePart, framePaneWord, splitOf, splitWords, type SplitOf } from "./pointSplit";
+import { partOfTotal, partStyleWords, pointingWords } from "./pointCount";
 import { APP_SECTION_LABELS, appNameOf, appSettingsOf, askFrameLists, clearFramePart, frameListsSeen, settingsOfPart, showFramePart, type AppSettingInfo, framePart, framePartFor, heldFramePart, pointStops, probeFrame, stepStop, type FramePart } from "./pointFrame";
 import "./point.css";
 
 export const POINT_START = "Change it by pointing. Point at a part of Mini, or use Tab and the arrow keys to move between parts. Enter shows its settings. Escape leaves.";
 const HINT = "Point at a part · Tab moves · Enter shows its settings · Esc leaves";
 
-const count = (n: number) => `${n} ${n === 1 ? "setting" : "settings"}`;
 /**
  * What is said of the split when a panel opens: " Split: Notes and Agent.", with the pane first (" Notes pane 2. Split: …") where the
  * panel's own name does not already say it (an app's own part). Nothing outside a split.
@@ -38,7 +38,7 @@ function SplitLine({ id, split }: { id: string; split: SplitOf | null }) {
   return split ? <span id={id} class="pt-split" data-point-split="">{splitWords(split)}</span> : null;
 }
 
-const say = (el: HTMLElement) => { const p = partOf(el); announce(`${partName(el)}. ${count(p?.settings.length ?? 0)}.`, { key: "point" }); };
+const say = (el: HTMLElement) => { const p = partOf(el); announce(`${partName(el)}. ${partOfTotal(p?.settings.length ?? 0)}.`, { key: "point" }); };
 
 /** Re-measure on anything that can move a part: resize, scroll, the shell's DOM (rAF-throttled). */
 function useTick(): number {
@@ -74,10 +74,17 @@ function PointLayer() {
   // parts of each app frame that listed them, is faintly outlined, so a part is found before the pointer reaches it. Only drawn.
   const seen = frameListsSeen.value;
   const map = useMemo(() => (ph === "pointing" ? mapOf(targets) : []), [targets, seen, ph]);
+  // The hub's "Pointing: 143 settings, 5 targets": Mini's settings, counted, and the parts on the map now (pointCount.ts).
+  const tally = labPoint.value ? pointingWords(map.length) : "";
 
   useEffect(() => {
     // A gesture opens straight into a part's panel, which says its own name and takes focus.
-    if (pointPhase.peek() === "pointing") { announce(POINT_START); root.current?.focus({ preventScroll: true }); }
+    // With the count (pointCount.ts): how many settings Mini holds and how many parts can be picked now, as the layer's top line says.
+    if (pointPhase.peek() === "pointing") {
+      const counted = pointingWords(mapOf(pointTargets()).length);
+      announce(counted ? `${POINT_START} ${counted}.` : POINT_START);
+      root.current?.focus({ preventScroll: true });
+    }
     const onKey = (e: KeyboardEvent) => {
       const phase = pointPhase.peek();
       if (phase === "off") return;
@@ -165,8 +172,8 @@ function PointLayer() {
           {map.map((b, i) => <div key={i} class="pt-ghost" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />)}
         </div>}
         {r && <div class={`pt-box${ph === "open" ? " sel" : ""}`} style={{ left: r.x, top: r.y, width: r.w, height: r.h }} />}
-        {r && <div class="pt-tag" style={{ left: Math.max(4, r.x), top: tagTop }}>{name}{fp ? <span class="pt-n">{appNameOf(fp.appId)} settings</span> : part && <span class="pt-n">{count(part.settings.length)}</span>}</div>}
-        {ph === "pointing" && <div class="pt-hint" aria-hidden="true">{HINT}</div>}
+        {r && <div class="pt-tag" style={{ left: Math.max(4, r.x), top: tagTop }}>{name}{fp ? <span class="pt-n">{appNameOf(fp.appId)} settings</span> : part && <span class="pt-n">{partOfTotal(part.settings.length)}</span>}</div>}
+        {ph === "pointing" && <div class="pt-hint" aria-hidden="true">{tally && <span class="pt-tally" data-point-tally="">{tally}</span>}{HINT}</div>}
       </div>
       {ph === "open" && fp ? <AppPartPanel key={fpKey} fp={fp} ready={ready} />
         : shown && <PartPanel key={keyOf(shown.el)} el={shown.el} name={shown.name} part={shown.part} anchor={shown.box} ready={ready} />}
@@ -222,7 +229,7 @@ function PartPanel({ el, name, part, anchor, ready }: { el: HTMLElement; name: s
   };
   useFocusScope(ref, { trap: true, restore: false, first: '.pt-ctl [role="tab"][aria-selected="true"], .pt-ctl select, .pt-link' });
   useEffect(() => {
-    announce(`${name}.${splitSaid(split)} ${count(part.settings.length)} style this part.${live ? ` ${live === 1 ? "One changes" : `${live} change`} here at once.` : ""}`, { key: "point" });
+    announce(`${name}.${splitSaid(split)} ${partStyleWords(part.settings.length)}.${live ? ` ${live === 1 ? "One changes" : `${live} change`} here at once.` : ""}`, { key: "point" });
   }, [name]);
   // Keep it inside the window: measure after layout and nudge it back (as the kit's menus do).
   useLayoutEffect(() => {
@@ -236,7 +243,7 @@ function PartPanel({ el, name, part, anchor, ready }: { el: HTMLElement; name: s
   return (
     <div ref={ref} class="pt-panel" role="dialog" aria-modal="false" aria-labelledby={`${ids}-t`} aria-describedby={split ? `${ids}-d ${ids}-s` : `${ids}-d`} data-mle-ui="" data-ready={ready ? "1" : "0"}
       style={{ left: pos.x, top: pos.y, width: PANEL_W }}>
-      <div class="pt-head"><b id={`${ids}-t`}>{name} settings</b><span id={`${ids}-d`}>{count(part.settings.length)} style this part{live ? ". Changes apply at once" : ""}</span><SplitLine id={`${ids}-s`} split={split} /></div>
+      <div class="pt-head"><b id={`${ids}-t`}>{name} settings</b><span id={`${ids}-d`}>{partStyleWords(part.settings.length)}{live ? ". Changes apply at once" : ""}</span><SplitLine id={`${ids}-s`} split={split} /></div>
       <div class="pt-rows">
         {part.settings.map((s) => {
           const c = controlFor(s);

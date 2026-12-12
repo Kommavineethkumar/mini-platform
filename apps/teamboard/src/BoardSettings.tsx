@@ -21,6 +21,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const choices = levelChoices(board, can);
   const [level, paintLevel] = useState<SettingsLevel>(() => defaultLevel(board, can, board.sources?.fields));
   const selectedLevel = useRef(level);
+  const levelAllowed = choices.some(choice => choice.value === level);
   const [columns, setColumns] = useState<Column[]>(board.columns);
   const [reviewEnabled, setReviewEnabled] = useState(!!board.reviewWorkflow);
   const [exactReviewDraft, setExactReviewDraft] = useState<boolean>();
@@ -68,7 +69,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const tasksIn = (id: string) => data.tasks.filter((t) => t.column === id).length;
 
   const save = async () => {
-    if (closed.current || selectedLevel.current !== level || discardReview.current || !dirty || problems.length || reviewInvalid || savingNow.current) return;
+    if (closed.current || !levelAllowed || selectedLevel.current !== level || discardReview.current || !dirty || problems.length || reviewInvalid || savingNow.current) return;
     savingNow.current = true;
     setSaving(true); setError(null);
     try {
@@ -123,7 +124,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
             {can.levels?.org && <Button kind="ghost" icon="copy" onClick={() => setSaveTpl(true)} disabled={dirty}>Save as template</Button>}
             <span class="grow" />
             <Button onClick={close} disabled={saving}>{dirty ? "Cancel" : "Close"}</Button>
-            <Button kind="primary" onClick={() => void save()} disabled={!dirty || problems.length > 0 || reviewInvalid || saving}>{saving ? "Saving…" : "Save"}</Button>
+            <Button kind="primary" onClick={() => void save()} disabled={!levelAllowed || !dirty || problems.length > 0 || reviewInvalid || saving}>{saving ? "Saving…" : "Save"}</Button>
           </>
         )}>
         <fieldset class="bs" disabled={saving} aria-busy={saving} style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
@@ -131,9 +132,13 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
             <div class="bs-row">
               <div class="grow">
                 <div class="bs-h">Save changes for</div>
-                <div class="muted">{level === "org" ? "Every board that has no setup of its own follows this." : level === "workspace" ? "Every board in the workspace that has no setup of its own follows this." : "Only this project's board."}</div>
+                <div class="muted">{!levelAllowed
+                  ? (choices.length ? "You can no longer save at the previous scope. Choose where to save this draft." : "You no longer have permission to save these settings.")
+                  : level === "org" ? "Every board that has no setup of its own follows this." : level === "workspace" ? "Every board in the workspace that has no setup of its own follows this." : "Only this project's board."}</div>
               </div>
-              <Select<SettingsLevel> value={level} onChange={setLevel} options={choices} width={250} />
+              <Select<SettingsLevel | ""> ariaLabel="Save changes for" value={levelAllowed ? level : ""}
+                onChange={value => { if (value) setLevel(value); }} disabled={!choices.length}
+                options={levelAllowed ? choices : [{ value: "", label: "Choose a scope" }, ...choices]} width={250} />
             </div>
             <div class="bs-row">
               <div class="grow"><div class="bs-h">Start from a template</div><div class="muted">Replaces the columns and fields below. Tasks are kept.</div></div>

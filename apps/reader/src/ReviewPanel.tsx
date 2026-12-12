@@ -341,19 +341,22 @@ function ReviewPane(p: ReviewPanelProps) {
     if (scopeCurrent()) setStored(await storage.list());
   });
   const restore = () => run(async () => {
-    if (saved?.state !== "saved" || !storage || !scopeCurrent() || draft || !p.client || p.page !== saved.draft.ref.page) return;
+    const current = () => scopeCurrent() && currentNavigation();
+    if (saved?.state !== "saved" || !storage || !current() || draft || !p.client || p.page !== saved.draft.ref.page) return;
     const { ref, passage } = saved.draft;
     const exact = await p.client.revision(ref.reviewId, ref.revision);
+    if (!current()) return;
     const text = exact.pages.find(x => x.page === ref.page);
     if (exact.revision.revision !== ref.revision || exact.revision.sha256 !== saved.hash || !exact.revision.readable || !text
         || (passage && !samePassage(anchorFor(text.text, passage.quote), passage))) {
       throw new Error("Reader couldn't verify the original revision and passage. The draft is still saved on this device.");
     }
-    if (!scopeCurrent() || visibleKey.current !== key) return;
-    if (!(await storage.list()).some(x => x.id === saved.id && x.state === "saved")) {
+    const rows = await storage.list();
+    if (!current()) return;
+    if (!rows.some(x => x.id === saved.id && x.state === "saved")) {
       throw new Error("The saved draft changed in another Reader view. Reopen this panel to check.");
     }
-    if (scopeCurrent() && visibleKey.current === key) setDraft({ ...saved.draft, savedId:saved.id });
+    setDrafts(previous => previous[key] ? previous : { ...previous, [key]: { ...saved.draft, savedId: saved.id } });
   });
   const clearConfirmedComment = async (id: string) => {
     if (!storage || !scopeCurrent() || !confirmedCommentChecks.current.has(id)) return;

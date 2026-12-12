@@ -160,7 +160,7 @@ it("lets only one Team Board approval action claim the selected task", async () 
       onClose={close} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root));
     const approve = must(button("Approve for Agent")), reject = must(button("Reject"));
     await act(() => { approve.click(); reject.click(); approve.click(); });
-    expect(approveTask).toHaveBeenCalledExactlyOnceWith(task.id);
+    expect(approveTask).toHaveBeenCalledExactlyOnceWith(task.id, task.updatedAt);
     expect(rejectTask).not.toHaveBeenCalled();
     expect(approve.disabled).toBe(true);
     await act(() => must(button("Close")).click());
@@ -384,4 +384,40 @@ it.each(["confirmed", "refused"] as const)("locks draft editing until a pending 
     expect(title.value).toBe("Draft being saved");
     expect(close).not.toHaveBeenCalled();
   }
+});
+
+it.each([
+  { action: "Approve for Agent", route: "approve", status: "approved" },
+  { action: "Reject", route: "reject", status: "rejected" },
+] as const)("binds $action to the exact task version the person reviewed", async ({ action, route, status }) => {
+  const personal = personalApi({ get: async () => undefined, set: async () => {} }, { workspace: "local:fixture" });
+  const base = await personal.board();
+  const reviewed = { ...must(base.tasks[0]), approvalStatus: "pending" as const, risk: "high" as const, updatedAt: 40 };
+  const latest: Task = { ...reviewed, notes: "Another teammate revised the work.", updatedAt: 41 };
+  const request = vi.fn(async (method: string, path: string, body?: { expectedUpdatedAt?: number }) => {
+    if (method !== "POST" || path !== `/tasks/${reviewed.id}/${route}`) throw new Error("Unexpected fixture request");
+    // Match Portal's existing optional precondition: an absent version does not protect the new task.
+    if (body?.expectedUpdatedAt !== undefined && body.expectedUpdatedAt !== latest.updatedAt)
+      throw Object.assign(new Error("This request changed after you opened it. Reload it before deciding."), { code: "conflict", status: 409 });
+    return { task: { ...latest, approvalStatus: status } };
+  });
+  const portalApi = boardApi({ request: request as PortalClient["request"] }, { account: "fixture", workspace: "fixture" });
+  const api = { ...personal, approveTask: portalApi.approveTask, rejectTask: portalApi.rejectTask };
+  const saved = vi.fn();
+  const show = (task: Task) => act(() => render(<TaskSheet task={task} data={{ ...base, board: { ...base.board, personal: false } }}
+    api={api} today="2026-12-12" meId="me" agents={[]} canApprove onClose={() => {}} onSaved={saved}
+    onCommented={() => {}} onDeleted={() => {}} />, root));
+  document.body.append(root);
+  await show(reviewed);
+  await act(async () => must(button(action)).click());
+  await vi.waitFor(() => expect(saved.mock.calls.length > 0 || root.textContent?.includes("This request changed after you opened it.")).toBe(true));
+  expect(saved).not.toHaveBeenCalled();
+  expect(root.textContent).toContain("This request changed after you opened it.");
+  expect(request).toHaveBeenCalledExactlyOnceWith("POST", `/tasks/${reviewed.id}/${route}`, { expectedUpdatedAt: 40 });
+
+  await act(() => render(null, root));
+  await show(latest);
+  await act(async () => must(button(action)).click());
+  expect(request).toHaveBeenNthCalledWith(2, "POST", `/tasks/${reviewed.id}/${route}`, { expectedUpdatedAt: 41 });
+  await vi.waitFor(() => expect(saved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ approvalStatus: status, updatedAt: 41 })));
 });

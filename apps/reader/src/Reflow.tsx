@@ -190,7 +190,13 @@ export function useReflowScroll(scroller: { current: HTMLElement | null }, enabl
     const go = () => { const t = find(); if (held && t) scrollWithin(el, t); };
     const observer = new ResizeObserver(() => { quiet = 0; go(); });
     const tick = () => { if (++quiet >= QUIET_FRAMES || ++age >= HOLD_MAX_FRAMES) release(); else raf = requestAnimationFrame(tick); };
-    const onKey = (e: KeyboardEvent) => { if (SCROLL_KEYS.has(e.key)) release(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229 || !SCROLL_KEYS.has(e.key)) return;
+      const target = e.target;
+      // A key editing Find or another input is not an instruction to move the reading pane.
+      if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      release();
+    };
     // Focus moving into the article (Tab, a screen reader) scrolls the pane to it. Focus on the pane itself does not.
     const onFocus = (e: FocusEvent) => { if (e.target instanceof Element && e.target !== el && e.target.closest(".reflow")) release(); };
     const inputs = ["wheel", "touchstart", "pointerdown"] as const;

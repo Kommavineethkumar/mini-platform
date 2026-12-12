@@ -740,3 +740,32 @@ it("creates an invitation only with the finished welcome message", async () => {
   await vi.waitFor(() => expect(posts()).toHaveLength(1));
   expect(posts()[0]).toEqual([fx.account, "POST", path(), expect.objectContaining({ email: "one@acme.test", message: "ようこそ" })]);
 });
+
+it("does not create invitations from an unfinished recipient address", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) =>
+    method === "POST" ? { invite: invite("recipient", "finished@acme.test"), token: "fixture-only" } : fallback(route));
+  await act(() => render(el(), root));
+  await fill("first@acme.test");
+  const input = need(root.querySelector<HTMLInputElement>("#invite-emails"), "recipient");
+  const create = need(button("Create invite"), "Create invite");
+  const before = fx.request.mock.calls.length;
+  const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing: true });
+  await act(async () => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = "unfinished@acme.test";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(enter);
+    create.click();
+  });
+  expect(fx.request.mock.calls).toHaveLength(before);
+  expect(posts()).toHaveLength(0);
+  expect(enter.defaultPrevented).toBe(false);
+  expect(fx.saved.size).toBe(0);
+  await act(() => {
+    input.value = "finished@acme.test";
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    create.click();
+  });
+  await vi.waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.[3]).toMatchObject({ email: "finished@acme.test" });
+});

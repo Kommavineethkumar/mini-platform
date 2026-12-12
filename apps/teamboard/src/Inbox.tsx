@@ -339,6 +339,7 @@ function Thread({ cid, summary, msgs, me, names, learn, directory, onRead, onBac
   const [readSeq, setReadSeq] = useState(summary ? readSeqOf(summary, me) : 0);
   const [membersOpen, setMembersOpen] = useState(false);
   const handle = useRef<ConversationHandle | null>(null);
+  const olderFlight = useRef<{ handle: ConversationHandle }>();
   const log = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const [attempt, setAttempt] = useState(0);
@@ -347,7 +348,7 @@ function Thread({ cid, summary, msgs, me, names, learn, directory, onRead, onBac
     let live = true;
     const h = msgs.open(cid);
     handle.current = h;
-    setStatus("loading"); setError(""); setItems([]);
+    setStatus("loading"); setError(""); setItems([]); setOlder(false);
     const offs = [
       h.subscribe("message", (m) => setItems((l) => upsert(l, m))),
       h.subscribe("error", (f) => setFailed((x) => ({ ...x, [f.clientId]: f.error.message }))),
@@ -371,18 +372,28 @@ function Thread({ cid, summary, msgs, me, names, learn, directory, onRead, onBac
   held.current = items;
   const loadOlder = async () => {
     const h = handle.current;
+    if (!h || olderFlight.current?.handle === h) return;
     const p = olderPage(oldestSeq(held.current));
-    if (!h || !p) { setMore(false); return; }
+    if (!p) { setMore(false); return; }
+    const flight = { handle: h };
+    olderFlight.current = flight;
     setOlder(true);
     try {
       const page = await h.history(p.since, p.limit);
+      if (handle.current !== h || olderFlight.current !== flight) return;
       const el = log.current, before = el ? el.scrollHeight - el.scrollTop : 0;
       const r = mergeOlder(held.current, page, oldestSeq(held.current));
       held.current = r.list;
       setItems(r.list);
       setMore(r.more);
-      requestAnimationFrame(() => { if (el) el.scrollTop = el.scrollHeight - before; });
-    } catch (e) { mini.ui.toast(say(e)); } finally { setOlder(false); }
+      requestAnimationFrame(() => { if (el && handle.current === h) el.scrollTop = el.scrollHeight - before; });
+    } catch (e) { if (handle.current === h && olderFlight.current === flight) mini.ui.toast(say(e)); }
+    finally {
+      if (olderFlight.current === flight) {
+        olderFlight.current = undefined;
+        if (handle.current === h) setOlder(false);
+      }
+    }
   };
 
   // Keep the newest in view while the reader is at the bottom.

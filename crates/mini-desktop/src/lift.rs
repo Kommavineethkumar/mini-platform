@@ -151,6 +151,41 @@ fn is_page(view: &NSView) -> bool {
     view.identifier().is_some_and(|id| id.isEqualToString(ns_string!(PAGE_ID)))
 }
 
+/// Inspect the actual sibling order and mask in the single-page desktop rehearsal.
+/// None means an incomplete transition or a missing view.
+#[cfg(feature = "desktop-rehearsal")]
+pub fn rehearsal_overlay(shell: &WKWebView) -> Option<bool> {
+    // SAFETY: read the parent on the window's main thread without changing the view tree.
+    let views = unsafe { shell.superview() }?.subviews();
+    let shell_index = views.iter().position(|v| std::ptr::eq::<NSView>(&*v, &**shell))?;
+    let page_index = views.iter().position(|v| is_page(&v))?;
+    let mask = shell.layer()?.mask();
+    if shell_index < page_index {
+        return mask.is_none().then_some(false);
+    }
+    let mask = mask?;
+    LIFTED.with_borrow(|all| {
+        let entry = all.iter().find(|e| is(e, shell))?;
+        let g = entry.geometry.as_ref()?;
+        let page = g.pages.first()?;
+        let path = entry.boxes.path()?;
+        if !std::ptr::eq(&*mask, &*entry.mask) || !g.modal || !g.keyboard {
+            return None;
+        }
+        let overlap = g.boxes.iter().any(|(b, _)| {
+            let x = (b.x.max(page.x) + b.right().min(page.right())) / 2.0;
+            let y = (b.y.max(page.y) + b.bottom().min(page.bottom())) / 2.0;
+            if !page.contains(x, y) || !b.contains(x, y) {
+                return false;
+            }
+            let point = CGPoint::new(x, if shell.isFlipped() { y } else { shell.bounds().size.height - y });
+            // SAFETY: the layer's retained path is live and a null transform means identity.
+            unsafe { objc2_core_graphics::CGPath::contains_point(Some(&path), std::ptr::null(), point, false) }
+        });
+        overlap.then_some(true)
+    })
+}
+
 /// Order the shell's siblings: everything else (vibrancy, glass) first, then the pages and the shell, the shell last
 /// when lifted and below the pages when not. Relative order within each group is kept. Nothing moves when the order
 /// is already right.

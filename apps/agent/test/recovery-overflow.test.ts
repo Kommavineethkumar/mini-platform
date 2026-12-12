@@ -110,3 +110,53 @@ it("keeps a pending deletion visible for retry without recovering its checkpoint
   await reopened.deleteConversation(old.id);
   expect((await reopened.listConversations()).some(c => c.id === old.id)).toBe(false);
 });
+
+it.each(["read", "repair"] as const)("recovers the next chat when an interrupted chat's metadata %s fails", async (failure) => {
+  const kv = new MemoryKv();
+  const store = new AgentStore(kv);
+  const run = {
+    ...waiting, id: "other-approval", conversationId: "other", startedAt: 3, status: "interrupted",
+    resume: { ...waiting.resume, runId: "other-approval", conversationId: "other", generation: 2 },
+  } satisfies Run;
+  const chat: Conversation = {
+    ...old, id: run.conversationId, updatedAt: 3, lastRunId: run.id,
+    items: [{ kind: "run", id: "other-answer", runId: run.id, at: 3 }],
+    executionOwner: { runId: run.id, ownerId: "original", generation: 1 },
+  };
+  await store.saveConversation(old);
+  await store.saveRun(waiting);
+  await store.saveConversation(chat);
+  await store.saveRun(run);
+  expect((await store.listRuns()).map(r => r.id)).toEqual([run.id, waiting.id]);
+  const get = kv.get.bind(kv);
+  const cas = kv.compareExchange.bind(kv);
+  let failing = true;
+  let failures = 0;
+  kv.get = async (key) => {
+    if (failing && failure === "read" && key === K.conv(chat.id)) {
+      failures++;
+      throw new Error("This chat cannot be read yet");
+    }
+    return get(key);
+  };
+  kv.compareExchange = async (key, expected, replacement) => {
+    if (failing && failure === "repair" && key === K.conv(chat.id)) {
+      failures++;
+      throw new Error("This chat cannot be updated yet");
+    }
+    return cas(key, expected, replacement);
+  };
+
+  const reopened = new AgentStore(kv);
+  expect(await findInterruptedRuns(reopened, timeout + 1)).toMatchObject([
+    { id: waiting.id, status: "interrupted", resume: { generation: 2 } },
+  ]);
+  expect(failures).toBeGreaterThan(0);
+  expect(await reopened.getRun(run.id)).toEqual(run);
+  expect((await reopened.getConversation(old.id))?.lastStatus).toBe("interrupted");
+  failing = false;
+  expect((await reopened.getConversation(chat.id))?.lastStatus).toBe("waiting");
+  expect((await findInterruptedRuns(reopened, timeout + 2)).map(r => r.id)).toEqual([run.id]);
+  expect((await reopened.getConversation(chat.id))?.lastStatus).toBe("interrupted");
+  expect(await findInterruptedRuns(reopened, timeout + 3)).toEqual([]);
+});

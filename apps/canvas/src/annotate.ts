@@ -191,7 +191,8 @@ export interface Annotation {
 }
 
 /** Where a board's queue is kept: one key per board (the room's scope) and person, in this workspace's `storage.kv`. */
-export const queueKey = (board: string, person: string) => `canvas-annotate:v1:${JSON.stringify([board, person])}`;
+export const queueKey = (board: string, person: string, copyRoom?: string) =>
+  `canvas-annotate:v1:${JSON.stringify(copyRoom ? [board, person, copyRoom] : [board, person])}`;
 
 export const renumber = (q: readonly Annotation[]): Annotation[] => q.map((a, i) => (a.n === i + 1 ? a : { ...a, n: i + 1 }));
 

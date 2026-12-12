@@ -216,3 +216,21 @@ it("does not restore a snoozed tab selected in an older session or focus hint", 
   expect(after.S.activeTab.value).toBeNull();
   expect(after.S.tabs.value.tabs).toMatchObject([{ id: "later", snoozedUntil: until }]);
 });
+
+it("keeps remembered pin passages with real epoch timestamps through tab changes and restart", async () => {
+  const { S } = await start();
+  const now = Date.now();
+  const id = "t_pinned";
+  const home = "https://pin.example/original";
+  const away = "https://pin.example/away";
+  const spot = { x: 0, y: 280, sel: "Fixture saved passage", at: now };
+  const second = { x: 0, y: 890, sel: "Another fixture passage", at: now + 1 };
+  await S.dispatch({ type: "open", id, url: home, title: "Original", pinned: true, now });
+  await S.dispatch({ type: "placeSpot", id, spot }, { type: "placeAdd", id, placeId: "second", spot: second });
+  await S.dispatch({ type: "update", id, patch: { url: away, title: "Away" } });
+  const after = await start();
+  expect(after.S.tabs.value.tabs.find(t => t.id === id)).toMatchObject({
+    url: away,
+    home: { url: home, spot, more: [{ id: "second", spot: second }] },
+  });
+});

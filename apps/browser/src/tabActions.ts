@@ -175,7 +175,7 @@ export async function reopenClosed(ids?: readonly string[]): Promise<{ id: strin
   const used = new Set<string>();
   const now = Date.now();
   const opening = (entry: ClosedTab, id: string, group: string | null, kin: boolean): TabAction => ({
-    type: "open", id, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, activate: true, now,
+    type: "open", id, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, home: entry.home, activate: true, now,
     ...(entry.profile ? { profile: entry.profile } : {}),
     ...(kin && entry.parentId ? { parentId: entry.parentId } : {}), ...(kin && entry.openedBy ? { openedBy: entry.openedBy } : {}),
   });
@@ -248,7 +248,7 @@ export async function reopenKinTab(tabId: string): Promise<{ ids: string[]; undo
     : null;
   const now = Date.now();
   await dispatch({
-    type: "open", id: tabId, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, activate: false, now,
+    type: "open", id: tabId, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, home: entry.home, activate: false, now,
     ...(entry.parentId ? { parentId: entry.parentId } : {}), ...(entry.openedBy ? { openedBy: entry.openedBy } : {}),
     ...(entry.profile ? { profile: entry.profile } : {}),
   });

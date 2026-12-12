@@ -12,10 +12,15 @@
 // Numbers and times (barNumbers.ts): when the words after the verb are a number or a length of time ("start 25", "go to
 // page 12", "open line 40", "start 1 hour"), they go into the action's number field that fits them instead, as "Session
 // Start: 25 minutes", by the same row, form, dry run and press.
+//
+// A number and words at once (splitNumberWords in barNumbers.ts): "start 25 on the pricing page" over Focus fills both
+// Minutes and Title, "open src/app.ts line 40" over the Editor both Path and Line, as one row: "Session Start: 25 minutes,
+// “pricing page”". Never for a field whose text is taken as typed (a command, a prompt, data for a terminal): a number in
+// it stays part of it.
 import { actionPreviewOf, type ActionInfo } from "@mini/types";
 import type { PaletteItem } from "../../state/rank";
 import { isSensitiveField, looksLikeCardNumber } from "../../state/recdo";
-import { numberFill } from "./barNumbers";
+import { numberFill, splitNumberWords } from "./barNumbers";
 
 export const WORDS_GROUP_KEY = "bar:words";
 export const WORDS_ROW_PREFIX = "words:";
@@ -46,6 +51,10 @@ const LAST_VERB = new Set(["start", "pause", "resume", "complete", "cancel", "sa
 const FILLER = new Set(["a", "an", "the", "for", "about", "to", "into", "in", "on", "called", "named", "saying", "that", "with", ":", "-"]);
 /** The free-text keys the words go to first when an action has more than one. */
 const PREFERRED = ["query", "q", "text", "data", "command", "prompt", "title", "intention", "url", "path"];
+/** With a number, an optional field the other words may fill when the action has no required free text ("Session Start"). */
+const NAME_KEYS = ["title", "intention", "name", "label"];
+/** Fields whose text is taken as typed: a number in it stays part of it, so the words are never split for them. */
+const VERBATIM = new Set(["command", "data", "prompt", "url", "script", "code", "input", "keys", "text"]);
 /** Keys that name a thing by id, never free words. */
 const ID_KEY = /(^ids?$|Ids?$|Hash$|^hash$|^ref$|selector|keptAt$|^expected)/;
 
@@ -64,6 +73,24 @@ export interface WordsSeed {
   said?: string | null;
   /** For a number or a time: the verb of the title the typed word stood for ("start" for "Session Start"). */
   verb?: string;
+  /** Words that also held a number or a time: the number field they fill, beside the words' own field. */
+  also?: WordsNumber;
+  /** With `also`: whether the number came before the words, so the row and the line say them in that order. */
+  numberFirst?: boolean;
+}
+
+/** The number half of a row whose words fill a number and a text field at once. */
+export interface WordsNumber {
+  key: string;
+  label: string;
+  /** The value as the form holds it ("25"). */
+  text: string;
+  /** How the row says it ("25 minutes", "line 40"). */
+  shown: string;
+  /** The words as typed, when they say it another way than the value ("1 hour" for 60 minutes); null otherwise. */
+  said: string | null;
+  /** The number or time as typed ("25", "line 40"). */
+  words: string;
 }
 
 type Prop = { type?: unknown; enum?: unknown; const?: unknown; pattern?: unknown; format?: unknown; maxLength?: unknown; minLength?: unknown; title?: unknown };
@@ -85,15 +112,69 @@ export function wordsKey(a: Pick<ActionInfo, "input">): string | null {
   const s = a.input as { properties?: unknown; required?: unknown } | undefined;
   if (!isObj(s) || !isObj(s.properties)) return null;
   const props = s.properties;
-  for (const [k, p] of Object.entries(props)) if (isSensitiveField(k, p, undefined)) return null;
-  const req = Array.isArray(s.required) ? s.required.filter((k): k is string => typeof k === "string") : [];
-  const text = req.filter((k) => !ID_KEY.test(k) && freeText(props[k]));
+  if (hasSecretField(props)) return null;
+  const text = requiredText({ properties: props, required: s.required });
   if (text.length === 1) return text[0] ?? null;
   if (text.length > 1) {
     const named = PREFERRED.filter((k) => text.includes(k));
     return named.length === 1 ? (named[0] ?? null) : null;
   }
   return ["query", "q", "text"].find((k) => freeText(props[k])) ?? null;
+}
+
+const hasSecretField = (props: Record<string, unknown>): boolean => Object.entries(props).some(([k, p]) => isSensitiveField(k, p, undefined));
+/** The required free-text keys of schema `s`, never id-like ones. */
+function requiredText(s: { properties: Record<string, unknown>; required?: unknown }): string[] {
+  const req = Array.isArray(s.required) ? s.required.filter((k): k is string => typeof k === "string") : [];
+  return req.filter((k) => !ID_KEY.test(k) && freeText(s.properties[k]));
+}
+
+/**
+ * The text field the other words fill when they come with a number, or null: the field `wordsKey` names, or, when the
+ * action has no required free text, an optional title, intention, name or label ("Session Start" has only an optional
+ * title). Never a field taken as typed (`VERBATIM`), never for an action with a secret-like field.
+ */
+export function bothKey(a: Pick<ActionInfo, "input">): string | null {
+  const s = a.input as { properties?: unknown; required?: unknown } | undefined;
+  if (!isObj(s) || !isObj(s.properties)) return null;
+  const props = s.properties;
+  if (hasSecretField(props)) return null;
+  const key = wordsKey(a) ?? (requiredText({ properties: props, required: s.required }).length ? null : (NAME_KEYS.find((k) => freeText(props[k])) ?? null));
+  return key && !VERBATIM.has(key) ? key : null;
+}
+
+/** The free words as the field takes them: quotes around the whole taken off; null past the field's limits or with a card. */
+function fieldText(p: Prop, words: string): string | null {
+  let text = words.trim();
+  const quoted = /^(["“'‘])([\s\S]*)(["”'’])$/.exec(text);
+  const inner = quoted?.[2]?.trim();
+  if (inner) text = inner;
+  if (!text || text.length > WORDS_MAX || hasCard(text)) return null;
+  if (typeof p.maxLength === "number" && text.length > p.maxLength) return null;
+  if (typeof p.minLength === "number" && text.length < p.minLength) return null;
+  return text;
+}
+
+const labelOf = (p: Prop | undefined, key: string): string => (p && typeof p.title === "string" && p.title.trim() ? p.title.trim() : humanKey(key));
+const propsOf = (a: Pick<ActionInfo, "input">): Record<string, unknown> => {
+  const s = a.input as { properties?: unknown } | undefined;
+  return isObj(s) && isObj(s.properties) ? s.properties : {};
+};
+
+/** The seed for words that hold a number and words at once, or null (`rest` is what follows the verb and its skipped words). */
+function bothSeed(a: Pick<ActionInfo, "title" | "input">, rest: string, verb: string): WordsSeed | null {
+  if (hasCard(rest)) return null;
+  const split = splitNumberWords(rest);
+  if (!split) return null;
+  const key = bothKey(a);
+  const num = key ? numberFill(a.input, split.number) : null;
+  if (!key || !num || num.key === key) return null;
+  const props = propsOf(a);
+  const p = props[key] as Prop;
+  const text = fieldText(p, split.words);
+  if (!text) return null;
+  const also: WordsNumber = { key: num.key, label: labelOf(props[num.key] as Prop | undefined, num.key), text: num.text, shown: num.shown, said: num.said, words: split.number };
+  return { key, label: labelOf(p, key), text, verb, also, numberFirst: split.numberFirst };
 }
 
 /** Whether action `a` may be offered from the words: nothing that deletes, and a read-only one only when it draws a dry run. */
@@ -150,22 +231,17 @@ export function wordsSeed(a: Pick<ActionInfo, "title" | "input">, query: string)
   // "25 minutes"), and a bare number only when the action has no free-text field for it ("search 12" still searches).
   const num = numberFill(a.input, q.slice(at));
   if (num && (num.named || !key)) {
-    const p = isObj(a.input) && isObj((a.input as { properties?: unknown }).properties) ? ((a.input as { properties: Record<string, unknown> }).properties[num.key] as Prop | undefined) : undefined;
-    const label = p && typeof p.title === "string" && p.title.trim() ? p.title.trim() : humanKey(num.key);
-    return { key: num.key, label, text: num.text, shown: num.shown, said: num.said, verb: byFirst ? firstVerb : last };
+    const p = propsOf(a)[num.key] as Prop | undefined;
+    return { key: num.key, label: labelOf(p, num.key), text: num.text, shown: num.shown, said: num.said, verb: byFirst ? firstVerb : last };
   }
+  // A number and words at once ("start 25 on the pricing page"): before the words alone, so a path never swallows "line 40".
+  const both = bothSeed(a, q.slice(at), byFirst ? firstVerb : last);
+  if (both) return both;
   if (!key) return null;
-  let text = q.slice(at).trim();
-  const quoted = /^(["“'‘])([\s\S]*)(["”'’])$/.exec(text);
-  const inner = quoted?.[2]?.trim();
-  if (inner) text = inner;
-  if (!text || text.length > WORDS_MAX || hasCard(text)) return null;
-  const props = (a.input as { properties: Record<string, unknown> }).properties;
-  const p = props[key] as Prop;
-  if (typeof p.maxLength === "number" && text.length > p.maxLength) return null;
-  if (typeof p.minLength === "number" && text.length < p.minLength) return null;
-  const label = typeof p.title === "string" && p.title.trim() ? p.title.trim() : humanKey(key);
-  return { key, label, text };
+  const p = propsOf(a)[key] as Prop;
+  const text = fieldText(p, q.slice(at));
+  if (!text) return null;
+  return { key, label: labelOf(p, key), text };
 }
 
 /** The field's name as the form shows it ("sessionId" → "Session id"), for the line under the form. */
@@ -201,23 +277,55 @@ export function wordsItems(query: string, actions: readonly ActionInfo[], paneAp
     if (a.appId !== paneAppId || HAS_ROW.has(a.id) || !offered(a)) continue;
     const seed = wordsSeed(a, query);
     if (!seed) continue;
-    const title = seed.shown ? `${a.title}: ${seed.shown}` : `${a.title}: “${shortWords(seed.text)}”`;
-    const item: PaletteItem = { id: wordsRowId(a), kind: "action", icon: "zap", title, sub: `Your words fill ${seed.label} · ${a.id}`, data: a };
+    const item: PaletteItem = { id: wordsRowId(a), kind: "action", icon: "zap", title: `${a.title}: ${rowWords(seed)}`, sub: `Your words fill ${filledLabels(seed)} · ${a.id}`, data: a };
     (a.sideEffect === "external" ? out : near).push(item);
   }
   return [...near, ...out].slice(0, WORDS_CAP);
 }
 
-/** The form's values with the words in their field (a new object; `values` is left as it is). */
-export function seededValues<V extends Record<string, string | boolean>>(values: V, seed: Pick<WordsSeed, "key" | "text"> | null): V {
-  return seed ? { ...values, [seed.key]: seed.text } : values;
+/** What a row's title says after the action's name: "“ring”", "25 minutes", or both in the order typed. */
+function rowWords(seed: WordsSeed): string {
+  const words = `“${shortWords(seed.text)}”`;
+  if (seed.also) return seed.numberFirst ? `${seed.also.shown}, ${words}` : `${words}, ${seed.also.shown}`;
+  return seed.shown ?? words;
 }
 
-/** The line under the form while the field still holds the words: "Your words fill Query: “ring”. Change it if you mean something else." */
-export function wordsLine(seed: WordsSeed | null, current: unknown): string | null {
-  if (!seed || current !== seed.text) return null;
-  if (seed.shown) return `Your words fill ${seed.label}: ${seed.text}${seed.said ? `, from “${shortWords(seed.said, 30)}”` : ""}. Change it here if you mean something else.`;
-  return `Your words fill ${seed.label}: “${shortWords(seed.text, 60)}”. Change it here if you mean something else.`;
+/** The fields a row fills, in the order typed: "Query", or "Minutes and Title". */
+function filledLabels(seed: WordsSeed): string {
+  if (!seed.also) return seed.label;
+  return seed.numberFirst ? `${seed.also.label} and ${seed.label}` : `${seed.label} and ${seed.also.label}`;
+}
+
+/** The form's values with the words in their field, and the number in its own (a new object; `values` is left as it is). */
+export function seededValues<V extends Record<string, string | boolean>>(values: V, seed: Pick<WordsSeed, "key" | "text" | "also"> | null): V {
+  if (!seed) return values;
+  return seed.also ? { ...values, [seed.key]: seed.text, [seed.also.key]: seed.also.text } : { ...values, [seed.key]: seed.text };
+}
+
+/** One field as the line says it: "Minutes: 60, from “1 hour”" or "Title: “pricing page”". */
+const numberSaid = (label: string, text: string, said: string | null | undefined): string => `${label}: ${text}${said ? `, from “${shortWords(said, 30)}”` : ""}`;
+const wordsSaidOf = (label: string, text: string): string => `${label}: “${shortWords(text, 60)}”`;
+
+/**
+ * The line under the form while the fields still hold the words: "Your words fill Query: “ring”. Change it if you mean
+ * something else." For words that also held a number, `alsoCurrent` is what the number's field holds now; the line names
+ * each field that still holds what the words put there, in the order typed, and none once the person changed both.
+ */
+export function wordsLine(seed: WordsSeed | null, current: unknown, alsoCurrent?: unknown): string | null {
+  if (!seed) return null;
+  if (seed.also) {
+    const parts: string[] = [];
+    const num = alsoCurrent === seed.also.text ? numberSaid(seed.also.label, seed.also.text, seed.also.said) : null;
+    const words = current === seed.text ? wordsSaidOf(seed.label, seed.text) : null;
+    for (const part of seed.numberFirst ? [num, words] : [words, num]) if (part) parts.push(part);
+    if (!parts.length) return null;
+    if (parts.length === 1) return `Your words fill ${parts[0]}. Change it here if you mean something else.`;
+    const joint = num?.includes(", from ") && seed.numberFirst ? ", and " : " and ";
+    return `Your words fill ${parts.join(joint)}. Change them here if you mean something else.`;
+  }
+  if (current !== seed.text) return null;
+  if (seed.shown) return `Your words fill ${numberSaid(seed.label, seed.text, seed.said)}. Change it here if you mean something else.`;
+  return `Your words fill ${wordsSaidOf(seed.label, seed.text)}. Change it here if you mean something else.`;
 }
 
 /** Why a words row is where it is (barWhy), from the typed verb and the field it fills. */
@@ -228,7 +336,11 @@ export function wordsReasons(item: Pick<PaletteItem, "data">, query: string, pan
   const typed = norm(query.trim().split(/\s+/)[0] ?? "");
   const verb = seed?.verb ?? titleVerb(a.title);
   const how = verb === titleVerb(a.title) ? `how ${a.title} starts` : `the verb ${a.title} names`;
-  const what = seed?.shown ? `${seed.said ? `“${shortWords(seed.said, 30)}”` : "the number after it"} fills` : "the words after it fill";
+  const what = seed?.also
+    ? `“${shortWords(seed.also.words, 30)}” fills ${seed.also.label} and the other words fill`
+    : seed?.shown
+      ? `${seed.said ? `“${shortWords(seed.said, 30)}”` : "the number after it"} fills`
+      : "the words after it fill";
   const out: string[] = [];
   out.push(typed === verb ? `"${typed}" is ${how}, so ${what} ${seed?.label ?? "its field"}.` : `"${typed}" stands for "${verb}", ${how}, so ${what} ${seed?.label ?? "its field"}.`);
   if (paneApp) out.push(`${paneApp} offers it, and ${paneApp} is the pane you are in.`);

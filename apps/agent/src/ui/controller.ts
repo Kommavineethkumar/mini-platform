@@ -304,11 +304,45 @@ export class Controller {
   private queuedWrite: Promise<void> = Promise.resolve();
   /** Runs taken out of the queue on the Tasks page (AGT-11): the session holding each one's message, and that message. */
   private removedQueue = new Map<string, { sess: AgentSession; messageId: string }>();
+  private quietRunCheck = new WeakMap<Run, number>();
+  private async pollBackgroundOutput(run: Run, opening = false): Promise<Run | undefined> {
+    if (!run.bgTasks?.some(task => task.state === "running")) return run;
+    const bgTasks = run.bgTasks.map(task => ({ ...task }));
+    let changed = false;
+    for (const [index, task] of bgTasks.entries()) {
+      if (task.state !== "running") continue;
+      const before = run.bgTasks[index];
+      try { await refreshBg(this.platform, task); }
+      catch (e) { if (!opening) throw e; continue; }
+      if (task.state !== before.state || task.outputCursor !== before.outputCursor ||
+          task.exitCode !== before.exitCode || task.tail !== before.tail) changed = true;
+    }
+    if (!changed) {
+      // A quiet process can outlive its run in another window. Avoid fetching a large
+      // record on every Inspector tick, and leave the live session's draft alone.
+      const session = this.state.sessions[run.conversationId];
+      if (session?.running && session.runId === run.id) return run;
+      const now = performance.now();
+      if (!opening && now < (this.quietRunCheck.get(run) ?? 0)) return run;
+      const latest = await this.store.getRun(run.id);
+      if (latest) this.quietRunCheck.set(latest, now + 10_000);
+      return latest;
+    }
+    // Only output changed. A late poll must never replace a newer result or resurrect a deleted run.
+    const next = { ...run, bgTasks };
+    const kv = this.platform.store;
+    if (kv.compareExchange && !await kv.compareExchange(K.run(run.id), run, next)) return this.store.getRun(run.id);
+    return next;
+  }
+
   async refreshBackgroundTasks(run: Run, killId?: string) {
     if (killId) await this.platform.bgKill?.(killId);
-    for (const task of run.bgTasks ?? []) if (task.state === "running") await refreshBg(this.platform, task);
-    await this.store.saveRun(run);
-    this.set({ runs: { ...this.state.runs, [run.id]: run } });
+    const next = await this.pollBackgroundOutput(run);
+    if (next === run || this.state.runs[run.id] !== run) return;
+    const runs = { ...this.state.runs };
+    if (next) runs[run.id] = next;
+    else delete runs[run.id];
+    this.set({ runs });
   }
   private platform: AgentPlatform;
   private budgetResolve: ((a: "continue" | "stop") => void) | undefined;
@@ -1517,7 +1551,7 @@ export class Controller {
     const runIds = conv.items.filter((i) => i.kind === "run").map((i) => i.runId);
     // Compare identities at publication so events during any awaited read win over storage.
     const before = this.state.runs;
-    const loaded: Record<string, Run> = {};
+    const loaded: Record<string, Run | undefined> = {};
     let historyUnreadable = false;
     const loadRunsP = (async () => {
       for (let i = 0; i < runIds.length; i += 8) {
@@ -1529,18 +1563,10 @@ export class Controller {
             return undefined;
           });
           if (run) {
-            let bgChanged = false;
-            for (const task of run.bgTasks ?? []) {
-              if (task.state === "running") {
-                const prevState = task.state, prevCursor = task.outputCursor, prevExit = task.exitCode, prevTailLen = task.tail.length;
-                await refreshBg(this.platform, task).catch(() => undefined);
-                if (task.state !== prevState || task.outputCursor !== prevCursor || task.exitCode !== prevExit || task.tail.length !== prevTailLen) {
-                  bgChanged = true;
-                }
-              }
-            }
-            if (bgChanged) await this.store.saveRun(run);
-            loaded[r] = run;
+            loaded[r] = await this.pollBackgroundOutput(run, true).catch(() => {
+              historyUnreadable = true;
+              return run;
+            });
           }
         }));
       }
@@ -1559,7 +1585,9 @@ export class Controller {
           run.status === "waiting" || runId === this.state.playgroundRunId || run !== before[runId]) runs[runId] = run;
     }
     for (const [runId, run] of Object.entries(loaded)) {
-      if (this.state.runs[runId] === before[runId] && !(this.state.sessions[id]?.runId === runId && this.state.runs[runId])) runs[runId] = run;
+      if (this.state.runs[runId] !== before[runId] || (this.state.sessions[id]?.runId === runId && this.state.runs[runId])) continue;
+      if (run) runs[runId] = run;
+      else delete runs[runId];
     }
     const sameBot = this.state.conv?.id === id;
     // Reopened while on screen: an unsent message shown for it after this read began is newer than this read.

@@ -159,3 +159,26 @@ it("does not save an organisation-wide edit after changing the target to this pr
   }));
   expect(close).toHaveBeenCalledTimes(1);
 });
+
+it("does not save a draft to a scope removed by a permission refresh", async () => {
+  const source = data({ ...board, sources: { fields: "org" } });
+  const { put, close, update } = mount({ ...source, can: { ...source.can, levels: { org: true, workspace: true, project: true } } });
+  const column = root.querySelector<HTMLInputElement>('[aria-label="Column 1 name"]');
+  if (!column) throw new Error("Missing editable column");
+  await act(() => { column.value = "Draft review column"; column.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(save()?.disabled).toBe(false);
+  await act(() => update(source));
+  await act(() => save()?.click());
+  expect(put).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  expect(save()?.disabled).toBe(true);
+  const scope = [...root.querySelectorAll("select")].find(el => [...el.options].some(option => option.value === "project"));
+  if (!scope) throw new Error("Missing settings target");
+  expect(scope.value).toBe("");
+  expect(column.value).toBe("Draft review column");
+  await act(() => { scope.value = "project"; scope.dispatchEvent(new Event("change", { bubbles: true })); });
+  await submit();
+  expect(put).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ level: "project", projectId: "proj" }), expect.objectContaining({
+    columns: expect.arrayContaining([expect.objectContaining({ id: "review", name: "Draft review column" })]),
+  }));
+});

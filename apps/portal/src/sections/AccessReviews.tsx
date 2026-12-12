@@ -1,6 +1,6 @@
 // Access reviews (PO7): an admin starts a review of who can reach the organisation or one workspace, records keep or
 // remove for each person with a reason, and closes it. Removals are carried out by the portal when the review closes.
-import { useLayoutEffect, useMemo, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, DateField, Dialog, Field, KV, Pill, SegBar, Select, Sheet, TextArea, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, ErrorState, LoadingRows, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
@@ -167,7 +167,10 @@ function ReviewSheet({ org, id, onClose, onChanged }: { org: string; id: string;
 }
 
 function DecideDialog({ review, item, decision, onClose, onDone }: { review: AccessReview; item: AccessReviewItem; decision: ReviewDecision; onClose: () => void; onDone: () => Promise<void> }) {
-  const [note, setNote] = useState(item.decision === decision ? item.note ?? "" : "");
+  const [note, paintNote] = useState(item.decision === decision ? item.note ?? "" : "");
+  const currentNote = useRef(note);
+  const composing = useRef(false);
+  const setNote = (value: string) => { currentNote.current = value; paintNote(value); };
   const [show, setShow] = useState(false);
   const [busy, wrap] = useBusy();
   const err = decisionError(decision, note);
@@ -177,19 +180,26 @@ function DecideDialog({ review, item, decision, onClose, onDone }: { review: Acc
   useLayoutEffect(() => () => life.abort.abort(), [life]);
   const close = () => { life.abort.abort(); onClose(); };
   const save = async () => {
-    if (life.abort.signal.aborted || life.sending || account !== api.getAccount()) return;
+    if (life.abort.signal.aborted || life.sending || composing.current || account !== api.getAccount()) return;
     setShow(true);
-    if (err) return;
+    const reason = currentNote.current.trim();
+    if (decisionError(decision, reason)) return;
     life.sending = true;
     try {
       await wrap(() => run({ signal: life.abort.signal, done: decision === "keep" ? `${who} keeps access` : `${who} marked for removal` },
-        () => api.decideAccessReview(review.id, item.userId, { decision, note: note.trim() }), onDone));
+        () => api.decideAccessReview(review.id, item.userId, { decision, note: reason }), onDone));
     } finally { life.sending = false; }
   };
   return (
     <Dialog title={decision === "keep" ? `Keep ${who}?` : `Remove ${who}?`} sub={decision === "remove" ? "They lose access when the review is closed, not now." : undefined} width={440} onClose={close}
       footer={<><Button onClick={close}>Cancel</Button><Button kind={decision === "remove" ? "danger" : "primary"} disabled={busy} onClick={save}>{decision === "keep" ? "Record keep" : "Record removal"}</Button></>}>
-      <TextArea label="Reason" rows={3} value={note} onInput={setNote} placeholder={decision === "keep" ? "For example: on the support rota" : "For example: moved to another team"} />
+      <div onCompositionStart={() => { if (!life.sending) composing.current = true; }}
+        onCompositionEnd={event => {
+          composing.current = false;
+          if (!life.sending && event.target instanceof HTMLTextAreaElement) setNote(event.target.value);
+        }}>
+        <TextArea label="Reason" rows={3} value={note} onInput={setNote} disabled={busy} placeholder={decision === "keep" ? "For example: on the support rota" : "For example: moved to another team"} />
+      </div>
       <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
         {show && err ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{err}</span> : <span>Kept in the activity log with your name.</span>}
         <span class="num" style={{ marginLeft: "auto" }}>{note.length} of {REVIEW_NOTE_MAX}</span>

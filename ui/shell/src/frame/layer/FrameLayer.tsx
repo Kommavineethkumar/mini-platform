@@ -12,6 +12,7 @@ import { h, render } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { effectiveLook } from "../../state/glass";
 import type { ViewItem } from "../../state/layout";
+import { isFrameVisible } from "../../state/frameVisibility";
 import { discarding, markShown, mountedFrames, startFrameLifecycle, visibleFrames } from "../../state/frames";
 import { occluded } from "../../state/occlusion";
 import { lockedPanes } from "../../state/paneLocks";
@@ -368,7 +369,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     const frame = id ? hosts.get(id)?.div.querySelector("iframe") : null;
     // Focus the embedding element while the shell still owns activation, before the app handles visibility.
     // Native browser pages keep their own keyboard owner; parked or covered frames must never take it.
-    if (frame && !frame.hasAttribute("data-native") && !frame.closest("[inert]") && frame.checkVisibility({ visibilityProperty: true })) frame.focus({ preventScroll: true });
+    if (frame && !frame.hasAttribute("data-native") && !frame.closest("[inert]") && isFrameVisible(frame)) frame.focus({ preventScroll: true });
   });
 
   return () => {

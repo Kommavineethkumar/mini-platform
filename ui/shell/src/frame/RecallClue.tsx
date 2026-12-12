@@ -41,11 +41,17 @@
 //
 // The sentence saying why (state/recallWhy.ts): a pick carries what its result said it fit and missed, and the toast that
 // says it came back repeats it ("Brought back Browser, Notes from yesterday. It fit yesterday, with Browser for sure.").
+//
+// A workspace clue (SRC-20, "Search this workspace"): a Workspace chip row, offered once the record holds more than one
+// named workspace, is a clue like the room. Opened from the scoped search, the form starts with the workspace in front
+// picked and marked sure, so it lists only what was recorded there; marking it a maybe, removing it, or the usual
+// "Nothing left. Loosen “workspace Design”?" press looks in every workspace, with Put it back. Nothing is restored until a
+// layout is picked. The sketch still reads every workspace, and says so.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Kbd } from "@mini/kit";
 import {
   RECALL_WHEN_CHIPS, clueKey, clueLevel, clueLine, clueName, forgotLine, loosenOffer, loosenedLine, notItClueLoosening, notItClueOffer, pruneClueLevels, rankRecall,
-  recallApps, recallChoices, recallWhen, setClueLevel, weakestClue, type Loosening, type RecallClues, type RecallEntry, type RecallWhenChip,
+  recallApps, recallChoices, recallWhen, setClueLevel, weakestClue, type Loosening, type RecallClues, type RecallEntry, type RecallWhenChip, type RecallWorkspaceClue,
 } from "../state/layoutRecall";
 import { fuzzyCluesFromQuery, paneLabel, viewsOf } from "../state/recallMatch";
 import { forgetRecalledLayout, layoutNotItMark, noteNotIt, notItMarks, recallAppName, recallRecord, setLayoutNotItMark, unforgetRecalledLayout, type ForgottenLayout } from "../state/layoutRecallStore";
@@ -141,13 +147,23 @@ export function ChipGroup({ label, chips, picked, onPick, id, onLevel, levelOf }
   );
 }
 
+/** The clues the form starts with: read from the typed words, then, from the scoped search, the workspace in front, sure. */
+export function startingClues(fromWords: RecallClues, workspace: RecallWorkspaceClue | undefined): RecallClues {
+  if (!workspace) return fromWords;
+  return setClueLevel({ ...fromWords, workspace }, clueKey.workspace, "sure");
+}
+
+/** The line under the clues when the form opens from the scoped search. */
+export const scopedClueNote = (name: string): string => `Only layouts from ${name}. Make it a maybe, or remove it, to look in every workspace.`;
+
 /**
  * `hidden`: layouts said Not it on the palette's typed rows in this search (frame/recallPaletteNotIt.tsx); they stay hidden
  * here. `notItSaid`: that Not it was said under these very words, so the form opens with its offer to loosen, as if Not
  * it had been said here. `hiddenThings` and `thingNotItSaid`: the same for things said Not it on the palette's typed
- * "Open again" rows, handed to the sketch.
+ * "Open again" rows, handed to the sketch. `workspace`: opened from "Search this workspace", the workspace in front, which
+ * the form starts with as a sure clue.
  */
-export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSaid = false, hiddenThings, thingNotItSaid = false }: { seed: string; onBack: () => void; onPick: (id: string) => void; hidden?: ReadonlySet<string>; notItSaid?: boolean; hiddenThings?: ReadonlySet<string>; thingNotItSaid?: boolean }) {
+export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSaid = false, hiddenThings, thingNotItSaid = false, workspace }: { seed: string; onBack: () => void; onPick: (id: string) => void; hidden?: ReadonlySet<string>; notItSaid?: boolean; hiddenThings?: ReadonlySet<string>; thingNotItSaid?: boolean; workspace?: RecallWorkspaceClue }) {
   const now = useMemo(() => Date.now(), []);
   // Read again after a Forget or its Undo; the chips stay as they opened, so a picked clue keeps its name.
   const [record, setRecord] = useState(() => recallRecord(now));
@@ -161,12 +177,13 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
   const [change, setChange] = useState<NotItChange | null>(null);
   // The last Forget, held here only, so Undo can put it back while the form is open.
   const [forgot, setForgot] = useState<{ f: ForgottenLayout; name: string } | null>(null);
-  const [clues, setClues] = useState<RecallClues>(() => fuzzyCluesFromQuery(seed, record, now, recallAppName));
+  const [clues, setClues] = useState<RecallClues>(() => startingClues(fuzzyCluesFromQuery(seed, record, now, recallAppName), workspace));
   // The sketch, in place of the chips: opens by itself when the search named what stood beside the thing.
-  const [sketching, setSketching] = useState(() => !!sketchFromQuery(seed, choices.apps, now, [], sketchPlaces(record, recallAppName, Number.POSITIVE_INFINITY)));
+  // From the scoped search the form starts on layouts, since the sketch reads every workspace.
+  const [sketching, setSketching] = useState(() => !workspace && !!sketchFromQuery(seed, choices.apps, now, [], sketchPlaces(record, recallAppName, Number.POSITIVE_INFINITY)));
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set(hiddenBefore ?? []));
   const [active, setActive] = useState(0);
-  const [note, setNote] = useState(() => (hidden.size ? `Layouts you said Not it to in the search stay hidden here.` : ""));
+  const [note, setNote] = useState(() => [workspace ? scopedClueNote(workspace.name) : "", hidden.size ? "Layouts you said Not it to in the search stay hidden here." : ""].filter(Boolean).join(" "));
   // The last loosening, so one press puts the clue back (offered while the clues are still the loosened ones).
   const [loosened, setLoosened] = useState<{ before: RecallClues; after: RecallClues; name: string } | null>(null);
   // The clues a "Not it" was said under: the offer to loosen shows only while they are unchanged.
@@ -180,7 +197,13 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
 
   const results = useMemo(() => rankRecall(record, clues, now, { limit: CLUE_ROWS, appName: recallAppName, hidden, notIt: marks }), [record, clues, now, hidden, marks]);
   const cur = results[Math.min(active, results.length - 1)];
-  const anyClue = clues.apps.length > 0 || !!clues.when || !!clues.room;
+  const anyClue = clues.apps.length > 0 || !!clues.when || !!clues.room || !!clues.workspace;
+  // The Workspace chips: the named workspaces seen in the record, and the one the form opened in, when there is a choice.
+  const workspaceChips = useMemo(() => {
+    const seen = choices.workspaces;
+    const all = workspace && !seen.some((w) => w.id === workspace.id) ? [workspace, ...seen] : seen;
+    return all.length > 1 || clues.workspace ? all : [];
+  }, [choices, workspace, clues.workspace]);
 
   // Escape goes back to the search, before the palette's own Escape (a document listener) would close it.
   const back = useRef(onBack);
@@ -202,6 +225,11 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
   const toggleApp = (id: string) => setClues((c) => pruneClueLevels({ ...c, apps: c.apps.includes(id) ? c.apps.filter((a) => a !== id) : [...c.apps, id] }));
   const pickWhen = (id: string) => setClues((c) => { const { when: _w, ...rest } = c; return pruneClueLevels(c.when === id ? rest : { ...rest, when: id as RecallWhenChip }); });
   const pickRoom = (id: string) => setClues((c) => { const { room: _r, ...rest } = c; return pruneClueLevels(c.room === id ? rest : { ...rest, room: id }); });
+  const pickWorkspace = (id: string) => setClues((c) => {
+    const { workspace: _ws, ...rest } = c;
+    const ws = workspaceChips.find((w) => w.id === id);
+    return pruneClueLevels(c.workspace?.id === id || !ws ? rest : { ...rest, workspace: ws });
+  });
   // How sure: a picked clue's key flips between maybe (ranks) and sure (filters).
   const flipLevel = (key: string) => setClues((c) => setClueLevel(c, key, clueLevel(c, key) === "sure" ? "maybe" : "sure"));
   const appName = (id: string) => choices.apps.find((a) => a.id === id)?.name ?? id;
@@ -210,6 +238,7 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
     ...clues.apps.map((a) => ({ key: clueKey.app(a), name: appName(a) })),
     ...(clues.when ? [{ key: clueKey.when, name: whenLabel(clues.when) }] : []),
     ...(clues.room ? [{ key: clueKey.room, name: `Room ${clues.room}` }] : []),
+    ...(clues.workspace ? [{ key: clueKey.workspace, name: `Workspace ${clues.workspace.name}` }] : []),
   ];
   const sureCount = picked.filter((p) => clueLevel(clues, p.key) === "sure").length;
 
@@ -333,7 +362,7 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
       <Button size="sm" kind="ghost" icon="left" onClick={onBack}>Search</Button>
       <div class="rcl-title">
         <b>{sketching ? "Things I had" : "Layouts I had"}</b>
-        <span class="muted">{sketching ? "Draw where it was and what was beside it. One clue is enough." : "Pick what you remember. One clue is enough."}</span>
+        <span class="muted">{sketching ? `Draw where it was and what was beside it. One clue is enough.${workspace ? " The sketch looks in every workspace." : ""}` : "Pick what you remember. One clue is enough."}</span>
       </div>
       <span style={{ flex: 1 }} />
       <fieldset class="rcl-modes" aria-label="Find">
@@ -361,6 +390,8 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
           onLevel={() => flipLevel(clueKey.when)} levelOf={() => clueLevel(clues, clueKey.when)} />
         {choices.rooms.length > 0 && <ChipGroup id="rcl-room" label="Room" chips={choices.rooms.map((r) => ({ id: r, label: r }))} picked={clues.room ? [clues.room] : []} onPick={pickRoom}
           onLevel={() => flipLevel(clueKey.room)} levelOf={() => clueLevel(clues, clueKey.room)} />}
+        {workspaceChips.length > 0 && <ChipGroup id="rcl-ws" label="Workspace" chips={workspaceChips.map((w) => ({ id: `ws:${w.id}`, label: w.name }))} picked={clues.workspace ? [`ws:${clues.workspace.id}`] : []} onPick={(id) => pickWorkspace(id.slice(3))}
+          onLevel={() => flipLevel(clueKey.workspace)} levelOf={() => clueLevel(clues, clueKey.workspace)} />}
         {picked.length > 0 && <ChipGroup id="rcl-sure" label="How sure"
           chips={picked.map((p) => {
             const level = clueLevel(clues, p.key);
@@ -452,10 +483,12 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
 }
 
 /** In the palette's detail panel for a "Layouts I had" row: the way into the clue form. */
-export function RecallNarrowHint({ onNarrow, thing = false }: { onNarrow: () => void; thing?: boolean }) {
+export function RecallNarrowHint({ onNarrow, thing = false, workspace }: { onNarrow: () => void; thing?: boolean; /** From the scoped search: the workspace the form starts in. */ workspace?: string }) {
   return (
     <div class="rcl-hint">
-      <div class="muted">Not sure? Narrow it down by the apps that were open, roughly when, and the room, or sketch where it was. Press <Kbd>⇥</Kbd>.</div>
+      {workspace
+        ? <div class="muted">Not sure? Narrow it down by the apps that were open, roughly when, and the room, starting with only {workspace}. Press <Kbd>⇥</Kbd>.</div>
+        : <div class="muted">Not sure? Narrow it down by the apps that were open, roughly when, and the room, or sketch where it was. Press <Kbd>⇥</Kbd>.</div>}
       {thing && <div class="muted"><Kbd>↵</Kbd> opens it beside the pane you are in. <Kbd>⇧↵</Kbd> opens it here, in that pane's place.</div>}
       <div><Button size="sm" icon="search" onClick={onNarrow}>Narrow it down…</Button></div>
     </div>

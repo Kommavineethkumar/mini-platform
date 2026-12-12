@@ -86,13 +86,13 @@ function fixture() {
     live = { ...live, notes }; revision = rev;
   }, deny: () => { denied = true; } };
 }
-async function show(request: PortalClient["request"], options: { personal?: boolean; initial?: Task; person?: string; onDeleted?: (id: string) => void } = {}) {
+async function show(request: PortalClient["request"], options: { personal?: boolean; initial?: Task; person?: string; onDeleted?: (id: string) => void; onClose?: () => void } = {}) {
   const {account, org, workspace} = sdk.mini.context;
   const api = boardApi({ request }, { account, org, workspace });
   const saved = vi.fn();
   const initial = options.initial ?? task;
   await act(async () => { render(<TaskSheet task={initial} data={{ ...data(options.personal), tasks: [initial] }} meId={options.person ?? "p"} api={api} today="2026-12-03" agents={[]}
-    onClose={() => {}} onSaved={saved} onCommented={() => {}} onDeleted={options.onDeleted ?? (() => {})} />, root); });
+    onClose={options.onClose ?? (() => {})} onSaved={saved} onCommented={() => {}} onDeleted={options.onDeleted ?? (() => {})} />, root); });
   return saved;
 }
 
@@ -918,4 +918,41 @@ it("never submits a reviewed deletion after Cancel retires the review", async ()
   await click("Delete task");
   await vi.waitFor(() => expect(deleted).toHaveBeenCalledExactlyOnceWith("t1"));
   expect(writes()).toEqual([["POST", "/tasks/t1/deletion-review", { reviewedDeletion: second }]]);
+});
+
+it.each(["only a conflicting edit", "also a nonconflicting edit"] as const)("can explicitly finish Keep latest when there is %s", async scenario => {
+  const f = fixture();
+  f.set("Teammate notes", first);
+  const onClose = vi.fn(() => render(null, root));
+  const saved = await show(f.request as PortalClient["request"], {
+    // The teammate already authored the title shown when editing opened; only Notes is in conflict.
+    initial: { ...task, title: f.live().title }, onClose,
+  });
+  await notes("My notes");
+  if (scenario === "also a nonconflicting edit") {
+    await act(() => {
+      const title = must(root.querySelector<HTMLInputElement>('[aria-label="Task title"]'));
+      title.value = "My new title";
+      title.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  await click("Review edits");
+  await vi.waitFor(() => expect(root.textContent).toContain("Both versions changed"));
+  const keep = must([...root.querySelectorAll("label")].find(label => label.textContent?.trim() === "Keep latest notes")?.querySelector("input"));
+  await act(() => keep.click());
+  if (scenario === "also a nonconflicting edit") {
+    expect(button("Keep saved task and close")).toBeUndefined();
+    expect(button("Apply reviewed edits")?.disabled).toBe(false);
+    expect(root.textContent).toContain("My new title");
+    expect(f.patches()).toHaveLength(0);
+    expect(onClose).not.toHaveBeenCalled();
+    return;
+  }
+  expect(root.textContent).toContain("There are no remaining edits to apply.");
+  expect(onClose).not.toHaveBeenCalled();
+  await click("Keep saved task and close");
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(root.querySelector('[aria-label="Task title"]')).toBeNull();
+  expect(f.patches()).toHaveLength(0);
+  expect(saved).not.toHaveBeenCalled();
 });

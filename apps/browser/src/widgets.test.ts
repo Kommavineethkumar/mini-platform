@@ -140,3 +140,15 @@ describe("the manifest's widgets", () => {
     for (const w of m.widgets) for (const i of [...w.preview.items, w.preview.footer]) expect(views.has(i.open.view)).toBe(true);
   });
 });
+
+it("carries the originating Browser profile on a recent page open, including explicitly personal", () => {
+  const history: HistoryEntry[] = [
+    { url: "https://fixture.example/personal", title: "Personal", visitedAt: 1, by: "you" },
+    { url: "https://fixture.example/project", title: "Project", visitedAt: 2, by: "you", profile: "project-fixture" },
+  ];
+  const widget = asRec(recentPagesWidget(history, null, NOW));
+  expect(widget.items.map((item: { open: unknown }) => item.open)).toEqual([
+    { app: "dev.mini.browser", view: "main", params: { url: history[1]?.url, historyProfile: "project-fixture" } },
+    { app: "dev.mini.browser", view: "main", params: { url: history[0]?.url, historyProfile: null } },
+  ]);
+});

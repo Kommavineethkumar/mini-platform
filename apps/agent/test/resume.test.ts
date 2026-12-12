@@ -115,6 +115,34 @@ describe("resuming interrupted runs", () => {
     expect(slots.running).toBe(0);
   });
 
+  it("keeps the interrupted checkpoint when Stop arrives during resume preparation", async () => {
+    const { p, runId, before, store } = await interrupted("intent", "local");
+    const saved = await store.getRun(runId);
+    const originalChat = await store.getConversation(before.conversationId);
+    const entered = deferred(), release = deferred();
+    const readTools = p.listTools.bind(p);
+    vi.spyOn(p, "listTools").mockImplementationOnce(async () => { entered.resolve(); await release.promise; return readTools(); });
+    const claim = vi.spyOn(p.store, "compareExchange");
+    const slots = new RunSlots(() => 1);
+    const session = new AgentSession(p, () => opts(), before.conversationId, undefined, slots);
+
+    const resuming = session.resumeInterrupted(runId);
+    await entered.promise;
+    expect(slots.running).toBe(1);
+    session.stop();
+    release.resolve();
+    const completion = await Promise.allSettled([resuming]);
+    expect(claim.mock.calls.filter(([key]) => key === K.run(runId))).toEqual([]);
+    expect(await store.getRun(runId)).toEqual(saved);
+    expect(await store.getConversation(before.conversationId)).toEqual(originalChat);
+    expect(completion[0]?.status).toBe("fulfilled");
+    expect(p.requests).toEqual([]);
+    expect(p.invocations).toEqual([]);
+    expect(session.snapshot.error).toBeUndefined();
+    expect(session.snapshot.running).toBe(false);
+    expect(slots.running).toBe(0);
+  });
+
   it("runs an undispatched intent through the permission gate", async () => {
     const { p, runId, before } = await interrupted("intent", "local");
     expect(before.resume?.pendingTool?.state).toBe("intent");

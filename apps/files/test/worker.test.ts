@@ -95,6 +95,26 @@ describe("Files actions", () => {
     await expect(worker["files.read.v1"]({ path: ".env.local" }, ctx)).rejects.toThrow(/blocked/);
     await expect(worker["files.write.v1"]({ path: "keys/id.key", content: "x" }, ctx)).rejects.toThrow(/blocked/);
   });
+  it("does not offer a literal backslash filename that would open a different file", async () => {
+    const literal = "reports\\annual.txt";
+    const nested = "reports/annual.txt";
+    const { ctx } = fakeCtx({ [literal]: "Top-level fixture", [nested]: "Different nested fixture" });
+    const listed = await worker["files.list.v1"]({}, ctx);
+    expect(listed.entries.find(e => e.path === literal)).toMatchObject({
+      blocked: true, blockReason: expect.stringMatching(/backslash/),
+    });
+    expect((await worker["files.list.v1"]({ path: "reports" }, ctx)).entries).toMatchObject([{ path: nested, blocked: false }]);
+    expect(await worker["files.read.v1"]({ path: nested }, ctx)).toMatchObject({ preview: { content: "Different nested fixture" } });
+  });
+
+  it("omits unopenable backslash filenames from name and content matches, without hiding normal nested matches", async () => {
+    const { ctx } = fakeCtx({ "reports\\annual.txt": "Top-level fixture", "reports/annual.txt": "Nested fixture" });
+    const byName = await worker["files.search.v1"]({ query: "annual.txt" }, ctx);
+    const byText = await worker["files.search.v1"]({ query: "Top-level fixture" }, ctx);
+    expect(byName).toMatchObject({ results: [{ path: "reports/annual.txt", match: "name" }], truncated: true });
+    expect(byText).toMatchObject({ results: [], truncated: true });
+  });
+
   it("searches file names and bounded text recursively", async () => {
     const { ctx } = fakeCtx({ "src/needle.ts": "text", "src/app.ts": "safe keyword appears", "other.txt": "unrelated" });
     const found = await worker["files.search.v1"]({ query: "needle" }, ctx);
@@ -372,6 +392,33 @@ describe("Files actions", () => {
       expect(files.has("dir/x.txt")).toBe(true);
       expect([...files.keys()].some((k) => k.startsWith(".rename-"))).toBe(false);
     });
+    it.each([false, true])("reports the recovery name only if rollback also fails (destination taken: %s)", async occupied => {
+      const { ctx, files, flags, calls } = fakeCtx({ "docs/a.txt": "Original content" });
+      flags.caseInsensitive = true;
+      const cap = ctx.cap.bind(ctx);
+      ctx.cap = async <T>(capability: string, op: string, args?: unknown) => {
+        const to = (args as { to?: string })?.to;
+        if (capability === "host.fs" && op === "rename" && to?.endsWith("/A.txt")) {
+          if (occupied) files.set("docs/a.txt", { content: "Added while renaming", kind: "file", mtime: 102 });
+          throw new Error("Destination refused the rename");
+        }
+        return cap<T>(capability, op, args);
+      };
+      const rename = worker["files.rename.v1"]({ path: "docs/a.txt", name: "A.txt" }, ctx);
+      if (occupied) {
+        const error = await Promise.resolve(rename).catch((failure: unknown) => failure);
+        const temporary = [...files.keys()].find(path => path.startsWith("docs/.rename-"));
+        if (!(error instanceof Error) || !temporary) throw new Error("Expected a refused rename and a retained temporary file");
+        expect(error.message).toContain(temporary);
+        expect(files.get(temporary)?.content).toBe("Original content");
+        expect(files.get("docs/a.txt")?.content).toBe("Added while renaming");
+        expect(calls.filter(call => call.op === "rename")).toHaveLength(2); // first move and one rollback; no retries
+      } else {
+        await expect(rename).rejects.toThrow("Destination refused the rename");
+        expect([...files]).toMatchObject([["docs/a.txt", { content: "Original content" }]]);
+      }
+    });
+
     it("refuses to create inside a blocked folder with a plain message", async () => {
       const { ctx, files } = fakeCtx({ ".ssh/id": "k" });
       await expect(worker["files.create.v1"]({ path: ".ssh/new.txt" }, ctx)).rejects.toThrow(/blocked|credential|private/i);

@@ -34,4 +34,26 @@ fn main() {
     );
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-lib=static=mini_keychain_client");
+
+    // Clang lowers __builtin_available to __isPlatformVersionAtLeast on older
+    // deployment targets. Rust links without Clang's default runtime libraries.
+    let runtime = Command::new("/usr/bin/xcrun")
+        .args([
+            "--sdk",
+            "macosx",
+            "clang",
+            "-print-file-name=libclang_rt.osx.a",
+        ])
+        .output()
+        .expect("locating the macOS Clang runtime");
+    let path = PathBuf::from(String::from_utf8(runtime.stdout).unwrap().trim());
+    assert!(
+        runtime.status.success() && path.is_file(),
+        "missing macOS Clang runtime: {path:?}"
+    );
+    println!(
+        "cargo:rustc-link-search=native={}",
+        path.parent().unwrap().display()
+    );
+    println!("cargo:rustc-link-lib=static:-bundle=clang_rt.osx");
 }

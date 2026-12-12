@@ -64,6 +64,11 @@ const EMPTY: DocState = { status: "idle", path: "", name: "", title: "", author:
 const openPage = (page: number | undefined): number | undefined =>
   typeof page === "number" && Number.isFinite(page) && page >= 1 ? Math.floor(page) : undefined;
 
+type FileStamp = { size: number; mtime: number };
+type PendingPosition = { page: number; pages: number; rotation?: Rotation; stamp: FileStamp };
+const positionKey = (path: string, context?: Context) =>
+  JSON.stringify([context?.workspace, context?.project, context?.account, context?.org, path]);
+
 export class ReaderSession {
   state: DocState = EMPTY;
   doc: PdfDocument | null = null;
@@ -86,13 +91,14 @@ export class ReaderSession {
   private saveTo: { context?: Context } | null = null;
   /** Saves leave one after another in the order they were taken, so one still on its way cannot land after a later one. */
   private saving: Promise<void> = Promise.resolve();
+  private pendingPositions = new Map<string, PendingPosition>();
   /** True once this document's saved rotation was read, or the person set one: only then does a save carry `rotation`. */
   private rotationKnown = false;
   /** The open document's text items per page, recorded as extraction reads them (in reading order, not 1..n). */
   private pageItems = new Map<number, PageItems>();
   private findMemo: FindMemo | null = null;
   /** The open workspace file's size and modified time when it was read (`fileStamp`). */
-  private stamp: { size: number; mtime: number } | null = null;
+  private stamp: FileStamp | null = null;
 
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   private set(patch: Partial<DocState>) { this.state = { ...this.state, ...patch }; for (const fn of this.listeners) fn(); }
@@ -155,7 +161,7 @@ export class ReaderSession {
    * PDF's place (place.ts) to tell a changed document. Null for a file from the computer or a review, which are not places,
    * and when the workspace changed while it was being read.
    */
-  fileStamp(): { size: number; mtime: number } | null {
+  fileStamp(): FileStamp | null {
     return this.state.status === "ready" && this.state.path && this.saveTo && sameWorkspace(this.saveTo.context, activeContext())
       ? this.stamp : null;
   }
@@ -304,12 +310,20 @@ export class ReaderSession {
     this.rotationKnown = false;
     const saveTo = this.saveTo;
     if (this.state.path && saveTo) {
+      // Capture before reading storage: this write may finish while an older library response is still on its way.
+      const pending = this.pendingPositions.get(positionKey(this.state.path, saveTo.context));
       try {
         const rec = (await api.library(30, saveTo.context)).documents.find((d) => d.path === this.state.path);
         if (stale()) return this.state;
         this.rotationKnown = true;
         if (rec && rec.pages === doc.numPages) { savedPage = rec.page; rotation = cleanRotation(rec.rotation); }
-      } catch { /* no library: start at 1, and leave any stored rotation alone */ }
+      } catch { /* no library: use defaults unless this session still has the same file's pending position */ }
+      if (stale()) return this.state;
+      if (pending && this.stamp && pending.pages === doc.numPages
+          && pending.stamp.size === this.stamp.size && pending.stamp.mtime === this.stamp.mtime) {
+        savedPage = pending.page;
+        if (pending.rotation !== undefined) { rotation = pending.rotation; this.rotationKnown = true; }
+      }
     }
     if (stale()) return this.state;
     // A page requested while the parse or library lookup was pending wins over the saved position.
@@ -449,8 +463,12 @@ export class ReaderSession {
     if (status !== "ready" || !path || !saveTo) return;
     const rotation = this.rotationKnown ? this.state.rotation : undefined;
     // Everything the write needs is taken now: by the time it is sent the session may hold another document.
+    const key = positionKey(path, saveTo.context), stamp = this.stamp;
+    const pending = stamp && { page, pages, rotation, stamp };
+    if (pending) this.pendingPositions.set(key, pending);
     this.saving = this.saving.then(async () => {
       try { await api.saveProgress(path, page, pages, title, rotation, saveTo.context); } catch { /* the position is a convenience: reading goes on */ }
+      finally { if (pending && this.pendingPositions.get(key) === pending) this.pendingPositions.delete(key); }
     });
   }
 

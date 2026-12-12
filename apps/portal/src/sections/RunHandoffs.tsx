@@ -28,6 +28,8 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
     setOpen(next);
   };
   const receipts = useRef(new Map<string, RunHandoff>());
+  const inboxActive = useRef(false);
+  useLayoutEffect(() => { inboxActive.current = true; return () => { inboxActive.current = false; }; }, []);
   const confirmed = (row: RunHandoff) => {
     const receipt = receipts.current.get(row.id);
     if (!receipt || receipt.version <= row.version || receipt.projectId !== row.projectId ||
@@ -40,7 +42,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   const refreshPending = useRef(false);
   const reviewedGeneration = refreshGeneration.current;
   const refresh = async () => {
-    if (refreshPending.current || reviewedGeneration !== refreshGeneration.current) return;
+    if (!inboxActive.current || refreshPending.current || reviewedGeneration !== refreshGeneration.current) return;
     refreshGeneration.current++;
     refreshPending.current = true;
     try { await res.reload(); } finally { refreshPending.current = false; }
@@ -89,12 +91,16 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
         refreshing={res.loading || !!behind} refresh={refresh} currentReview={currentReview} onExpired={setLastChecked}
         onEvidence={(snapshot) => s.go("shared", { snapshot })}
         onReceipt={(receipt) => {
-          const data = latestList.current;
-          if (!data) return;
+          if (!inboxActive.current) return;
+          const previous = receipts.current.get(receipt.id);
+          if (previous && previous.version >= receipt.version) return;
           receipts.current.set(receipt.id, receipt);
-          const next = { received: data.received.map(confirmed), sent: data.sent.map(confirmed) };
-          latestList.current = next;
-          res.set(next);
+          const data = latestList.current;
+          if (data) {
+            const next = { received: data.received.map(confirmed), sent: data.sent.map(confirmed) };
+            latestList.current = next;
+            res.set(next);
+          }
         }} />}
     </Section>
   );
@@ -134,7 +140,8 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
     deciding.current = true; setBusy(true); setError(null);
     try {
       const receipt = await api.decideRunHandoff(account, offer, action, draft.current.choice.trim() || undefined, draft.current.step || undefined);
-      if (live.current) { onReceipt(receipt); await refresh(); }
+      onReceipt(receipt);
+      await refresh();
     } catch (e) {
       if (live.current) {
         setError(e instanceof Error ? e.message : "Portal did not confirm this decision.");

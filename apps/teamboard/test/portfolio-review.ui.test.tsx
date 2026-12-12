@@ -253,3 +253,44 @@ it("retries an unreadable goal proposal check without submitting or writing anot
     root.remove();
   }
 });
+
+it("recovers from the first portfolio list failing without closing the view or writing anything", async () => {
+  let finish: (value: unknown) => void = () => {};
+  const held = new Promise(resolve => { finish = resolve; });
+  fx.request.mockReset().mockImplementation(async (_account, method, path) => {
+    if (method !== "GET") throw new Error("Recovery should only read");
+    if (path === "orgs/org/portfolios") {
+      const current = fx.request.mock.calls.filter(call => call[2] === path).length;
+      if (current === 1) throw new Error("Fixture connection unavailable");
+      return held;
+    }
+    if (path === "portfolios/first") return {
+      portfolio: { id: "first", name: "Recovered portfolio", leadUserId: "lead" },
+      view: "lead", items: [], projects: [], dependencies: [], reviewVersion: "visible-first",
+    } satisfies PortfolioData;
+    throw new Error(`Unexpected fixture route: ${path}`);
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const retry = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry portfolio list");
+  try {
+    await act(() => render(<Portfolio ctx={{ account: "fixture", org: "fixture/org", workspace: "fixture/ws" }} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture connection unavailable"));
+    const button = retry();
+    expect(button).toBeDefined();
+    if (!button) throw new Error("Missing list retry");
+    await act(() => { button.click(); button.click(); });
+    expect(fx.request.mock.calls.map(call => call.slice(1, 3))).toEqual([
+      ["GET", "orgs/org/portfolios"], ["GET", "orgs/org/portfolios"],
+    ]);
+    await act(async () => { finish({ portfolios: [{ id: "first", name: "Recovered portfolio", role: "lead" }] }); await held; });
+    await vi.waitFor(() => expect(root.textContent).toContain("Recovered portfolio"));
+    expect(root.textContent).not.toContain("Fixture connection unavailable");
+    expect(fx.request.mock.calls.map(call => call.slice(1, 3))).toEqual([
+      ["GET", "orgs/org/portfolios"], ["GET", "orgs/org/portfolios"], ["GET", "portfolios/first"],
+    ]);
+  } finally {
+    finish({ portfolios: [] });
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

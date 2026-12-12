@@ -34,7 +34,8 @@ function ScopedMyRequests() {
     return { access, devices };
   }, [s.account, org], false, ["members"]);
   const nameOf = usePackageNames((subs.data ?? []).filter((l) => !l.name).map((l) => l.packageId));
-  const accessWaiting = (asked.data?.access?.mine ?? []).filter((r) => r.status === "pending").length;
+  const accessWaiting = (asked.data?.access?.mine ?? []).filter(r =>
+    r.status === "pending" && !requestReceiptState(withdrawalChecks[workspaceCheckKey(r.workspaceId, r.id)])).length;
   const waiting = (subs.data ?? []).filter((l) => l.status === "pending").length + (agent.data ?? []).filter((r) => r.status === "pending").length + accessWaiting;
   const everything = (d: NonNullable<typeof asked.data>): MyRequest[] => newestFirst([
     ...fromAccess([...(d.access?.mine ?? []), ...(d.access?.recentWithdrawals ?? [])], (id) => d.access?.available.find((a) => a.workspaceId === id)?.approvers ?? []),
@@ -140,16 +141,22 @@ function SubmissionWithdraw({ account, id, name, onChanged }: { account: string;
 function AllRequests({ rows, account, org, withdrawalChecks, rememberWithdrawal, onChanged }: { rows: MyRequest[]; account: string; org: string; withdrawalChecks: Record<string, string>; rememberWithdrawal: (key: string, notice: string) => void; onChanged: () => Promise<void> }) {
   const [open, setOpen] = useState<string | null>(null);
   const chosen = rows.find((r) => r.key === open);
-  const checkKey = chosen?.withdraw?.kind === "workspace" ? JSON.stringify([chosen.withdraw.workspaceId, chosen.withdraw.id]) : "";
+  const checkKey = chosen?.withdraw?.kind === "workspace" ? workspaceCheckKey(chosen.withdraw.workspaceId, chosen.withdraw.id) : "";
   return (<>
     <ul class="portal-list gap" role="list" aria-label="My requests">
-      {rows.map((r) => (
+      {rows.map((r) => {
+        const w = r.withdraw;
+        const receipt = r.state === "pending" && w?.kind === "workspace"
+          ? requestReceiptState(withdrawalChecks[workspaceCheckKey(w.workspaceId, w.id)]) : undefined;
+        const state = receipt ?? r.state;
+        return (
         <li key={r.key}>
           <ListRow icon={KIND_ICON[r.kind]} title={r.title} sub={[KIND_LABEL[r.kind], r.askedAt ? ago(r.askedAt) : ""].filter(Boolean).join(" · ")}
-            trail={<Pill kind={STATE_TONE[r.state]} dot>{STATE_LABEL[r.state]}</Pill>}
+            trail={<Pill kind={STATE_TONE[state]} dot>{STATE_LABEL[state]}</Pill>}
             selected={r.key === open} onClick={() => setOpen(r.key === open ? null : r.key)} />
         </li>
-      ))}
+        );
+      })}
     </ul>
     {chosen && <RequestDetail key={JSON.stringify([chosen.key, chosen.state, chosen.title, chosen.withdraw])} r={chosen} account={account} org={org} uncertain={withdrawalChecks[checkKey] ?? ""} setUncertain={notice => rememberWithdrawal(checkKey, notice)} onChanged={async () => { setOpen(null); await onChanged(); }} />}
   </>);
@@ -160,9 +167,16 @@ const WITHDRAWAL_CONFIRMED = "Portal confirmed this request was withdrawn.";
 const REQUEST_APPROVED = "This workspace request was approved.";
 const REQUEST_DENIED = "This workspace request was denied.";
 
+const workspaceCheckKey = (workspace: string, id: string) => JSON.stringify([bare(workspace), id]);
+function requestReceiptState(notice: string | undefined) {
+  if (notice === WITHDRAWAL_CONFIRMED) return "withdrawn";
+  if (notice === REQUEST_APPROVED) return "approved";
+  if (notice === REQUEST_DENIED) return "denied";
+}
+
 function RequestDetail({ r, account, org, uncertain, setUncertain, onChanged }: { r: MyRequest; account: string; org: string; uncertain: string; setUncertain: (notice: string) => void; onChanged: () => Promise<void> }) {
   const [checking, setChecking] = useState(false);
-  const terminal = [WITHDRAWAL_CONFIRMED, REQUEST_APPROVED, REQUEST_DENIED].includes(uncertain);
+  const terminal = !!requestReceiptState(uncertain);
   const terminalReceipt = useRef(terminal);
   const confirmStatus = (notice: string) => {
     terminalReceipt.current = true;

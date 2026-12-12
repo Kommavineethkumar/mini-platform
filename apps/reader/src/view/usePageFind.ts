@@ -61,7 +61,8 @@ const firstFrom = (hits: PageHit[], page: number) => hits.findIndex((h) => h.pag
  */
 export function usePageFind(input: PageFindInput): PageFind {
   const { search, on, matchCase, wholeWord, extracted, pages, generation, page } = input;
-  const query = on && input.query.trim() ? input.query : "";
+  const asked = input.query.trim() ? input.query : "";
+  const query = on ? asked : "";
   const searchRef = useRef(search);
   searchRef.current = search;
 
@@ -89,7 +90,7 @@ export function usePageFind(input: PageFindInput): PageFind {
   }, [query, extracted, pages]);
   useEffect(() => stopTimer, []);
 
-  const key = `${generation}\n${matchCase}\n${wholeWord}\n${query}`;
+  const key = `${generation}\n${matchCase}\n${wholeWord}\n${asked}`;
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [go, setGo] = useState<FindGo | null>(null);
   const seq = useRef(0);
@@ -113,14 +114,18 @@ export function usePageFind(input: PageFindInput): PageFind {
 
   // Settle what render worked out: a new search's first hit is chosen and gone to; a fall-back is kept, staying put.
   useEffect(() => {
-    if (!current) return;
+    if (!current) {
+      // Pausing the view keeps its choice; replacing or clearing the search does not.
+      if (chosen && chosen.key !== key) { setChosen(null); setGo(null); }
+      return;
+    }
     if (!mine) {
       setChosen({ key, page: current.page, ordinal: current.ordinal });
       setGo({ page: current.page, ordinal: current.ordinal, seq: ++seq.current });
     } else if (!same(current, mine)) {
       setChosen({ key, page: current.page, ordinal: current.ordinal });
     }
-  }, [key, current, mine]);
+  }, [key, current, mine, chosen]);
 
   const choose = (i: number): FindStep => {
     const hit = hits[i]!;

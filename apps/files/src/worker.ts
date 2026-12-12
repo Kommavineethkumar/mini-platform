@@ -186,8 +186,11 @@ export default defineWorker<FilesActions>({
       .filter((entry) => input?.includeGit || entry.name !== ".git")
       .map((entry) => {
         const rel = path ? `${path}/${entry.name}` : entry.name;
-        const safety = pathSafety(rel);
-        return { path: rel, name: entry.name, kind: entry.kind, size: entry.size, mtime: entry.mtime ?? null, hidden: entry.name.startsWith("."), blocked: safety.blocked, ...(safety.reason ? { blockReason: safety.reason } : {}) };
+        // Listed names are literal: a backslash is not another directory separator inside one entry.
+        const reason = entry.name.includes("\\")
+          ? "Files cannot open names containing a literal backslash. Rename the item outside Mini."
+          : pathSafety(rel).reason;
+        return { path: rel, name: entry.name, kind: entry.kind, size: entry.size, mtime: entry.mtime ?? null, hidden: entry.name.startsWith("."), blocked: !!reason, ...(reason ? { blockReason: reason } : {}) };
       });
     return { path, entries };
   },
@@ -217,6 +220,7 @@ export default defineWorker<FilesActions>({
         if (filesScanned >= MAX_SEARCH_FILES || results.length >= 200) { truncated = true; break; }
         const rel = dir.path ? `${dir.path}/${entry.name}` : entry.name;
         if (pathSafety(rel).blocked || (!input.includeHidden && entry.name.startsWith(".")) || entry.name === ".git") continue;
+        if (entry.name.includes("\\")) { truncated = true; continue; }
         if (entry.kind === "dir") {
           if (dir.depth < depthLimit) todo.push({ path: rel, depth: dir.depth + 1 });
           else truncated = true;
@@ -350,7 +354,13 @@ export default defineWorker<FilesActions>({
       const temp = joinPath(parentPath(from), `.rename-${crypto.randomUUID()}`);
       await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(temp) });
       try { await ctx.cap("host.fs", "rename", { path: hostPath(temp), to: hostPath(to) }); }
-      catch (e) { await ctx.cap("host.fs", "rename", { path: hostPath(temp), to: hostPath(from) }).catch(() => {}); throw e; }
+      catch (e) {
+        try { await ctx.cap("host.fs", "rename", { path: hostPath(temp), to: hostPath(from) }); }
+        catch {
+          throw new Error(`Files could not finish or roll back the rename. Your item may still be under the temporary name “${temp}”. Check it before trying again.`);
+        }
+        throw e;
+      }
     } else {
       await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(to) });
     }

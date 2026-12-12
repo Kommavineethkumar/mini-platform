@@ -188,9 +188,17 @@ export function pasteCrossingWithPanes(matches: readonly PasteMatches[], room: s
   return { room: p.id, ...(p.name ? { roomName: p.name } : {}), notes: 0, turns: 0, hallway: isHallway(room), selected: true };
 }
 
-/** The line the message box shows. Counts and the Room's name only. */
-export function pasteLine(c: Pick<PasteCrossing, "roomName" | "notes" | "turns" | "hallway" | "selected">): string {
-  const tail = c.hallway ? "Sent from the hallway, every room can read it." : "If you send it, the agent here reads it.";
+/**
+ * Which box the paste went into: the message box, whose words join the chat, or the side chat's question box (round
+ * seventy-six), whose question and answer are never kept, so only the model answering that question reads the paste.
+ */
+export type PasteBox = "message" | "aside";
+
+/** The line the message box (or the side chat's question box) shows. Counts and the Room's name only. */
+export function pasteLine(c: Pick<PasteCrossing, "roomName" | "notes" | "turns" | "hallway" | "selected">, box: PasteBox = "message"): string {
+  const tail = box === "aside"
+    ? "If you ask it, the model answering here reads it beside this chat."
+    : c.hallway ? "Sent from the hallway, every room can read it." : "If you send it, the agent here reads it.";
   if (!c.notes && !c.turns && c.selected) return `This paste matches text you selected in a pane in ${c.roomName ?? "another room"}. ${tail}`;
   const where = c.roomName ? `kept in ${c.roomName}` : "kept in another room";
   const notes = c.notes === 1 ? "a note" : c.notes > 1 ? `${c.notes} notes` : "";

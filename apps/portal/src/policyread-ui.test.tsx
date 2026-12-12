@@ -93,6 +93,20 @@ describe("Policies editor with the lab on", () => {
     expect(state.writes).toEqual([]);
   });
 
+  it("saves the latest policy choices once when edits and Save draft precede repaint", async () => {
+    render(h(Harness, {}), root);
+    const toggle = (label: string) => root.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${label}"]`);
+    await vi.waitFor(() => expect(toggle("Read mode")?.disabled).toBe(false));
+    await act(() => toggle("Read mode")?.click());
+    const save = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Save draft");
+    if (!save || save.disabled) throw new Error("Missing enabled draft save");
+    await act(async () => { toggle("Full mode")?.click(); save.click(); save.click(); });
+    await flush();
+    expect(state.writes).toEqual([expect.objectContaining({
+      method: "PUT", path: "/orgs/acme/policies/agent", body: { json: expect.objectContaining({ allowRead: false, allowFull: true }) },
+    })]);
+  });
+
   it("does not publish after Cancel and uses one current audit note on a fresh confirmation", async () => {
     render(h(Harness, {}), root);
     await vi.waitFor(() => expect(panel()).toBeTruthy());
