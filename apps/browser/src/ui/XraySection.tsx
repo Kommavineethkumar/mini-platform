@@ -46,6 +46,9 @@
 // load in memory, per tab; once the same page loads again with sites newly cut, this compares the two loads: what the cut
 // sites sent before and now, and the whole page's requests and size. A read taken while the page was still loading is not
 // noted. Only shows, and the reports carry it; nothing is stored, cut or sent, and the Agent gets nothing.
+// Round seventy-three (core/xrayRefresh.ts): when a load finishes while this is open, after the Reload a cut offers or any
+// other, it reads the page again once, so the figures, the cut counts and "What your cut changed" follow without closing
+// it, and outlines it was showing are asked for again on the new page. A running Watch keeps doing its own reads.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox } from "@mini/kit";
 import { dataLines, lastsWords, siteDetail, storedLines, storedSites, xrayOf, xraySummary, type SiteRow, type Xray } from "../core/xray";
@@ -71,6 +74,7 @@ import { XrayCutSaved } from "./XrayCutSaved";
 import { addressKey, loadShotOf, type CutSaved } from "../core/xrayBefore";
 import { noteLoad } from "../xrayBefore";
 import type { NetworkEntry } from "../webview";
+import { loadFinished, refreshLine } from "../core/xrayRefresh";
 
 /** Rows shown before "Show all". */
 export const XRAY_FIRST = 5;
@@ -98,6 +102,10 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
   const [saved, setSaved] = useState<CutSaved | null>(null);
   const loadingNow = useRef(loading);
   loadingNow.current = loading;
+  // Round seventy-three: which read of the page this is (0 when the panel opened), and whether a later one came back.
+  const [readNo, setReadNo] = useState(0);
+  const [refreshed, setRefreshed] = useState(false);
+  const wasLoading = useRef(loading);
   // `from` is when the comparison began: the press, or the page loading again while watching.
   const [watch, setWatch] = useState<{ base: WatchBase; started: number; from: number } | null>(null);
   const [seen, setSeen] = useState<FirstSeen>({});
@@ -113,16 +121,22 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
   };
   useEffect(() => {
     let live = true;
+    const again = readNo > 0;
     wv.origins(wvId).then(
-      (r) => { if (!live) return; setX(xrayOf(r)); setRaw(r); noteStopped(wvId, r); },
-      (e: { code?: string; message?: string }) => { if (live) setFailed(e?.code === "unsupported" ? "This page's engine can't show this." : "Couldn't read this page's requests just now."); },
+      (r) => { if (!live) return; setFailed(null); setX(xrayOf(r)); setRaw(r); noteStopped(wvId, r); if (again) setRefreshed(true); },
+      (e: { code?: string; message?: string }) => {
+        if (!live) return;
+        // A failed read again takes the earlier load's figures away, so they are never shown as this load's.
+        if (again) { setX(null); setRaw(null); setRefreshed(false); }
+        setFailed(e?.code === "unsupported" ? "This page's engine can't show this." : "Couldn't read this page's requests just now.");
+      },
     );
     wv.stored(wvId).then(
       (r) => { if (live) setStored(r); },
       (e: { code?: string }) => { if (live) setStored(e?.code === "unsupported" ? "unsupported" : "failed"); },
     );
     return () => { live = false; };
-  }, [wvId]);
+  }, [wvId, readNo]);
   // Watch: read the counts again every few seconds while this is open, one read at a time.
   useEffect(() => {
     if (!watch) return;
@@ -164,6 +178,23 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
     seenSoFar.current = null;
     setWatch({ base: watchBase(x, raw.since), started: now, from: now });
   };
+  // A load this was open for finished: read the page again, unless a Watch is reading, and ask the new page for the
+  // outlines this was showing (a new document starts without them; a kept tab's are asked for by xrayKeep.ts).
+  const watching = !!watch;
+  const showingOnPage = useRef(onPage);
+  showingOnPage.current = onPage;
+  useEffect(() => {
+    const was = wasLoading.current;
+    wasLoading.current = loading;
+    if (!loadFinished(was, loading)) return;
+    if (showingOnPage.current && !(tabId && xrayKept.peek().has(tabId))) {
+      wv.overlay(wvId, { xray: true }).then(() => { setDrawFailed(false); }, () => { setDrawFailed(true); setOnPage(false); });
+    }
+    if (watching) return;
+    setCopied(null);
+    setReadNo((n) => n + 1);
+  }, [loading, wvId, tabId, watching]);
+  const refreshNote = refreshLine({ loading, read: !!x, refreshed, watching });
   const delta = watch && x ? watchDelta(watch.base, x) : null;
   // A stopped watch's summary, while this shows the page view and document it watched.
   const keptRaw = watchKept.value[keepKey];
@@ -227,6 +258,7 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
       {!x && !failed && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Looking…</div>}
       {failed && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{failed}</div>}
       {x && <div style={{ fontSize: "var(--fs-sm)" }}>{xraySummary(x)}</div>}
+      {refreshNote && <div class="xray-refresh muted" style={{ fontSize: "var(--fs-meta)" }}>{refreshNote}</div>}
       {grouped && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{grouped}</div>}
       {x && raw && <div class="xray-watch" style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)", flexWrap: "wrap" }}>
         <Button size="sm" kind="ghost" pressed={!!watch} title={WATCH_TITLE} onClick={toggleWatch}>{WATCH_LABEL}</Button>
