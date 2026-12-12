@@ -138,7 +138,7 @@ export function DontAllowAll(props: {
   if (!any && !done) return null;
   const stay = any ? [dontAllowStayText(plan.stay), dontAllowAgentStayText(appName, agentPlan.stay)].filter(Boolean).join(" ") : "";
   const n = (done?.struck.length ?? 0) + (done?.agents.length ?? 0);
-  const what = done && done.agents.length ? (n === 1 ? "the one you just revoked" : `the ${n} you just revoked`) : n === 1 ? "the permission you just revoked" : `the ${n} permissions you just revoked`;
+  const what = done?.agents.length ? (n === 1 ? "the one you just revoked" : `the ${n} you just revoked`) : n === 1 ? "the permission you just revoked" : `the ${n} permissions you just revoked`;
   return (
     <div data-testid="dont-allow-all" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", marginTop: "var(--sp-3)" }}>
       {done && (

@@ -6,6 +6,7 @@ import { captureRecall, emptyRecall, noteRecall, rankRecall, weakestClue, type R
 import { fuzzyCluesFromQuery } from "./recallMatch";
 import type { ShellLayout } from "./layout";
 import { typedClueLoosening, typedLoosenLine, typedLoosenTitle } from "./recallTypedLoosen";
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
 const NAMES: Record<string, string> = { "dev.mini.browser": "Browser", "dev.mini.notes": "Notes", "dev.mini.term": "Terminal", "dev.mini.files": "Files" };
 const appName = (id: string, recorded: string) => NAMES[id] ?? recorded;
@@ -27,8 +28,8 @@ describe("typedClueLoosening", () => {
   it("names the sure clue that ruled out the most, and how many layouts come back as a maybe", () => {
     const l = typedClueLoosening(record(), "definitely terminal, definitely today", NOW, { appName });
     expect(l).toEqual({ name: "today", to: "maybe", back: 3 });
-    expect(typedLoosenTitle(l!)).toBe("Nothing fits “today” for sure");
-    expect(typedLoosenLine(l!)).toBe("As a maybe, 3 layouts come back. Open the form to loosen it");
+    expect(typedLoosenTitle(must(l))).toBe("Nothing fits “today” for sure");
+    expect(typedLoosenLine(must(l))).toBe("As a maybe, 3 layouts come back. Open the form to loosen it");
   });
 
   it("names the same clue the clue form offers for those words", () => {
@@ -57,9 +58,9 @@ describe("typedClueLoosening", () => {
   it("does not change the record or the marks it reads", () => {
     const r = record();
     const before = JSON.stringify(r);
-    const marks = { [r.entries[0]!.sig]: { n: 2, at: NOW } };
+    const marks = { [must(r.entries[0]).sig]: { n: 2, at: NOW } };
     typedClueLoosening(r, "definitely terminal, definitely today", NOW, { appName, notIt: marks });
     expect(JSON.stringify(r)).toBe(before);
-    expect(marks[r.entries[0]!.sig]).toEqual({ n: 2, at: NOW });
+    expect(marks[must(r.entries[0]).sig]).toEqual({ n: 2, at: NOW });
   });
 });

@@ -11,6 +11,7 @@ import {
   keepable, readKept, sweepKept, textHash, undoHint, undoKey, withKept, UNDO_ACTION, UNDO_CHANGED, UNDO_GONE, UNDO_KEEP_MAX, UNDO_MISSING,
   UNDO_NOT_YOU, UNDO_TEXT_MAX, UNDO_TOTAL_MAX, UNDO_TTL_MS, type KeptWrite,
 } from "../src/undo";
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
 const USER = { kind: "user" };
 const AGENT = { kind: "agent", appId: "dev.mini.agent", runId: "r1" };
@@ -60,7 +61,7 @@ describe("the manifest", () => {
   it("lists the undo as the Editor's own local worker action, with the inputs the hint carries", () => {
     const a = manifest.actions.find((x) => x.id === UNDO_ACTION);
     expect(a).toMatchObject({ sideEffect: "local", handler: "worker" });
-    expect((a?.input as { required?: string[] }).required).toEqual(["id", "path", "writtenHash"]);
+    expect(((a?.input ?? {}) as { required?: string[] }).required).toEqual(["id", "path", "writtenHash"]);
     expect(a).not.toHaveProperty("preview");
   });
 });
@@ -70,7 +71,7 @@ describe("a person's write over a file answers with one undo", () => {
     const { ctx, kv, files } = ctxFor({ "src/a.ts": "old\n" }, USER);
     const r = await write(ctx, "src/a.ts", "new\n");
     expect(files["src/a.ts"]).toBe("new\n");
-    const hint = r.undo!;
+    const hint = must(r.undo);
     expect(hint).toEqual({ action: UNDO_ACTION, input: { id: expect.stringMatching(/^uw_/), path: "src/a.ts", writtenHash: textHash("new\n") }, title: "Put “a.ts” back as it was before the write" });
     expect(JSON.stringify(hint)).not.toContain("old");
     expect(readKept(kv.get(undoKey("ws-a")), now).map((k) => [k.path, k.before])).toEqual([["src/a.ts", "old\n"]]);
@@ -83,13 +84,13 @@ describe("a person's write over a file answers with one undo", () => {
     expect(back.undo?.title).toBe("Write “a.ts” again as the write left it");
     expect(readKept(kv.get(undoKey("ws-a")), now).map((k) => [k.path, k.before])).toEqual([["src/a.ts", "new\n"]]);
     await expect(undo(ctx, hint)).rejects.toThrow(UNDO_CHANGED); // used up: the file no longer holds what that write left
-    await undo(ctx, back.undo!);
+    await undo(ctx, must(back.undo));
     expect(files["src/a.ts"]).toBe("new\n");
   });
 
   it("refuses once the file changed since, and leaves it as it is", async () => {
     const { ctx, files } = ctxFor({ "a.md": "one" }, USER);
-    const hint = (await write(ctx, "a.md", "two")).undo!;
+    const hint = must((await write(ctx, "a.md", "two")).undo);
     files["a.md"] = "two, edited";
     await expect(undo(ctx, hint)).rejects.toThrow(UNDO_CHANGED);
     expect(files["a.md"]).toBe("two, edited");
@@ -97,7 +98,7 @@ describe("a person's write over a file answers with one undo", () => {
 
   it("refuses after 10 minutes, for a file that is gone, and for a made-up or altered hint", async () => {
     const { ctx, files } = ctxFor({ "a.md": "one", "b.md": "x" }, USER);
-    const hint = (await write(ctx, "a.md", "two")).undo!;
+    const hint = must((await write(ctx, "a.md", "two")).undo);
     await expect(undo(ctx, { ...hint, input: { ...hint.input, id: "uw_made-up" } })).rejects.toThrow(UNDO_GONE);
     await expect(undo(ctx, { ...hint, input: { ...hint.input, path: "b.md" } })).rejects.toThrow(UNDO_CHANGED);
     await expect(undo(ctx, { ...hint, input: { ...hint.input, path: "b.md", writtenHash: textHash("x") } })).rejects.toThrow(UNDO_GONE);
@@ -114,7 +115,7 @@ describe("a person's write over a file answers with one undo", () => {
   it("is kept per workspace", async () => {
     const kv = new Map<string, unknown>();
     const files = { "a.md": "one" };
-    const hint = (await write(ctxFor(files, USER, { kv }).ctx, "a.md", "two")).undo!;
+    const hint = must((await write(ctxFor(files, USER, { kv }).ctx, "a.md", "two")).undo);
     await expect(undo(ctxFor(files, USER, { kv, workspace: "ws-b" }).ctx, hint)).rejects.toThrow(UNDO_GONE);
     expect(files["a.md"]).toBe("two");
   });
@@ -138,15 +139,15 @@ describe("a person's write over a file answers with one undo", () => {
     }
     const kv = new Map<string, unknown>();
     const files = { "a.md": "one" };
-    const hint = (await write(ctxFor(files, USER, { kv }).ctx, "a.md", "two")).undo!;
+    const hint = must((await write(ctxFor(files, USER, { kv }).ctx, "a.md", "two")).undo);
     await expect(undo(ctxFor(files, AGENT, { kv }).ctx, hint)).rejects.toThrow(UNDO_NOT_YOU);
     expect(files["a.md"]).toBe("two");
   });
 
   it("a second write to the same file replaces its copy, so the first hint is used up", async () => {
     const { ctx, files } = ctxFor({ "a.md": "one" }, USER);
-    const first = (await write(ctx, "a.md", "two")).undo!;
-    const second = (await write(ctx, "a.md", "three")).undo!;
+    const first = must((await write(ctx, "a.md", "two")).undo);
+    const second = must((await write(ctx, "a.md", "three")).undo);
     await expect(undo(ctx, first)).rejects.toThrow(UNDO_CHANGED);
     await undo(ctx, second);
     expect(files["a.md"]).toBe("two");
