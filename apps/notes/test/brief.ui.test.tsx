@@ -66,6 +66,41 @@ describe("brief screen", () => {
     expect(host.querySelector(".brief-editor")?.getAttribute("aria-label")).toBe("Editing Decision");
   });
 
+  it("does not add a shared section from the old button after opening a brief editor", async () => {
+    const { ada, ben, portal } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    const before = portal.log.length;
+    const add = button(a.host, "Add section");
+    await act(async () => { button(a.host, "Edit Goal").click(); add.click(); });
+    await settle();
+    expect(portal.log).toHaveLength(before);
+    expect(orderedSections(b.room()).map(section => section.heading)).toEqual(["Goal", "Risks"]);
+    expect(a.host.querySelector(".brief-editor")?.getAttribute("aria-label")).toBe("Editing Goal");
+    await act(() => button(a.host, "Cancel").click());
+    await act(async () => button(a.host, "Add section").click());
+    await vi.waitFor(() => expect(orderedSections(b.room()).filter(section => section.heading === "New section")).toHaveLength(1));
+    await vi.waitFor(() => expect(a.host.querySelector(".brief-editor")?.getAttribute("aria-label")).toBe("Editing New section"));
+  });
+
+  it("does not open a delete review and editor for the same Notes section in one interaction", async () => {
+    const { ada, ben, portal } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    const before = portal.log.length;
+    const edit = () => button(a.host, "Edit Goal"), remove = () => button(a.host, "Delete Goal");
+    await act(() => { edit().click(); remove().click(); });
+    expect(a.host.querySelector(".brief-editor")).not.toBeNull();
+    expect(a.host.querySelector('[role="alertdialog"]')).toBeNull();
+    await act(() => button(a.host, "Cancel").click());
+    const oldEdit = edit();
+    await act(() => { remove().click(); oldEdit.click(); });
+    expect(a.host.querySelector(".brief-editor")).toBeNull();
+    const dialog = must(a.host.querySelector<HTMLElement>('[role="alertdialog"]'));
+    expect(dialog.textContent).toContain("Delete this shared section?");
+    await act(() => button(dialog, "Cancel").click());
+    expect(portal.log).toHaveLength(before);
+    expect(orderedSections(b.room())[0]?.heading).toBe("Goal");
+  });
+
   it("keeps a brief edit private when Back to notes precedes its old Save", async () => {
     const { ada, ben, portal } = await team();
     const onClose = vi.fn();
@@ -87,6 +122,27 @@ describe("brief screen", () => {
     const reopened = await mount(ada, { initialEdit: draft });
     await act(async () => { button(reopened.host, "Save").click(); });
     await vi.waitFor(() => expect(orderedSections(b.room())[0]?.body).toBe(draft.body));
+    expect(portal.log).toHaveLength(before + 1);
+  });
+
+  it("keeps composing brief text private even when the old Save or Cancel is clicked", async () => {
+    const { ada, ben, portal } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    const before = portal.log.length;
+    await act(() => button(a.host, "Edit Goal").click());
+    const heading = must(a.host.querySelector<HTMLInputElement>(".brief-editor input"));
+    const body = must(a.host.querySelector<HTMLTextAreaElement>(".brief-editor textarea"));
+    const fire = (field: HTMLElement, name: string) => field.dispatchEvent(new Event(name, { bubbles: true }));
+    const save = button(a.host, "Save"), cancel = button(a.host, "Cancel");
+    await act(async () => { fire(heading, "compositionstart"); save.click(); cancel.click(); });
+    expect(a.host.querySelector(".brief-editor")).not.toBeNull();
+    expect(portal.log).toHaveLength(before);
+    await act(() => { heading.value = "共同計画"; fire(heading, "compositionend"); });
+    await act(async () => { fire(body, "compositionstart"); save.click(); cancel.click(); });
+    expect(portal.log).toHaveLength(before);
+    await act(() => { body.value = "ベータ版を共有する"; fire(body, "compositionend"); });
+    await act(async () => button(a.host, "Save").click());
+    await vi.waitFor(() => expect(orderedSections(b.room())[0]).toMatchObject({ heading: "共同計画", body: "ベータ版を共有する" }));
     expect(portal.log).toHaveLength(before + 1);
   });
 

@@ -29,6 +29,7 @@ const MAX_KV_VALUE_BYTES = 1024 * 1024;
 const CHECKPOINT_SIZE_ERROR = "This file is too large to checkpoint. The 1 MiB storage limit includes JSON quotes and escapes.";
 const ABANDONED_CHECKPOINT_MS = 60 * 60 * 1000;
 const encoder = new TextEncoder();
+const foldSearchCase = (text: string): string => text.toLowerCase().replace(/ς/g, "σ");
 
 const kv = {
   get: async <T>(ctx: WorkerCtx, key: string): Promise<T | null> => (await ctx.cap<{ value?: T | null }>("storage.kv", "get", { key }))?.value ?? null,
@@ -176,7 +177,7 @@ export default defineWorker<FilesActions>({
 
   async "files.search.v1"(input, ctx) {
     if (typeof input?.query !== "string" || !input.query.trim()) throw new Error('Enter a file name or text to search for.');
-    const query = input.query.trim().toLowerCase();
+    const query = foldSearchCase(input.query.trim());
     const start = requireSafePath(input.path ?? "");
     const depthLimit = limitNumber(input.maxDepth, 5, MAX_SEARCH_DEPTH);
     const budget = limitNumber(input.byteBudget, 1_000_000, 5_000_000);
@@ -187,7 +188,13 @@ export default defineWorker<FilesActions>({
       const dir = todo.pop();
       if (!dir) break;
       let entries: EntryWire[];
-      try { if (dir.path) { const folder = await stat(ctx, dir.path); if (!folder.exists || folder.kind !== "dir") continue; } entries = await listWire(ctx, dir.path); } catch { continue; }
+      try {
+        if (dir.path) {
+          const folder = await stat(ctx, dir.path);
+          if (!folder.exists || folder.kind !== "dir") { truncated = true; continue; }
+        }
+        entries = await listWire(ctx, dir.path);
+      } catch { truncated = true; continue; }
       const toRead: { rel: string; entry: EntryWire }[] = [];
       for (const entry of entries) {
         if (filesScanned >= MAX_SEARCH_FILES || results.length >= 200) { truncated = true; break; }
@@ -196,7 +203,7 @@ export default defineWorker<FilesActions>({
         if (entry.kind === "dir") { if (dir.depth < depthLimit) todo.push({ path: rel, depth: dir.depth + 1 }); continue; }
         if (entry.kind !== "file") continue;
         filesScanned++;
-        const nameHit = entry.name.toLowerCase().includes(query);
+        const nameHit = foldSearchCase(entry.name).includes(query);
         if (nameHit) {
           results.push({ path: rel, kind: entry.kind, size: entry.size, match: "name" });
           if (results.length >= 200) { truncated = true; break; }
@@ -223,10 +230,10 @@ export default defineWorker<FilesActions>({
           catch { return null; }
         }));
         for (const read of reads) {
-          if (!read) continue;
+          if (!read) { truncated = true; continue; }
           bytesScanned += encoder.encode(read.content).byteLength;
           if (!read.content.includes("\0")) {
-            const at = read.content.toLowerCase().indexOf(query);
+            const at = foldSearchCase(read.content).indexOf(query);
             if (at >= 0) {
               const snippet = read.content.slice(Math.max(0, at - 50), Math.min(read.content.length, at + query.length + 90)).replace(/\s+/g, " ");
               results.push({ path: read.item.rel, kind: read.item.entry.kind, size: read.item.entry.size, snippet, match: "text" });
