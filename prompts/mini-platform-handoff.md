@@ -16398,3 +16398,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After a workspace switch, reopen the file explicitly before renaming it. A stale preview cannot rename a same-named file in the replacement workspace.
 
 **Verification:** 65 focused Files tests and TypeScript passed. No actual file renamed.
+
+## Prompt 1903: Restore Browser history only in the workspace that cleared it
+
+**Status:** Verified on main (7b79acb17). Not deployed.
+
+**Prompt:** Fence Undo to the original workspace and confirm its state at the write so a later workspace cannot inherit the old visit.
+
+**Verification:** 113 focused Browser tests and TypeScript passed; one opt-in skipped.
+
+## Prompt 1904: Do not replace a newer Notes row with an older restore reply
+
+**Status:** Verified on main (070bc8f7e). Not deployed.
+
+**Prompt:** If the note list already has a newer confirmed version of the same note, leave that row and title in place after a late restore response.
+
+**Verification:** 62 Notes tests and TypeScript passed.
