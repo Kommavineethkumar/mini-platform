@@ -90,6 +90,26 @@ describe("useSaveCopy", () => {
     expect(onFailed).not.toHaveBeenCalled();
   });
 
+  it("does not start a copy of the replacement from the old PDF's Save control", async () => {
+    const oldStart = out.start;
+    await show({ generation: 2, name: "replacement.pdf" });
+    await run(oldStart);
+    expect(read).not.toHaveBeenCalled();
+    await run(() => out.start());
+    await run(() => calls[0].resolve(BYTES));
+    expect(save).toHaveBeenCalledExactlyOnceWith(BYTES, "replacement.pdf");
+  });
+
+  it("does not cancel the replacement's copy from the old PDF's Cancel control", async () => {
+    const oldCancel = out.cancel;
+    await show({ generation: 2, name: "replacement.pdf" });
+    await run(() => out.start());
+    await run(oldCancel);
+    expect(calls[0].opts.signal?.aborted).toBe(false);
+    await run(() => calls[0].resolve(BYTES));
+    expect(save).toHaveBeenCalledExactlyOnceWith(BYTES, "replacement.pdf");
+  });
+
   it("a failed read: the strip goes and the failure is reported, nothing is saved", async () => {
     await run(() => out.start());
     await run(() => calls[0].reject(new Error("host.fs read failed")));
