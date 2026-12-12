@@ -82,6 +82,8 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
   const [choice, paintChoice] = useState("");
   const [step, paintStep] = useState("");
   const draft = useRef({ choice: "", step: "" });
+  const composing = useRef(false);
+  const [answerUnfinished, setAnswerUnfinished] = useState(false);
   const setChoice = (value: string) => { if (!deciding.current) { draft.current.choice = value; paintChoice(value); } };
   const setStep = (value: string) => { if (!deciding.current) { draft.current.step = value; paintStep(value); } };
   const [busy, setBusy] = useState(false);
@@ -98,7 +100,7 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
 
   async function decide(action: RunHandoffAction) {
     if (!live.current || deciding.current || disabled || !currentReview() || status !== "offered" || s.account !== account || bare(s.org.id) !== offer.orgId) return;
-    if (action === "withdraw" ? !sender : !recipient || (action === "accept" && missingEvidence)) return;
+    if (action === "withdraw" ? !sender : !recipient || (action === "accept" && (missingEvidence || composing.current))) return;
     const checked = Date.now();
     if (offer.expiresAt <= checked) { onExpired(checked); return; }
     deciding.current = true; setBusy(true); setError(null);
@@ -130,14 +132,20 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
         <>
           {offer.decision.options.length > 0 ? <Select label="Your decision" value={choice} disabled={disabled} onChange={setChoice}
             options={[{ value: "", label: "Leave undecided" }, ...offer.decision.options.map((x) => ({ value: x, label: x }))]} />
-            : <TextArea label="Answer to share (optional)" value={choice} disabled={disabled} maxLength={1000} onInput={setChoice}
-              hint="Your answer is visible to the sender. Leave it blank to decide later." />}
+            : <div onCompositionStart={() => { composing.current = true; setAnswerUnfinished(true); }}
+              onCompositionEnd={e => {
+                if (e.target instanceof HTMLTextAreaElement) setChoice(e.target.value);
+                composing.current = false; setAnswerUnfinished(false);
+              }}>
+              <TextArea label="Answer to share (optional)" value={choice} disabled={disabled} maxLength={1000} onInput={setChoice}
+                hint="Your answer is visible to the sender. Leave it blank to decide later." />
+            </div>}
           {offer.nextSteps.length > 0 && <Select label="Next step for later" value={step} disabled={disabled} onChange={setStep}
             options={[{ value: "", label: "No step selected" }, ...offer.nextSteps.map((item) => ({ value: item.id, label: item.title }))]} />}
           {missingEvidence && <Note icon="eye">You can decline, but you need access to the shared evidence before you can accept. Accepting never grants access.</Note>}
           <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
             <Button disabled={disabled} onClick={() => void decide("decline")}>Decline handoff</Button>
-            <Button kind="primary" disabled={disabled || missingEvidence} onClick={() => void decide("accept")}>Accept handoff</Button>
+            <Button kind="primary" disabled={disabled || missingEvidence || answerUnfinished} onClick={() => void decide("accept")}>Accept handoff</Button>
           </div>
         </>
       )}

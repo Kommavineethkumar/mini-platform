@@ -170,6 +170,28 @@ it("records a free-text answer and opens a read-only Agent preview by scoped ID 
   expect(posts()).toHaveLength(1);
 });
 
+it("accepts a Portal handoff only with the finished composed answer", async () => {
+  offer = { ...offer, decision: { question: "How should this read?", options: [] } };
+  await open(); await choose("Release notes");
+  const input = root.querySelector("textarea"), accept = button("Accept handoff");
+  if (!input || !accept) throw new Error("Missing handoff answer controls");
+  await act(async () => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = "mise";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    accept.click();
+  });
+  expect(posts()).toEqual([]);
+  expect(button("Accept handoff")?.disabled).toBe(true);
+  await act(() => {
+    input.value = "見せてください";
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  await click("Accept handoff");
+  await waitText("Recorded decision:");
+  expect(posts()).toEqual([["receipt-fixture", "POST", "/orgs/org/handoffs/handoff/accept", { version: 1, choice: "見せてください" }]]);
+});
+
 // Opt-in: render the actual review UI against a disposable Portal binary and two independently signed-in people.
 // MINI_P43_FIXTURE_BINARY=/absolute/path/to/mini pnpm --filter @mini-app/portal exec vitest run src/handoff-review-ui.test.ts
 const binary = process.env.MINI_P43_FIXTURE_BINARY;
