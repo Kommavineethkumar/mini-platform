@@ -1101,6 +1101,35 @@ describe("ReaderSession: the position is saved when a document is left", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it.each([
+    { situation: "same PDF", requested: undefined, newWorkspace: false, stampChanged: false, page: 4, rotation: 90 },
+    { situation: "an explicit jump", requested: 2, newWorkspace: false, stampChanged: false, page: 2, rotation: 90 },
+    { situation: "a different workspace", requested: undefined, newWorkspace: true, stampChanged: false, page: 1, rotation: 0 },
+    { situation: "a changed file", requested: undefined, newWorkspace: false, stampChanged: true, page: 1, rotation: 0 },
+  ])("reopens during a delayed save: $situation", async ({ requested, newWorkspace, stampChanged, page, rotation }) => {
+    h.context = { ...A };
+    const path = "docs/a.pdf";
+    const s = await settled(path);
+    let release: () => void = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    h.onSave = (record) => saves().length === 1 && record.page === 4 ? held : undefined;
+    h.library.push({ path, pages: 5, page: 1, rotation: 0 });
+    try {
+      s.goto(4);
+      s.setRotation(90);
+      s.close();
+      await vi.waitFor(() => expect(saves()).toHaveLength(1));
+      if (newWorkspace) h.context = { workspace: "local:ws_b" };
+      if (stampChanged) h.stat = 12345;
+      h.openPdf.mockImplementationOnce(() => openFixture(PAGED));
+      expect(await s.openPath(path, requested)).toMatchObject({ status: "ready", page, rotation });
+      expect(h.saved).toHaveLength(0); // reopening never waited for the acknowledgment
+      release();
+      await vi.waitFor(() => expect(h.saved).toHaveLength(2));
+      expect(h.saved).toMatchObject([{ page: 4, rotation: 90 }, { page, rotation }]);
+    } finally { release(); s.close(); }
+  });
+
   it("a save still on its way is not overtaken by the one taken after it", async () => {
     const s = await settled();
     let land: () => void = () => {};
