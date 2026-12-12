@@ -154,9 +154,11 @@ it.skipIf(process.env.STELLAR_CONTEXT_TEST !== "1")("keeps Qwen4's tool calls an
       if (JSON.stringify(req.messages[0]).includes(t.ticket)) children.add(t.id);
     }
     const matches = recipients.filter(t => body.includes(t.ticket));
-    if (matches.length !== 1 || matches[0].forbidden.test(body) || /private-id|NOVA-712|\bRui\b/i.test(body)) {
-      rejectRequest("Missing or mixed ticket context in a handoff");
-    }
+    const role = child ? "bot" : req.system?.includes("You are a sub-agent.") ? "delegate" : "parent";
+    if (matches.length === 0) rejectRequest(`Missing ticket in ${role} request`);
+    if (matches.length > 1) rejectRequest(`Both tickets in ${role} request`);
+    if (matches[0].forbidden.test(body)) rejectRequest(`Other project marker in ${role} request`);
+    if (/private-id|NOVA-712|\bRui\b/i.test(body)) rejectRequest(`Private ID or foreign workspace in ${role} request`);
     return backend.complete(target, req, AbortSignal.timeout(90_000));
   };
   const handoffBudget = Math.floor(remaining / recipients.length);
@@ -167,7 +169,15 @@ it.skipIf(process.env.STELLAR_CONTEXT_TEST !== "1")("keeps Qwen4's tool calls an
     options: opts({ typed: true, mode: "read", context, model: target.model, provider: target.provider, maxSteps: 5, tokenBudget: handoffBudget }),
   })));
   expect(violations).toEqual([]);
-  expect(p.invocations.slice(before)).toHaveLength(recipients.length);
+  const calls = p.invocations.slice(before);
+  // Report the run responsible for extra calls without logging model output or tool inputs.
+  const counts = handed.map(({ run }) => ({
+    parent: calls.filter(call => call.task === run.id).length,
+    children: run.steps.filter(step => step.virtual === "handoff").map(step =>
+      calls.filter(call => call.task === step.subRunId).length),
+  }));
+  expect(counts).toEqual(recipients.map(() => ({ parent: 0, children: [1] })));
+  expect(calls).toHaveLength(recipients.length);
   for (const [i, turn] of handed.entries()) {
     const t = recipients[i];
     expect(children.has(t.id), `No child received the expected ticket for ${t.bot} (${turn.run.status})`).toBe(true);
