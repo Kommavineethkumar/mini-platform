@@ -1080,8 +1080,9 @@ export function App() {
     if (!sf || open.kind !== "note") return;
     const no = surfaceNow();
     if (no) { announce(no); return; }
-    const epoch = placementEpoch.current;
-    if (!await flush() || epoch !== placementEpoch.current || !surfRef.current.on) return;
+    const epoch = placementEpoch.current, nav = navigation.current;
+    if (!await flush() || epoch !== placementEpoch.current || !surfRef.current.on ||
+        nav !== navigation.current || surfaceWs !== workspace.current || surfaceWs !== mini.context?.workspace) return;
     const text = draftRef.current;
     if (tooLongForSticky(text)) { announce(TOO_LONG); mini.ui.toast(TOO_LONG); return; }
     // a note that is already linked keeps what it last agreed on with the object; only a new link starts over
