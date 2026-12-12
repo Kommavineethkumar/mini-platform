@@ -167,6 +167,28 @@ describe("PrintDialog: choosing", () => {
     expect(onPrint).toHaveBeenCalledExactlyOnceWith([2, 3]);
   });
 
+  it("does not print an interim numeric IME candidate on a footer click", async () => {
+    await type("2");
+    const input = field();
+    const print = printBtn();
+    input.focus();
+    await act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      input.value = "5";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      print.click(); // the visible button may still have been enabled before repaint
+    });
+    expect(onPrint).not.toHaveBeenCalled();
+    expect(printBtn().disabled).toBe(true);
+    await act(() => {
+      input.value = "8";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    });
+    expect(printBtn().disabled).toBe(false);
+    await click(printBtn());
+    expect(onPrint).toHaveBeenCalledExactlyOnceWith([8]);
+  });
+
   it("does not use an inactive page range field to print another selection", async () => {
     field().focus();
     await key("Enter", field());
