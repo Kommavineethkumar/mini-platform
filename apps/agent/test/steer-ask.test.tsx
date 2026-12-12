@@ -243,6 +243,27 @@ describe("the choice at the composer", () => {
     expect(t.send).not.toHaveBeenCalled();
   });
 
+  it.each(["before repaint", "after repaint"] as const)("keeps a follow-up draft when its run was replaced %s", async (when) => {
+    const original = { running: true, runId: "first-run", queue: [] };
+    const replacement = { running: true, runId: "next-run", queue: [] };
+    const t = await setup("ask", { session: original });
+    await t.type("Keep the follow-up private until I pick again");
+    await t.key(t.input, "Enter");
+    const oldSteer = need(t.pickButton("Steer now"), "old choice");
+    if (when === "before repaint") Object.assign(t.c, { state: { session: replacement } });
+    else await t.show(true, { session: replacement });
+    await act(async () => { oldSteer.click(); await Promise.resolve(); });
+    expect(t.send).not.toHaveBeenCalled();
+    expect(t.choiceBox()).toBeNull();
+    expect(t.input.value).toBe("Keep the follow-up private until I pick again");
+    expect(t.drafts.get("a")).toBe(t.input.value);
+    await t.show(true, { session: replacement });
+    await t.key(t.input, "Enter");
+    const fresh = need(t.pickButton("Queue for next"), "new choice");
+    await act(async () => { fresh.click(); await Promise.resolve(); });
+    expect(t.send).toHaveBeenCalledExactlyOnceWith("Keep the follow-up private until I pick again", { how: "queue", fromDraft: true });
+  });
+
   it("with no run going, Enter just sends", async () => {
     const t = await setup("ask");
     await t.show(false);
