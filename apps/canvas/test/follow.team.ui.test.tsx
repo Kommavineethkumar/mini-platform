@@ -199,6 +199,28 @@ describe("following a presenter", () => {
     expect(said()).toBe("Slide 2 of 2: Plan");
   });
 
+  it("reports when the presenter is still live but has no current slide", async () => {
+    await mount("member");
+    const before = board(), written = net.log.length;
+    await shows(asha, { slide: F2, index: 1 });
+    await click("Follow");
+    expect(said()).toBe("Slide 2 of 2: Plan");
+
+    await shows(asha, { slide: null, index: 0 });
+    expect(following()).toBe(true);
+    expect(said()).toBe("Asha has no slide to show.");
+    expect(view()?.querySelector(".canvas-present-empty")?.textContent).toBe("Asha has no slide to show.");
+    expect(title()).toBe("Following Asha");
+    expect(view()?.querySelector(".canvas-present-count")).toBeNull();
+
+    await shows(asha, { slide: F1, index: 0 });
+    expect(said()).toBe("Slide 1 of 2: Intro");
+    expect(view()?.querySelector(".canvas-present-empty")).toBeNull();
+    expect(board()).toBe(before);
+    expect(net.log.length).toBe(written);
+    expect(mine(asha)).toBeNull();
+  });
+
   it("starts waiting when the frame is missing from the first moment", async () => {
     await mount("member");
     await shows(asha, { slide: F3, index: 2 });
