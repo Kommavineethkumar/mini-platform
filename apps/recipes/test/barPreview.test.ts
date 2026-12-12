@@ -109,6 +109,18 @@ describe("routines", () => {
     expect(dryTarget({ action: "recipes.routine.run.v1", input: { id: "r1" } }, out.run)).toEqual({ routine: "r1" });
   });
 
+  it.each([
+    { spec: recipe({ mode: "read" }), expected: "Read mode skips the follow-up Bot “Scout”." },
+    { spec: recipe({ inputs: [{ name: "text", label: "Text", type: "text", required: true }] }),
+      expected: "The follow-up Bot “Scout” would not run because the saved inputs need attention." },
+  ])("does not promise a follow-up Bot trigger when the routine cannot run it", ({ spec, expected }) => {
+    const c = ctx({ recipes: [spec], routines: [routine({ botTrigger: { botId: "b1", botTitle: "Scout", event: "x" } })] });
+    const preview = dry({ action: "recipes.routine.run.v1", input: { id: "r1" } }, c);
+    const lines = dryDetail(preview.run);
+    expect(lines).not.toContain("Afterwards it would trigger “Scout”.");
+    expect(lines).toContain(expected);
+  });
+
   it("says a routine whose recipe was deleted would not run", () => {
     const out = dry({ action: "recipes.routine.run.v1", input: { id: "r1" } }, ctx({ recipes: [] }));
     expect(out.label).toBe("“Morning sweep” would not run: its recipe was deleted");

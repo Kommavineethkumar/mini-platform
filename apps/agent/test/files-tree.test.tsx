@@ -90,7 +90,7 @@ describe("the inspector's Files tab", () => {
     expect(next.opened).toEqual([]);
     await settle();
     const current = root.querySelector<HTMLButtonElement>(".ag-tree-file");
-    if (!current || current.textContent !== "replacement.txt") throw new Error("Missing replacement row");
+    if (current?.textContent !== "replacement.txt") throw new Error("Missing replacement row");
     await act(() => {
       render(null, root);
       current.click();

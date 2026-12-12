@@ -92,7 +92,7 @@ it("queues the current diff comment once, and never queues one after Cancel", as
   const diff = { path: "fixture.ts", unified: "@@ -1 +1 @@\n-old value\n+new value" };
   const field = () => {
     const input = root.querySelector<HTMLTextAreaElement>('[aria-label="Line comment"]');
-    if (!input || !input.form) throw new Error("Missing line comment form");
+    if (!input?.form) throw new Error("Missing line comment form");
     return { input, form: input.form };
   };
   const type = (input: HTMLTextAreaElement, next: string) => {

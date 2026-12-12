@@ -530,7 +530,8 @@ it("does not search or jump to interim IME candidates while the person is compos
   }));
   try {
     await act(() => { key("f", { ctrlKey: true }); });
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')!;
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');
+    if (!input) throw new Error("Expected the PDF Find field before starting composition");
     await act(() => {
       input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
       input.value = "candidate";

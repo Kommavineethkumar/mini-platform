@@ -45,17 +45,22 @@ it("does not submit compared edits if the board becomes read-only while keeping 
   const context = vi.spyOn(mini, "context", "get").mockReturnValue({ workspace: "acct/workspace" });
   const root = document.body.appendChild(document.createElement("div"));
   const show = (writable: boolean) => act(() => render(h(TaskProposals, { id: "task", tools, writable, receiptStore, onClose() {}, onApplied() {} }), root));
-  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing ${label} button`);
+    return found;
+  };
   try {
     await show(true);
     await vi.waitFor(() => expect(root.querySelectorAll("select")[0]?.options.length).toBe(3));
     const [first, second] = root.querySelectorAll("select");
+    if (!first || !second) throw new Error("Missing proposal selectors");
     await act(() => {
-      first!.value = "p1"; first!.dispatchEvent(new Event("change", { bubbles: true }));
-      second!.value = "p2"; second!.dispatchEvent(new Event("change", { bubbles: true }));
+      first.value = "p1"; first.dispatchEvent(new Event("change", { bubbles: true }));
+      second.value = "p2"; second.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await act(() => button("Compare").click());
-    await vi.waitFor(() => expect(button("Apply compared edits")?.disabled).toBe(false));
+    await vi.waitFor(() => expect(button("Apply compared edits").disabled).toBe(false));
     await act(() => button("Apply compared edits").click());
     expect(receiptStore.save).toHaveBeenCalledTimes(1);
     await show(false);

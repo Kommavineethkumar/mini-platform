@@ -106,3 +106,33 @@ it.skipIf(!fixture)("shares one reviewed board snapshot on a disposable Portal",
     root.remove();
   }
 }, 23000);
+
+it("requires a fresh snapshot review when the tasks change under the confirmation", async () => {
+  const ctx = { account: "fixture", org: "fixture/org", workspace: "fixture/workspace" };
+  const request = vi.fn().mockResolvedValue({ snapshot: { id: "fixture", title: "Reviewed board" } });
+  const api = boardApi({ request }, ctx);
+  const board: Board = { id: "board", workspace: { id: "workspace", name: "Shared area" }, project: null,
+    columns: [{ id: "todo", name: "To do" }], fields: [], cardFields: [] };
+  const task = (id: string, title: string): Task => ({ id, title, boardId: board.id, workspaceId: "workspace", projectId: null,
+    notes: "", column: "todo", order: 0, assignee: null, assigneeLabel: null, due: null, labels: [], fields: {},
+    createdBy: { id: "fixture", name: "Author" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0 });
+  const original = task("a", "Original task"), replacement = task("b", "Replacement task");
+  const root = document.body.appendChild(document.createElement("div"));
+  const show = (shown: Task[]) => act(() => render(<ShareDialog api={api} board={board} scope={{ workspaceId: "workspace" }}
+    filter={{ who: "everyone", query: "", quick: [], field: null }} total={1} shown={shown} view="board" onClose={() => {}} />, root));
+  const submit = () => act(() => required([...root.querySelectorAll("button")].find(e => e.textContent?.trim() === "Share snapshot")).click());
+  try {
+    await show([original]);
+    await show([replacement]);
+    await submit();
+    expect(request).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("Reopen Share to review");
+    await act(() => render(null, root));
+    await show([replacement]);
+    await show([structuredClone(replacement)]);
+    await submit();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(request.mock.calls[0])).toContain("Replacement task");
+    expect(JSON.stringify(request.mock.calls[0])).not.toContain("Original task");
+  } finally { await act(() => render(null, root)); root.remove(); }
+});

@@ -25,6 +25,20 @@ const shown = (S: State) => S.tabs.value.tabs.map((t) => ({ url: t.url, title: t
 beforeEach(() => { localStorage.clear(); });
 
 describe("tabs come back after a restart", () => {
+  it.each(["open", "update"])("keeps the session restorable when a page supplies an oversized title on %s", async source => {
+    const { S, mini } = await start();
+    const prefix = `${"界".repeat(299)}🌏`;
+    const title = prefix + "界".repeat(400_000);
+    await S.dispatch({ type: "open", id: "a", url: "https://alpha.example/", title: "Alpha", now: 1 });
+    await S.dispatch({ type: "open", id: "b", url: "https://beta.example/", title: source === "open" ? title : "", now: 2 });
+    if (source === "update") await S.dispatch({ type: "update", id: "b", patch: { title } });
+    const saved = await mini.kv.get(KV.tabs);
+    expect(new TextEncoder().encode(JSON.stringify(saved)).length).toBeLessThan(MAX_SAVED_TABS_BYTES);
+    const after = await start();
+    expect(shown(after.S)).toEqual([{ url: "https://alpha.example/", title: "Alpha" }, { url: "https://beta.example/", title: prefix }]);
+    expect(after.S.tabs.value.activeId).toBe("b");
+  });
+
   it("restores the tab list in order, each tab's URL and title, and the active tab", async () => {
     const before = await start();
     await before.S.dispatch({ type: "open", id: "a", url: "https://alpha.example/", now: 1 });
@@ -143,6 +157,15 @@ describe("a corrupt or oversized saved value", () => {
     const r = restoreTabs({ tabs: [{ ...good, id: "a", group: "g" }, { ...good, id: "b", group: "bad" }, { ...good, id: "c", group: "gone" }], groups: [{ id: "g", name: "G" }, { id: 7, name: "bad" }, { id: "" }], activeId: "a", rev: 1 }, "shared");
     expect(r.tabs.map((t) => [t.id, t.group ?? null])).toEqual([["a", "g"], ["b", null], ["c", null]]);
     expect(r.groups.map((g) => g.id)).toEqual(["g"]);
+  });
+
+  it("accepts exactly one MiB and rejects one extra byte even with mixed-width titles", () => {
+    const record = (title: string) => ({ tabs: [{ ...good, title }], groups: [], activeId: "ok", rev: 1 });
+    const prefix = "🌏世".repeat(100_000);
+    const bytes = new TextEncoder().encode(JSON.stringify(record(prefix))).length;
+    const title = prefix + "a".repeat(MAX_SAVED_TABS_BYTES - bytes);
+    expect(restoreTabs(record(title), "shared").activeId).toBe("ok");
+    expect(restoreTabs(record(`${title}a`), "shared").tabs).toEqual([]);
   });
 
   it("measures the 1 MB limit in UTF-8 bytes, as the host does, not in characters", () => {

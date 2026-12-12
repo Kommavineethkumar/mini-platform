@@ -23,6 +23,7 @@ import {
   attached, buildTree, CONNECTOR_STROKE, descendants, edgePos, isBox, isConnector, isOpaque, isPlaceholderBox, textOf, isShapeId, MAX_TEXT, removeOps,
   type BoxShape, type Connector, type Doc, type DocOp, type ParentId, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
+import { boxBounds, localMatrix, type Box } from "./transform";
 
 export const LIVEBOARD_ROOM = "canvas-liveboard";
 export const APPLY_ACTION = "canvas.liveboard.apply.v1";
@@ -271,7 +272,7 @@ const MARK_H = 22;
 const overlaps = (a: Rect, b: Rect, gap: number): boolean => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 
 /**
- * The boxes that stand at the top of the board, each as its own box (a frame stands for what it holds). A placeholder for
+ * The drawn bounds of top-level boxes (a frame stands for what it holds). A placeholder for
  * a kind this build does not know takes up its space too, so nothing new lands on it; one with no box has none to give.
  */
 export function topRects(doc: Doc, tree: Tree, skip: ReadonlySet<ShapeId> = new Set()): Rect[] {
@@ -279,8 +280,8 @@ export function topRects(doc: Doc, tree: Tree, skip: ReadonlySet<ShapeId> = new 
   for (const id of tree.children.get("root") ?? []) {
     const s = doc.get(id);
     if (skip.has(id)) continue;
-    if (isBox(s)) out.push({ x: s.x, y: s.y, w: s.w, h: s.h });
-    else if (isPlaceholderBox(s)) { const b = s as unknown as Rect; out.push({ x: b.x, y: b.y, w: b.w, h: b.h }); }
+    const box = isBox(s) ? s : isPlaceholderBox(s) ? s as unknown as Box : undefined;
+    if (box) out.push(boxBounds(localMatrix(box), box.w, box.h));
   }
   return out;
 }

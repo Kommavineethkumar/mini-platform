@@ -115,6 +115,23 @@ describe("the cited report under the answer", () => {
     expect([...report.querySelectorAll("button")].some((b) => b.textContent === "Saved to Notes")).toBe(true);
   });
 
+  it("creates only one note for a report even if Save is clicked twice before paint", async () => {
+    const { c, mini } = await setup();
+    await act(() => render(<RunBody run={run()} c={c} />, root));
+    const save = must([...root.querySelectorAll("button")].find((b) => b.textContent === "Save to Notes"));
+    await act(async () => {
+      save.click();
+      save.click();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(mini.invoke.mock.calls.filter(([id]) => id === "notes.create.v1")).toHaveLength(1);
+    const saved = must([...root.querySelectorAll("button")].find((b) => b.textContent === "Saved to Notes"));
+    expect(saved.disabled).toBe(true);
+
+    await act(() => render(<RunBody run={run({ id: "other-report" })} c={c} />, root));
+    expect(must([...root.querySelectorAll("button")].find((b) => b.textContent === "Save to Notes")).disabled).toBe(false);
+  });
+
   it("says so with the error toast when Notes is not there, and lets the person try again", async () => {
     const { c, mini } = await setup();
     mini.invoke.mockImplementation(async () => ({ status: "error", error: { code: "not_found" } }));

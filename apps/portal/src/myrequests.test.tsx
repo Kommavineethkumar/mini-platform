@@ -11,7 +11,7 @@ import type { Listing } from "./types";
 import { setAccount } from "./portal";
 
 const DAY = 86_400_000;
-const state = vi.hoisted(() => ({ mine: [] as any[], recentWithdrawals: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], postedAccounts: [] as string[], reads: 0, failAccess: false, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
+const state = vi.hoisted(() => ({ mine: [] as any[], recentWithdrawals: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], postedAccounts: [] as string[], reads: 0, failAccess: false, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "denied" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
 vi.mock("./host", async (orig) => ({
   ...(await orig<typeof import("./host")>()),
   hostStatus: async () => ({ portals: [] }),
@@ -26,7 +26,7 @@ vi.mock("./host", async (orig) => ({
           state.exactReads.push(path);
           if (state.exactReply === "legacy") throw { status: 404, message: "No such endpoint." };
           if (state.exactReply === "absent") throw { status: 404, message: "Access request not found." };
-          return { request: { id: "war_1", workspaceId: state.exactReply === "mismatch" ? "ws_q" : "ws_p", status: state.exactReply === "withdrawn" ? "withdrawn" : "approved" } };
+          return { request: { id: "war_1", workspaceId: state.exactReply === "mismatch" ? "ws_q" : "ws_p", status: state.exactReply === "withdrawn" || state.exactReply === "denied" ? state.exactReply : "approved" } };
         }
         if (path === "/me/devices") return { devices: state.devices };
         if (method === "POST") { state.posts.push(path); state.postedAccounts.push(account); await state.holdWithdrawal; if (state.loseWithdrawal) throw { status: 503, message: "fixture lost reply" }; state.mine = state.mine.filter((r) => !path.includes(r.id)); return { withdrawn: true }; }
@@ -267,7 +267,7 @@ it("does not offer a second withdrawal while its first reply is pending or after
   expect(state.posts).toEqual(["/workspaces/ws_p/access-requests/war_1/withdraw"]);
 });
 
-it.each(["approved", "withdrawn", "absent", "mismatch"] as const)("uses the exact current Portal status without falling back to the list (%s)", async outcome => {
+it.each(["approved", "denied", "withdrawn", "absent", "mismatch"] as const)("uses the exact current Portal status without falling back to the list (%s)", async outcome => {
   state.loseWithdrawal = true;
   state.exactReply = outcome;
   act(() => render(h(Harness, {}), root));
@@ -283,11 +283,12 @@ it.each(["approved", "withdrawn", "absent", "mismatch"] as const)("uses the exac
   state.mine = [{ ...state.mine[0], id: `newer-than-${id}`, status: "denied" }];
   press("Check request status");
   await findText(outcome === "approved" ? "This workspace request was approved." :
+    outcome === "denied" ? "This workspace request was denied." :
     outcome === "withdrawn" ? "Portal confirmed this request was withdrawn." :
     outcome === "absent" ? "Portal did not return this request. Withdrawal is still unconfirmed." :
       "Could not check this request. Withdrawal is still unconfirmed.");
   expect(state.exactReads).toEqual(["/workspaces/ws_p/access-requests/war_1"]);
-  if (outcome === "withdrawn") {
+  if (outcome === "withdrawn" || outcome === "approved" || outcome === "denied") {
     expect([...root.querySelectorAll("button")].some(b => ["Withdraw", "Check request status"].includes(b.textContent ?? ""))).toBe(false);
   }
   expect(state.reads).toBe(from);
@@ -309,4 +310,28 @@ it("shows recent confirmed withdrawals on a fresh open without changing another 
   expect([...root.querySelectorAll("button")].some(b => b.textContent === "Withdraw")).toBe(false);
   expect(state.exactReads).toHaveLength(0);
   expect(state.posts).toHaveLength(0);
+});
+
+it("ignores a retained status-check action once the request is confirmed", async () => {
+  state.loseWithdrawal = true;
+  state.exactReply = "approved";
+  act(() => render(h(Harness, {}), root));
+  await findText("Access to Platform");
+  press("Access to Platform");
+  await findText("Priya Nair");
+  press("Withdraw");
+  await findText("It leaves the queue");
+  press("Withdraw");
+  await findText("Portal did not confirm the withdrawal.");
+  const old = [...root.querySelectorAll("button")].find(b => b.textContent === "Check request status");
+  if (!old) throw new Error("Missing request status button");
+  await act(async () => {
+    old.click();
+    // Drain the request/reply microtasks while Preact is still batching this turn.
+    for (let i = 0; i < 12; i++) await Promise.resolve();
+    state.exactReply = "absent";
+    old.dispatchEvent(new Event("click", { bubbles: true }));
+  });
+  await findText("This workspace request was approved.");
+  expect(state.exactReads).toEqual(["/workspaces/ws_p/access-requests/war_1"]);
 });

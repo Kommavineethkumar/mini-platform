@@ -46,7 +46,11 @@ describe("the Settings nav model", () => {
     expect(navItemById("advanced")?.tabs.map((t) => t.section)).toEqual(["engine", "running", "diagnostics", "developer", "labs"]);
     // An item with one section is named as its section; the less-used tabs are always last.
     for (const item of SETTINGS_NAV) {
-      if (item.tabs.length === 1) expect(item.tabs[0]!.label, item.id).toBe(item.label);
+      if (item.tabs.length === 1) {
+        const [tab] = item.tabs;
+        if (!tab) throw new Error(`Missing the only tab for ${item.id}`);
+        expect(tab.label, item.id).toBe(item.label);
+      }
       const adv = item.tabs.map((t) => !!t.advanced);
       expect(adv, item.id).toEqual([...adv].sort((a, b) => Number(a) - Number(b)));
     }
@@ -61,7 +65,8 @@ describe("the Settings nav model", () => {
   });
 
   it("shows Hand-off only while the Cairn lab is on, or while it is the section open", () => {
-    const devices = navItemById("devices")!;
+    const devices = navItemById("devices");
+    if (!devices) throw new Error("Expected the Devices settings item");
     expect(visibleTabs(devices, { cairn: false }).map((t) => t.section)).toEqual(["relay", "channels"]);
     expect(visibleTabs(devices, { cairn: true }).map((t) => t.section)).toEqual(["relay", "channels", "handoff"]);
     expect(visibleTabs(devices, { cairn: false }, "handoff").map((t) => t.section)).toEqual(["relay", "channels", "handoff"]);

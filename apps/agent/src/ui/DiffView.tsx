@@ -130,8 +130,8 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
   const activeComment = useRef<CommentDraft>();
   const [text, setText] = useState("");
   const setComment = (next?: CommentDraft) => { activeComment.current = next; showComment(next); };
-  const startComment = (side: "old" | "new", line: number, excerpt: string) => {
-    if (!review) return;
+  const startComment = (side: "old" | "new", line: number | undefined, excerpt: string) => {
+    if (!review || line === undefined) return;
     setComment({ ...review, path: diff.path, side, line, excerpt });
     setText("");
   };
@@ -186,8 +186,8 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
                   </tr>
                 ) : (
                   <tr key={i} class={`diff-row ${r.kind}`} style={ROW_STYLE[r.kind]}>
-                    <td style={numCell}>{r.oldNo !== undefined && review && onComment ? <button type="button" aria-label={`Comment on old line ${r.oldNo}`} onClick={() => startComment("old", r.oldNo!, r.text)}>{r.oldNo}</button> : r.oldNo ?? ""}</td>
-                    <td style={numCell}>{r.newNo !== undefined && review && onComment ? <button type="button" aria-label={`Comment on new line ${r.newNo}`} onClick={() => startComment("new", r.newNo!, r.text)}>{r.newNo}</button> : r.newNo ?? ""}</td>
+                    <td style={numCell}>{r.oldNo !== undefined && review && onComment ? <button type="button" aria-label={`Comment on old line ${r.oldNo}`} onClick={() => startComment("old", r.oldNo, r.text)}>{r.oldNo}</button> : r.oldNo ?? ""}</td>
+                    <td style={numCell}>{r.newNo !== undefined && review && onComment ? <button type="button" aria-label={`Comment on new line ${r.newNo}`} onClick={() => startComment("new", r.newNo, r.text)}>{r.newNo}</button> : r.newNo ?? ""}</td>
                     <td style={{ padding: "0 var(--sp-25) 0 var(--sp-1)", whiteSpace: "pre" }}>
                       <span aria-hidden="true" style={{ display: "inline-block", width: "1.6ch", userSelect: "none", fontWeight: "var(--fw-semibold)" }}>{SIGN[r.kind]}</span>
                       {SPOKEN[r.kind] && <span class="visually-hidden">{SPOKEN[r.kind]}</span>}

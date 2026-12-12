@@ -36,6 +36,7 @@ export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranche
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const making = useRef(false);
+  const composing = useRef(false);
   const active = useRef(true);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const shown = branch || (title.trim() ? `${WORKTREE_PREFIX}${branchSlug(title)}` : "");
@@ -47,7 +48,7 @@ export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranche
   };
   const dismiss = () => { if (!making.current) close(); };
   const go = async () => {
-    if (!active.current || making.current) return;
+    if (!active.current || making.current || composing.current) return;
     const title = draft.current.title.trim();
     const branch = draft.current.branch.trim();
     const base = draft.current.base.trim();
@@ -74,7 +75,8 @@ export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranche
     <Dialog title="New worktree thread" sub="The chat gets its own branch and folder (a git worktree under .mini/worktrees), so its changes stay apart until you commit or merge them." width={480}
       onClose={dismiss}
       footer={<><span style={{ flex: 1 }} /><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy || bad} onClick={() => void go()}>{busy ? "Making…" : "Make thread"}</Button></>}>
-      <form class="ag-wt-form" onSubmit={(e) => { e.preventDefault(); void go(); }}>
+      <form class="ag-wt-form" onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
+        onSubmit={(e) => { e.preventDefault(); void go(); }}>
         <label><span>What is it for?</span><input class="inp" disabled={busy} autoFocus value={title} placeholder="Fix the login redirect" onInput={(e) => edit("title", e.currentTarget.value)} /></label>
         <label><span>Branch</span><input class="inp" disabled={busy} value={branch} placeholder={shown || `${WORKTREE_PREFIX}task`} spellcheck={false} aria-invalid={bad} onInput={(e) => edit("branch", e.currentTarget.value)} /></label>
         {bad && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-meta)" }}>Use letters, digits, “-”, “_”, “.” and “/” only.</div>}

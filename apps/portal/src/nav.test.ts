@@ -6,6 +6,12 @@ import { ORG_ROLES, RELEASE_READINESS_ENABLED, SECTIONS, canOpenSection, section
 /** The nav as "Label: tab, tab" lines, so a failure reads like the nav itself. */
 const shape = (role: string | undefined, op = false) => navFor(role, op).map((n) => `${n.label}: ${n.sections.map((s) => s.id).join(", ")}`);
 
+function navEntry(role: string, id: string) {
+  const item = navFor(role).find(n => n.id === id);
+  if (!item) throw new Error(`Missing ${id} navigation item for ${role}`);
+  return item;
+}
+
 const ORG = [
   "Home: home", "Messages: messages", "Projects: projects", "People: people, workspaces",
   "Library: shared, knowledge, teambots", "Requests: requests", "Agent work: controlroom, jointruns, compute, rollouts",
@@ -64,9 +70,8 @@ describe("the nav by role", () => {
   });
   it("an approver sees Overview, Approvals, Apps with Catalog alone, and Activity", () => {
     expect(shape("approver")).toEqual([...ORG, "Overview: overview", "Approvals: approvals", "Apps: catalog", "Activity: audit"]);
-    const apps = navFor("approver").find((n) => n.id === "apps")!;
-    expect(hasTabs(apps)).toBe(false);
-    expect(hasTabs(navFor("admin").find((n) => n.id === "apps")!)).toBe(true);
+    expect(hasTabs(navEntry("approver", "apps"))).toBe(false);
+    expect(hasTabs(navEntry("admin", "apps"))).toBe(true);
   });
   it("Server is for the operator, whatever the org role, and comes last", () => {
     expect(shape("member", true)).toEqual([...ORG, "Server: server"]);
@@ -86,7 +91,7 @@ describe("the nav by role", () => {
     expect(navFor("member").filter(hasTabs).map((n) => n.label)).toEqual(["People", "Library", "Agent work"]);
   });
   it("tab labels are the sections' own labels", () => {
-    const tabs = (id: string) => navFor("admin").find((n) => n.id === id)!.sections.map((s) => s.label);
+    const tabs = (id: string) => navEntry("admin", id).sections.map((s) => s.label);
     expect(tabs("people")).toEqual(["People", "Workspaces"]);
     expect(tabs("library")).toEqual(["Shared", "Knowledge", "Team bots"]);
     expect(tabs("agentwork")).toEqual(["Run desk", "Joint runs", "Shared compute", "App rollouts"]);

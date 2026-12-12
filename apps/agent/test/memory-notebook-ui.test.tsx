@@ -127,7 +127,8 @@ describe("the Notebook tab", () => {
     c.editMemory.mockImplementationOnce(() => new Promise<boolean>((resolve) => { finish = resolve; }));
     await show(ui);
     await click(button("Edit: I prefer short answers"));
-    const input = root.querySelector<HTMLInputElement>(".nb-line input")!;
+    const input = root.querySelector<HTMLInputElement>(".nb-line input");
+    if (!input) throw new Error("Expected an editable notebook line");
     await act(() => {
       input.value = "I prefer concise answers";
       input.dispatchEvent(new Event("input", { bubbles: true }));

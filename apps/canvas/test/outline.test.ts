@@ -22,6 +22,11 @@ describe("reading an outline", () => {
     expect(read("Plan\r\n   Build\r\n      Parser\r\n   Ship\r\n")).toBe("Plan(Build(Parser),Ship)");
   });
 
+  it("keeps sibling tasks aligned when a pasted outline mixes spaces and tabs", () => {
+    expect(read("- Launch\n    - [ ] Draft notes\n \t- [ ] Review notes\n    \t- [ ] Verify sources\n    - [ ] Share notes"))
+      .toBe("Launch(Draft notes,Review notes(Verify sources),Share notes)");
+  });
+
   it("drops bullets, numbers and task boxes, and keeps the rest of the line", () => {
     expect(read("- Plan\n  * Build\n    + Parser\n  1. Ship\n  2) Learn\n  • Rest")).toBe("Plan(Build(Parser),Ship,Learn,Rest)");
     expect(read("- [ ] Plan\n  - [x] Build - the parser\n  - [X] Ship")).toBe("Plan(Build - the parser,Ship)");

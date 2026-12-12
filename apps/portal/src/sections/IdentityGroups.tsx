@@ -47,7 +47,8 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace }: {
   const nextRowId = useRef(0);
   const newRow = (mapping: IdpMapping): MappingRow => ({ id: nextRowId.current++, mapping });
   const [text, setText] = useState('{\n  "eng": ["subject-id"]\n}');
-  const [previewed, setPlan] = useState<{ text: string; result: IdpPlan } | null>(null);
+  const latestText = useRef(text);
+  const [previewed, setPlan] = useState<{ text: string; result: IdpPlan; revision: number } | null>(null);
   const plan = previewed?.text === text ? previewed.result : null;
   const skippedGroups = [...new Set(plan?.skippedGroups?.map(g => g.group) ?? [])];
   const noMappedGroups = !!plan && !!saved?.length && saved.every(m => skippedGroups.includes(m.group));
@@ -162,22 +163,24 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace }: {
     resetReview();
     return wrap(() => run({ done: "Group mappings saved" }, () => api.putIdpMappings(org, mappings.map((r) => ({ ...r, group: r.group.trim() })), account), () => res.reload()));
   };
-  const snapshot = () => { const p = parseSnapshot(text); if ("error" in p) { toast(p.error, "error"); return null; } return p.groups; };
+  const snapshot = (value: string) => { const p = parseSnapshot(value); if ("error" in p) { toast(p.error, "error"); return null; } return p.groups; };
   const preview = () => {
-    const g = snapshot();
+    const text = latestText.current;
+    const g = snapshot(text);
     if (!g) return;
     resetReview();
     const expected = revision.current;
     void wrap(async () => {
       try {
         const result = await api.idpPreview(org, g, account);
-        if (current(expected)) setPlan({ text, result });
+        if (current(expected)) setPlan({ text, result, revision: expected });
       } catch (e) { if (current(expected)) setNotice(toPortalError(e).message); }
     });
   };
   const apply = () => {
-    if (!editable || !journalReady || pending || !workspace || !plan || !binding || noMappedGroups || applying.current) return;
-    const g = snapshot();
+    if (!editable || !journalReady || pending || !workspace || !plan || !binding || noMappedGroups || applying.current ||
+        previewed?.revision !== revision.current) return;
+    const g = snapshot(text);
     if (!g) return;
     const expected = revision.current;
     const leaving = plan.removeFromOrganization.length;
@@ -245,7 +248,7 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace }: {
           try {
             const result = await api.idpPreview(org, g, account);
             if (current(expected)) {
-              setPlan({ text, result });
+              setPlan({ text, result, revision: expected });
               setNotice("Review the updated impact. Nothing was applied.");
             }
           } catch { /* Keep the pasted snapshot and let the admin preview again. */ }
@@ -290,7 +293,7 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace }: {
             {error && rows.length > 0 && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
             {editable && saved.length > 0 && (
               <>
-                <TextArea label="Provider snapshot" rows={5} mono value={text} onInput={(v) => { resetReview(); setText(v); }} hint="Paste the groups and member IDs your provider returned. Leave missing groups out. An empty list means the provider confirmed that group has no members. Preview changes nothing." />
+                <TextArea label="Provider snapshot" rows={5} mono value={text} onInput={(v) => { latestText.current = v; resetReview(); setText(v); }} hint="Paste the groups and member IDs your provider returned. Leave missing groups out. An empty list means the provider confirmed that group has no members. Preview changes nothing." />
                 <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                   <Button size="sm" disabled={busy} onClick={preview}>Preview</Button>
                   <Button size="sm" kind="primary" disabled={busy || !journalReady || !!pending || !plan || !binding || plan.applied || noMappedGroups} onClick={apply}>Apply</Button>

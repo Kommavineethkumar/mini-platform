@@ -88,7 +88,7 @@ ${passage}
     expect(result).toMatchObject({ found: "near", pos: moved.indexOf(selected), heading: { text: "New section" } });
     expect(moved.slice(result.pos, result.end)).toBe(selected);
     expect(spotNote(result, spot)).not.toContain("is gone");
-    const duplicate = moved + passage + "\n\n";
+    const duplicate = `${moved}${passage}\n\n`;
     expect(resolveSpot(duplicate, spot)).toMatchObject({ found: "heading", heading: { text: "First section" } });
   });
 

@@ -9,6 +9,7 @@ import { mini } from "@mini/sdk";
 import { BUILTIN, KEY, KNOWN_EVENTS, type RunRecord, eventGroups, runFailure } from "../src/core";
 import { type DeletedRoutine, type RoutineRow, api } from "../src/ui/api";
 import { App, UNDO } from "../src/ui/App";
+import { RoutineSheet } from "../src/ui/RoutineSheet";
 import { EventTrigger } from "../src/ui/parts";
 
 const data = vi.hoisted(() => ({ routines: [] as unknown[], refresh: vi.fn(async () => {}) }));
@@ -276,4 +277,24 @@ it("does not switch away from the routine history picked during another run", as
     expect(v.root.querySelector('[aria-label="History of Weekly notes"]')).not.toBeNull();
     expect(v.root.querySelector('[aria-label="History of Daily build"]')).toBeNull();
   } finally { finish({ started: true, record: rec() }); await v.close(); }
+});
+
+it("refreshes a saved schedule and distinguishes an unconfirmed immediate run from a failed save", async () => {
+  const routine = row("rt_a", "Weekly vendor check");
+  const save = vi.spyOn(api, "saveRoutine").mockResolvedValue({ id: "rt_a", nextAt: null, runs: 0, describe: "Daily 09:00", enabled: true });
+  const fire = vi.spyOn(api, "fire").mockRejectedValue(new Error("Connection was lost."));
+  const onSaved = vi.fn();
+  const onClose = vi.fn();
+  const root = document.createElement("div"); document.body.append(root);
+  try {
+    await act(() => render(<RoutineSheet recipe={{ ...must(BUILTIN[0]), inputs: [] }} routine={routine} actions={[]} installed={new Set()} onSaved={onSaved} onClose={onClose} />, root));
+    await click(byText("Run now", must(document.querySelector('[role="dialog"][aria-label="Routine"]'))));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(fire).toHaveBeenCalledExactlyOnceWith("rt_a");
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain("Routine saved. Could not confirm the immediate run: Connection was lost. Check the run history before trying again.");
+    expect(onClose).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root)); root.remove();
+  }
 });

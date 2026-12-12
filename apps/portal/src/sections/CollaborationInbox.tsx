@@ -178,7 +178,7 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
     <div data-testid="needs-you">
     <Section
       title={NEEDS_TITLE}
-      sub={waiting > 0 ? <span class="num" aria-label={`${waiting} waiting`}>{waiting}</span> : undefined}
+      sub={waiting > 0 ? <output class="num" aria-label={`${waiting} waiting`}>{waiting}</output> : undefined}
     >
       {room && (
         <div class="pt-need-presence">

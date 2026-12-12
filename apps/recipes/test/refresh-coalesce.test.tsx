@@ -21,7 +21,7 @@ const release = async () => { const r = releases; releases = []; for (const f of
 
 function Probe() {
   const data = useData();
-  return <><button onClick={() => void data.refresh()}>Refresh</button><output>{data.recipes?.[0]?.title}</output></>;
+  return <><button type="button" onClick={() => void data.refresh()}>Refresh</button><output>{data.recipes?.[0]?.title}</output></>;
 }
 
 beforeEach(async () => {
@@ -77,12 +77,14 @@ describe("useData refreshes", () => {
 });
 
 it("keeps the latest recipe list when an older overlapping refresh finishes last", async () => {
-  const original = BUILTIN[0]!;
+  const original = BUILTIN[0];
+  if (!original) throw new Error("Expected a built-in recipe");
   let finish!: () => void;
   vi.mocked(api.list).mockImplementationOnce(() => new Promise(resolve => {
     finish = () => resolve([{ ...original, title: "Old recipe" }]);
   })).mockResolvedValueOnce([{ ...original, title: "Updated recipe" }]);
-  const refresh = host.querySelector("button")!;
+  const refresh = host.querySelector("button");
+  if (!refresh) throw new Error("Missing refresh button");
   await act(() => { refresh.click(); refresh.click(); });
   await settle();
   expect(host.querySelector("output")?.textContent).toBe("Updated recipe");

@@ -115,7 +115,16 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
     try {
       await api.saveRoutine(r);
       setSaved(r);
-      if (andRun) { setRan(await api.fire(r.id)); onSaved(); return; }
+      if (andRun) {
+        setRan(null);
+        try {
+          setRan(await api.fire(r.id));
+        } catch (e) {
+          if (active.current) setError(`Routine saved. Could not confirm the immediate run: ${explain(e)} Check the run history before trying again.`);
+        }
+        if (active.current) onSaved();
+        return;
+      }
       mini.ui.toast(`Routine saved · ${preview[0] ? "next " + formatWhen(preview[0], tz, Date.now(), form.timeZone) : "scheduled"}`);
       onSaved();
       close();

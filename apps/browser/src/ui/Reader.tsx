@@ -32,7 +32,7 @@ export interface ReaderZoom { condenser: Condenser; private: boolean }
  * page (in Reader, at the passage).
  */
 export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage; onOpenPage?(url: string, id?: string): void; zoom?: ReaderZoom; tab?: RailTab }) {
-  const scrollEl = useRef<HTMLDivElement>(null);
+  const scrollEl = useRef<HTMLElement>(null);
   const inEl = useRef<HTMLDivElement>(null);
   useEffect(() => { if (gather) void loadHighlights(); }, [!!gather]);
   const store = highlightStore.value;
@@ -73,7 +73,7 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab }: { 
     }
   });
   return (
-    <div ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} role="article" aria-label={article.title}>
+    <article ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} aria-label={article.title}>
       <div ref={inEl} class="reader-in" style={{ fontSize: prefs.size }}>
         <h1 class="rt">{article.title}</h1>
         <div class="rm">{[article.byline, article.siteName, `${article.minutes} min read`].filter(Boolean).join(" · ")}</div>
@@ -89,7 +89,7 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab }: { 
       {page && <HighlightRail page={page} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage} tab={tab}
         items={anchored.map(({ highlight, parts, found }) => ({ id: highlight.id, color: highlight.color, parts: found ? parts : highlight.parts, found, ...(highlight.note ? { note: highlight.note } : {}) }))} />}
       {page && bar && <HighlightBar target={bar} page={page} onDone={closeBar} />}
-    </div>
+    </article>
   );
 }
 

@@ -150,13 +150,13 @@ function computeView() {
   const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   return {
     root, flush,
-    async show(account: string, orgId = "same-org", person = account) {
+    async show(account: string, orgId = "same-org", person = account, role: Session["role"] = "member") {
       setAccount("ambient-fixture");
-      const org = { id: orgId, name: "Fixture org", role: "member", workspaces: [] };
+      const org = { id: orgId, name: "Fixture org", role, workspaces: [] };
       const noop = async () => {};
       const session: Session = {
         account, org, me: { user: { id: person, email: "fixture@example.test", name: "Fixture" }, orgs: [org] },
-        role: "member", isAdmin: false, seesAdmin: false, isOperator: false, portalHost: "fixture.invalid", people: [],
+        role, isAdmin: false, seesAdmin: false, isOperator: false, portalHost: "fixture.invalid", people: [],
         nameOf: () => "Fixture", badges: { approvals: 0, catalog: 0, devices: 0, members: 0, invited: 0 },
         nav: { section: "compute", params: {} }, go: () => {}, switchOrg: () => {},
         reloadMe: noop, reloadOrg: noop, reloadPeople: noop, refreshBadges: noop, liveOn: true, liveAt: 0,
@@ -773,3 +773,24 @@ it.skipIf(!process.env.MINI_P156_RUNNER)("labels a stale queue reason until a re
     expect(Object.keys(await http(f.b,"GET",bJobs))).toContain("jobs");
   } finally { view.close(); }
 }, 15000);
+
+it("creates a single pool with the latest reviewed name before repaint", async () => {
+  const view = computeView();
+  request.mockReset().mockImplementation(async (_account, method, path) => {
+    if (method === "POST") return { pool: { id: "fixture" } };
+    return path === poolsPath ? { owned: [], granted: [] } : { jobs: [] };
+  });
+  try {
+    await view.show("alpha", "same-org", "alpha", "admin");
+    const name = need(view.root.querySelector("input"), "pool name");
+    const create = need([...view.root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Create pool"), "Create pool button");
+    const type = (value: string) => {
+      name.value = value; name.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(() => type("Old name"));
+    await act(() => { type("Current team pool"); create.click(); create.click(); });
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toEqual([
+      ["alpha", "POST", poolsPath, { name: "Current team pool" }],
+    ]);
+  } finally { view.close(); }
+});

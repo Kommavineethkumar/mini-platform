@@ -67,5 +67,9 @@ describe("Private catalog section", () => {
     const key = [...document.querySelectorAll("input")].find((i) => i.getAttribute("placeholder")?.startsWith("64 hex")) as HTMLInputElement;
     await act(() => { key.value = "nothex"; key.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(document.body.textContent).toContain("A trusted key is 64 hex characters.");
+    const copy = () => [...document.querySelectorAll("button")].find(button => button.textContent?.trim() === "Copy command");
+    expect(copy()?.disabled).toBe(true);
+    await act(() => { key.value = "ab".repeat(32); key.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(copy()?.disabled).toBe(false);
   });
 });

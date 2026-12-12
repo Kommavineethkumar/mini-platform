@@ -321,7 +321,11 @@ export function dryDetail(run: RecipesDryRun): string[] {
       if (run.agent === "background") lines.push(`Then the agent would run its prompt in the background, in ${run.kind === "routineRun" && run.asAsk ? "Ask mode at most, since someone else made the routine" : mode}.`);
       else if (run.agent === "answer") lines.push("Its prompt would come back in the answer. The agent part runs only from Recipes' own Run.");
       else if (run.agent === "notReached") lines.push("Its prompt would not reach the agent, because the run stops first.");
-      if (run.kind === "routineRun" && run.bot) lines.push(`Afterwards it would trigger ${q(run.bot)}.`);
+      if (run.kind === "routineRun" && run.bot) {
+        if (run.inputProblem) lines.push(`The follow-up Bot ${q(run.bot)} would not run because the saved inputs need attention.`);
+        else if (!mayRun(run.mode, "local")) lines.push(`Read mode skips the follow-up Bot ${q(run.bot)}.`);
+        else lines.push(`Afterwards it would trigger ${q(run.bot)}.`);
+      }
       return lines;
     }
     case "heartbeat": return [

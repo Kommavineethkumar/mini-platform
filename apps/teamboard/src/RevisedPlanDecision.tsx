@@ -61,8 +61,13 @@ export function RevisedPlanDecision({scope,original,plan,current,decide,children
           if (here()) setPhase(other ? "pending" : "error");
           return;
         }
-        if (!here()) return;
         saved = candidate; hasPending = true;
+        if (!here()) {
+          // The decision never reached Portal: discard only our exact, unused local check.
+          const cleared = await mini.kv.compareExchange?.(key,candidate,undefined,scope.workspace) === true;
+          if (here()) setPhase(cleared ? "ready" : "pending");
+          return;
+        }
       }
       const result = await decide(input);
       if (!here()) return;

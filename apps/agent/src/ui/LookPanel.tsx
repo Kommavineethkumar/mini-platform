@@ -70,13 +70,14 @@ export function ColumnResizer({ mini, col }: { mini: LookMini; col: LookColumn }
   const drag = useRef<{ x: number; from: number; now: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const save = (w: number) => saveLook(mini, { [spec.key]: clampColumn(col, w) });
-  const end = (e: PointerEvent) => {
+  const end = (e: PointerEvent, commit: boolean) => {
     const d = drag.current;
     if (!d) return;
     drag.current = null;
     setDragging(false);
     (e.currentTarget as Element).releasePointerCapture?.(e.pointerId);
-    if (d.now !== d.from) save(d.now);
+    if (!commit) previewColumn(col, width);
+    else if (d.now !== d.from) save(d.now);
   };
   return (
     // biome-ignore lint/a11y/useSemanticElements: a focusable, valued separator is the ARIA window-splitter pattern; <hr> cannot be one
@@ -92,7 +93,7 @@ export function ColumnResizer({ mini, col }: { mini: LookMini; col: LookColumn }
         setDragging(true);
       }}
       onPointerMove={(e) => { const d = drag.current; if (d) d.now = previewColumn(col, d.from + (e.clientX - d.x) * dir); }}
-      onPointerUp={end} onPointerCancel={end}
+      onPointerUp={(e) => end(e, true)} onPointerCancel={(e) => end(e, false)}
       onDblClick={() => save(spec.default)}
       onKeyDown={(e) => {
         const to = e.key === "ArrowRight" ? width + STEP * dir : e.key === "ArrowLeft" ? width - STEP * dir : e.key === "Home" ? spec.min : e.key === "End" ? spec.max : null;
