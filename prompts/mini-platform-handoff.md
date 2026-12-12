@@ -16057,8 +16057,40 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 1860: Check an existing Portal’s public invite routes without creating test users
 
-**Status:** Planned. No live deployment checked.
+**Status:** Implemented on main (`996c0e1ff`). Five simulated checks passed and the checker recognized the exact upstream asset bytes in synthetic responses. Available as `tools/portal-drill/portal-public-preflight.mjs`; no live deployment, invitation link, enrollment or first app launch checked.
 
 **Prompt:** Add an operator-run preflight for the operator’s own Portal. Check only the documented health endpoint and known public invitation asset routes on a single explicitly supplied HTTPS origin. Validate the expected response shape and content type, not just HTTP 200. Use normal certificate validation, refuse redirects, and do not send credentials, test tokens, or write requests. Report API and invite-asset health separately, with a clear next step if their reverse-proxy routes disagree. Do not label this an enrollment test.
 
 **Acceptance:** Mock or use an isolated fixture for healthy, API-only proxy, wrong content type, wrong route, redirect, certificate failure and nondefault port. Confirm no accounts, invites, workspaces or project data are created. The runbook must say that member enrollment and first app launch require a separate test.
+
+## Prompt 1861: Keep keyboard focus when retrying a PDF page
+
+**Status:** Verified on main (e3e091d2b). Not deployed.
+
+**Prompt:** If the error’s focused Retry button disappears, move focus to the same named PDF page without scrolling or adding an extra Tab stop.
+
+**Verification:** 147 Reader tests passed on a serial rerun after one unrelated parallel failure; TypeScript passed.
+
+## Prompt 1862: Finish the right Browser download when names match
+
+**Status:** Verified on main (b74cac940). Not deployed.
+
+**Prompt:** Match completion to the reporting tab before falling back to destination-only matching. Keep the existing Linux shared-hook fallback.
+
+**Verification:** 26 focused Browser tests and TypeScript passed; no native transfer was run.
+
+## Prompt 1863: Use Left and Right in the Editor file tree
+
+**Status:** Verified on main (12bca9015). Not deployed.
+
+**Prompt:** Expand/collapse the selected folder or move between parent and child without opening files.
+
+**Verification:** 18 focused Editor tests and TypeScript passed.
+
+## Prompt 1864: Deliver unaffected Agent child reports when one is temporarily unreadable
+
+**Status:** Verified on main (80cca20ef). Not deployed.
+
+**Prompt:** Retry the exact completed child report read once; show what is unavailable without hiding healthy siblings, changing child state, or rerunning it.
+
+**Verification:** 68 Agent tests and TypeScript passed; no live provider.
