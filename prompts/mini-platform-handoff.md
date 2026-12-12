@@ -15462,3 +15462,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Block old request, withdraw, and dismiss actions and their follow-up UI after the active account changes.
 
 **Verification:** 11 mocked Portal tests and focused TypeScript; no real access changed.
+
+## Prompt 1786: Retire stale Canvas restore when a shared board is replaced
+
+**Status:** Verified on main (47afa96ee). Not deployed.
+
+**Prompt:** Bind restore to the reviewed room generation so a confirmed backup never authorizes editing an identical-looking replacement board.
+
+**Verification:** 100 focused Canvas tests and full TypeScript, including synthetic two-editor coverage.
+
+## Prompt 1787: Keep the newest Team Board refresh result
+
+**Status:** Verified on main (19edf6d80). Not deployed.
+
+**Prompt:** Prevent an older overlapping fetch from replacing teammate edits already shown by a newer read.
+
+**Verification:** 90 focused tests, two opt-ins skipped, full Team Board TypeScript.
+
+## Prompt 1788: Restart Reader Find from the current page after clearing
+
+**Status:** Verified on main (1e8be94d5). Not deployed.
+
+**Prompt:** Reset the stale match when starting a different or cleared query, while preserving an unchanged query across view switches.
+
+**Verification:** 128 focused tests and Reader TypeScript.
+
+## Prompt 1789: Ignore an obsolete Browser retry error after newer navigation
+
+**Status:** Verified on main (ee0abbc04). Not deployed.
+
+**Prompt:** Do not paint an old error over a newer page; failures on the active load still appear.
+
+**Verification:** 191 focused Browser tests and full TypeScript.
+
+## Prompt 1790: Save only the finished Portal team description
+
+**Status:** Verified on main (a33e3e1a7). Not deployed.
+
+**Prompt:** Do not submit provisional composition text; send one write of the latest finalized description.
+
+**Verification:** 30 mocked Portal tests and focused TypeScript; no real settings changed.
