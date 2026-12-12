@@ -7,7 +7,7 @@ import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
 import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf } from "@mini/types";
 import { relayedSource } from "./capture/relay";
-import { aboutLookup } from "./about/match";
+import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
@@ -625,10 +625,24 @@ export default defineWorker<NotesActions>({
     return { notes: (await listNotes(ctx, "trash", clampLimit(input?.limit, 200, 500), false, optionalKind(input?.kind))).map(view) };
   },
 
-  // "Kept about this" (about/match.ts): what is kept about a web page, an Agent chat or a document. It reads the
-  // whole library a window at a time, as a search does without the index: the index knows a note's words and kind,
-  // not the address it was kept from or the chat that made it. Only the rows it answers with are held.
+  // "Kept about this" (about/match.ts): what is kept about a web page, an Agent chat or a document. A document is
+  // looked up through the index (a note cites it by writing its path); a page or a chat reads the whole library a
+  // window at a time, as a search does without the index: the index knows a note's words and kind, not the address
+  // it was kept from or the chat that made it. Only the rows it answers with are held.
   async "notes.about.v1"(input, ctx) {
-    return aboutLookup(input, async (each) => eachWindow(manyReader(ctx), await opening(ctx), (rows) => each(rows.map((row) => row.value))));
+    return aboutLookup(input, async (each, subject) => {
+      const read = manyReader(ctx);
+      // The index's candidates when every note that could belong has the subject's words in its text (a document's
+      // path); otherwise, or when the host has no index for them, the library a window at a time.
+      const terms = aboutTerms(subject);
+      const keys = terms ? await indexedSearchKeys(ctx, "notes", terms) : undefined;
+      if (keys === undefined) { await eachWindow(read, await opening(ctx), (rows) => each(rows.map((row) => row.value))); return; }
+      const mine = keys.filter((key) => key.startsWith(KEY_PREFIX));
+      for (let i = 0; i < mine.length; i += SEARCH_WINDOW) {
+        const window = mine.slice(i, i + SEARCH_WINDOW);
+        const got = await read(window);
+        each(window.map((key) => got.get(key)));
+      }
+    });
   },
 });

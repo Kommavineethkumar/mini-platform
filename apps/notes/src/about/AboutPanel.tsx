@@ -1,15 +1,16 @@
 // "Kept about this": Notes' panel beside another app (view `about`, in the `sidebar-panel` slot). It names the thing in
 // front of the person, lists what is already kept about it (Notes' own sections at once, then other apps' sections as
 // those apps answer: `kept.items`, kept/), and takes a jotted note that links back to it.
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { BusyButton, Button, Empty, ErrorNote, Field, Icon, Skeleton, TextArea, useDelayed } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { explain } from "../api";
 import { NoteRow } from "../NoteRow";
 import type { NoteView } from "../core";
-import { jotInput, jotSaved, subjectDetail, type AboutRow, type AboutSection, type AboutSubject } from "./match";
+import { aboutSections, jotInput, jotSaved, subjectDetail, type AboutRow, type AboutSection, type AboutSubject } from "./match";
 import { viewSubject } from "./source";
 import { createJot, lookupAbout } from "./sources";
+import { useTeamNotes } from "./team";
 import type { KeptItem } from "@mini/sdk/kept";
 import type { KeptGroup } from "../kept/about";
 import { KeptGroups } from "../kept/KeptGroups";
@@ -63,6 +64,9 @@ export function AboutPanel() {
   /** Counts lookups, so an answer that comes back after a newer one was asked for is dropped. */
   const asked = useRef(0);
   const body = useRef<HTMLDivElement>(null);
+  // In a team workspace or project, the team's notes too (the room the Notes view lists there), sorted here.
+  const team = useTeamNotes();
+  const teamSections = useMemo(() => (team && subject ? aboutSections(team.notes, subject) : []), [team, subject]);
 
   const load = useCallback(async () => {
     const s = subjectRef.current;
@@ -160,7 +164,7 @@ export function AboutPanel() {
   const sections = loaded?.for === subject ? loaded.sections : null;
   const others = kept?.for === subject ? kept.groups : [];
   // "Nothing kept" waits for the other apps too (each is time-boxed), so it does not flash before their rows arrive.
-  const nothing = !!sections && !sections.length && !others.length && kept?.for === subject && kept.settled;
+  const nothing = !!sections && !sections.length && !teamSections.length && !others.length && kept?.for === subject && kept.settled;
   const words = EMPTY_WORDS[subject.kind];
   return (
     <div class="notes about mini-root">
@@ -185,6 +189,18 @@ export function AboutPanel() {
             {sec.total > sec.notes.length && <p class="about-more">{`and ${sec.total - sec.notes.length} more`}</p>}
           </section>
         ))}
+        {team && teamSections.length > 0 && (
+          <section class="about-app about-team" aria-labelledby="about-team-head">
+            <h3 id="about-team-head" class="about-app-head"><Icon name="users" size={14} /><span class="name">{`In ${team.name}`}</span></h3>
+            {teamSections.map((sec) => (
+              <section key={sec.id} class="about-sec" aria-labelledby={`about-team-${sec.id}`}>
+                <h4 id={`about-team-${sec.id}`} class="cap">{sec.title} <span class="num">{sec.total}</span></h4>
+                {sec.notes.map((r) => <NoteRow key={r.id} note={asNote(r)} query="" selected={false} inTrash={false} peer={undefined} onPick={open} />)}
+                {sec.total > sec.notes.length && <p class="about-more">{`and ${sec.total - sec.notes.length} more`}</p>}
+              </section>
+            ))}
+          </section>
+        )}
         {(sections || error) && <KeptGroups groups={others} hostUrl={hostUrl()} onOpen={openKept} />}
       </div>
       <form class="about-foot" onSubmit={(e) => { e.preventDefault(); void save(); }}
