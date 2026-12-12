@@ -2,6 +2,7 @@
 // routines (workers cannot reach it until the contract lists it; see docs/CHANGE_REQUESTS.md).
 import { mini } from "@mini/sdk";
 import { BOT_PICTURE_ACTION, readBotPictures } from "@mini/types";
+import { recipeNoteText } from "@mini/sdk/runs";
 import {
   AGENT_APP,
   BOTS_LIST,
@@ -23,6 +24,7 @@ import {
 } from "../core";
 
 const recipes = mini.typed<RecipesActions>();
+export const NOTES_APP = "dev.mini.notes";
 
 export interface ActionInfo { id: string; appId: string; appName?: string; title: string; description?: string; sideEffect: SideEffect; handler?: string }
 
@@ -53,6 +55,15 @@ export const api = {
   /** `confirmed`: the steps that ask first which the person said yes to for this run. */
   run: (id: string, inputs: Record<string, string>, headless = false, confirmed: number[] = []): Promise<RunOutput> =>
     recipes.call("recipes.run.v1", { id, inputs, headless, tzOffsetMinutes: deviceTzOffset(), ...(confirmed.length ? { confirmed } : {}) }),
+  /**
+   * "Keep in Notes": a copy of the recipe as a recipe note (the form in @mini/sdk/runs), made by the person's press, then
+   * opened in Notes. The recipe here stays as it is; the note runs through Recipes from then on, on its own.
+   */
+  keepInNotes: async (recipe: Recipe): Promise<string> => {
+    const r = await mini.call<{ id: string }>("notes.create.v1", { text: recipeNoteText(recipe), kind: "recipe" });
+    mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId: r.id } });
+    return r.id;
+  },
   /** Run a routine here and now, as you (a failure is recorded but does not count towards auto-pause). */
   fire: (routineId: string) => recipes.call(FIRE_ACTION as "recipes.routine.fire.v1", { routineId, manual: true }),
 
