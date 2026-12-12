@@ -7,7 +7,11 @@ const FINGERPRINT_DOMAIN = "mini.team-frame.portal-base.v1\0";
 export async function enrolledPortalFingerprint(enrolledBase: string): Promise<string | null> {
   // The Host already removes trailing slashes. Validate, but do not use URL's potentially normalized spelling
   // as hash input: scheme, host, explicit port and base path belong to the exact enrolled address.
-  if (typeof enrolledBase !== "string" || enrolledBase.length > 2048 || enrolledBase.endsWith("/") || /[\s\\\u0000-\u001f\u007f?#]/u.test(enrolledBase)) return null;
+  if (typeof enrolledBase !== "string" || enrolledBase.length > 2048 || enrolledBase.endsWith("/") || /[\s\\?#]/u.test(enrolledBase)) return null;
+  for (let i = 0; i < enrolledBase.length; i++) {
+    const code = enrolledBase.charCodeAt(i);
+    if (code < 32 || code === 127) return null;
+  }
   const authority = /^(?:https?):\/\/([^/]+)/u.exec(enrolledBase)?.[1];
   if (!authority || authority.includes("@")) return null;
   try {

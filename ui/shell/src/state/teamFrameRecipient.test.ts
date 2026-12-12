@@ -33,6 +33,15 @@ function account(id = RECIPIENT, portalUrl = PORTAL): AccountNode {
   };
 }
 
+function destination() {
+  const a = account();
+  const org = a.orgs[0];
+  const ws = org?.workspaces[0];
+  const project = ws?.projects[0];
+  if (!org || !ws || !project) throw new Error("Incomplete destination fixture");
+  return { a, org, ws, project };
+}
+
 describe("enrolled Portal base identity", () => {
   it("matches SHA-256 of the domain and full exact enrolled base, neither origin-only nor an inferred alias", async () => {
     await expect(enrolledPortalFingerprint(PORTAL)).resolves.toBe(hash(PORTAL));
@@ -98,12 +107,12 @@ describe("Canvas team-frame recipient resolver", () => {
     ["two possible signed-in identities", () => [account(), account("acct_second")]],
     ["two possible identities including a signed-out one", () => [account(), { ...account("acct_second"), status: "signed_out" }]],
     ["duplicate local account handle", () => [account(), account(RECIPIENT, "https://other.portal.invalid:8443/mini")]],
-    ["matching workspace suffix only", () => { const a = account(); delete a.orgs[0]!.workspaces[0]!.portalId; return [a]; }],
-    ["workspace belongs to a different local account", () => { const a = account(); a.orgs[0]!.workspaces[0]!.id = `acct_other/${WS}`; return [a]; }],
-    ["matching workspace and project under a different org", () => { const a = account(); a.orgs[0]!.id = OTHER_ORG; return [a]; }],
-    ["matching project under a different workspace", () => { const a = account(); a.orgs[0]!.workspaces[0]!.portalId = OTHER_WS; return [a]; }],
-    ["missing project with the same name elsewhere", () => { const a = account(); a.orgs[0]!.workspaces[0]!.projects[0]!.id = OTHER_PROJECT; return [a]; }],
-    ["duplicate destination project rows", () => { const a = account(), ps = a.orgs[0]!.workspaces[0]!.projects; ps.push({ ...ps[0]! }); return [a]; }],
+    ["matching workspace suffix only", () => { const { a, ws } = destination(); delete ws.portalId; return [a]; }],
+    ["workspace belongs to a different local account", () => { const { a, ws } = destination(); ws.id = `acct_other/${WS}`; return [a]; }],
+    ["matching workspace and project under a different org", () => { const { a, org } = destination(); org.id = OTHER_ORG; return [a]; }],
+    ["matching project under a different workspace", () => { const { a, ws } = destination(); ws.portalId = OTHER_WS; return [a]; }],
+    ["missing project with the same name elsewhere", () => { const { a, project } = destination(); project.id = OTHER_PROJECT; return [a]; }],
+    ["duplicate destination project rows", () => { const { a, ws, project } = destination(); ws.projects.push({ ...project }); return [a]; }],
   ] as const)("does not read or fall back with %s", async (_what, enrolled) => {
     const read = vi.fn(async () => receipt());
     await expect(resolveTeamFrameRecipient(link(), enrolled(), read)).resolves.toBeNull();
