@@ -233,3 +233,66 @@ describe("decisions on ordinary work", () => {
     expect(host.querySelector('[role="status"]')?.textContent).toContain("Decisions could not be loaded");
   });
 });
+
+it("retries an unreadable Team Board decision without recording one", async () => {
+  const get = vi.fn<(id: string) => Promise<DecisionRecord>>()
+    .mockRejectedValueOnce(new Error("Synthetic decision read unavailable"))
+    .mockResolvedValue(record());
+  const a = api({ decision: get });
+  await showRecord(a);
+  expect(text()).toContain("Synthetic decision read unavailable");
+  expect(text()).not.toContain("No version has been approved");
+  expect(btn("Suggest a change")).toBeUndefined();
+  const retry = btn("Retry decision record");
+  if (!retry) throw new Error("Missing read-only Retry");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(text()).toContain("Use SQLite with WAL"));
+  expect(get.mock.calls).toEqual([["dec"], ["dec"]]);
+  expect(a.suggestDecision).not.toHaveBeenCalled();
+  expect(a.decideDecision).not.toHaveBeenCalled();
+});
+
+it("blocks decisions from a last-confirmed record until the exact read recovers", async () => {
+  const proposal = ver(3, { status: "suggested", canDecide: true });
+  const get = vi.fn<(id: string) => Promise<DecisionRecord>>()
+    .mockResolvedValueOnce(record({ versions: [proposal, v2] }))
+    .mockRejectedValueOnce(new Error("Synthetic refresh unavailable"))
+    .mockResolvedValue(record());
+  const a = api({ decision: get });
+  await showRecord(a);
+  await click(btn("Approve"));
+  await vi.waitFor(() => expect(text()).toContain("Last confirmed decision record"));
+  expect(btn("Approve")?.disabled).toBe(true);
+  expect(btn("Decline")?.disabled).toBe(true);
+  expect(btn("Suggest a change")?.disabled).toBe(true);
+  await act(() => { btn("Approve")?.click(); btn("Decline")?.click(); });
+  expect(a.decideDecision).toHaveBeenCalledExactlyOnceWith("dec", 3, "approve");
+  await click(btn("Retry decision record"));
+  expect(get.mock.calls).toEqual([["dec"], ["dec"], ["dec"]]);
+  expect(btn("Approve")).toBeUndefined();
+  expect(text()).not.toContain("Last confirmed decision record");
+  expect(a.decideDecision).toHaveBeenCalledTimes(1);
+});
+
+it("checks Team Board work review history before accepting a record action", async () => {
+  const get = vi.fn<(id: string) => Promise<WorkDecision[]>>()
+    .mockRejectedValueOnce(new Error("Synthetic work review unavailable"))
+    .mockResolvedValue([]);
+  const a = api({ taskDecisions: get });
+  await act(() => render(h(WorkDecisionsPanel, { task: workA, api: a as never, tasks: [decision, workA], canEdit: true }), host));
+  await vi.waitFor(() => expect(text()).toContain("Synthetic work review unavailable"));
+  const selector = host.querySelector<HTMLSelectElement>('select[aria-label="Decision this work was reviewed under"]')!;
+  await act(() => { selector.value = "dec"; selector.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(btn("Record review")?.disabled).toBe(true);
+  await act(() => btn("Record review")?.click());
+  expect(a.recordDecisionReview).not.toHaveBeenCalled();
+  const retry = btn("Retry review history");
+  if (!retry) throw new Error("Missing review history Retry");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(btn("Record review")?.disabled).toBe(false));
+  expect(get.mock.calls).toEqual([["wa"], ["wa"]]);
+  expect(selector.value).toBe("dec");
+  expect(a.recordDecisionReview).not.toHaveBeenCalled();
+  await click(btn("Record review"));
+  expect(a.recordDecisionReview).toHaveBeenCalledExactlyOnceWith("dec", "task", "wa");
+});
