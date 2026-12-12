@@ -41,6 +41,7 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET /health` · `GET /ready` | Unauthenticated process liveness and database write readiness. `/ready` returns `{ok: true}` on success or `503` with `{ok: false}` if the write probe cannot complete within one second. A full database queue returns `429 rate_limited` with `detail.code: "database_busy"` and `Retry-After`. |
 | `POST /auth/register` | `{token, user, invite}` (`invite` = the accepted invite result, or null) |
 | `POST /auth/login` | `{token, user, device}` |
+| `POST /auth/verify-password` | `{valid}` (`true` only for the caller's own password) |
 | `POST /auth/logout`, `DELETE` on workspaces/projects/templates | `{ok: true}` |
 | `GET /me` | `{user, orgs:[…]}` (tree as in HOST_API contexts); `GET /me/devices` → `{devices}` |
 | `GET /orgs` · `GET/POST/PATCH /orgs/{o}` | `{orgs}` · `{org}` (`{id, slug, name, logoSvg, color, createdAt, createdBy, role}`) |
@@ -158,6 +159,7 @@ On upload: verify zip structure, manifest schema, path safety, size limits, sha2
 Auth and me
 * `POST /auth/register {email, name, password, inviteToken?}` → `{token, user}` (first user becomes operator)
 * `POST /auth/login {email, password, device?:{name, os, miniVersion}}` → `{token, user, device}`
+* `POST /auth/verify-password {password}` (bearer token required) → `{valid: true|false}`. Answers whether `password` is the signed-in account's password, and nothing else. It creates no device or token and writes no audit row, and the password is never logged. A wrong password counts against the account's `login` failure budget (the same counter as `POST /auth/login`, so the two cannot be used to guess faster than one); a right one clears it. `400` when `password` is missing, `401` without a good token, `403 device_pending` for a pending device, `429` + `Retry-After` when the account or the client address is limited.
 * `POST /auth/logout`, `GET /me` → `{user, orgs:[{id,name,role, workspaces:[{id,name,role, projects:[…]}]}]}`
 * `GET /me/devices`
 

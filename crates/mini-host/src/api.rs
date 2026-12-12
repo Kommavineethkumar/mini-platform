@@ -482,7 +482,7 @@ async fn delete_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>)
 // ---------------------------------------------------------------- accounts
 
 async fn list_accounts(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
-    c.need_shell()?;
+    c.need_sc()?; // the CLI lists and disconnects accounts because a headless server has no window
     ok(Value::Array(s.store.account_list()?.iter().map(portal::account_json).collect()))
 }
 
@@ -498,7 +498,7 @@ async fn refresh_account(State(s): State<S>, c: Caller, Path(id): Path<String>) 
 }
 
 async fn delete_account(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    c.need_shell()?;
+    c.need_sc()?; // see `list_accounts`: the CLI needs this on a headless server
     portal::disconnect(&s, &id).await?;
     ok(json!({}))
 }
@@ -3499,6 +3499,37 @@ mod tests {
         assert_eq!(call("GET", "/collab/workspace/ws_1/main?org=org_2".into(), app.clone(), None).await.0, 404);
         assert_eq!(call("GET", "/collab/org/org_1/main".into(), app.clone(), None).await.0, 400);
         assert_eq!(call("POST", "/collab/workspace/ws_1/main/nope".into(), app, Some(json!({}))).await.0, 404);
+        host.shutdown.shutdown();
+    }
+
+    /// The CLI lists and disconnects accounts (a headless server has no window); connecting stays with the shell.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_cli_token_lists_and_disconnects_accounts_but_cannot_connect_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+        let base = format!("{}/api/v1", host.url());
+        let call = |method: &'static str, path: &str, token: String, body: Option<Value>| {
+            let url = format!("{base}{path}");
+            async move {
+                let body = body.map(|b| (serde_json::to_vec(&b).unwrap(), "application/json".to_string()));
+                let r = portal::request(method, url, Some(token), body).await.unwrap();
+                (r.status, serde_json::from_slice::<Value>(&r.body).unwrap_or(Value::Null))
+            }
+        };
+        let cli = host.state.cli_token.clone();
+        let (app, _) = host.state.mint_token(TokenKind::App, Some("dev.acme.board"), None, json!({}), None).unwrap();
+
+        let (status, v) = call("GET", "/accounts", cli.clone(), None).await;
+        assert_eq!((status, &v), (200, &json!([])));
+        // an unknown id is the handler's not-found, not the token check's 403
+        let (status, v) = call("DELETE", "/accounts/acct_nope", cli.clone(), None).await;
+        assert_eq!(status, 404, "{v}");
+        // connecting stays with the shell
+        let (status, _) = call("POST", "/accounts", cli, Some(json!({"portalUrl": "http://127.0.0.1:1", "email": "a@b.test", "password": "x"}))).await;
+        assert_eq!(status, 403);
+        // an app gets neither
+        assert_eq!(call("GET", "/accounts", app.clone(), None).await.0, 403);
+        assert_eq!(call("DELETE", "/accounts/acct_nope", app, None).await.0, 403);
         host.shutdown.shutdown();
     }
 

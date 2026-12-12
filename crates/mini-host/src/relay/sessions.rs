@@ -121,8 +121,28 @@ impl Sessions {
         if expires <= now_ms() {
             return Err(ExchangeError::Denied("Pairing code expired or already used.".into()));
         }
-        let label = device_label(device_name, user_agent);
-        // The code is spent either way. If remembering fails (limit, storage) the whole exchange fails, so a device never
+        self.admit(state, scope, device_label(device_name, user_agent), remember)
+    }
+
+    /// A session for someone who signed in with the account password (see login.rs): a full session, with the same caps
+    /// and the same remembered-device rules as pairing.
+    pub fn open_signed_in(
+        &mut self,
+        state: &S,
+        device_name: Option<&str>,
+        user_agent: Option<&str>,
+        remember: bool,
+    ) -> Result<(Session, Option<devices::Issued>), ExchangeError> {
+        self.prune(state);
+        if self.sessions.len() >= MAX_SESSIONS {
+            return Err(ExchangeError::Full);
+        }
+        self.admit(state, Scope::Full, device_label(device_name, user_agent), remember)
+    }
+
+    /// Open the session once the caller's credential (a code or a password) is accepted and a slot is free.
+    fn admit(&mut self, state: &S, scope: Scope, label: String, remember: bool) -> Result<(Session, Option<devices::Issued>), ExchangeError> {
+        // The credential is spent either way. If remembering fails (limit, storage) the whole exchange fails, so a device never
         // ends up signed in without the credential the person at this computer chose to give it, or the reverse.
         let issued = if remember {
             if !devices::has_room(state).map_err(unavailable)? {

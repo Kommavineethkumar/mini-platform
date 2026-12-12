@@ -121,6 +121,16 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
     if path == "/api/v1/environments" || path.starts_with("/api/v1/environments/") {
         return StatusCode::FORBIDDEN.into_response();
     }
+    // Which accounts-server account opens this Mini is changed at the machine only: the account's email and
+    // password sign a browser in, so a remote session that could connect or disconnect one could swap the
+    // owner's account for its own. Reading and refreshing stay open, and so does connecting the very first
+    // account, which is setup from a paired browser and replaces nobody's.
+    if (path == "/api/v1/accounts" || path.starts_with("/api/v1/accounts/"))
+        && !matches!(method, Method::GET | Method::HEAD)
+        && !account_change_allowed(&state, &method, &path)
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     if path == "/_relay/session" {
         if method != Method::POST {
             return StatusCode::METHOD_NOT_ALLOWED.into_response();
@@ -146,27 +156,12 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
             }
         };
         return match result {
-            Ok((s, issued)) => {
-                let mut body = json!({"token":s.token,"expiresAt":s.metadata.expires_at,"session":s.metadata,"api":"/api/v1","events":"/api/v1/events"});
-                if let Some(d) = issued {
-                    // Shown once, here, to the device that redeemed the code. Only its hash is kept.
-                    body["device"] = json!({"secret": d.secret, "expiresAt": d.expires_at});
-                }
-                let mut response = Json(body).into_response();
-                response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&format!("__Host-mini-relay={}; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=43200",s.token)).unwrap());
-                private(response)
-            }
-            Err(error) => {
-                // Only a credential that is no good is a 401: a client forgets its credential over that, never over a
-                // full session table or a storage error.
-                let status = match &error {
-                    super::sessions::ExchangeError::Denied(_) => StatusCode::UNAUTHORIZED,
-                    super::sessions::ExchangeError::Full => StatusCode::TOO_MANY_REQUESTS,
-                    super::sessions::ExchangeError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
-                };
-                (status, Json(json!({"error":{"message":error.to_string()}}))).into_response()
-            }
+            Ok((s, issued)) => session_granted(s, issued),
+            Err(error) => exchange_refused(error),
         };
+    }
+    if path == "/_relay/login" {
+        return sign_in_answer(&state, req).await;
     }
     let cookie = req
         .headers()
@@ -204,7 +199,7 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
             }
         }
         return if method == Method::GET && path == "/" {
-            private(Html(PAIR_PAGE.replace("__PAGE__", super::registry::PAGE).replace("__COMPUTER__", &sysinfo::System::host_name().unwrap_or_else(|_| "Your Mini computer".into()).replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"))).into_response())
+            unframeable(private(Html(PAIR_PAGE.replace("__PAGE__", super::registry::PAGE).replace("__SIGNIN__", sign_in_state(&state)).replace("__COMPUTER__", &sysinfo::System::host_name().unwrap_or_else(|_| "Your Mini computer".into()).replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"))).into_response()))
         } else {
             StatusCode::UNAUTHORIZED.into_response()
         };
@@ -295,6 +290,28 @@ fn finish(response: Response, static_asset: bool) -> Response {
     response
 }
 
+/// A non-read account request a remote session may still make: refreshing one account, or connecting
+/// while none is connected. A store that cannot be read counts as having accounts.
+fn account_change_allowed(state: &S, method: &Method, path: &str) -> bool {
+    if *method != Method::POST {
+        return false;
+    }
+    if path == "/api/v1/accounts" {
+        return state.store.account_list().is_ok_and(|list| list.is_empty());
+    }
+    path.strip_prefix("/api/v1/accounts/")
+        .and_then(|rest| rest.strip_suffix("/refresh"))
+        .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+}
+
+/// The pair and sign-in page holds a password field: no other site may frame it.
+fn unframeable(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("frame-ancestors 'none'"));
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    response
+}
+
 fn private(mut response: Response) -> Response {
     response
         .headers_mut()
@@ -306,6 +323,95 @@ fn private(mut response: Response) -> Response {
         HeaderValue::from_static("no-referrer"),
     );
     response
+}
+
+/// The answer to a pairing code, a remembered device or a sign-in that opened a session: the session's token (also set
+/// as the cookie) and, once, the secret of a device it asked to remember.
+fn session_granted(s: super::sessions::Session, issued: Option<super::devices::Issued>) -> Response {
+    let mut body = json!({"token":s.token,"expiresAt":s.metadata.expires_at,"session":s.metadata,"api":"/api/v1","events":"/api/v1/events"});
+    if let Some(d) = issued {
+        // Shown once, here, to the device that redeemed the code. Only its hash is kept.
+        body["device"] = json!({"secret": d.secret, "expiresAt": d.expires_at});
+    }
+    let mut response = Json(body).into_response();
+    response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&format!("__Host-mini-relay={}; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=43200",s.token)).unwrap());
+    private(response)
+}
+
+/// Why no session was opened. Only a credential that is no good is a 401: a client forgets its credential over that,
+/// never over a full session table or a storage error.
+fn exchange_refused(error: super::sessions::ExchangeError) -> Response {
+    let status = match &error {
+        super::sessions::ExchangeError::Denied(_) => StatusCode::UNAUTHORIZED,
+        super::sessions::ExchangeError::Full => StatusCode::TOO_MANY_REQUESTS,
+        super::sessions::ExchangeError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+    };
+    (status, Json(json!({"error":{"message":error.to_string()}}))).into_response()
+}
+
+fn login_refused(status: StatusCode, code: &str, message: &str) -> Response {
+    private((status, Json(json!({"error":{"code":code,"message":message}}))).into_response())
+}
+
+/// `POST /_relay/login`: the connected account's email and password for a full session. The throttle, the readiness and
+/// the accounts server's check are all in `login::sign_in`; this only maps its answer. Neither the email nor the password
+/// is logged or echoed.
+async fn sign_in_answer(state: &S, req: Request) -> Response {
+    use super::login::{sign_in, LoginError};
+    if req.method() != Method::POST {
+        return StatusCode::METHOD_NOT_ALLOWED.into_response();
+    }
+    let user_agent = req.headers().get(header::USER_AGENT).and_then(|v| v.to_str().ok()).map(String::from);
+    let Ok(bytes) = to_bytes(req.into_body(), 4096).await else {
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    };
+    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    let (Some(email), Some(password)) = (value["email"].as_str(), value["password"].as_str()) else {
+        return login_refused(StatusCode::BAD_REQUEST, "invalid", "Enter your email and password.");
+    };
+    let remember = value["remember"].as_bool().unwrap_or(false);
+    let device_name = value["deviceName"].as_str();
+    let Ok(config) = state.relay.config(state) else {
+        return login_refused(StatusCode::SERVICE_UNAVAILABLE, "unavailable", UNAVAILABLE);
+    };
+    match sign_in(state, &config, &state.relay.login_throttle, email, password).await {
+        Ok(verified_id) => {
+            let mut sessions = state.relay.sessions.lock().unwrap();
+            if !super::login::still_current(state, &config, &verified_id) {
+                return login_refused(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "Sign-in settings changed. Reload this page.");
+            }
+            let opened = sessions.open_signed_in(state, device_name, user_agent.as_deref(), remember);
+            match opened {
+                Ok((s, issued)) => session_granted(s, issued),
+                Err(error) => exchange_refused(error),
+            }
+        }
+        Err(LoginError::Denied) => login_refused(StatusCode::UNAUTHORIZED, "denied", "Email or password is incorrect."),
+        Err(LoginError::Throttled(wait)) => {
+            let secs = (wait.as_secs() + u64::from(wait.subsec_nanos() > 0)).max(1);
+            let mut response = private((
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(json!({"error":{"code":"throttled","message":"Too many attempts. Try again later.","retryAfter":secs}})),
+            ).into_response());
+            response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(secs));
+            response
+        }
+        Err(LoginError::NotSetUp) => login_refused(StatusCode::SERVICE_UNAVAILABLE, "signin_unset", "Sign-in is not set up on this Mini."),
+        Err(LoginError::Locked) => login_refused(StatusCode::SERVICE_UNAVAILABLE, "locked", "Mini is locked."),
+        Err(LoginError::Unavailable) => login_refused(StatusCode::SERVICE_UNAVAILABLE, "unavailable", UNAVAILABLE),
+    }
+}
+
+const UNAVAILABLE: &str = "Mini could not reach its accounts server. Try again.";
+
+/// What the page's form shows: `ready`, `unset` (no account to sign in to, or the account list cannot be read) or `locked`.
+fn sign_in_state(state: &S) -> &'static str {
+    use super::login::{readiness, Readiness};
+    match state.relay.config(state).map(|c| readiness(state, &c)) {
+        Ok(Readiness::Ready) => "ready",
+        Ok(Readiness::Locked) => "locked",
+        Ok(Readiness::NotSetUp) | Err(_) => "unset",
+    }
 }
 
 const PAIR_PAGE: &str = include_str!("pair.html");

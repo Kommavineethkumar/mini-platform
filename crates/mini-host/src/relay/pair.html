@@ -44,7 +44,8 @@ label{display:block;font-size:12px;font-weight:600;margin-bottom:5px}
 .note.ok{background:var(--ok-wash);box-shadow:none}.note.err{background:var(--danger-wash);box-shadow:none;color:var(--danger-ink)}.note.warn{background:var(--warn-wash);box-shadow:none}
 .note p{margin:2px 0 0;color:var(--muted);font-size:12px}
 .fine{display:flex;gap:8px;align-items:flex-start;color:var(--muted);font-size:12px;line-height:1.5;margin:0}.fine svg,.note svg{flex:none;margin-top:2px}
-#status{min-height:1.4em;margin:0;font-size:12.5px;color:var(--muted)}
+#status,#signin-status{min-height:1.4em;margin:0;font-size:12.5px;color:var(--muted)}
+.check{display:flex;align-items:center;gap:8px;margin:0;font-weight:500}.check input{width:16px;height:16px;margin:0;accent-color:var(--sys-accent)}
 [hidden]{display:none!important}
 @media(max-width:600px){.stack{padding:24px 16px 32px}.hero{align-items:flex-start}.glyph{width:44px;height:44px;border-radius:12px}}
 @media(forced-colors:active){.pane,.card,.note{outline:1px solid CanvasText}}
@@ -58,13 +59,21 @@ label{display:block;font-size:12px;font-weight:600;margin-bottom:5px}
 <div><label for="code">Pairing code</label><input class="inp" id="code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required placeholder="Paste your pairing code" aria-describedby="help"><p class="hint" id="help">In Mini on your computer, open Relay → Pair another device. Only connect to a computer you trust.</p></div>
 <p id="status" role="status" aria-live="polite"></p>
 <button class="btn primary" id="connect">Connect securely</button></form>
+<form class="card" id="signin" hidden><h2>Sign in</h2>
+<div><label for="email">Email</label><input class="inp" id="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required></div>
+<div><label for="password">Password</label><input class="inp" id="password" type="password" autocomplete="current-password" required></div>
+<label class="check" for="remember-me"><input type="checkbox" id="remember-me">Remember this device</label>
+<p id="signin-status" role="alert"></p>
+<button class="btn primary" type="submit" id="signin-go">Sign in</button></form>
+<div class="card" id="signin-off" hidden><div class="note warn" role="status"><div><b id="signin-off-msg"></b><p>A pairing link from the computer itself still works.</p></div></div></div>
+<button class="btn ghost" type="button" id="use-code" hidden>Use a pairing code instead</button>
 <div id="connected" hidden><div class="card"><div class="note ok" role="status"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 8.4l3 3 6.6-6.8"/></svg><div><b>Connected</b><p id="until"></p></div></div>
 <div class="actions"><a class="btn primary" href="/">Open Full Mini</a><a class="btn" href="/?pop=dev.mini.remote%2Fmain">Open Remote Control</a><a class="btn ghost" id="remember" href="#" hidden>Remember this device on Mini Relay</a></div>
 <p class="fine" id="remember-note" hidden>This computer allows this device to reconnect without a new code for 30 days. Saving it keeps a key in this browser only.</p></div></div>
 <p class="fine"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.4" y="7" width="9.2" height="6.8" rx="1.6"/><path d="M5.4 7V5.2a2.6 2.6 0 0 1 5.2 0V7"/></svg>Encrypted connection. You can revoke this device from Relay on your computer at any time.</p>
 </div></div></main></div>
 <script>
-const $=s=>document.querySelector(s),field=$('#code'),status=$('#status'),button=$('#connect'),form=$('#form'),PAGE='__PAGE__',KEY='mini-relay.device';
+const $=s=>document.querySelector(s),field=$('#code'),status=$('#status'),button=$('#connect'),form=$('#form'),PAGE='__PAGE__',KEY='mini-relay.device',SIGNIN='__SIGNIN__',signin=$('#signin'),sbtn=$('#signin-go'),sstatus=$('#signin-status'),useCode=$('#use-code');
 $('#hostname').textContent=location.host;
 const frag=new URLSearchParams(location.hash.slice(1)),pair=frag.get('pair'),device=frag.get('device');
 // Where "remember" can hand the device key back to: only the Mini Relay launcher, only a persistent-link route.
@@ -73,10 +82,10 @@ history.replaceState(null,'',location.pathname);
 let busy=false;
 const stored=()=>{try{return localStorage.getItem(KEY)||''}catch{return ''}};
 const store=v=>{try{v?localStorage.setItem(KEY,v):localStorage.removeItem(KEY)}catch{}};
-async function post(body){
-  const r=await fetch('/_relay/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,deviceName:navigator.platform||'Remote device'})});
+async function post(body,path='/_relay/session'){
+  const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,deviceName:navigator.platform||'Remote device'})});
   let d={};try{d=await r.json()}catch{}
-  if(!r.ok)throw Object.assign(Error(d.error?.message||''),{api:true,status:r.status});
+  if(!r.ok)throw Object.assign(Error(d.error?.message||''),{api:true,status:r.status,retryAfter:d.error?.retryAfter});
   return d;
 }
 function explain(e){
@@ -85,7 +94,7 @@ function explain(e){
   return/too many remembered/i.test(m)?'This computer has too many remembered devices. Forget one in Mini → Relay, then try again.':/too many|limit/i.test(m)?'Session limit reached. Revoke an old device in Mini → Relay, then try again.':/no longer remembered/i.test(m)?'This device is no longer remembered. Create a pairing code in Mini → Relay.':/expired|used/i.test(m)?'This code expired or was already used. Create a fresh pairing link in Mini → Relay.':m||'Your computer could not accept this code. Check that Mini Relay is running.';
 }
 function done(d){
-  field.value='';form.hidden=true;$('#connected').hidden=false;
+  field.value='';form.hidden=true;signin.hidden=true;$('#signin-off').hidden=true;useCode.hidden=true;$('#connected').hidden=false;
   const s=d.session?.scope;$('#scope').textContent=s==='read-only'?'Read only':s==='approvals-only'?'Approvals only':'Full access';
   $('#until').textContent='Until '+new Date(d.expiresAt).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+'. Choose how you want to use Mini.';
   if(d.device?.secret){
@@ -101,6 +110,31 @@ async function connect(body){
   finally{busy=false;button.disabled=false}
 }
 form.onsubmit=e=>{e.preventDefault();connect({token:field.value.trim()})};
+// Sign-in: only for a visitor with no pairing link and no remembered device. A pairing code can still be pasted instead.
+let wait=null;
+const span=s=>s>=60?`${Math.floor(s/60)} min ${s%60} s`:`${s} s`;
+function lockout(until){
+  clearInterval(wait);
+  const tick=()=>{const left=Math.ceil((until-Date.now())/1000);
+    if(left<=0){clearInterval(wait);wait=null;sstatus.textContent='';sbtn.disabled=busy;return}
+    sbtn.disabled=true;sstatus.textContent=`Too many attempts. Try again in ${span(left)}.`};
+  tick();wait=setInterval(tick,1000);
+}
+function showSignIn(){
+  form.hidden=true;useCode.hidden=false;
+  if(SIGNIN==='ready'){signin.hidden=false;$('#email').focus()}
+  else{$('#signin-off').hidden=false;$('#signin-off-msg').textContent=SIGNIN==='locked'?'Mini is locked.':'Sign-in is not set up on this Mini.'}
+}
+useCode.onclick=()=>{signin.hidden=true;$('#signin-off').hidden=true;useCode.hidden=true;form.hidden=false;field.focus()};
+signin.onsubmit=async e=>{
+  e.preventDefault();if(busy||wait)return;
+  busy=true;sbtn.disabled=true;sbtn.textContent='Signing in…';sstatus.textContent='';
+  try{const d=await post({email:$('#email').value.trim(),password:$('#password').value,remember:$('#remember-me').checked},'/_relay/login');$('#password').value='';done(d)}
+  catch(e){$('#password').value='';
+    if(e.status===429&&e.retryAfter>0)lockout(Date.now()+e.retryAfter*1000);
+    else sstatus.textContent=e.api?(e.message||'Sign-in failed. Try again.'):'Network unavailable. Check your connection and make sure Mini is awake, then try again.'}
+  finally{busy=false;sbtn.textContent='Sign in';if(!wait)sbtn.disabled=false}
+};
 if(pair){field.value=pair;connect({token:pair})}
-else{const d=device||stored();if(d)connect({device:d})}
+else{const d=device||stored();if(d)connect({device:d});else showSignIn()}
 </script></body></html>

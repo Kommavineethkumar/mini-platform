@@ -386,6 +386,13 @@ pub fn router(state: PortalState) -> Router {
                 rate_limit,
             )),
         )
+        .route(
+            "/auth/verify-password",
+            post(verify_password_route).route_layer(middleware::from_fn_with_state(
+                (state.clone(), Class::Login),
+                rate_limit,
+            )),
+        )
         .route("/auth/recover", post(recover).route_layer(middleware::from_fn_with_state(
             state.clone(), recovery_rate_limit,
         )))
@@ -1253,6 +1260,48 @@ async fn login_inner(s: &PortalState, b: LoginIn) -> ApiResult {
     Ok(Json(
         json!({"token": token, "user": user, "device": device}),
     ))
+}
+
+#[derive(Deserialize)]
+struct VerifyPasswordIn {
+    password: String,
+}
+
+/// Whether `password` is the signed-in account's password. Creates no device or token and writes no
+/// audit row. It shares the account's login failure budget with `login`, so it cannot be used to
+/// guess faster than `login` allows.
+async fn verify_password_route(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    JsonIn(b): JsonIn<VerifyPasswordIn>,
+) -> Response {
+    let account = c.user.email.trim().to_ascii_lowercase();
+    if let Err(limited) = s.inner.limiter.login_allowed(&account) {
+        return limited.into_response();
+    }
+    let email = account.clone();
+    let found = match s.store.read(move |tx| tx.user_by_email(&email)).await {
+        Ok(f) => f,
+        Err(e) => return ApiError(e).into_response(),
+    };
+    let Some((_, hash)) = found else {
+        return ApiError(MiniError::new(
+            ErrorCode::Unauthenticated,
+            "Sign in to continue.",
+        ))
+        .into_response();
+    };
+    match verify_password(b.password, hash).await {
+        Ok(valid) => {
+            if valid {
+                s.inner.limiter.login_succeeded(&account);
+            } else {
+                s.inner.limiter.login_failed(&account);
+            }
+            Json(json!({"valid": valid})).into_response()
+        }
+        Err(e) => ApiError(e).into_response(),
+    }
 }
 
 async fn logout(State(s): State<PortalState>, AuthAllowPending(c): AuthAllowPending) -> ApiResult {

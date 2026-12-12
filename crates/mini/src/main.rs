@@ -27,6 +27,7 @@
 //! mini --version
 //! ```
 
+mod accounts;
 mod agentcmd;
 mod appdev;
 mod appdev_build;
@@ -50,6 +51,7 @@ const USAGE: &str = "Usage:
   mini relay status|start|stop|test|sessions [--json] [--profile DIR]
   mini relay pair [--scope full|read-only] [--json] [--profile DIR]
   mini relay revoke <id> [--json] [--profile DIR]    manage remote access through the local host
+  mini accounts list | disconnect <id> [--profile DIR]  connected accounts, managed on this machine
   mini open <url> | tabs | snapshot | click <ref> | text  browser shortcuts
   mini ask <prompt...|-> [--chat ID] [--mode ask|read|full] [--plan|--review] [--model M]
                          [--max-steps N] [--dry-run] [--json] [--no-wait]
@@ -197,6 +199,7 @@ fn run() -> Result<()> {
             link if mini_host::links::is_link_argument(link) => desktop(None, false),
             "doctor" => doctor::run(p),
             "relay" => relay::run(p),
+            "accounts" => accounts::run(p),
             "repl" => shortcuts::repl(p),
             "ask" => agentcmd::ask(p),
             "runs" => agentcmd::runs(p),

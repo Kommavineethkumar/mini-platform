@@ -281,6 +281,18 @@ pub fn token(state: &S, acct: &AccountRow) -> MiniResult<String> {
     state.vault()?.secret(item, "token")
 }
 
+/// Ask the account's portal whether `password` is the account's password. Creates no device or token there. A refusal
+/// of the request itself (rate limit, bad token, pending device) is an error, not `false`.
+pub async fn verify_password(state: &S, acct: &AccountRow, password: &str) -> MiniResult<bool> {
+    validate_recovery_origin(&acct.portal_url)?;
+    let answer = credential_post(
+        api(&acct.portal_url, "auth/verify-password"),
+        Some(token(state, acct)?),
+        json_body(&json!({ "password": password })),
+    ).await?.into_result()?;
+    answer["valid"].as_bool().ok_or_else(|| MiniError::new(ErrorCode::UpstreamError, "The portal gave an unexpected answer."))
+}
+
 fn set_status(state: &S, acct: &AccountRow, status: &str) {
     // Compare with what is stored now, not with the row the caller loaded: one refresh makes several calls.
     let current = state
@@ -390,7 +402,7 @@ async fn recovery_request_does_not_forward_credentials_to_a_redirect() {
         }
         write!(conn, "HTTP/1.1 307 Temporary Redirect\r\nLocation: http://{other}/never\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
     });
-    let result = recovery_request(url, json_body(&json!({"code":"synthetic-fixture-only"}))).await;
+    let result = credential_post(url, None, json_body(&json!({"code":"synthetic-fixture-only"}))).await;
     server.join().unwrap();
     let refusal = result.err().map(|err| err.message);
     assert!(
@@ -400,13 +412,13 @@ async fn recovery_request_does_not_forward_credentials_to_a_redirect() {
     assert!(matches!(elsewhere.accept(), Err(err) if err.kind() == std::io::ErrorKind::WouldBlock));
 }
 
-async fn recovery_request(url: String, body: Option<(Vec<u8>, String)>) -> MiniResult<PortalResponse> {
+async fn credential_post(url: String, token: Option<String>, body: Option<(Vec<u8>, String)>) -> MiniResult<PortalResponse> {
     let direct = tls::build_agent(ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0)
         .timeout_global(Some(Duration::from_secs(30))).build())?;
-    let response = tokio::task::spawn_blocking(move || blocking_request("POST", &url, None, body, direct))
+    let response = tokio::task::spawn_blocking(move || blocking_request("POST", &url, token.as_deref(), body, direct))
         .await.map_err(|e| MiniError::internal(e.to_string()))??;
     if (300..400).contains(&response.status) {
-        return Err(MiniError::invalid("Use the exact Portal address. Account recovery does not follow redirects."));
+        return Err(MiniError::invalid("Use the exact Portal address. Mini does not follow redirects with credentials."));
     }
     Ok(response)
 }
@@ -434,9 +446,9 @@ pub async fn connect(state: &S, body: &Value) -> MiniResult<Value> {
             return Err(MiniError::invalid("Recover an existing account without an invite or setup code."));
         }
         validate_recovery_origin(&url)?;
-        recovery_request(api(&url, "auth/recover"), json_body(&json!({ "email": email, "code": code, "password": password })))
+        credential_post(api(&url, "auth/recover"), None, json_body(&json!({ "email": email, "code": code, "password": password })))
             .await?.into_result()?;
-        recovery_request(api(&url, "auth/login"), json_body(&json!({ "email": email, "password": password, "device": device })))
+        credential_post(api(&url, "auth/login"), None, json_body(&json!({ "email": email, "password": password, "device": device })))
             .await?.into_result()?
     } else if let Some(invite) = body["inviteToken"].as_str() {
         let name = body["name"].as_str().unwrap_or(&email).to_string();
