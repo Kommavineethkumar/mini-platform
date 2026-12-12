@@ -12020,8 +12020,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.5.0",
-    "sha256": "a97fe1c46daedb8ea1a4b32eed276369cd7337acd037bcca15a716e67915d965",
-    "size": 263690,
+    "sha256": "c72af39333ccf6e7c2933f1b9739546be2d30f872de96a3548c411be614e8309",
+    "size": 263902,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -12938,8 +12938,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.3.0",
-    "sha256": "ab93a0cc7bc393d6105f55f011b0e5b5785b7f8e5250e56271eccff1bea3e0f1",
-    "size": 562512,
+    "sha256": "cd560ce564b29eddeedea74c73da5d67e3ef90fe69860452d70af30a7b0ac3f2",
+    "size": 567944,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -13051,6 +13051,117 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "portal.kept.list.v1",
+          "title": "List organisation documents",
+          "description": "Lists the knowledge documents of the organisation, the current workspace and the current project that you can read in the Portal, as kept.items rows for Notes, newest first. Answers only the Notes app acting for you; any other caller gets nothing. Never an entry's text beyond a search snippet.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "query": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "cursor": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sources": {
+                "type": "array"
+              },
+              "items": {
+                "type": "array"
+              },
+              "total": {
+                "type": "number"
+              },
+              "nextCursor": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sources",
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "portal.kept.about.v1",
+          "title": "Organisation documents about a page",
+          "description": "The link documents in your organisation's, workspace's and project's knowledge that point to a web page, for Notes' Kept about this. Answers only the Notes app acting for you. Other subjects answer no sections.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "subject": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "chatId": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50
+              }
+            },
+            "required": [
+              "subject"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sections": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "sections"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "provides": [
+        {
+          "id": "kept.items",
+          "version": "1.0.0",
+          "features": [
+            "list",
+            "about"
+          ]
         }
       ],
       "capabilities": [
@@ -13299,8 +13410,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.1.0",
-    "sha256": "e44eafc7717488d643069e1cf880690f6be970bb666b61ac9d05e754b8ebcccf",
-    "size": 728338,
+    "sha256": "cd02ac0e377adb9c540ffc3ecb9bb24ac3fadcb8c6081f6dd1b99109b88188d9",
+    "size": 731865,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -13517,6 +13628,107 @@
           },
           "output": {
             "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "reader.kept.list.v1",
+          "title": "List recent PDFs for Notes",
+          "description": "Lists the PDFs you have been reading in this workspace, with the page you reached, as kept.items rows for Notes, newest first. Answers only the Notes app acting for you; any other caller gets nothing. Never pinned PDFs, their spots or any document text.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "query": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "cursor": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sources": {
+                "type": "array"
+              },
+              "items": {
+                "type": "array"
+              },
+              "total": {
+                "type": "number"
+              },
+              "nextCursor": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sources",
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "reader.kept.about.v1",
+          "title": "Where you stopped reading a PDF",
+          "description": "For Notes' Kept about this: the page you reached in a PDF of this workspace, when it is among your recent PDFs. Answers only the Notes app acting for you. Other subjects answer no sections.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "subject": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "chatId": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50
+              }
+            },
+            "required": [
+              "subject"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sections": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "sections"
+            ]
           },
           "sideEffect": "none",
           "handler": "worker"
@@ -13858,6 +14070,16 @@
           "intent": "open.review",
           "title": "Open review in Reader",
           "view": "main"
+        }
+      ],
+      "provides": [
+        {
+          "id": "kept.items",
+          "version": "1.0.0",
+          "features": [
+            "list",
+            "about"
+          ]
         }
       ],
       "capabilities": [
