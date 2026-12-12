@@ -17238,3 +17238,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Resume the saved position for ordinary open. Explicit valid page selection still wins and invalid pages retain their existing handling.
 
 **Verification:** ee08701e2; reproduced jumping to page 1 instead of saved page 7, then 119 focused tests, full Reader TypeScript and lint delta passed. No native or real PDF test.
+
+## Prompt 2007: Agent Tasks distinguishes an unavailable shared queue from an empty one
+
+**Status:** Verified on main (45a0d206b). Not deployed.
+
+**Prompt:** Keep last confirmed waiting entries and local Runs visible, label the shared count unavailable, and provide read-only Retry.
+
+**Verification:** 45a0d206b; reproduced false zero and missing waiting row, then 51 synthetic tests and full Agent TypeScript passed. No real queue writes.
