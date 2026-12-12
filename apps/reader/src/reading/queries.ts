@@ -114,7 +114,8 @@ export function fold(s: string): string {
   let out = "";
   for (const ch of s) {
     const f = stripAccents(ch).toLowerCase();
-    out += f.length === ch.length ? f : ch.toLowerCase();
+    // Both lowercase sigmas have the same uppercase form; use one form without shifting source offsets.
+    out += f === "ς" ? "σ" : f.length === ch.length ? f : ch.toLowerCase();
   }
   return out;
 }
