@@ -55,8 +55,8 @@ function BlockView({ block, query }: { block: Block; query: string }): JSX.Eleme
     case "paragraph": return <p {...common}><Spans spans={block.spans} query={query} /></p>;
     case "small": return <p class="small" {...common} style={{ fontSize: `${block.scale}em` }}><Spans spans={block.spans} query={query} /></p>;
     case "quote": return <blockquote {...common}><Spans spans={block.spans} query={query} /></blockquote>;
-    case "equation": return <div class="eq" role="math" aria-label={block.text} {...common}>{block.text}</div>;
-    case "code": return <pre tabIndex={0} aria-label="Code" {...common}><code>{block.code}</code></pre>;
+    case "equation": return <div class="eq" role="math" aria-label={block.text} {...common}><Spans spans={[{ t: block.text }]} query={query} /></div>;
+    case "code": return <pre tabIndex={0} aria-label="Code" {...common}><code><Spans spans={[{ t: block.code }]} query={query} /></code></pre>;
     case "list": {
       const Tag = block.ordered ? "ol" : "ul";
       return <Tag {...common}>{block.items.map((it, i) => <li key={i}><Spans spans={it} query={query} /></li>)}</Tag>;

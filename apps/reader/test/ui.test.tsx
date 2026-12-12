@@ -7,6 +7,7 @@ import { Reflow, Spans } from "../src/Reflow";
 import { DEFAULT_PREFS } from "../src/core";
 import { stepPage } from "../src/view/layout";
 import { fixtureModel } from "./pdf-node";
+import { searchModel } from "../src/reading/queries";
 
 const host = document.createElement("div");
 document.body.append(host);
@@ -47,6 +48,17 @@ describe("reflow article", async () => {
     await act(async () => { render(<Reflow model={model!} title="Structured Reflow Fixture" query="" fontPx={19} lineHeight={1.7} />, host); });
     expect(host.querySelector("h1.sr")).toBeTruthy();
     expect(host.querySelector("h3.rh")?.textContent).toBe("Structured Reflow Fixture");
+  });
+
+  it.each([
+    ["return a + b", "code", "pre code"],
+    ["mc^2", "equation", "[role=math]"],
+  ])("highlights a Reading view match for %s where Find lists it", async (query, blockType, selector) => {
+    expect(searchModel(model!, query).hits).toEqual(expect.arrayContaining([expect.objectContaining({ blockType })]));
+    await act(async () => { render(<Reflow model={model!} title="Doc Title" query={query} fontPx={22} lineHeight={2} />, host); });
+    const block = host.querySelector(selector);
+    expect(block?.querySelector("mark.hit")?.textContent).toBe(query);
+    if (blockType === "equation") expect(block?.getAttribute("aria-label")).toBe("E = mc^2");
   });
 
   it("highlights matches across styled spans without ever treating text as markup", async () => {
