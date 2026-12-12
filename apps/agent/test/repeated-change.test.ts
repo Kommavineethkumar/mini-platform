@@ -30,6 +30,30 @@ describe("an identical change sent again straight after it succeeded", () => {
     expect(r.run.steps.filter((s) => s.action === "files.write.v1").map((s) => s.status)).toEqual(["ok"]);
   });
 
+  it("holds an approved write repeated with reordered object keys", async () => {
+    const p = platform([
+      tool("w1", "files__write__v1", { text: "hello", meta: { a: 1, b: 2 } }),
+      tool("w2", "files__write__v1", { meta: { b: 2, a: 1 }, text: "hello" }),
+    ]);
+    p.invokeImpl = (_action, _input, n) => n === 1
+      ? { status: "pending", request: "req_write", expiresAt: 0, invocation: "inv_held" }
+      : { status: "ok", output: { saved: true } };
+    const { run } = await runTurn(p, { text: "Save hello", options: opts() });
+    expect(p.waits).toEqual(["req_write"]);
+    expect(writes(p)).toBe(2); // One held for approval and one executed.
+    expect(run.steps.filter(s => s.action === "files.write.v1").map(s => s.status)).toEqual(["ok"]);
+    expect(resultTexts(p).filter(t => t.includes(HELD))).toHaveLength(1);
+  });
+
+  it("preserves array order when comparing changes", async () => {
+    const p = platform([
+      tool("w1", "files__write__v1", { lines: ["a", "b"] }),
+      tool("w2", "files__write__v1", { lines: ["b", "a"] }),
+    ]);
+    await runTurn(p, { text: "Write both versions", options: opts() });
+    expect(writes(p)).toBe(2);
+  });
+
   it("runs when the model asks for it a second time", async () => {
     const p = platform([write("w1", "hello"), write("w2", "hello"), write("w3", "hello")]);
     await runTurn(p, { text: "Save hello twice", options: opts() });

@@ -129,6 +129,25 @@ describe("native webview placement", () => {
     await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("wv1"));
   });
 
+  it.each(["b", "c"])("waits for native hide before showing only the last selected tab %s", async (last) => {
+    for (const [id, view] of [["c", "wv1"], ["b", "wv2"], ["a", "wv3"]]) {
+      await open(id, `https://${id}.example/`);
+      await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith(view));
+    }
+    wv.show.mockClear();
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    wv.hide.mockImplementationOnce(async () => { await pending; return {}; });
+    try {
+      await S.dispatch({ type: "activate", id: "b", now: Date.now() });
+      await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("wv3"));
+      await flush();
+      if (last === "c") await S.dispatch({ type: "activate", id: "c", now: Date.now() });
+      expect(wv.show).not.toHaveBeenCalled();
+    } finally { finish(); }
+    await vi.waitFor(() => expect(wv.show.mock.calls).toEqual([[last === "c" ? "wv1" : "wv2"]]));
+  });
+
   it("hides when the view is not visible or the app covers the page", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(wv.show).toHaveBeenCalled());

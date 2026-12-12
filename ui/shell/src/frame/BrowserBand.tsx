@@ -179,6 +179,9 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
   const viewTabKey = `${view.itemId}\u0000${s.tabId ?? ""}`;
   const [openFor, setOpenFor] = useState<string | null>(null);
   const open = openFor === viewTabKey;
+  useLayoutEffect(() => {
+    if (openFor !== null && !open) setOpenFor(null);
+  }, [openFor, open]);
   const setOpen = (on: boolean) => setOpenFor(on ? viewTabKey : null);
   const [selectRequest, setSelectRequest] = useState(0);
   const pillRef = useRef<HTMLDivElement>(null);
@@ -505,8 +508,7 @@ function TabChip({ view }: { view: BandView }) {
   let n = view.state.tabs;
   if (!n) {
     const list = entries.value;
-    for (let i = 0; i < list.length; i++) {
-      const e = list[i]!;
+    for (const e of list) {
       if (e.appId === view.appId && e.kind === "tab") n++;
     }
   }

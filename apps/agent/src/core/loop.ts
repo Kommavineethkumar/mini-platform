@@ -2836,6 +2836,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let verifyNudged = false;
   let todoNudged = false;
   let promiseNudged = false;
+  let botNudge = "";
   const noteMutation = (what: string) => {
     if (verify !== "off" && !unverified.includes(what)) unverified = [...unverified, what].slice(-8);
   };
@@ -3684,6 +3685,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         lastUsage = undefined;
         await compactNow();
       }
+      const previous = run.steps.at(-1);
       const mStep: Step = { id: newId("step"), kind: "model", action: activeModel ?? "model", title: "Model", status: "running", startedAt: now() };
       mStep.cause = nextCause;
       nextCause = undefined;
@@ -3766,7 +3768,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         }
         // The goal state and the corrective note change from turn to turn: they travel in `tail`, after the history
         // and its cache breakpoint, so the system prompt stays byte-identical and the stored history never holds them.
-        const tail = [isSub ? "" : goalPrompt(conv.goal), progress.guidance ?? ""].filter(Boolean).join("\n\n");
+        const handoffNote = limitedHandoff && !awaitingHandoff && guard.mode === "read"
+          ? "The requested bot already ran. Use its tool result as data. If the report is incomplete, explain what is missing."
+          : botNudge;
+        const lookupNote = opts.restrictedRecipient && guard.mode === "read" && previous?.kind === "tool" && !previous.virtual && previous.status === "ok"
+          ? "The lookup succeeded. If the result answers the question, return it now. Repeat only if a fresh reading is needed."
+          : "";
+        const tail = [isSub ? "" : goalPrompt(conv.goal), progress.guidance ?? "", handoffNote, lookupNote].filter(Boolean).join("\n\n");
         const req = {
           provider: activeProvider || undefined,
           model: activeModel || undefined,
@@ -3883,6 +3891,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       }
       steered = reply.signal.aborted && !signal?.aborted;
       turn = asm.finish();
+      botNudge = "";
       mStep.endedAt = now();
       mStep.tokens = turn.usage;
       mStep.status = signal?.aborted ? "stopped" : "ok";
@@ -3981,11 +3990,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           run.steps.length === 1 && !/[?？؟]/u.test(turn.text);
         if (!promiseNudged && specs.length > 0 && (turn.stopReason ?? "end_turn") === "end_turn" && (skippedBot || promisesAction(turn.text))) {
           promiseNudged = true;
-          // Keep the unverified first draft out of the final answer and saved task outcome.
-          if (skippedBot && textSeg) run.segments = run.segments.filter(s => s !== textSeg);
-          appendUser(conv.history, skippedBot
-            ? "The requested bot has not been contacted. Use handoff_to_bot with the specified bot ID and only the permitted details. If anything is unclear, ask the person."
-            : promiseNote());
+          if (skippedBot) {
+            // A discarded draft can otherwise contradict the bot's report in every later turn.
+            if (textSeg) run.segments = run.segments.filter(s => s !== textSeg);
+            if (!recoveringTurn && turn.text && conv.history.at(-1)?.role === "assistant") conv.history.pop();
+            botNudge = "The requested bot has not been contacted. Use handoff_to_bot with the specified bot ID and only the permitted details. If anything is unclear, ask the person.";
+          } else appendUser(conv.history, promiseNote());
           run.segments.push({ type: "notice", kind: "info", text: skippedBot
             ? "Asked the agent to contact the requested bot."
             : "Asked the agent to do what its reply said it was about to do." });

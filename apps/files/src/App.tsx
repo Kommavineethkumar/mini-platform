@@ -910,7 +910,8 @@ export function App() {
   const selectedRow = keyboardRow?.rows === shown ? keyboardRow.path : selection;
   const selectedIndex = shown.findIndex(item => item.path === selectedRow);
   const onListKey = (event: KeyboardEvent) => {
-    if (composingSearch.current || event.isComposing || event.keyCode === 229) return;
+    // Modified keys belong to the browser, system or assistive technology, not to Files navigation.
+    if (event.ctrlKey || event.altKey || event.metaKey || composingSearch.current || event.isComposing || event.keyCode === 229) return;
     const cursor = keyboardRowNow.current;
     const target = event.target instanceof Element ? event.target.closest('[role="option"]') : null;
     const focused = target && listRef.current?.contains(target) ? shown.find((_, index) => target.id === rowId(index)) : undefined;

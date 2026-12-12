@@ -47,10 +47,10 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
     const top = first.offsetTop - box.offsetTop;
     if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - first.offsetHeight) box.scrollTop = Math.max(0, top - box.clientHeight / 3);
   }, [lit]);
-  // When the answer lands, focus goes to the result's heading: the form that had it is gone, and it would fall to the page.
+  // Recover focus lost when the form went away without taking it from a control the person moved to.
   const status = st?.status;
   useEffect(() => {
-    if (prevStatus.current === "working" && status === "ready") headEl.current?.focus();
+    if (prevStatus.current === "working" && status === "ready" && document.activeElement === document.body) headEl.current?.focus();
     prevStatus.current = status;
   }, [status]);
   if (!st || isPrivate) return null;

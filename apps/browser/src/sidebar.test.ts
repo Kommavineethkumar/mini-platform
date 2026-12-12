@@ -302,6 +302,36 @@ describe("answering the sidebar", () => {
     await expect(cmd("sidebar.action", { id: "a", action: "boom" })).rejects.toMatchObject({ code: "not_found" });
   });
 
+  it("never activates or focuses a tab another Browser view already closed", async () => {
+    const { mini } = await import("./mini");
+    await open("x");
+    await open("a");
+    const shared = store.get("browser.tabs") as typeof S.tabs.value;
+    store.set("browser.tabs", { ...shared, rev: shared.rev + 1, tabs: shared.tabs.filter(t => t.id !== "x") });
+    vi.mocked(mini.ui.focus).mockClear();
+    const active: (string | null)[] = [];
+    const stop = S.tabs.subscribe(state => active.push(state.activeId));
+    try {
+      await expect(cmd("sidebar.activate", { id: "x" })).rejects.toMatchObject({ code: "not_found" });
+      expect(active).not.toContain("x");
+      expect(S.tabs.value.activeId).toBe("a");
+      expect(mini.ui.focus).not.toHaveBeenCalled();
+    } finally { stop(); }
+  });
+
+  it("does not trust a locally known tab when the shared list cannot be read", async () => {
+    const { mini } = await import("./mini");
+    await open("x");
+    await open("a");
+    vi.mocked(mini.ui.focus).mockClear();
+    const read = vi.spyOn(mini.kv, "get").mockRejectedValueOnce(new Error("storage unavailable"));
+    try {
+      await expect(cmd("sidebar.activate", { id: "x" })).rejects.toThrow("storage unavailable");
+      expect(S.tabs.value.activeId).toBe("a");
+      expect(mini.ui.focus).not.toHaveBeenCalled();
+    } finally { read.mockRestore(); }
+  });
+
   it("sees tabs another Browser view added to storage before answering", async () => {
     await open("a");
     const shared = store.get("browser.tabs") as any;

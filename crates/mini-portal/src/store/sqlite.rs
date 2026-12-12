@@ -2050,6 +2050,13 @@ impl SqliteBackend {
     }
 }
 
+fn compact_mode() -> bool {
+    matches!(
+        std::env::var("MINI_PORTAL_COMPACT_MODE").ok().as_deref(),
+        Some("1" | "true" | "yes" | "on")
+    )
+}
+
 fn open_reader_conn(path: &Path) -> MiniResult<Connection> {
     let c = Connection::open_with_flags(
         path,
@@ -2057,17 +2064,28 @@ fn open_reader_conn(path: &Path) -> MiniResult<Connection> {
     )
     .map_err(db_err)?;
     c.busy_timeout(Duration::from_secs(10)).map_err(db_err)?;
+    let compact = compact_mode();
     let _ = c.pragma_update(None, "query_only", "ON");
-    let _ = c.pragma_update(None, "cache_size", -16_000i64);
+    let _ = c.pragma_update(None, "cache_size", if compact { -4_000i64 } else { -16_000i64 });
     let _ = c.pragma_update(None, "temp_store", "MEMORY");
-    let _ = c.pragma_update(None, "mmap_size", 268_435_456i64);
-    c.set_prepared_statement_cache_capacity(256);
+    let _ = c.pragma_update(
+        None,
+        "mmap_size",
+        if compact { 67_108_864i64 } else { 268_435_456i64 },
+    );
+    c.set_prepared_statement_cache_capacity(if compact { 128 } else { 256 });
     Ok(c)
 }
 
 fn open_conn(path: &Path) -> MiniResult<Connection> {
     let c = Connection::open(path).map_err(db_err)?;
     c.busy_timeout(Duration::from_secs(10)).map_err(db_err)?;
+    // Enable incremental vacuum on freshly initialized databases so swept rows reclaim disk pages on 2 GB-storage hosts.
+    let page_count: i64 = c.query_row("PRAGMA page_count", [], |r| r.get(0)).unwrap_or(1);
+    if page_count == 0 {
+        let _ = c.pragma_update(None, "auto_vacuum", "INCREMENTAL");
+    }
+    let compact = compact_mode();
     c.pragma_update(None, "journal_mode", "WAL")
         .map_err(db_err)?;
     c.pragma_update(None, "foreign_keys", "ON")
@@ -2077,11 +2095,20 @@ fn open_conn(path: &Path) -> MiniResult<Connection> {
     // Deleted rows (revoked tokens, removed messages, offboarded people's data) are overwritten with zeros instead of
     // lingering in free pages. Every connection that can write sets it, before migrations run.
     c.pragma_update(None, "secure_delete", "ON").map_err(db_err)?;
-    let _ = c.pragma_update(None, "cache_size", -64_000i64);
+    let _ = c.pragma_update(None, "cache_size", if compact { -16_000i64 } else { -64_000i64 });
     let _ = c.pragma_update(None, "temp_store", "MEMORY");
-    let _ = c.pragma_update(None, "mmap_size", 268_435_456i64);
-    let _ = c.pragma_update(None, "journal_size_limit", 67_108_864i64);
-    c.set_prepared_statement_cache_capacity(256);
+    let _ = c.pragma_update(
+        None,
+        "mmap_size",
+        if compact { 67_108_864i64 } else { 268_435_456i64 },
+    );
+    let _ = c.pragma_update(
+        None,
+        "journal_size_limit",
+        if compact { 16_777_216i64 } else { 67_108_864i64 },
+    );
+    let _ = c.pragma_update(None, "wal_autocheckpoint", if compact { 500i64 } else { 1000i64 });
+    c.set_prepared_statement_cache_capacity(if compact { 128 } else { 256 });
     Ok(c)
 }
 

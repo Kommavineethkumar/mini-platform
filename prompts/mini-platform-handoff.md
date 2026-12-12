@@ -16752,3 +16752,51 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Start with an Editor preview that shows one exact destination project and task and only the diff hunks the author deliberately selects. Show which parts will be shared, omit absolute paths, transcripts, unselected lines and incidental workspace context, and render the content as text. The first implementation can be preview-only. For publishing, introduce an explicit bounded operation that confirms task-edit rights, binds the immutable evidence digest to the exact task and project, and records one observable receipt. Do not simulate attachment by publishing a generic snapshot and then posting an unrelated task comment. A teammate with task access should be able to view the evidence without access to the author's local files. Viewing never implies Apply, Run or Approve.
 
 **Acceptance:** Use two ordinary synthetic members and an unrelated project control. Distinguish same-titled tasks and same-named files. Assert only the selected hunks appear, a switched destination requires review again, and Cancel performs no mutation. In the later publication slice, verify the exact receipt across a lost response without sending twice; uphold access, expiry and revocation; no task-state change or filesystem grant. Keep installed acceptance separate from mock or API results.
+
+## Prompt 1947: Leave modified keys alone in the Files filter
+
+**Status:** Verified on main (57eb476bb). Not deployed.
+
+**Prompt:** Do not treat Ctrl, Alt, or Meta shortcuts as a request to open another file. Keep plain arrow navigation.
+
+**Verification:** 81 focused Files tests and TypeScript passed in a serial run against the latest shared Kit.
+
+## Prompt 1948: Preserve keyboard focus when Browser Rewrite finishes later
+
+**Status:** Verified on main (3392e0a3f). Not deployed.
+
+**Prompt:** Only restore focus when no actual sibling control has focus. A delayed result must not steal the keyboard from an active field.
+
+**Verification:** 14 rendered Browser tests and full TypeScript passed in the exact newer Kit graph. No native keyboard test.
+
+## Prompt 1949: Keep peer waiting tasks when Agent publication needs retry
+
+**Status:** Verified on main (954cc2b74). Not deployed.
+
+**Prompt:** Preserve peer rows when a pane publishes concurrently, keep the last snapshot on read failure, and retry retirement without changing Stop or Remove.
+
+**Verification:** Three focused recovery regressions and full Agent TypeScript passed; compatibility fallback unchanged.
+
+## Prompt 1950: Keep replacement drafts while checking the same partner decision
+
+**Status:** Verified on main (410146eb8). Not deployed.
+
+**Prompt:** During a read-only recheck, retain the selected replacement but disable submission until the exact decision is verified again. Drop the stale selection on a definitive mismatch.
+
+**Verification:** The regression reproduced draft loss before the fix. All 18 synthetic partner-work-orders tests and scoped Portal TypeScript passed; no live Portal request.
+
+## Prompt 1951: Open Browser tab options from the keyboard
+
+**Status:** Verified on main (2c152be2d). Not deployed.
+
+**Prompt:** Let Shift+F10 or the Context Menu key open options for the focused tab without activating it. Preserve pointer behavior, ignore repeated keys and composition, and leave nested controls alone.
+
+**Verification:** Both shortcuts failed before the change; 29 focused tests and full Browser TypeScript passed, with TypeScript rechecked after the Agent dependency update. No native testing.
+
+## Prompt 1952: Say when Replay cannot check a chat, and let the user retry
+
+**Status:** Verified on main (e47f383cd). Not deployed.
+
+**Prompt:** Distinguish a failed storage read from a confirmed missing chat. An explicit retry can reopen only the same trace step; do not write state or open anything on failure.
+
+**Verification:** The old Replay misreported a transient failure while correctly reporting a truly missing chat. All 43 Replay tests and full Agent TypeScript passed after the fix.

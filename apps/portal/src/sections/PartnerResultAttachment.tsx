@@ -21,6 +21,12 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
   const [pending, setPending] = useState<api.PartnerResultPreview>();
   const [result, setResult] = useState<api.PartnerResultReceipt["result"]>();
   const [decision, setDecision] = useState<api.PartnerAuthorResultDecision>();
+  const [decisionRead, paintDecisionRead] = useState<"unchecked" | "checking" | "unverified" | "verified">("unchecked");
+  const decisionFresh = useRef(false);
+  const setDecisionRead = (next: typeof decisionRead) => {
+    decisionFresh.current = next === "verified";
+    paintDecisionRead(next);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const live = useRef(false);
@@ -109,13 +115,28 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
   }
 
   async function readDecision(expected: NonNullable<api.PartnerResultReceipt["result"]>) {
-    setDecision(undefined);
-    const reply = await api.partnerAuthorResultDecision(account, org, requestId);
+    setDecisionRead("checking");
+    let reply: api.PartnerAuthorResultDecision;
+    try {
+      reply = await api.partnerAuthorResultDecision(account, org, requestId);
+    } catch (e) {
+      if (live.current) {
+        const { status, code } = toPortalError(e);
+        if (["forbidden", "unauthenticated", "not_found"].includes(code) ||
+            (status >= 400 && status < 500 && status !== 408 && status !== 429)) setDecision(undefined);
+        setDecisionRead("unverified");
+      }
+      throw e;
+    }
     if (!live.current) return;
-    const mismatch = () => new Error("Portal did not return the exact result decision.");
+    const mismatch = (message = "Portal did not return the exact result decision.") => {
+      setDecision(undefined);
+      setDecisionRead("unverified");
+      return new Error(message);
+    };
     if (reply?.requestId !== requestId) throw mismatch();
     if (reply.changeRequest === undefined || reply.binding === undefined) {
-      throw new Error("This Portal can’t check change requests.");
+      throw mismatch("This Portal can’t check change requests.");
     }
     const matches = (value: typeof reply.binding) => !!value && exactAgreement(value.agreement) &&
       value.agreement.revision === expected.agreement.revision && value.agreement.digest === expected.agreement.digest &&
@@ -129,25 +150,28 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
         changes.note !== changes.note.trim() || [...changes.note].length > 500 ||
         [...changes.note].some(ch => ch !== "\n" && /\p{Cc}/u.test(ch)))) throw mismatch();
     setDecision(reply);
+    setDecisionRead("verified");
   }
 
   return <Section title="Partner result attachment" sub="Only an existing share addressed to this partner can be attached.">
     {error && <p role="alert">{error}</p>}
     {busy && <p role="status">Checking result…</p>}
     {result && <>
-      <p role="status">Result attached to agreement revision {result.agreement.revision}. {decision?.changeRequest
-        ? "The recipient requested changes." : decision
+      <p role="status">Result attached to agreement revision {result.agreement.revision}. {decisionRead === "checking" ? "Checking the current result decision."
+        : decisionRead === "unverified" ? "The current result decision could not be verified."
+        : decision?.changeRequest ? "The recipient requested changes." : decision
           ? (decision.decision ? `The recipient accepted the result · ${fmtTime(decision.decision.acceptedAt)}.` : "No result decision has been recorded.")
           : (result.accepted ? "The recipient accepted the result." : "It has not been accepted.")}</p>
       {result.artifact ? <ArtifactDetails artifact={result.artifact} /> : <p role="status">The attached result is no longer available.</p>}
-      {decision?.changeRequest && <Section title="Requested changes" sub={fmtTime(decision.changeRequest.requestedAt)}>
+      {decision?.changeRequest && <Section title={decisionRead === "verified" ? "Requested changes" : "Last verified change request"} sub={fmtTime(decision.changeRequest.requestedAt)}>
         <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{decision.changeRequest.note}</p>
       </Section>}
       <Button disabled={busy} onClick={() => void action(() => readDecision(result))}>Check result decision</Button>
       {decision?.changeRequest && <PartnerResultReplacement
-        key={JSON.stringify([account, org, author, requestId, result.resultDigest, decision.changeRequest.requestedAt])}
+        key={JSON.stringify([account, org, author, requestId, result.resultDigest, decision.changeRequest.requestedAt, decision.changeRequest.note])}
         account={account} org={org} author={author} requestId={requestId} recipient={recipient}
-        original={result} changedAt={decision.changeRequest.requestedAt} isAttachmentOpen={() => live.current} />}
+        original={result} changedAt={decision.changeRequest.requestedAt} isAttachmentOpen={() => live.current}
+        decisionReady={decisionRead === "verified"} canUseDecision={() => decisionFresh.current} />}
 
     </>}
     {result === null && choices && !pending && (choices.length ? <>
@@ -166,10 +190,10 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
   </Section>;
 }
 
-function PartnerResultReplacement({ account, org, author, requestId, recipient, original, changedAt, isAttachmentOpen }: {
+function PartnerResultReplacement({ account, org, author, requestId, recipient, original, changedAt, isAttachmentOpen, decisionReady, canUseDecision }: {
   account: string; org: string; author: string; requestId: string; recipient: string;
   original: NonNullable<api.PartnerResultReceipt["result"]>; changedAt: number;
-  isAttachmentOpen: () => boolean;
+  isAttachmentOpen: () => boolean; decisionReady: boolean; canUseDecision: () => boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -183,6 +207,7 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
   const [revisionDecision, setRevisionDecision] = useState<api.PartnerRevisionDecision>();
   const live = useRef(false), locked = useRef(false);
   const active = () => live.current && isAttachmentOpen();
+  const blocked = busy || !decisionReady;
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
   const sameAgreement = (a?: api.PartnerResultAgreement) =>
@@ -207,7 +232,7 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
     return current;
   }
   async function action(fn: () => Promise<void>) {
-    if (!active() || locked.current) return;
+    if (!active() || !canUseDecision() || locked.current) return;
     locked.current = true; setBusy(true); setError("");
     try { await fn(); }
     catch (e) { if (active()) setError(toPortalError(e).message); }
@@ -257,7 +282,7 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
     if (p.candidate.shareId !== selectedNow.current) return;
     const ok = await confirmDialog({ title: "Save this revised result privately?", confirmLabel: "Confirm private revision save",
       body: "This saves the reviewed revision for you. It does not replace the result the partner sees or send another message.", danger: false });
-    if (!ok || !active()) return;
+    if (!ok || !active() || !canUseDecision()) return;
     setPending(p);
     try {
       const reply = await api.savePartnerReplacement(account, org, requestId, original.resultDigest, p.candidate.shareId, p.reviewDigest);
@@ -281,7 +306,7 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
     const ok = await confirmDialog({ title: "Share this revision for review?", confirmLabel: "Confirm sharing this revision",
       body: `Share ${expected.shareId} will become the current result on this agreement. This does not send a message, grant access or approve the result.`,
       danger: false });
-    if (!ok || !active()) return;
+    if (!ok || !active() || !canUseDecision()) return;
     setPendingPublish(expected);
     try {
       const reply = await api.publishPartnerReplacement(account, org, requestId, original.resultDigest, expected.reviewDigest);
@@ -324,7 +349,7 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
     {saved && <p role="status">{saved.publishedAt ? `Revision shared on this agreement · ${fmtTime(saved.publishedAt)}.`
         : `Revision saved privately · ${fmtTime(saved.savedAt)}. Not shared on this agreement.`}
       {!saved.available && " The saved share is no longer available."}</p>}
-    {saved?.publishedAt && !pendingPublish && <Button disabled={busy} onClick={() => void action(() => checkRevisionDecision(saved))}>
+    {saved?.publishedAt && !pendingPublish && <Button disabled={blocked} onClick={() => void action(() => checkRevisionDecision(saved))}>
       Check revised result decision
     </Button>}
     {revisionDecision && <p role="status">{revisionDecision.approval
@@ -332,19 +357,19 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
       : "Version 2 is awaiting review."}</p>}
     {saved && !saved.publishedAt && saved.available && !pendingPublish && <>
       <KV rows={[[ "Saved share", saved.shareId ]]} />
-      <Button kind="primary" disabled={busy} onClick={() => void action(() => publish(saved))}>Share revision for review</Button>
+      <Button kind="primary" disabled={blocked} onClick={() => void action(() => publish(saved))}>Share revision for review</Button>
     </>}
-    {(!choices || pending) && <Button disabled={busy} onClick={() => void action(check)}>
+    {(!choices || pending) && <Button disabled={blocked} onClick={() => void action(check)}>
       {pendingPublish ? "Check whether revision was shared" : pending || saved ? "Check saved revision" : "Prepare or check a revised result"}
     </Button>}
     {choices && !pending && !saved && (choices.length ? <>
-      <Select label="Existing share for the revised result" value={selected} disabled={busy}
+      <Select label="Existing share for the revised result" value={selected} disabled={blocked}
         options={[{ value: "", label: "Choose a share" }, ...choices.map(c => ({ value: c.id, label: c.label }))]}
-        onChange={value => { if (!locked.current) { selectedNow.current = value; setSelected(value); setPreview(undefined); setError(""); } }} />
-      <Button disabled={busy || !selected} onClick={() => void action(review)}>Preview revised result</Button>
+        onChange={value => { if (canUseDecision() && !locked.current) { selectedNow.current = value; setSelected(value); setPreview(undefined); setError(""); } }} />
+      <Button disabled={blocked || !selected} onClick={() => void action(review)}>Preview revised result</Button>
       {preview && <Section title="Reviewed revised result">
         <ArtifactDetails artifact={preview.candidate} />
-        <Button kind="primary" disabled={busy} onClick={() => void action(() => confirm(preview))}>Save revised result privately</Button>
+        <Button kind="primary" disabled={blocked} onClick={() => void action(() => confirm(preview))}>Save revised result privately</Button>
       </Section>}
     </> : <p role="status">No other live shares you created for this partner are available.</p>)}
   </Section>;

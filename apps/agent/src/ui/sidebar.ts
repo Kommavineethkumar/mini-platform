@@ -238,17 +238,16 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
     const nextById = new Map<string, string>();
     const nextIds: string[] = new Array(entries.length);
     const changed: SidebarEntry[] = [];
-    for (let i = 0; i < entries.length; i++) {
-      const e = entries[i]!;
+    let index = 0;
+    for (const e of entries) {
       const serialized = JSON.stringify(e);
-      nextIds[i] = e.id;
+      nextIds[index++] = e.id;
       nextById.set(e.id, serialized);
       if (lastById.get(e.id) !== serialized) changed.push(e);
     }
     const removed: string[] = [];
     if (lastIds) {
-      for (let i = 0; i < lastIds.length; i++) {
-        const id = lastIds[i]!;
+      for (const id of lastIds) {
         if (!nextById.has(id)) removed.push(id);
       }
     }

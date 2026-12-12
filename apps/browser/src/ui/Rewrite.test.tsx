@@ -146,6 +146,26 @@ it("announces the outcome in a status region that is there before its text, and 
   expect(document.activeElement).toBe(root.querySelector("h1.rt"));
 });
 
+it("keeps the user's new keyboard focus when a rewrite finishes in the background", async () => {
+  const c = condenser("unused");
+  let finish = () => {};
+  c.text.mockImplementationOnce((r) => new Promise<CondenseResult>((resolve) => {
+    finish = () => resolve({ text: "Heat the oven to 160 °C.", level: r.level, words: 1, sourceWords: 1, unchanged: false });
+  }));
+  const elsewhere = document.createElement("input");
+  document.body.append(elsewhere);
+  try {
+    await show(c);
+    await press(byText("button", "Rewrite"));
+    expect(root.querySelector(".rw-wait")).not.toBeNull();
+    await vi.waitFor(() => expect(c.text).toHaveBeenCalledOnce());
+    elsewhere.focus();
+    await act(async () => { finish(); });
+    await vi.waitFor(() => expect(root.querySelector(".rw-out")).not.toBeNull());
+    expect(document.activeElement).toBe(elsewhere);
+  } finally { finish(); elsewhere.remove(); }
+});
+
 it("announces why a model answer with nothing in the page is not shown, in the same region", async () => {
   await show(condenser("Aliens landed in Rome."));
   await rewriteNow();

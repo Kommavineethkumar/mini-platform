@@ -277,9 +277,9 @@ export function handleSidebarCommand(name: string, args: unknown) {
 
 async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string; kept?: string[] }> {
   const a = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
-  const localActivate = name === "sidebar.activate" && typeof a.id === "string" && !isClosedId(a.id) && tabs.peek().tabs.some((t) => t.id === a.id);
-  // Another Browser view may have changed the tab list since this one looked; skip blocking KV read when activating an already-known tab.
-  if (!localActivate) await refreshTabs().catch(() => {});
+  // Dispatch activates optimistically. Even a locally known tab may have closed in another view.
+  if (name === "sidebar.activate" && !isClosedId(a.id)) await refreshTabs();
+  else await refreshTabs().catch(() => {});
   // Kin's question before a press: which of these closed tabs Reopen could still bring back. Reads only; publishes nothing.
   if (name === "sidebar.action" && a.action === KIN_KEPT_ACTION) return { ok: true, kept: await keptKinTabs(a.ids) };
   // Kin's "Reopen" names a tab that is closed, so it is not planned against the open tabs.

@@ -12,7 +12,7 @@ function makeTabs(n: number): TabsState {
       id: `t_${i}`,
       url: `https://site${i % 50}.example.com/docs/section-${i % 10}/page-${i}?q=test`,
       title: `Documentation Page ${i} — Mini Platform`,
-      group: i % 3 === 0 ? groups[i % groups.length]!.id : null,
+      group: i % 3 === 0 ? groups[i % groups.length]?.id ?? null : null,
       pinned: i < 5,
       private: false,
       agent: false,
@@ -30,7 +30,7 @@ describe("browser sidebar & topbar publisher benchmark", () => {
     let state = makeTabs(300);
     const now = 1_734_020_000_000;
     const thumbs: Record<string, string> = {};
-    for (let i = 0; i < 40; i++) thumbs[`t_${i}`] = "data:image/jpeg;base64," + "A".repeat(12_000);
+    for (let i = 0; i < 40; i++) thumbs[`t_${i}`] = `data:image/jpeg;base64,${"A".repeat(12_000)}`;
     const enginesList: NonNullable<EntryEnv["engines"]>["engines"] = [
       { id: "system", label: "Built-in", family: "webkit", builtIn: true, installed: true, downloaded: true, available: true },
       { id: "chromium", label: "Chromium", family: "chromium", builtIn: false, installed: true, downloaded: true, available: true },
@@ -57,7 +57,9 @@ describe("browser sidebar & topbar publisher benchmark", () => {
     let totalUpserts = 0;
     for (let i = 0; i < iterations; i++) {
       const tabs = state.tabs.slice();
-      tabs[5] = { ...tabs[5]!, title: `Updated Title ${i}` };
+      const tab = tabs[5];
+      if (!tab) throw new Error("Expected a sixth tab");
+      tabs[5] = { ...tab, title: `Updated Title ${i}` };
       state = { ...state, tabs, rev: state.rev + 1 };
       const next = buildEntries(state, makeEnv());
       const diff = diffEntries(sent, next);

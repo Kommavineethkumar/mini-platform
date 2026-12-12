@@ -72,23 +72,24 @@ export const keyOf = (e: Pick<SbEntry, "appId" | "id">) => `${e.appId}\u001f${e.
 export const timeOf = (e: SbEntry) => e.lastActiveAt ?? e.openedAt;
 export const isSnoozed = (e: SbEntry, now: number) => (e.snoozedUntil ?? 0) > now;
 
+// Never cache full URLs here. Closed tabs can carry large query strings and private fragments.
+// Plain lowercase DNS names are already canonical. Leave ports, numeric hosts, IDNs and userinfo to URL.
+const plainSite = /^https?:\/\/([a-z0-9.-]+\.[a-z]+)(?:[/?#]|$)/;
+function siteHost(url: string, field: "host" | "hostname"): string {
+  const plain = plainSite.exec(url)?.[1];
+  if (plain && !plain.includes("xn--")) return plain;
+  try {
+    return new URL(url)[field];
+  } catch {
+    return "";
+  }
+}
+
 /** `https://www.example.com/x` → `example.com`. */
-const DOMAIN_CACHE_MAX = 2048;
-const domainCache = new Map<string, string>();
-const DOMAIN_RE = /^[a-z][a-z0-9+.-]*:\/\/([^/?#:]+)/i;
 export function domainOf(url?: string): string {
   if (!url) return "";
-  const hit = domainCache.get(url);
-  if (hit !== undefined) return hit;
-  const m = DOMAIN_RE.exec(url);
-  let out = m?.[1] ?? "";
-  if (out) {
-    out = out.toLowerCase();
-    if (out.startsWith("www.")) out = out.slice(4);
-  }
-  if (domainCache.size >= DOMAIN_CACHE_MAX) domainCache.clear();
-  domainCache.set(url, out);
-  return out;
+  const host = siteHost(url, "hostname").toLowerCase();
+  return host.startsWith("www.") ? host.slice(4) : host;
 }
 
 // ---------------------------------------------------------------- time
@@ -194,8 +195,7 @@ export function present(entries: readonly SbEntry[], now: number): SbEntry[] {
   let seenUnordered = false;
   let prevOrder = -Infinity;
   let hasWaiting = false;
-  for (let i = 0; i < entries.length; i++) {
-    const e = entries[i]!;
+  for (const e of entries) {
     if ((e.snoozedUntil ?? 0) > now) continue;
     out.push(e);
     const o = e.order;
@@ -224,15 +224,13 @@ export function tree(list: readonly SbEntry[], parents: readonly SbEntry[] = lis
   const nodes = new Map<string, Node>();
   const byAppId = new Map<string, SbEntry>();
   const byId = new Map<string, SbEntry>();
-  for (let i = 0; i < parents.length; i++) {
-    const p = parents[i]!;
+  for (const p of parents) {
     const k = keyOf(p);
     if (!nodes.has(k)) nodes.set(k, { entry: p, children: [] });
     if (!byAppId.has(k)) byAppId.set(k, p);
     if (!byId.has(p.id)) byId.set(p.id, p);
   }
-  for (let i = 0; i < list.length; i++) {
-    const e = list[i]!;
+  for (const e of list) {
     const k = keyOf(e);
     if (!nodes.has(k)) nodes.set(k, { entry: e, children: [] });
   }
@@ -246,8 +244,7 @@ export function tree(list: readonly SbEntry[], parents: readonly SbEntry[] = lis
     return undefined;
   };
   const roots: Node[] = [];
-  for (let i = 0; i < list.length; i++) {
-    const e = list[i]!;
+  for (const e of list) {
     let p = parentOf(e);
     const ek = keyOf(e);
     if (p) {
@@ -275,8 +272,7 @@ export function tree(list: readonly SbEntry[], parents: readonly SbEntry[] = lis
 export const flatten = (ns: readonly Node[]): SbEntry[] => {
   const out: SbEntry[] = [];
   const walk = (arr: readonly Node[]) => {
-    for (let i = 0; i < arr.length; i++) {
-      const n = arr[i]!;
+    for (const n of arr) {
       out.push(n.entry);
       if (n.children.length) walk(n.children);
     }
@@ -286,18 +282,18 @@ export const flatten = (ns: readonly Node[]): SbEntry[] => {
 };
 const countNodes = (n: Node): number => {
   let c = 1;
-  for (let i = 0; i < n.children.length; i++) c += countNodes(n.children[i]!);
+  for (const child of n.children) c += countNodes(child);
   return c;
 };
 const anyActiveNode = (n: Node): boolean => {
   if (n.entry.state?.active) return true;
-  for (let i = 0; i < n.children.length; i++) if (anyActiveNode(n.children[i]!)) return true;
+  for (const child of n.children) if (anyActiveNode(child)) return true;
   return false;
 };
 const allBeforeCutoff = (n: Node, cutoff: number): boolean => {
   const t = timeOf(n.entry);
   if (t === undefined || t >= cutoff) return false;
-  for (let i = 0; i < n.children.length; i++) if (!allBeforeCutoff(n.children[i]!, cutoff)) return false;
+  for (const child of n.children) if (!allBeforeCutoff(child, cutoff)) return false;
   return true;
 };
 
@@ -324,8 +320,7 @@ export const SECTION_TITLES: Record<string, string> = SECTION_TITLE_BY_KIND;
 function folderRows(roots: readonly Node[]): TabRow[] {
   const rows: TabRow[] = [];
   const byGroup = new Map<string, Folder>();
-  for (let i = 0; i < roots.length; i++) {
-    const n = roots[i]!;
+  for (const n of roots) {
     const g = n.entry.group;
     if (!g) { rows.push({ type: "tab", node: n }); continue; }
     let f = byGroup.get(g.id);
@@ -347,8 +342,7 @@ export function buildArc(entries: readonly SbEntry[], now: number, appName: (app
   const chatIds = new Set<string>();
   const tabKeys = new Set<string>();
 
-  for (let i = 0; i < live.length; i++) {
-    const e = live[i]!;
+  for (const e of live) {
     if (e.pinned && (e.kind === "tab" || e.kind === "item")) {
       pins.push(e);
       continue;
@@ -380,8 +374,7 @@ export function buildArc(entries: readonly SbEntry[], now: number, appName: (app
   // Tabs opened by a chat nest under it in "Chats and runs" (lineage); the rest form the tab list.
   const chatKids: SbEntry[] = [];
   const ownTabs: SbEntry[] = [];
-  for (let i = 0; i < tabs.length; i++) {
-    const t = tabs[i]!;
+  for (const t of tabs) {
     if (t.parentId && chatIds.has(t.parentId) && !tabKeys.has(`${t.appId}\u001f${t.parentId}`)) {
       chatKids.push(t);
     } else {
@@ -396,10 +389,9 @@ export function buildArc(entries: readonly SbEntry[], now: number, appName: (app
   const minTime = (n: Node) => {
     const t = timeOf(n.entry) ?? now;
     if (t < earliest) earliest = t;
-    for (let i = 0; i < n.children.length; i++) minTime(n.children[i]!);
+    for (const child of n.children) minTime(child);
   };
-  for (let i = 0; i < roots.length; i++) {
-    const n = roots[i]!;
+  for (const n of roots) {
     if (!n.entry.group && !anyActiveNode(n) && allBeforeCutoff(n, cutoff)) {
       earlier.push(n);
       minTime(n);
@@ -413,7 +405,7 @@ export function buildArc(entries: readonly SbEntry[], now: number, appName: (app
   const push = (id: string, title: string, nodes: Node[]) => {
     if (!nodes.length) return;
     let count = 0;
-    for (let i = 0; i < nodes.length; i++) count += countNodes(nodes[i]!);
+    for (const node of nodes) count += countNodes(node);
     sections.push({ id, title, nodes, count });
   };
   if (tasks.length) push("task", SECTION_TITLE_BY_KIND.task, tree(tasks));
@@ -447,8 +439,7 @@ export interface DayModel {
 /** Snoozed entries, soonest first, with the words for when they come back (Day's and Thread's "Later"). */
 export function laterOf(entries: readonly SbEntry[], now: number): { entry: SbEntry; label: string }[] {
   const snoozed: SbEntry[] = [];
-  for (let i = 0; i < entries.length; i++) {
-    const e = entries[i]!;
+  for (const e of entries) {
     if ((e.snoozedUntil ?? 0) > now) snoozed.push(e);
   }
   if (!snoozed.length) return [];
@@ -475,8 +466,7 @@ export function buildDay(entries: readonly SbEntry[], now: number): DayModel {
   const foldedList: SbEntry[] = [];
   const slots = new Map<number, SbEntry[]>();
   const current: SbEntry[] = [];
-  for (let i = 0; i < live.length; i++) {
-    const e = live[i]!;
+  for (const e of live) {
     if (e.pinned && e.kind === "tab") continue;
     const t = timeOf(e);
     if (t === undefined || t >= localThisHour || e.state?.active) current.push(e);
@@ -542,8 +532,8 @@ function pile(id: string, title: string, list: SbEntry[], noun: string, appName:
   let f0: SbEntry | undefined, t0 = -1;
   let f1: SbEntry | undefined, t1 = -1;
   let f2: SbEntry | undefined, t2 = -1;
-  for (let i = 0; i < list.length; i++) {
-    const e = list[i]!;
+  for (const e of list) {
+    if (e.redacted) continue;
     if (sites.length < 2) {
       const label = e.kind === "tab" ? prettySite(domainOf(e.url)) : appName(e.appId);
       if (label && label !== s0 && label !== s1) {
@@ -592,8 +582,7 @@ export function pilesOf(live: readonly SbEntry[], appName: (appId: string) => st
   const sessions: SbEntry[] = [];
   const itemsByApp = new Map<string, SbEntry[]>();
 
-  for (let i = 0; i < live.length; i++) {
-    const e = live[i]!;
+  for (const e of live) {
     switch (e.kind) {
       case "tab":
         if (e.group) {
@@ -664,27 +653,13 @@ export function tidyPrompt(loose: readonly SbEntry[], piles: readonly Pile[]): s
   ].join("\n");
 }
 
-const FAST_HOST_RE = /^https?:\/\/([a-z0-9.-]+(?::\d+)?)(?:[/?#]|$)/i;
-
 // Group only by the exact published host: no guessed registrable domain or private URL.
 export function buildSites(entries: readonly SbEntry[], now: number) {
   const sites = new Map<string, SbEntry[]>();
   const other: SbEntry[] = [];
   const live = present(entries, now);
-  for (let i = 0; i < live.length; i++) {
-    const e = live[i]!;
-    let host = "";
-    if (e.kind === "tab" && !e.redacted && e.url) {
-      const m = FAST_HOST_RE.exec(e.url);
-      if (m) {
-        const raw = m[1]!;
-        // Normalize default ports via URL only if a port or uppercase/special char is present
-        if (raw.indexOf(":") === -1) host = raw.toLowerCase();
-        else { try { host = new URL(e.url).host; } catch { host = ""; } }
-      } else {
-        try { host = new URL(e.url).host; } catch { /* Invalid URLs stay in Everything else. */ }
-      }
-    }
+  for (const e of live) {
+    const host = e.kind === "tab" && !e.redacted && e.url ? siteHost(e.url, "host") : "";
     if (!host) other.push(e);
     else {
       let arr = sites.get(host);
