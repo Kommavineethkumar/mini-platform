@@ -83,6 +83,41 @@ describe("with the switch on", () => {
     expect(root.querySelector("[role=group]")?.textContent).not.toContain("fern.example");
   });
 
+  it("keeps both site choices when two chips are removed before repaint", async () => {
+    const key = "browser.lookAgainNever";
+    await kv.set(key, { v: 1, hosts: ["one.example", "two.example", "private.example"] });
+    await show();
+    const one = root.querySelector<HTMLButtonElement>("button[aria-label='Keep pages from one.example again']");
+    const two = root.querySelector<HTMLButtonElement>("button[aria-label='Keep pages from two.example again']");
+    if (!one || !two) throw new Error("Missing site choices");
+    await act(() => { one.click(); two.click(); });
+    await settle();
+    expect(kv.m.get(key)).toEqual({ v: 1, hosts: ["private.example"] });
+    expect(root.querySelector('[role="group"]')?.textContent).not.toMatch(/one\.example|two\.example/);
+  });
+
+  it("keeps an exclusion from another view when saving against a changed list", async () => {
+    const key = "browser.lookAgainNever";
+    await kv.set(key, { v: 1, hosts: ["one.example", "private.example"] });
+    const compareExchange = vi.fn(async (k: string, expected: unknown, next: unknown) => {
+      if (k !== key) throw new Error("Unexpected preference key");
+      if (compareExchange.mock.calls.length === 1) {
+        await kv.set(key, { v: 1, hosts: ["one.example", "private.example", "other-view.example"] });
+      }
+      if (JSON.stringify(kv.m.get(k)) !== JSON.stringify(expected)) return false;
+      await kv.set(k, next);
+      return true;
+    });
+    kv.compareExchange = compareExchange;
+    await show();
+    const remove = root.querySelector<HTMLButtonElement>("button[aria-label='Keep pages from one.example again']");
+    if (!remove) throw new Error("Missing site choice");
+    await act(() => { remove.click(); });
+    await settle();
+    expect(kv.m.get(key)).toEqual({ v: 1, hosts: ["private.example", "other-view.example"] });
+    expect(compareExchange).toHaveBeenCalledTimes(2);
+  });
+
   it("does not forget after Cancel and claims a fresh confirmation only once", async () => {
     const forget = vi.spyOn(L.snapshots(), "forgetAll");
     try {

@@ -64,12 +64,24 @@ export async function loadNeverList(): Promise<string[]> {
   return neverHosts.peek();
 }
 
-async function saveNeverList(fn: (hosts: string[]) => string[]): Promise<string[]> {
-  const hosts = fn(readNeverList(await kvNow().get<unknown>(NEVER_KV_KEY))).slice(0, MAX_NEVER_HOSTS);
-  const value: NeverList = { v: 1, hosts };
-  await kvNow().set(NEVER_KV_KEY, value);
-  neverHosts.value = hosts;
-  return hosts;
+let neverWrites: Promise<unknown> = Promise.resolve();
+function saveNeverList(fn: (hosts: string[]) => string[]): Promise<string[]> {
+  const kv = kvNow();
+  const work = neverWrites.then(async () => {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const raw = await kv.get<unknown>(NEVER_KV_KEY);
+      const hosts = fn(readNeverList(raw)).slice(0, MAX_NEVER_HOSTS);
+      const value: NeverList = { v: 1, hosts };
+      const swapped = await kv.compareExchange?.(NEVER_KV_KEY, raw, value);
+      if (swapped === false) continue;
+      if (swapped === undefined) await kv.set(NEVER_KV_KEY, value);
+      if (kv === storeKv) neverHosts.value = hosts;
+      return hosts;
+    }
+    throw new Error("The Look again site choices kept changing while saving.");
+  });
+  neverWrites = work.catch(() => {});
+  return work;
 }
 
 /** What "Never keep this site" did, shown where the chip was until the tab's page changes. */
