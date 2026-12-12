@@ -172,17 +172,26 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
     }
     await capture(record, result.receipt, false);
   });
+  const lookup = async (record: PendingProposal) => {
+    try { return await tools.receipt(id, record.requestId); }
+    catch (e) {
+      const failure = e as { code?: string; message?: string } | undefined;
+      if (failure?.code === "not_found" && failure.message === "No matching task proposal apply has been confirmed.") return null;
+      throw e;
+    }
+  };
   const reconcile = (record: PendingProposal) => run(async () => {
     setAbsent(false);
-    try { await capture(record, await tools.receipt(id, record.requestId), true); }
-    catch (e) {
-      const failure = e as { status?: number; code?: string; message?: string };
-      if (failure?.code === "not_found" && failure.message === "No matching task proposal apply has been confirmed.") {
-        if (current()) { setAbsent(true); setNotice("Portal has not confirmed this merge. Nothing was resent."); }
-      } else throw e;
-    }
+    const receipt = await lookup(record);
+    if (!current()) return;
+    if (receipt === null) { setAbsent(true); setNotice("Portal has not confirmed this merge. Nothing was resent."); }
+    else await capture(record, receipt, true);
   });
   const dismiss = (record: PendingProposal) => run(async () => {
+    // The Portal can finish recording the original merge after the earlier missing reply.
+    const receipt = await lookup(record);
+    if (!current()) return;
+    if (receipt !== null) { setAbsent(false); await capture(record, receipt, true); return; }
     if (!(await receiptStore?.clear(record))) throw new Error("The saved merge check changed. Open the task again.");
     if (current()) { setPending(undefined); setAbsent(false); reset(); setNotice("The local merge check was dismissed. Nothing was resent."); }
   });
