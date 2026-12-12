@@ -4,6 +4,7 @@ import { fallbackFor, handOffReview, noteWhere, REVIEW_INTENT, type RevisionText
 
 const ref = { reviewId: "drv_1", revision: 1, page: 2, quote: "two percent", commentId: "drc_1" };
 const rev: RevisionText = {
+  review: { id: "drv_1", projectId: "p1" },
   revision: { revision: 1, fileName: "release-plan.pdf" },
   textLayer: true,
   pages: [{ page: 1, text: "Release plan", hasText: true }, { page: 2, text: "The error rate fell to\ntwo percent after the fix.", hasText: true }],

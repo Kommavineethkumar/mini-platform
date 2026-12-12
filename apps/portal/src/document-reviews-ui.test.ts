@@ -5,7 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const world = vi.hoisted(() => ({ sent: [] as unknown[], reader: true, reply: null as Promise<{ ok: boolean; status: string }> | null, fallbackReads: 0 }));
+const world = vi.hoisted(() => ({ sent: [] as unknown[], reader: true, reply: null as Promise<{ ok: boolean; status: string }> | null, fallbackReads: 0, fallback: { id: "drv_1", projectId: "p1", page: 1 } }));
 
 vi.mock("@mini/sdk", async (orig) => ({
   ...(await orig<typeof import("@mini/sdk")>()),
@@ -18,12 +18,12 @@ vi.mock("./portal", async (orig) => ({
   documentReview: async () => ({ review: { id: "drv_1", title: "Vendor plan", latestRevision: 2 }, comments: [] }),
   documentRevisionText: async () => {
     world.fallbackReads++;
-    return { revision: { revision: 2, fileName: "plan.pdf" }, textLayer: true, pages: [{ page: 1, text: "Launch plan. Budget revised.", hasText: true }] };
+    return { review: { id: world.fallback.id, projectId: world.fallback.projectId }, revision: { revision: 2, fileName: "plan.pdf" }, textLayer: true, pages: [{ page: world.fallback.page, text: "Launch plan. Budget revised.", hasText: true }] };
   },
 }));
 
 const root = document.createElement("div");
-afterEach(() => { render(null, root); world.sent.length = 0; world.reader = true; world.reply = null; world.fallbackReads = 0; });
+afterEach(() => { render(null, root); world.sent.length = 0; world.reader = true; world.reply = null; world.fallbackReads = 0; world.fallback = { id: "drv_1", projectId: "p1", page: 1 }; });
 
 async function open() {
   const { DocumentReviews } = await import("./sections/DocumentReviews");
@@ -52,6 +52,20 @@ describe("a review with no notes yet", () => {
     await vi.waitFor(() => expect(root.textContent).toContain("Launch plan. Budget revised."));
     expect(root.textContent).toContain("Reader is not installed, so here is the text of revision 2, page 1.");
   });
+});
+
+it.each([
+  [{ id: "different", projectId: "p1", page: 1 }, "different document review"],
+  [{ id: "drv_1", projectId: "different", page: 1 }, "different document review"],
+  [{ id: "drv_1", projectId: "p1", page: 2 }, "did not include page 1"],
+] as const)("refuses fallback text when its context does not match the open review (%o)", async (fixture, message) => {
+  world.reader = false;
+  world.fallback = fixture;
+  const button = await open();
+  await act(async () => { button.click(); });
+  await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent ?? "").toContain(message));
+  expect(root.textContent).not.toContain("Launch plan. Budget revised.");
+  expect(root.textContent).not.toContain("it looks like a scan");
 });
 
 it("opens a document review once and does not fetch text while Reader is waiting for approval", async () => {

@@ -14,7 +14,7 @@ export interface ReviewNote {
 }
 export interface ReviewListing { id: string; title: string; latestRevision: number; comments: number; onOlderRevisions: number }
 export interface ReviewDetail { review: { id: string; title: string; latestRevision: number }; comments: ReviewNote[] }
-export interface RevisionText { revision: { revision: number; fileName: string }; textLayer: boolean; pages: { page: number; text: string; hasText: boolean }[] }
+export interface RevisionText { review: { id: string; projectId: string }; revision: { revision: number; fileName: string }; textLayer: boolean; pages: { page: number; text: string; hasText: boolean }[] }
 
 export interface SendResult { ok: boolean; status?: string }
 type Send = (req: { intent: string; data: Record<string, unknown> }) => Promise<SendResult | null>;

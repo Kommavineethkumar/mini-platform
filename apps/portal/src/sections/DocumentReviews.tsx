@@ -35,7 +35,7 @@ function ProjectReviews({ projectId }: { projectId: string }) {
                   <span class="muted">{r.comments} note{r.comments === 1 ? "" : "s"}</span>
                   {r.onOlderRevisions > 0 && <Pill kind="warn">{r.onOlderRevisions} on an older revision</Pill>}
                 </button>
-                {open?.id === r.id && <ReviewNotes key={open.version} id={r.id} isOpen={() => active.current === open} />}
+                {open?.id === r.id && <ReviewNotes key={open.version} id={r.id} projectId={projectId} isOpen={() => active.current === open} />}
               </li>
             ))}
           </ul>
@@ -45,7 +45,7 @@ function ProjectReviews({ projectId }: { projectId: string }) {
   );
 }
 
-function ReviewNotes({ id, isOpen }: { id: string; isOpen(): boolean }) {
+function ReviewNotes({ id, projectId, isOpen }: { id: string; projectId: string; isOpen(): boolean }) {
   const detail = useResource(() => api.documentReview(id), [id]);
   const [fallback, setFallback] = useState<{ revision: number; view: ReturnType<typeof fallbackFor> } | null>(null);
   const [error, setError] = useState("");
@@ -70,7 +70,9 @@ function ReviewNotes({ id, isOpen }: { id: string; isOpen(): boolean }) {
       if (r !== "unavailable") return;
       const page = await api.documentRevisionText(id, revision);
       if (!current()) return;
+      if (page.review?.id !== id || page.review.projectId !== projectId) throw new Error("Portal returned a different document review.");
       if (page.revision.revision !== revision) throw new Error("Portal returned a different review revision.");
+      if (!page.pages.some(p => p.page === ref.page)) throw new Error(`Portal did not include page ${ref.page} of this revision.`);
       setFallback({ revision, view: fallbackFor(page, ref) });
     } catch (e) {
       if (current()) setError(e instanceof Error ? e.message : String(e));
