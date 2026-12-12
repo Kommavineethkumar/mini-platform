@@ -59,7 +59,10 @@ it("does not export from a canceled project review and drops an in-flight downlo
   await act(() => render(null, root));
   await openExport();
   mock.exportProject.mockResolvedValue(JSON.parse(bundle("Fixture project")));
-  await act(async () => { button("Export").click(); });
+  const artifact = must(document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]'), "artifact selection");
+  expect(artifact.checked).toBe(true);
+  await act(async () => { artifact.click(); button("Export").click(); });
+  expect(mock.exportProject).toHaveBeenLastCalledWith("project-a", []);
   expect(downloadText).toHaveBeenCalledTimes(1);
 });
 
