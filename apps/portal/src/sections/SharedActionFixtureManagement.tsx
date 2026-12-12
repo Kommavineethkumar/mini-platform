@@ -15,7 +15,9 @@ export function SharedActionFixtureManagement({ account, workspace, workspaceNam
 }) {
   const [data, setData] = useState<SharedActionManagement>();
   const [audienceId, setAudienceId] = useState("");
-  const [review, setReview] = useState<Review>();
+  const [review, paintReview] = useState<Review>();
+  const activeReview = useRef<Review>();
+  const setReview = (next?: Review) => { activeReview.current = next; paintReview(next); };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -40,7 +42,7 @@ export function SharedActionFixtureManagement({ account, workspace, workspaceNam
     return () => { live.current = false; };
   }, []);
 
-  const confirm = (selected: Review) => perform(async () => {
+  const confirm = (selected: Review) => activeReview.current !== selected ? undefined : perform(async () => {
     const { row, audience, action } = selected;
     const { revision } = row.reference;
     setReview(undefined); setData(undefined); setAudienceId("");
@@ -94,7 +96,7 @@ export function SharedActionFixtureManagement({ account, workspace, workspaceNam
       <p>Receiving workspace: <strong>{review.audience.name ?? "Removed workspace"}</strong>{review.audience.slug ? ` (${review.audience.slug})` : ""}</p>
       <p>{contract.description} Input: {contract.input}. Output: {contract.output}. Side effect: {contract.sideEffect}. Required permission: {contract.scope}.</p>
       {review.action === "retire" && <p>The receiving team will no longer be able to open this revision. Other revisions stay available.</p>}
-      <Button disabled={busy} onClick={() => setReview(undefined)}>Cancel review</Button>
+      <Button disabled={busy} onClick={() => { if (!lock.current && activeReview.current === review) setReview(undefined); }}>Cancel review</Button>
       <Button kind={review.action === "retire" ? "danger" : "primary"} disabled={busy} onClick={() => void confirm(review)}>
         {review.action === "publish" ? "Confirm sharing" : "Confirm retirement"}
       </Button>

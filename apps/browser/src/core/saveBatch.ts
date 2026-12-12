@@ -39,7 +39,7 @@ export interface SaveBatcherOptions<A, R> {
 export interface SaveBatcher<A, R> {
   /** Add one group of changes; the returned save settles when the batch holding it is stored. */
   add(group: A[]): LazySave<R>;
-  /** Start the waiting batch now; resolves when it is stored (or failed). */
+  /** Start the waiting batch now; wait for it or the already running save to settle. */
   flush(): Promise<void>;
   /** A batch is collecting or waiting for its debounce. */
   waiting(): boolean;
@@ -57,6 +57,7 @@ interface Batch<A, R> {
 export function saveBatcher<A, R>(o: SaveBatcherOptions<A, R>): SaveBatcher<A, R> {
   const now = o.now ?? Date.now;
   let open: Batch<A, R> | null = null;
+  let inFlight: Batch<A, R> | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   const stopTimer = () => { if (timer) { clearTimeout(timer); timer = null; } };
@@ -67,7 +68,9 @@ export function saveBatcher<A, R>(o: SaveBatcherOptions<A, R>): SaveBatcher<A, R
     stopTimer();
     o.enqueue(async () => {
       if (open === b) open = null;
+      inFlight = b;
       try { b.resolve(await o.run(b.groups)); } catch (e) { b.reject(e); }
+      finally { inFlight = null; }
     });
   };
 
@@ -96,7 +99,7 @@ export function saveBatcher<A, R>(o: SaveBatcherOptions<A, R>): SaveBatcher<A, R
       return b.save;
     },
     flush() {
-      const b = open;
+      const b = open ?? inFlight;
       if (!b) return Promise.resolve();
       start(b);
       return b.save.then(() => {}, () => {});
