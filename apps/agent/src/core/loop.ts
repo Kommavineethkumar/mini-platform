@@ -484,7 +484,12 @@ export function withRecalled(history: ModelMessage[], turn: ModelMessage | undef
   const m = history[at];
   const content: ContentBlock[] = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
   const copy = history.slice();
-  copy[at] = { ...m, content: [{ type: "text", text }, ...content] };
+  // Repaired tool calls must be answered before any new user text.
+  const blocks = content.slice();
+  let start = 0;
+  while (blocks[start]?.type === "tool_result") start++;
+  blocks.splice(start, 0, { type: "text", text });
+  copy[at] = { ...m, content: blocks };
   return copy;
 }
 
@@ -3730,10 +3735,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const goalLimit = await accountGoal("check");
         if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
         asm = new TurnAssembler();
-        const messages = walled(withRecalled(conv.history, turnMessage, recalled.text));
         const todo = isSub ? "" : todoBlock(conv.todo);
         const catalog = progressive ? progressiveCatalog(offered, activeActionIds, activatedNamespaces) : "";
-        const tailContext = [todo, catalog, botStateText, verifyBlock()].filter(Boolean).join("\n\n");
+        // Providers can turn text after a tool result into a separate user message.
+        // Keep discovery hints before the request. A resumed or compacted turn may have lost that message.
+        const prefixCatalog = catalog && turnMessage && conv.history.includes(turnMessage);
+        const prefix = prefixCatalog ? [catalog, recalled.text].filter(Boolean).join("\n\n") : recalled.text;
+        const messages = walled(withRecalled(conv.history, turnMessage, prefix));
+        const tailContext = [todo, prefixCatalog ? "" : catalog, botStateText, verifyBlock()].filter(Boolean).join("\n\n");
         if (tailContext && messages.length) {
           const last = messages[messages.length - 1];
           const content: ContentBlock[] = typeof last.content === "string" ? [{ type: "text", text: last.content }] : last.content;

@@ -89,6 +89,42 @@ it.each([
   expect(JSON.stringify(child)).not.toMatch(/Asha|Sequoia|awaiting usability review|QUARTZ-593|release__publish__v1/i);
 });
 
+it("keeps the tool catalog before the request so the bot response stays last", async () => {
+  const p = new FakePlatform({
+    actions: Array.from({ length: 52 }, (_, i) => action(`files.read${i}.v1`)),
+    script: [
+      [tool("h", "handoff_to_bot", { botId: "desk", task: "Review SHIP-22" }), done("tool_use")],
+      [text("Code CYPRESS-814"), done()],
+      [text("CYPRESS-814"), done()],
+    ],
+  });
+  await new AgentStore(p.store).saveConversation({ id: "desk", title: "Review desk", bot: true,
+    createdAt: 1, updatedAt: 1, items: [], history: [] });
+  const prompt = "Ask the Review desk bot for the code for SHIP-22.";
+  const turn = await runTurn(p, { text: prompt, options: opts({ typed: true, context: { workspace: "w" }, mode: "read" }) });
+  const last = p.requests[2].messages;
+  expect(last.at(-1)?.content).toEqual([expect.objectContaining({ type: "tool_result", content: expect.stringContaining("CYPRESS-814") })]);
+  expect(last[0].content).toEqual([
+    expect.objectContaining({ type: "text", text: expect.stringContaining("Additional tool namespaces:") }),
+    expect.objectContaining({ type: "text", text: prompt }),
+  ]);
+  expect(JSON.stringify(turn.conversation.history)).not.toContain("Additional tool namespaces:");
+});
+
+it("keeps recovered tool results ahead of the catalog and the new request", async () => {
+  const p = new FakePlatform({ actions: Array.from({ length: 52 }, (_, i) => action(`files.read${i}.v1`)),
+    script: [[text("Ready."), done()]] });
+  await new AgentStore(p.store).saveConversation({ id: "interrupted", title: "Open", createdAt: 1, updatedAt: 1, items: [],
+    history: [{ role: "user", content: "Look up the ticket" },
+      { role: "assistant", content: [{ type: "tool_use", name: "files__read1__v1", id: "pending", input: {} }] }] });
+  await runTurn(p, { conversationId: "interrupted", text: "Continue", options: opts() });
+  expect(p.requests[0].messages.at(-1)?.content).toEqual([
+    expect.objectContaining({ type: "tool_result", toolUseId: "pending" }),
+    expect.objectContaining({ type: "text", text: expect.stringContaining("Additional tool namespaces:") }),
+    expect.objectContaining({ type: "text", text: "Continue" }),
+  ]);
+});
+
 it.each(["unique", "duplicate", "archived", "other project", "other workspace", "ordinary chat", "background"])(
   "only identifies a uniquely named local bot to the parent model (%s)", async kind => {
     const p = new FakePlatform({ script: [[text("OK"), done()]] });
