@@ -336,3 +336,25 @@ it("does not leave a channel from a cancelled confirmation or submit leave twice
     expect(members).toHaveBeenCalledExactlyOnceWith({ remove: [ME] });
   } finally { spy.mockRestore(); }
 });
+
+it.each(["resolve", "reject"] as const)("keeps the latest inbox list after an older refresh can %s late", async outcome => {
+  seedTeam();
+  const outdated = [conv({ id: "old", kind: "channel", title: "Old snapshot" })];
+  const fresh = [conv({ id: "new", kind: "channel", title: "Current snapshot" })];
+  let settle!: () => void;
+  const pending = new Promise<typeof fake.convs>((resolve, reject) => {
+    settle = () => outcome === "resolve" ? resolve(outdated) : reject(new Error("Earlier refresh failed"));
+  });
+  void pending.catch(() => {});
+  const read = vi.spyOn(sdk.mini.messages, "conversations").mockReturnValueOnce(pending).mockResolvedValueOnce(fresh);
+  try {
+    await mount(TEAM);
+    expect(read).toHaveBeenCalledTimes(1);
+    await emitHost("visibility", true);
+    await vi.waitFor(() => expect(rowTitles()).toEqual(["# Current snapshot"]));
+    await act(async () => { settle(); await pending.catch(() => {}); });
+    await flush();
+    expect(rowTitles()).toEqual(["# Current snapshot"]);
+    expect(host.textContent).not.toContain("Earlier refresh failed");
+  } finally { settle(); read.mockRestore(); }
+});

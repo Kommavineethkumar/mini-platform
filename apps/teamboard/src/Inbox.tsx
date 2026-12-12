@@ -137,14 +137,21 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   }, [dir.people, extraNames, me, id.self.name]);
   const learn = useCallback((more: Names | undefined) => { if (more && Object.keys(more).length) setExtraNames((n) => ({ ...n, ...more })); }, []);
 
+  const listRead = useRef(0);
+  useLayoutEffect(() => () => { listRead.current++; }, [msgs]);
   const load = useCallback(async () => {
+    const ticket = ++listRead.current;
     try {
       const [list, mail] = await Promise.all([msgs.conversations(), msgs.mail.inbox().catch(() => [] as MailItem[])]);
+      if (listRead.current !== ticket) return;
       const last = new Map(mail.map((m) => [m.id, m.last]));
       setConvs(list.map((c) => ({ ...c, last: (c as MailItem).last ?? last.get(c.id) })).sort(byRecent));
       setState("ready");
       setError("");
-    } catch (e) { setError(say(e)); setState((x) => (x === "ready" ? x : "error")); }
+    } catch (e) {
+      if (listRead.current !== ticket) return;
+      setError(say(e)); setState((x) => (x === "ready" ? x : "error"));
+    }
   }, [msgs]);
   useEffect(() => { setState("loading"); void load(); }, [load]);
 
