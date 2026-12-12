@@ -17078,3 +17078,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the same place was saved again as the primary or an extra spot, do not create a duplicate on Undo. Continue restoring a different forgotten spot.
 
 **Verification:** ed93f59ff; both duplicate cases reproduced, then 35 focused unit/rendered tests and full Reader TypeScript passed. No native runtime change verified.
+
+## Prompt 1987: Team Board retires inaccessible portfolio details
+
+**Status:** Verified on main (0a4957c43). Not deployed.
+
+**Prompt:** After a confirmed access denial, hide earlier portfolio details and review controls. Distinguish transient failures and restore access only after a successful retry.
+
+**Verification:** 0a4957c43; mounted regression and 10 focused tests plus strict Team Board TypeScript passed. Retry is read-only; no live Portal action.
