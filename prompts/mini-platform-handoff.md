@@ -17022,3 +17022,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Allow Add another part only while the exact reviewed draft still owns the picker and has capacity. The old tab action must not clear or replace a newer draft.
 
 **Verification:** The mounted mock reproduced a call to the old picker. All 111 focused tests and Browser TypeScript passed; later unrelated Agent UI changes were outside the Browser test/type graph.
+
+## Prompt 1980: Close Portal App Settings if its project is no longer selectable
+
+**Status:** Verified on main (8df053939). Not deployed.
+
+**Prompt:** Do not leave a removed project’s editor open or make it look like another project is selected. Show the project placeholder and wait for an explicit choice before reading another scope.
+
+**Verification:** The old UI kept the removed project’s textarea. Seventeen focused tests and strict Portal TypeScript passed; one live opt-in skipped; no writes.
