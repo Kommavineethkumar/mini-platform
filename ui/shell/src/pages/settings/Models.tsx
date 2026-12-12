@@ -326,7 +326,7 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
         action.setError(undefined);
         setAdding(true);
       }}>Register agent</Button>
-      <Button size="sm" onClick={() => setShowRegistry((visible) => !visible)}>{showRegistry ? "Hide registry" : "Browse ACP Registry"}</Button>
+      <Button size="sm" onClick={() => setShowRegistry((visible) => !visible)}>{showRegistry ? "Hide the list" : "Find more assistants"}</Button>
     </>} />
     {showRegistry && <AcpRegistry list={api.acpRegistry} register={async (id) => {
       const result = await api.registerAcpRegistry(id);
