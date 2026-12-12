@@ -16462,3 +16462,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Apply restore results only to the personal account, workspace and view that started them. Do not display them if the user has switched to the team list.
 
 **Verification:** 63 Notes tests and TypeScript passed. The observed bug was wrong local display, not a shared write.
+
+## Prompt 1911: Use only the currently visible Files folder toolbar scope
+
+**Status:** Verified on main (30cdc3a17). Not deployed.
+
+**Prompt:** New file and Rename folder may open only from the current workspace’s confirmed folder. Recheck again after a discard confirmation if needed.
+
+**Verification:** 65 focused Files tests and TypeScript passed. No real file operations.
+
+## Prompt 1912: Finish Browser scroll gestures without cutting off a resumed scroll
+
+**Status:** Verified on main (fed464366). Not deployed.
+
+**Prompt:** Preserve the queued end signal across canvas detachment, but keep the gesture active if fresh wheel input resumes before the signal is sent.
+
+**Verification:** 76 focused Browser tests and TypeScript passed. No native renderer call.
+
+## Prompt 1913: Save finalized Recipes editor text
+
+**Status:** Verified on main (1a987d486). Not deployed.
+
+**Prompt:** Block saving while title, description or prompt input is composing. Capture the committed value on composition end and save only on a fresh request.
+
+**Verification:** 28 Recipes tests and TypeScript passed. No routine or provider action.
