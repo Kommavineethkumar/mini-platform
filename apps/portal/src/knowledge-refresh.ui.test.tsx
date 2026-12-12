@@ -5,9 +5,9 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const fx = vi.hoisted(() => ({ trees: [] as unknown[], fail: false, account: "acme", treeReads: 0, readEntry: vi.fn(), search: vi.fn() }));
+const fx = vi.hoisted(() => ({ trees: [] as unknown[], fail: false, account: "acme", treeReads: 0, readEntry: vi.fn(), search: vi.fn(), role: "member", disconnect: vi.fn() }));
 vi.mock("./session", () => ({
-  useSession: () => ({ account: fx.account, org: { id: "org-1", name: "Halcyon Works" }, role: "member", isOperator: false }),
+  useSession: () => ({ account: fx.account, org: { id: "org-1", name: "Halcyon Works" }, role: fx.role, isOperator: false }),
 }));
 vi.mock("./host", async (orig) => ({
   ...(await orig<typeof import("./host")>()),
@@ -15,6 +15,8 @@ vi.mock("./host", async (orig) => ({
 }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
+  knowledgeRepo: async () => normStatus({ available: true, connected: true, repo: { url: "https://example.invalid/fixture" } }),
+  disconnectKnowledge: (...args: unknown[]) => fx.disconnect(...args),
   knowledgeSearch: (...args: unknown[]) => fx.search(...args),
   knowledgeEntry: (...args: unknown[]) => fx.readEntry(...args),
   knowledgeTree: async () => {
@@ -24,13 +26,14 @@ vi.mock("./portal", async (orig) => ({
   },
 }));
 import { Knowledge } from "./sections/Knowledge";
-import { normEntry, normHits, normTree } from "./knowledge";
+import { ConfirmHost } from "./kitx";
+import { normEntry, normHits, normStatus, normTree } from "./knowledge";
 
 const entry = (path: string, updatedAt: number) => ({ path, title: path, kind: "note", share: "portal", state: "reviewed", author: "", updatedAt });
 const tree = (entries: unknown[]) => normTree({ connected: true, path: "", folders: [], entries, stamp: { commit: "abc", syncedAt: Date.now() - 60_000 } });
 
 const root = document.createElement("div");
-beforeEach(() => { fx.fail = false; fx.account = "acme"; fx.treeReads = 0; fx.readEntry.mockReset(); fx.search.mockReset(); document.body.append(root); });
+beforeEach(() => { fx.fail = false; fx.account = "acme"; fx.treeReads = 0; fx.readEntry.mockReset(); fx.search.mockReset(); fx.role = "member"; fx.disconnect.mockReset(); document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
 const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const refresh = () => {
@@ -167,4 +170,39 @@ it("keeps unavailable Knowledge folder rows hidden while a retry is pending", as
   await settle();
   expect(root.textContent).toContain(newPath);
   expect(root.textContent).not.toContain(oldPath);
+});
+
+it("dismisses a Knowledge repository disconnect review when the account changes", async () => {
+  fx.role = "owner";
+  fx.trees = [tree([])];
+  fx.disconnect.mockResolvedValue({});
+  const page = () => h("div", null, h(Knowledge, null), h(ConfirmHost, null));
+  const disconnectButton = () => {
+    const b = [...document.querySelectorAll("button")].find(el => el.textContent?.trim() === "Disconnect");
+    if (!b) throw new Error("Missing repository Disconnect");
+    return b;
+  };
+  const dialog = () => document.querySelector('[role="dialog"], [role="alertdialog"]');
+  try {
+    await act(() => render(page(), root));
+    await settle();
+    await act(() => disconnectButton().click());
+    expect(dialog()?.textContent).toContain("Disconnect the repository?");
+    const old = [...(dialog()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Disconnect");
+    if (!old) throw new Error("Missing reviewed Disconnect");
+    fx.account = "replacement";
+    await act(() => render(page(), root));
+    await settle();
+    expect(dialog()).toBeNull();
+    await act(() => old.click());
+    expect(fx.disconnect).not.toHaveBeenCalled();
+    await act(() => disconnectButton().click());
+    const fresh = [...(dialog()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Disconnect");
+    if (!fresh) throw new Error("Missing fresh Disconnect");
+    await act(() => fresh.click());
+    await settle();
+    expect(fx.disconnect.mock.calls).toEqual([["org-1"]]);
+  } finally {
+    await act(() => [...(dialog()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Cancel")?.click());
+  }
 });

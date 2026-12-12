@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Card, Field, Icon, Pill, Section, Segmented, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini } from "../host";
@@ -269,9 +269,18 @@ function RepoPanel({ org, status, now, onChanged, onReset }: { org: string; stat
     if (otherRepo) onReset();
   };
   const sync = () => act(() => api.syncKnowledge(org), "Sync started");
+  const [reviewScope] = useState(() => new AbortController());
+  const disconnecting = useRef(false);
+  useLayoutEffect(() => () => reviewScope.abort(), [reviewScope]);
   const disconnect = async () => {
-    const ok = await confirmDialog({ title: "Disconnect the repository?", body: "People will no longer see its entries here. The repository itself is not changed.", confirmLabel: "Disconnect", danger: true });
-    if (ok && (await act(() => api.disconnectKnowledge(org), "Repository disconnected"))) onReset();
+    if (reviewScope.signal.aborted || disconnecting.current) return;
+    disconnecting.current = true;
+    try {
+      const ok = await confirmDialog({ title: "Disconnect the repository?", body: "People will no longer see its entries here. The repository itself is not changed.", confirmLabel: "Disconnect", danger: true, signal: reviewScope.signal });
+      if (!ok || reviewScope.signal.aborted) return;
+      const done = await act(() => api.disconnectKnowledge(org), "Repository disconnected");
+      if (done && !reviewScope.signal.aborted) onReset();
+    } finally { disconnecting.current = false; }
   };
 
   return (
