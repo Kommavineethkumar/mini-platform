@@ -116,7 +116,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   };
 
   const startEdit = (s: Section) => {
-    if (closed.current || adding.current || readOnly || !session || currentEdit.current || busy) return;
+    if (closed.current || adding.current || activeDelete.current || deleting.current || readOnly || !session || currentEdit.current || busy) return;
     setSel(s.id);
     writeEdit({ id: s.id, base: s, heading: s.heading, body: s.body });
     session.focus(s.id);
@@ -173,7 +173,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   const canDelete = !readOnly && room?.status === "live";
 
   function reviewDelete(s: Section) {
-    if (!canDelete || !room || edit || busy || deleting.current) return;
+    if (closed.current || !canDelete || !room || currentEdit.current || activeDelete.current || busy || adding.current || deleting.current) return;
     const entry = room.get(s.id);
     if (!entry || entry.pending) return;
     setError(null);
@@ -183,7 +183,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   }
 
   async function deleteReviewed() {
-    if (closed.current || !session || !review || activeDelete.current !== review || !canDelete || busy || deleting.current) return;
+    if (closed.current || !session || !review || activeDelete.current !== review || currentEdit.current || !canDelete || busy || deleting.current) return;
     activeDelete.current = null;
     deleting.current = true;
     setBusy(true);

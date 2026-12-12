@@ -82,6 +82,25 @@ describe("brief screen", () => {
     await vi.waitFor(() => expect(a.host.querySelector(".brief-editor")?.getAttribute("aria-label")).toBe("Editing New section"));
   });
 
+  it("does not open a delete review and editor for the same Notes section in one interaction", async () => {
+    const { ada, ben, portal } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    const before = portal.log.length;
+    const edit = () => button(a.host, "Edit Goal"), remove = () => button(a.host, "Delete Goal");
+    await act(() => { edit().click(); remove().click(); });
+    expect(a.host.querySelector(".brief-editor")).not.toBeNull();
+    expect(a.host.querySelector('[role="alertdialog"]')).toBeNull();
+    await act(() => button(a.host, "Cancel").click());
+    const oldEdit = edit();
+    await act(() => { remove().click(); oldEdit.click(); });
+    expect(a.host.querySelector(".brief-editor")).toBeNull();
+    const dialog = must(a.host.querySelector<HTMLElement>('[role="alertdialog"]'));
+    expect(dialog.textContent).toContain("Delete this shared section?");
+    await act(() => button(dialog, "Cancel").click());
+    expect(portal.log).toHaveLength(before);
+    expect(orderedSections(b.room())[0]?.heading).toBe("Goal");
+  });
+
   it("keeps a brief edit private when Back to notes precedes its old Save", async () => {
     const { ada, ben, portal } = await team();
     const onClose = vi.fn();
