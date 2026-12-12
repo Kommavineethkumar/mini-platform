@@ -47,6 +47,7 @@ pub mod knowledge;
 pub mod mentions;
 pub mod model;
 pub mod perm;
+pub mod planetary;
 pub mod policy_preview;
 pub mod ratelimit;
 pub mod redact;

@@ -1420,6 +1420,7 @@ pub struct EventHub {
     keepalive_gens: [AtomicU64; KEEPALIVE_PHASES],
     keepalive_started: std::sync::atomic::AtomicBool,
     keepalive_changed: tokio::sync::Notify,
+    planetary: std::sync::OnceLock<Arc<crate::planetary::PlanetaryHub>>,
 }
 
 impl Default for EventHub {
@@ -1445,7 +1446,21 @@ impl EventHub {
             keepalive_gens: std::array::from_fn(|_| AtomicU64::new(0)),
             keepalive_started: std::sync::atomic::AtomicBool::new(false),
             keepalive_changed: tokio::sync::Notify::new(),
+            planetary: std::sync::OnceLock::new(),
         }
+    }
+
+    /// Attaches a [`crate::planetary::PlanetaryHub`] for hierarchical 1B-user regional fanout.
+    /// Zero overhead when unattached (single relaxed pointer check on publish).
+    pub fn attach_planetary(
+        &self,
+        hub: Arc<crate::planetary::PlanetaryHub>,
+    ) -> Result<(), Arc<crate::planetary::PlanetaryHub>> {
+        self.planetary.set(hub)
+    }
+
+    pub fn planetary(&self) -> Option<&Arc<crate::planetary::PlanetaryHub>> {
+        self.planetary.get()
     }
 
     /// Starts the single shared keepalive wheel task for this hub (1 timer task for 1M+ streams).
@@ -1764,16 +1779,66 @@ impl EventHub {
         });
     }
 
+    /// Routes an event into the attached [`crate::planetary::PlanetaryHub`] (zero cost when unattached).
+    #[inline]
+    fn forward_to_planetary(&self, ev: &Event) {
+        let Some(p) = self.planetary.get() else {
+            return;
+        };
+        Self::forward_audience_to_planetary(p, ev, &ev.audience);
+    }
+
+    fn forward_audience_to_planetary(p: &crate::planetary::PlanetaryHub, ev: &Event, audience: &Audience) {
+        match audience {
+            Audience::Org => {
+                let frame = ev.to_sse_bytes();
+                p.broadcast_all(ev.seq, &frame);
+            }
+            Audience::Workspace(w) => {
+                let key = format!("{}:ws:{w}", ev.org_id);
+                p.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::Project(pr) => {
+                let key = format!("{}:proj:{pr}", ev.org_id);
+                p.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::Conversation(c) | Audience::Message(c, _) => {
+                let key = format!("{}:conv:{c}", ev.org_id);
+                p.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::OrgAdmin => {
+                let key = format!("{}:admin", ev.org_id);
+                p.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::AgentRequest { .. } => {
+                let key = format!("{}:requests", ev.org_id);
+                p.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::Owner { scope, .. } | Audience::NotOwner { scope, .. } => {
+                Self::forward_audience_to_planetary(p, ev, scope);
+            }
+        }
+    }
+
     /// `collab.presence`: sent to the open streams only. It gets no sequence number and is not kept, so
     /// heartbeats cannot flush the replay buffer.
     pub fn publish_collab_presence(&self, d: CollabDraft) {
-        let OrgSlot::Live(bus) = self.slot(&d.org_id) else { return };
-        let has_topics = bus.topics.read().map(|t| !t.conns.is_empty()).unwrap_or(false);
-        let (head, has_legacy) = {
-            let log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
-            (log.head(), log.tx.is_some())
+        let has_planetary = self.planetary.get().is_some();
+        let live_bus = match self.slot(&d.org_id) {
+            OrgSlot::Live(bus) => Some(bus),
+            OrgSlot::Pruned(_) => None,
         };
-        if !has_topics && !has_legacy {
+        let (head, has_topics, has_legacy) = if let Some(bus) = &live_bus {
+            let has_topics = bus.topics.read().map(|t| !t.conns.is_empty()).unwrap_or(false);
+            let (head, has_legacy) = {
+                let log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
+                (log.head(), log.tx.is_some())
+            };
+            (head, has_topics, has_legacy)
+        } else {
+            (0, false, false)
+        };
+        if !has_topics && !has_legacy && !has_planetary {
             return;
         }
         let d = d.into_draft("collab.presence");
@@ -1792,55 +1857,66 @@ impl EventHub {
             ephemeral: true,
             sse_frame: std::sync::OnceLock::new(),
         });
-        if has_topics {
-            let eph_id = self.ephemeral_seq.fetch_add(1, Ordering::Relaxed);
-            if let Ok(topics) = bus.topics.read() {
-                topics.dispatch(&ev, eph_id);
-            }
+        if has_planetary {
+            self.forward_to_planetary(&ev);
         }
-        if has_legacy {
-            let log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(tx) = &log.tx {
-                let _ = tx.send(ev);
+        if let Some(bus) = live_bus {
+            if has_topics {
+                let eph_id = self.ephemeral_seq.fetch_add(1, Ordering::Relaxed);
+                if let Ok(topics) = bus.topics.read() {
+                    topics.dispatch(&ev, eph_id);
+                }
+            }
+            if has_legacy {
+                let log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(tx) = &log.tx {
+                    let _ = tx.send(ev);
+                }
             }
         }
     }
 
     fn publish(&self, d: Draft) {
         let bus = self.org_log(&d.org_id);
-        let mut log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
-        let ev = Arc::new(Event {
-            ephemeral: false,
-            seq: log.next,
-            org_id: d.org_id,
-            kind: d.kind.to_string(),
-            at: d.at,
-            actor_id: d.actor_id,
-            target_kind: d.target_kind,
-            target_id: d.target_id,
-            workspace_id: d.workspace_id,
-            project_id: d.project_id,
-            data: d.data,
-            audience: d.audience,
-            sse_frame: std::sync::OnceLock::new(),
-        });
-        log.next += 1;
-        log.last_active = now_ms();
-        log.buf.push_back(ev.clone());
-        while log.buf.len() > self.capacity {
-            log.buf.pop_front();
-        }
-        // Push to topic-routed live streams under the per-org log lock so live order strictly matches `seq`
-        // and `register_stream` captures an atomic replay/live boundary.
-        if let Ok(topics) = bus.topics.read() {
-            if !topics.conns.is_empty() {
-                topics.dispatch(&ev, 0);
+        let ev = {
+            let mut log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
+            let ev = Arc::new(Event {
+                ephemeral: false,
+                seq: log.next,
+                org_id: d.org_id,
+                kind: d.kind.to_string(),
+                at: d.at,
+                actor_id: d.actor_id,
+                target_kind: d.target_kind,
+                target_id: d.target_id,
+                workspace_id: d.workspace_id,
+                project_id: d.project_id,
+                data: d.data,
+                audience: d.audience,
+                sse_frame: std::sync::OnceLock::new(),
+            });
+            log.next += 1;
+            log.last_active = now_ms();
+            log.buf.push_back(ev.clone());
+            while log.buf.len() > self.capacity {
+                log.buf.pop_front();
             }
-        }
-        if let Some(tx) = &log.tx {
-            if tx.send(ev).is_err() {
-                log.tx = None;
+            // Push to topic-routed live streams under the per-org log lock so live order strictly matches `seq`
+            // and `register_stream` captures an atomic replay/live boundary.
+            if let Ok(topics) = bus.topics.read() {
+                if !topics.conns.is_empty() {
+                    topics.dispatch(&ev, 0);
+                }
             }
+            if let Some(tx) = &log.tx {
+                if tx.send(ev.clone()).is_err() {
+                    log.tx = None;
+                }
+            }
+            ev
+        };
+        if self.planetary.get().is_some() {
+            self.forward_to_planetary(&ev);
         }
     }
 
@@ -3558,5 +3634,68 @@ mod tests {
             assert_eq!(store.get_vis_cached("o", "u", &Audience::Org), Some(true), "an answer is remembered");
             assert!(cached_visibility(&store, "o", "u", &Audience::Org, true, org_check(&user)).await.unwrap());
         });
+    }
+
+    #[test]
+    fn planetary_bridge_forwards_published_and_ephemeral_events() {
+        use crate::planetary::{PlanetaryHub, NUM_REGIONS};
+        let hub = EventHub::new();
+        let planetary = Arc::new(PlanetaryHub::new(100_000, 1024));
+        hub.attach_planetary(planetary.clone()).ok().unwrap();
+
+        let ws_scope = planetary.intern_scope("o:ws:ws_alpha").unwrap();
+        planetary.subscribe_scope_region(ws_scope, 7);
+        planetary.subscribe_scope_region(ws_scope, 200);
+
+        let conv_scope = planetary.intern_scope("o:conv:c_9").unwrap();
+        planetary.subscribe_scope_region(conv_scope, 19);
+
+        // 1. Ephemeral collab.presence routes strictly to regions 7 & 200 (even with 0 local SSE streams).
+        hub.publish_collab_presence(CollabDraft {
+            org_id: "o".into(),
+            actor_id: "u1".into(),
+            workspace_id: "ws_alpha".into(),
+            project_id: None,
+            target_id: "dev.mini.canvas/main".into(),
+            data: json!({"x": 42, "y": 99}),
+        });
+        assert_eq!(planetary.region_channel(7).delivered_count(), 1);
+        assert_eq!(planetary.region_channel(200).delivered_count(), 1);
+        assert_eq!(planetary.region_channel(19).delivered_count(), 0);
+        assert_eq!(planetary.region_channel(0).delivered_count(), 0);
+
+        // 2. Numbered message.created routes strictly to region 19.
+        hub.publish_message_created(MessageDraft {
+            org_id: "o".into(),
+            actor_id: "u1".into(),
+            conversation_id: "c_9".into(),
+            seq: 1,
+            workspace_id: None,
+            project_id: None,
+            data: json!({"body": "hello planetary"}),
+        });
+        assert_eq!(planetary.region_channel(19).delivered_count(), 1);
+        assert_eq!(planetary.region_channel(7).delivered_count(), 1);
+        let msg_frames = planetary.region_channel(19).drain_all();
+        assert_eq!(msg_frames.len(), 1);
+        assert!(msg_frames[0].bytes.starts_with(b"event: message.created"));
+
+        // 3. Org-wide broadcast reaches all 256 Regional Hubs in one pass.
+        hub.publish(Draft {
+            org_id: "o".into(),
+            kind: "org.updated",
+            audience: Audience::Org,
+            at: now_ms(),
+            actor_id: Some("u1".into()),
+            target_kind: "org".into(),
+            target_id: "o".into(),
+            workspace_id: None,
+            project_id: None,
+            data: json!({"name": "Acme Global"}),
+        });
+        let total_delivered: u64 = (0..NUM_REGIONS)
+            .map(|r| planetary.region_channel(r as u8).delivered_count())
+            .sum();
+        assert_eq!(total_delivered, 2 + 1 + NUM_REGIONS as u64);
     }
 }

@@ -693,4 +693,252 @@ fn bench_hundred_million_users_edge_mux() {
     );
 }
 
+/// 1B (1,000,000,000) concurrent users & live event storms on a **2-core, 2 GB–4 GB RAM** machine via `PlanetaryHub`:
+/// - 1-bit-per-user demand-paged atomic bitmaps (`online` 119.2 MiB + `revoked` demand-paged)
+/// - 1,000,000 lock-free 32-byte inline team scopes (30.5 MiB)
+/// - 256 Regional Hubs (× 16 Edge POPs = 4,096 POPs × ~244k sockets/POP = 1B users)
+/// - 64-shard binary presence coalescer + 2-core concurrent mixed storm stress test.
+#[test]
+#[ignore = "1B-user benchmark (~200-320 MiB RAM): CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo test -p mini-portal --release --lib bench_one_billion_users_planetary -- --ignored --nocapture --test-threads=1"]
+fn bench_one_billion_users_planetary() {
+    use crate::planetary::{PlanetaryHub, PresenceDelta, NUM_REGIONS};
+    use axum::body::Bytes;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let total_users: usize = std::env::var("MINI_SCALE_1B")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1_000_000_000);
+    let total_scopes: usize = 1_000_000;
+
+    let rss0 = rss_kib().unwrap_or(0);
+    let t_alloc = Instant::now();
+    let hub = Arc::new(PlanetaryHub::new(total_users, total_scopes));
+    hub.mark_users_online_range(0, total_users);
+    // Populate 1,000,000 active team scopes with realistic regional spans (16–64 Regional Hubs each).
+    for s in 0..total_scopes as u32 {
+        let shift = (s & 31) as u32;
+        let w0 = 0x000F_000F_000F_000Fu64.rotate_left(shift); // 16 regions in word 0
+        let w1 = if (s & 1) == 0 { 0x000F_000F_000F_000Fu64.rotate_left(shift) } else { 0 };
+        let w2 = if (s & 3) == 0 { 0x000F_000F_000F_000Fu64.rotate_left(shift) } else { 0 };
+        let w3 = if (s & 7) == 0 { 0x000F_000F_000F_000Fu64.rotate_left(shift) } else { 0 };
+        hub.set_scope_mask(s, [w0, w1, w2, w3]);
+    }
+    let reg_elapsed = t_alloc.elapsed();
+    let rss1 = rss_kib().unwrap_or(0);
+    let delta_kib = rss1.saturating_sub(rss0);
+    let (online_b, rev_b, scopes_b, rings_b) = hub.memory_breakdown_bytes();
+    let total_accounted = online_b + rev_b + scopes_b + rings_b;
+    let bytes_per_user = (delta_kib * 1024) as f64 / total_users as f64;
+
+    assert_eq!(hub.online_user_count(), total_users as u64);
+    assert!(hub.is_user_online(0));
+    assert!(hub.is_user_online((total_users / 2) as u32));
+    assert!(hub.is_user_online((total_users - 1) as u32));
+    println!(
+        "BENCH 1B_register (users={total_users}, scopes={total_scopes}, regions={NUM_REGIONS}): elapsed={:?} rss_delta={:.1} MiB ({:.3} bytes/user) [online={:.1}MiB revoked={:.1}MiB scopes={:.1}MiB rings={:.1}MiB accounted={:.1}MiB]",
+        reg_elapsed,
+        delta_kib as f64 / 1024.0,
+        bytes_per_user,
+        online_b as f64 / (1024.0 * 1024.0),
+        rev_b as f64 / (1024.0 * 1024.0),
+        scopes_b as f64 / (1024.0 * 1024.0),
+        rings_b as f64 / (1024.0 * 1024.0),
+        total_accounted as f64 / (1024.0 * 1024.0),
+    );
+    assert!(
+        delta_kib < 350 * 1024,
+        "1B user base footprint must stay < 350 MiB for 2 GB RAM machines (got {:.1} MiB)",
+        delta_kib as f64 / 1024.0
+    );
+
+    // Workload A: Targeted team fanout across 1B users (10,000 events across 16-64 region scopes).
+    let frame = Bytes::from_static(
+        b"event: message.created\nid: 1\ndata: {\"conv\":\"c_1\",\"body\":\"hello planetary team\"}\n\n",
+    );
+    let mut team_ns = Vec::with_capacity(10_000);
+    let t_team = Instant::now();
+    let mut team_pushes = 0usize;
+    for i in 0..10_000u64 {
+        let scope = ((i as usize) * 97) % total_scopes;
+        let t0 = Instant::now();
+        team_pushes += hub.dispatch_scope(scope as u32, i + 1, &frame);
+        team_ns.push(t0.elapsed().as_nanos());
+    }
+    let team_elapsed = t_team.elapsed();
+    team_ns.sort_unstable();
+    let pct = |v: &[u128], q: f64| v[((v.len() - 1) as f64 * q).round() as usize] as f64 / 1000.0;
+    println!(
+        "BENCH 1B_targeted_fanout (10000 events across 1M scopes, region_pushes={team_pushes}): elapsed={:?} throughput={:.0} events/s p50={:.2}us p95={:.2}us p99={:.2}us",
+        team_elapsed,
+        10_000.0 / team_elapsed.as_secs_f64(),
+        pct(&team_ns, 0.50),
+        pct(&team_ns, 0.95),
+        pct(&team_ns, 0.99),
+    );
+
+    // Workload B: Global broadcast reaching ALL 1,000,000,000 concurrent users (1,000 broadcasts).
+    let mut bcast_ns = Vec::with_capacity(1_000);
+    let t_bcast = Instant::now();
+    let mut bcast_pushes = 0usize;
+    for seq in 1..=1_000u64 {
+        let t0 = Instant::now();
+        bcast_pushes += hub.broadcast_all(seq, &frame);
+        bcast_ns.push(t0.elapsed().as_nanos());
+    }
+    let bcast_elapsed = t_bcast.elapsed();
+    assert_eq!(bcast_pushes, 1_000 * NUM_REGIONS);
+    bcast_ns.sort_unstable();
+    let naive_gb_per_bcast = (frame.len() as f64 * total_users as f64) / 1e9;
+    let core_kib_per_bcast = (frame.len() * NUM_REGIONS) as f64 / 1024.0;
+    println!(
+        "BENCH 1B_global_broadcast (1000 broadcasts to ALL 1B users): elapsed={:?} throughput={:.0} bcast/s p50={:.2}us p95={:.2}us p99={:.2}us core_bw={:.2}KiB/bcast (vs {:.1}GB naive = 99.99997% saved)",
+        bcast_elapsed,
+        1_000.0 / bcast_elapsed.as_secs_f64(),
+        pct(&bcast_ns, 0.50),
+        pct(&bcast_ns, 0.95),
+        pct(&bcast_ns, 0.99),
+        core_kib_per_bcast,
+        naive_gb_per_bcast,
+    );
+
+    // Workload C: Massive ephemeral cursor/presence storm coalescing on 2 cores (1,000,000 raw events -> 100,000 unique peers in 1,000 rooms).
+    let raw_events = 1_000_000usize;
+    let t_pres = Instant::now();
+    std::thread::scope(|sc| {
+        for tid in 0..2u32 {
+            let h = hub.clone();
+            sc.spawn(move || {
+                let per_thread = raw_events / 2;
+                for i in 0..per_thread {
+                    let scope = ((i / 50) % 1_000) as u32;
+                    let peer = (i % 50) as u32 + tid * 50; // 100 unique active peers/room x 10 updates each = 1M raw updates
+                    h.presence.ingest(
+                        scope,
+                        PresenceDelta {
+                            user_id: scope * 100 + peer,
+                            x: (i & 0x3FFF) as i16,
+                            y: ((i >> 4) & 0x3FFF) as i16,
+                            flags: 1,
+                            tool: 3,
+                        },
+                    );
+                }
+            });
+        }
+    });
+    let ingest_elapsed = t_pres.elapsed();
+    let t_flush = Instant::now();
+    let batches = hub.presence.flush_batches();
+    let binary_bytes: usize = batches.iter().map(|(_, b)| b.len()).sum();
+    let batch_count = batches.len();
+    let (_, _, coalesced_peers) = hub.presence.stats();
+    assert_eq!(coalesced_peers, 100_000);
+    let mut pres_region_pushes = 0usize;
+    for (sid, bytes) in batches {
+        pres_region_pushes += hub.dispatch_scope(sid, 99_999, &bytes);
+    }
+    let flush_elapsed = t_flush.elapsed();
+    let raw_json_bytes = raw_events * 140; // ~140 B typical JSON SSE cursor frame
+    let bw_reduction_pct = (1.0 - (binary_bytes as f64 / raw_json_bytes as f64)) * 100.0;
+    println!(
+        "BENCH 1B_presence_storm_2cores (raw_events={raw_events} -> peers={coalesced_peers} batches={batch_count}, region_pushes={pres_region_pushes}): ingest={:?} ({:.0} raw_ev/s) flush+dispatch={:?} wire={:.1}KiB vs {:.1}MiB raw JSON ({:.2}% wire reduction)",
+        ingest_elapsed,
+        raw_events as f64 / ingest_elapsed.as_secs_f64(),
+        flush_elapsed,
+        binary_bytes as f64 / 1024.0,
+        raw_json_bytes as f64 / (1024.0 * 1024.0),
+        bw_reduction_pct,
+    );
+
+    // Workload D: Instant O(1) single-user revocation across 1,000,000,000 users (10,000 spread revocations).
+    let mut rev_ns = Vec::with_capacity(10_000);
+    for k in 0..10_000u32 {
+        // Spread across the entire [0 .. 1B) space (touches ~10,000 distinct 65,536-user pages = ~78 MiB worst-case).
+        let uid = (k.wrapping_mul(99_991)) % (total_users as u32);
+        let t0 = Instant::now();
+        let ok = hub.revoke_user(uid);
+        rev_ns.push(t0.elapsed().as_nanos());
+        assert!(ok);
+        assert!(hub.is_revoked(uid));
+        assert!(!hub.is_user_online(uid));
+    }
+    rev_ns.sort_unstable();
+    let rss_after_rev = rss_kib().unwrap_or(0);
+    let (_, rev_b_after, _, _) = hub.memory_breakdown_bytes();
+    println!(
+        "BENCH 1B_instant_revoke (10000 spread revocations out of 1B users): p50={:.2}us p95={:.2}us p99={:.2}us revoked_bitmap={:.1}MiB rss_delta={:.1}MiB",
+        pct(&rev_ns, 0.50),
+        pct(&rev_ns, 0.95),
+        pct(&rev_ns, 0.99),
+        rev_b_after as f64 / (1024.0 * 1024.0),
+        rss_after_rev.saturating_sub(rss0) as f64 / 1024.0,
+    );
+
+    // Workload E: Concurrent mixed 1B-user event storm on 2 cores (200,000 mixed ops: 70% presence, 25% team, 4% revoke, 1% global).
+    let storm_ops_per_thread = 100_000usize;
+    let total_region_pushes = Arc::new(AtomicUsize::new(0));
+    let t_storm = Instant::now();
+    std::thread::scope(|sc| {
+        for tid in 0..2u32 {
+            let h = hub.clone();
+            let f = frame.clone();
+            let pushes = total_region_pushes.clone();
+            sc.spawn(move || {
+                let mut local_pushes = 0usize;
+                for i in 0..storm_ops_per_thread {
+                    let kind = i % 100;
+                    if kind < 70 {
+                        let scope = ((i + tid as usize * 333) % 2_000) as u32;
+                        h.presence.ingest(
+                            scope,
+                            PresenceDelta {
+                                user_id: (scope * 64 + (i % 64) as u32),
+                                x: (i & 0x1FFF) as i16,
+                                y: ((i >> 3) & 0x1FFF) as i16,
+                                flags: 1,
+                                tool: 1,
+                            },
+                        );
+                        if (i % 5_000) == 4_999 && tid == 0 {
+                            let (_, rp) = h.flush_presence_batches(i as u64);
+                            local_pushes += rp;
+                        }
+                    } else if kind < 95 {
+                        let scope = ((i * 131 + tid as usize * 17) % total_scopes) as u32;
+                        local_pushes += h.dispatch_scope(scope, i as u64, &f);
+                    } else if kind < 99 {
+                        let uid = ((500_000_000 + tid as usize * 10_000_000 + i * 7) % total_users) as u32;
+                        if h.revoke_user(uid) {
+                            local_pushes += 1;
+                        }
+                    } else {
+                        local_pushes += h.broadcast_all(i as u64 + tid as u64, &f);
+                    }
+                }
+                pushes.fetch_add(local_pushes, Ordering::Relaxed);
+            });
+        }
+    });
+    let storm_elapsed = t_storm.elapsed();
+    let (_, tail_rp) = hub.flush_presence_batches(999_999);
+    let final_pushes = total_region_pushes.load(Ordering::Relaxed) + tail_rp;
+    let peak_rss_delta_kib = rss_kib().unwrap_or(0).saturating_sub(rss0);
+    let total_storm_ops = storm_ops_per_thread * 2;
+    println!(
+        "BENCH 1B_mixed_storm_2cores (ops={total_storm_ops}, region_pushes={final_pushes}): elapsed={:?} sustained={:.0} ops/s peak_rss_delta={:.1} MiB ({:.3} bytes/user)",
+        storm_elapsed,
+        total_storm_ops as f64 / storm_elapsed.as_secs_f64(),
+        peak_rss_delta_kib as f64 / 1024.0,
+        (peak_rss_delta_kib * 1024) as f64 / total_users as f64,
+    );
+    assert!(
+        peak_rss_delta_kib < 512 * 1024,
+        "Peak RSS under 1B-user storm must stay < 512 MiB to fit comfortably on a 2 GB RAM machine (got {:.1} MiB)",
+        peak_rss_delta_kib as f64 / 1024.0
+    );
+}
+
+
 
