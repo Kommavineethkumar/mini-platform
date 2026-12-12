@@ -15,6 +15,11 @@ import { bare, plural } from "../util";
 const FAULT_TEXT = "This folder's access file could not be read. Only organisation owners can open it.";
 const NOT_CONNECTED = "Your organisation has not connected a knowledge repository yet.";
 
+// A pending or refused read must not reveal text from an older Knowledge response.
+function currentRead<T>(res: Resource<T>): Resource<T> {
+  return res.loading || res.error ? { ...res, data: undefined, loadedAt: undefined } : res;
+}
+
 export function Knowledge() {
   const session = useSession();
   const scope = JSON.stringify([session.account, session.portalOrigin ?? session.portalHost, session.org.id, session.role, session.isOperator]);
@@ -107,9 +112,8 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
     if (entryPath !== null) return <EntryView key={entryPath} org={org} path={entryPath} tick={tick} now={now} onBack={() => setEntryPath(null)} onFolder={() => openFolder(parentPath(entryPath))} />;
     if (term !== null) return <Results key={term} org={org} term={term} tick={tick} now={now} labels={labels} onOpen={setEntryPath} />;
     return (
-      <Async res={tree}>
+      <Async res={currentRead(tree)}>
         {(t) => {
-          if (tree.error) return null; // the error above says it, with a way to retry
           if (!t.connected) return manage ? null : <EmptyState icon="book" title={NOT_CONNECTED} />;
           if (t.path !== path) return <LoadingRows />;
           const note = staleNote(t.stamp, now);
@@ -195,7 +199,7 @@ function EntryList({ entries, labels, onOpen, label }: { entries: (EntryHead & {
 function Results({ org, term, tick, now, labels, onOpen }: { org: string; term: string; tick: number; now: number; labels: Record<string, string>; onOpen: (path: string) => void }) {
   const res = useResource(() => api.knowledgeSearch(org, term), [org, term, tick]);
   return (
-    <Async res={res.loading || res.error ? { ...res, data: undefined, loadedAt: undefined } : res} isEmpty={(r) => r.results.length === 0} empty={<EmptyState icon="search" title="No results" sub="Try other words." />}>
+    <Async res={currentRead(res)} isEmpty={(r) => r.results.length === 0} empty={<EmptyState icon="search" title="No results" sub="Try other words." />}>
       {(r) => (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           {staleNote(r.stamp, now) && <Note icon="clock">{staleNote(r.stamp, now)}</Note>}
@@ -211,7 +215,7 @@ function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; pa
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div><Button icon="left" size="sm" kind="ghost" onClick={onBack}>Back</Button></div>
-      <Async res={res.loading || res.error ? { ...res, data: undefined, loadedAt: undefined } : res}>
+      <Async res={currentRead(res)}>
         {({ entry, stamp }) => {
           if (entry === null) return <EmptyState icon="doc" title="This entry is not available." action={<Button onClick={onFolder}>Back to its folder</Button>} />;
           const note = staleNote(stamp, now);

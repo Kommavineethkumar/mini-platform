@@ -144,3 +144,27 @@ it("does not show cached Knowledge search snippets after a refused read", async 
   expect(root.textContent).toContain("Current snippet from the fixture.");
   expect(fx.search.mock.calls).toEqual(Array.from({ length: 3 }, () => ["org-1", "specific"]));
 });
+
+it("keeps unavailable Knowledge folder rows hidden while a retry is pending", async () => {
+  const oldPath = "org/old-folder-entry.md";
+  const newPath = "org/current-folder-entry.md";
+  fx.trees = [tree([entry(oldPath, 1)])];
+  await act(() => render(h(Knowledge, null), root));
+  await settle();
+  expect(root.textContent).toContain(oldPath);
+  fx.fail = true;
+  await act(() => refresh().click());
+  await settle();
+  expect(root.textContent).not.toContain(oldPath);
+  let finish!: (v: ReturnType<typeof tree>) => void;
+  fx.fail = false;
+  fx.trees = [new Promise(resolve => { finish = resolve; })];
+  await act(() => refresh().click());
+  expect(root.textContent).not.toContain(oldPath);
+  expect(root.textContent).not.toContain("This folder is empty");
+  expect(root.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
+  await act(() => finish(tree([entry(newPath, 1)])));
+  await settle();
+  expect(root.textContent).toContain(newPath);
+  expect(root.textContent).not.toContain(oldPath);
+});
