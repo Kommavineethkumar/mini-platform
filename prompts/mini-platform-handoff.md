@@ -17206,3 +17206,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Recheck Quick Add permission for the current account and project after a failed lookup. Refresh creates nothing; deliberate Enter creates one self-assigned task.
 
 **Verification:** 6453ee641; reproduced the missing control, then 10 focused tests and strict TypeScript passed. One live Portal opt-in skipped.
+
+## Prompt 2003: Agent worktree branch picker recovers without losing the draft
+
+**Status:** Verified on main (49afeb081). Not deployed.
+
+**Prompt:** Offer a read-only branch-list retry on failure, keep the title, branch, and typed base, and do not create a worktree until separately requested.
+
+**Verification:** 49afeb081; both intended failures reproduced, then 126 focused synthetic tests and full Agent TypeScript passed. No actual worktree created.
