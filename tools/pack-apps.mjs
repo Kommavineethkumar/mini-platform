@@ -14,8 +14,13 @@ import { checkListing, describe as describeListing } from "./listing.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const workspaceApps = join(root, "apps");
-// fflate is a devDependency of @mini/sdk (so no root change is needed): resolve it from there.
-const { zipSync, unzipSync } = createRequire(join(root, "sdk/js/package.json"))("fflate");
+// fflate is a devDependency of @mini/sdk (so no root change is needed): resolve it lazily so importing
+// this module before `pnpm install` finishes (e.g. in a fresh worktree) never throws.
+let _fflate;
+function fflate() {
+  if (!_fflate) _fflate = createRequire(join(root, "sdk/js/package.json"))("fflate");
+  return _fflate;
+}
 
 // Retired package ids stay out of the catalog (PL-21). Voice Island (source folder removed) declared the same action ids as
 // Voice 2.0 (`voiceisland.say.v1`, `voiceisland.stop.v1`), so offering it next to Voice hit `action_id_taken`. Copies already
@@ -49,7 +54,7 @@ export function listFiles(dir) {
 }
 
 /** Throws with a readable message when the folder is not a valid package root. */
-export function validateDist(dist, files, manifest) {
+export function validateDist(_dist, files, manifest) {
   if (!files.includes("manifest.json")) throw new Error("no manifest.json");
   for (const f of files) if (f.startsWith("/") || f.split("/").includes("..") || f.includes("\\")) throw new Error(`bad path ${f}`);
   if (manifest.schema !== "mini.app/v1") throw new Error('manifest.schema must be "mini.app/v1"');
@@ -83,7 +88,7 @@ export function packDir(dist, listingDir) {
   }
   const found = Object.entries(entries).filter(([name]) => name.startsWith("listing/")).map(([name, [b]]) => describeListing(name, b));
   try { checkListing(found); } catch (e) { throw new Error(`listing: ${e.message}`); }
-  const bytes = zipSync(entries, { level: 9, mtime: FIXED_TIME });
+  const bytes = fflate().zipSync(entries, { level: 9, mtime: FIXED_TIME });
   if (bytes.length > MAX_PACKAGE) throw new Error(`package is ${bytes.length} bytes (max ${MAX_PACKAGE})`);
   return { bytes, manifest };
 }
@@ -102,29 +107,37 @@ function writeAtomic(file, data) {
   renameSync(tmp, file);
 }
 
-/** Rebuild catalog.json from the .minipkg files in `outDir`. */
-export function buildCatalog(outDir) {
+/** Rebuild catalog.json from the .minipkg files in `outDir`. Optional `catalogCache` maps `<file>:<sha256>` -> entry to skip unzipping unchanged archives. */
+export function buildCatalog(outDir, catalogCache) {
   const entries = [];
   for (const f of readdirSync(outDir).filter((f) => f.endsWith(".minipkg")).sort()) {
     const bytes = readFileSync(join(outDir, f));
-    const files = unzipSync(new Uint8Array(bytes), { filter: (x) => x.name === "manifest.json" || x.name.startsWith("listing/") });
+    const digest = sha256(bytes);
+    const cacheKey = `${f}:${digest}`;
+    const cached = catalogCache && typeof catalogCache === "object" ? catalogCache[cacheKey] : undefined;
+    if (cached && cached.sha256 === digest && cached.size === bytes.length && cached.manifest?.id) {
+      entries.push(cached);
+      continue;
+    }
+    const files = fflate().unzipSync(new Uint8Array(bytes), { filter: (x) => x.name === "manifest.json" || x.name.startsWith("listing/") });
     if (!files["manifest.json"]) { console.warn(`! ${f}: no manifest.json inside, skipped`); continue; }
     const manifest = JSON.parse(new TextDecoder().decode(files["manifest.json"]));
-    const entry = { packageId: manifest.id, version: manifest.version, sha256: sha256(bytes), size: bytes.length, manifest };
+    const entry = { packageId: manifest.id, version: manifest.version, sha256: digest, size: bytes.length, manifest };
     // What the Library shows without opening the package (works offline): summary, keywords, screenshots (files stay in the package).
     let listing = null;
     try { listing = checkListing(Object.entries(files).filter(([n]) => n.startsWith("listing/")).map(([n, b]) => describeListing(n, b))); }
     catch (e) { console.warn(`! ${f}: ${e.message}`); }
     if (listing) entry.listing = listing;
+    if (catalogCache && typeof catalogCache === "object") catalogCache[cacheKey] = entry;
     entries.push(entry);
   }
   entries.sort((a, b) => a.packageId.localeCompare(b.packageId));
-  writeAtomic(join(outDir, "catalog.json"), JSON.stringify(entries, null, 2) + "\n");
+  writeAtomic(join(outDir, "catalog.json"), `${JSON.stringify(entries, null, 2)}\n`);
   return entries;
 }
 
 // An incremental full build supplies all active IDs while packing only the changed apps.
-export function packAll({ appsDir = workspaceApps, outDir = join(root, "packages"), only, activeIds, quiet = false } = {}) {
+export function packAll({ appsDir = workspaceApps, outDir = join(root, "packages"), only, activeIds, quiet = false, catalogCache } = {}) {
   mkdirSync(outDir, { recursive: true });
   const log = (...a) => { if (!quiet) console.log(...a); };
   const names = readdirSync(appsDir).filter((n) => !n.startsWith(".") && !n.startsWith("_") && lstatSync(join(appsDir, n)).isDirectory())
@@ -154,7 +167,7 @@ export function packAll({ appsDir = workspaceApps, outDir = join(root, "packages
       log(`- removed stale package ${f}`);
     }
   }
-  const catalog = buildCatalog(outDir);
+  const catalog = buildCatalog(outDir, catalogCache);
   log(`catalog.json: ${catalog.length} package${catalog.length === 1 ? "" : "s"}`);
   return { packed, catalog, problems };
 }
