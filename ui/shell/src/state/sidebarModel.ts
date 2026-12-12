@@ -72,23 +72,24 @@ export const keyOf = (e: Pick<SbEntry, "appId" | "id">) => `${e.appId}\u001f${e.
 export const timeOf = (e: SbEntry) => e.lastActiveAt ?? e.openedAt;
 export const isSnoozed = (e: SbEntry, now: number) => (e.snoozedUntil ?? 0) > now;
 
+// Never cache full URLs here. Closed tabs can carry large query strings and private fragments.
+// Plain lowercase DNS names are already canonical. Leave ports, numeric hosts, IDNs and userinfo to URL.
+const plainSite = /^https?:\/\/([a-z0-9.-]+\.[a-z]+)(?:[/?#]|$)/;
+function siteHost(url: string, field: "host" | "hostname"): string {
+  const plain = plainSite.exec(url)?.[1];
+  if (plain && !plain.includes("xn--")) return plain;
+  try {
+    return new URL(url)[field];
+  } catch {
+    return "";
+  }
+}
+
 /** `https://www.example.com/x` → `example.com`. */
-const DOMAIN_CACHE_MAX = 2048;
-const domainCache = new Map<string, string>();
-const DOMAIN_RE = /^[a-z][a-z0-9+.-]*:\/\/([^/?#:]+)/i;
 export function domainOf(url?: string): string {
   if (!url) return "";
-  const hit = domainCache.get(url);
-  if (hit !== undefined) return hit;
-  const m = DOMAIN_RE.exec(url);
-  let out = m?.[1] ?? "";
-  if (out) {
-    out = out.toLowerCase();
-    if (out.startsWith("www.")) out = out.slice(4);
-  }
-  if (domainCache.size >= DOMAIN_CACHE_MAX) domainCache.clear();
-  domainCache.set(url, out);
-  return out;
+  const host = siteHost(url, "hostname").toLowerCase();
+  return host.startsWith("www.") ? host.slice(4) : host;
 }
 
 // ---------------------------------------------------------------- time
@@ -532,6 +533,7 @@ function pile(id: string, title: string, list: SbEntry[], noun: string, appName:
   let f1: SbEntry | undefined, t1 = -1;
   let f2: SbEntry | undefined, t2 = -1;
   for (const e of list) {
+    if (e.redacted) continue;
     if (sites.length < 2) {
       const label = e.kind === "tab" ? prettySite(domainOf(e.url)) : appName(e.appId);
       if (label && label !== s0 && label !== s1) {
@@ -651,25 +653,13 @@ export function tidyPrompt(loose: readonly SbEntry[], piles: readonly Pile[]): s
   ].join("\n");
 }
 
-const FAST_HOST_RE = /^https?:\/\/([a-z0-9.-]+(?::\d+)?)(?:[/?#]|$)/i;
-
 // Group only by the exact published host: no guessed registrable domain or private URL.
 export function buildSites(entries: readonly SbEntry[], now: number) {
   const sites = new Map<string, SbEntry[]>();
   const other: SbEntry[] = [];
   const live = present(entries, now);
   for (const e of live) {
-    let host = "";
-    if (e.kind === "tab" && !e.redacted && e.url) {
-      const raw = FAST_HOST_RE.exec(e.url)?.[1];
-      if (raw) {
-        // Normalize default ports via URL only if a port or uppercase/special char is present
-        if (raw.indexOf(":") === -1) host = raw.toLowerCase();
-        else { try { host = new URL(e.url).host; } catch { host = ""; } }
-      } else {
-        try { host = new URL(e.url).host; } catch { /* Invalid URLs stay in Everything else. */ }
-      }
-    }
+    const host = e.kind === "tab" && !e.redacted && e.url ? siteHost(e.url, "host") : "";
     if (!host) other.push(e);
     else {
       let arr = sites.get(host);

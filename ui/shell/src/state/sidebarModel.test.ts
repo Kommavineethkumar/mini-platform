@@ -26,6 +26,15 @@ describe("time helpers", () => {
     expect(foldCutoff(t(20))).toBe(t(17));
     expect(foldCutoff(t(2))).toBe(t(0));
   });
+  it.each([
+    ["https://account:secret@WWW.Example.com:443/private?query=hidden", "example.com"],
+    ["https://account@example.com/path", "example.com"],
+    ["https://[::1]:8443/docs", "[::1]"],
+    ["https://bad host/path", ""],
+    ["https://127.1/", "127.0.0.1"],
+  ])("displays only a normalized hostname for %s", (url, domain) => {
+    expect(domainOf(url)).toBe(domain);
+  });
   it("reads domains and site names", () => {
     expect(domainOf("https://www.github.com/mini/pull/482")).toBe("github.com");
     expect(domainOf("about:blank")).toBe("");
@@ -215,6 +224,12 @@ describe("Stacks", () => {
       ["Chats and runs", "1 item · Agent"],
     ]);
     expect(s.loose.map((e) => e.title)).toEqual(["Hacker News", "Lo-fi beats"]);
+  });
+  it("does not expose redacted domains or preview images in a stack", () => {
+    const hidden = tab("Private", { group: essay, redacted: true, url: "https://sensitive.example/", thumbnail: "private-preview", iconUrl: "private-icon" });
+    const stack = buildStacks([hidden], NOW).active;
+    expect(stack?.sites).toEqual([]);
+    expect(stack?.thumbs).toEqual([]);
   });
   it("shows thumbnails front first, falling back to a coloured page", () => {
     const s = buildStacks(entries, NOW);
