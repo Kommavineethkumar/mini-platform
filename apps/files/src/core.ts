@@ -1,6 +1,7 @@
 import { pathSafety } from "./policy";
 
 export const MAX_PREVIEW_BYTES = 1_000_000;
+const MAX_TABLE_PREVIEW_ROWS = 250;
 export const MAX_FILE_BYTES = 2_000_000;
 export const MAX_CHECKPOINT_TOTAL = 20_000_000;
 export const MAX_CHECKPOINTS = 100;
@@ -33,7 +34,14 @@ export function previewOf(path: string, text: string, size = new TextEncoder().e
   if (size > max) return { kind: "oversize", size, summary: `Preview limited to ${formatBytes(max)}.` };
   // The host rejects malformed UTF-8; a literal U+FFFD is valid text, not a decode failure.
   if (text.includes("\0")) return { kind: "binary", size, summary: `Binary file · ${formatBytes(size)}` };
-  if (["csv", "tsv"].includes(extension)) return { kind: "csv", size, rows: parseDelimited(text, extension === "tsv" ? "\t" : ",").slice(0, 250) };
+  if (["csv", "tsv"].includes(extension)) {
+    const rows = parseDelimited(text, extension === "tsv" ? "\t" : ",");
+    const limited = rows.length > MAX_TABLE_PREVIEW_ROWS;
+    return {
+      kind: "csv", size, rows: rows.slice(0, MAX_TABLE_PREVIEW_ROWS),
+      ...(limited ? { summary: `Showing the first ${MAX_TABLE_PREVIEW_ROWS} rows. More rows are in the file.` } : {}),
+    };
+  }
   if (["md", "markdown"].includes(extension)) return { kind: "markdown", size, content: text, outline: text.split("\n").filter((line) => /^#{1,6}\s/.test(line)).map((line) => line.replace(/^#{1,6}\s*/, "")).slice(0, 80) };
   if (extension === "json" || extension === "jsonc") {
     try { const tree = JSON.parse(text); return { kind: "json", size, tree, content: JSON.stringify(tree, null, 2), source: text }; }
@@ -46,7 +54,7 @@ export function previewOf(path: string, text: string, size = new TextEncoder().e
 export function parseDelimited(text: string, delimiter: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [], cell = "", quoted = false;
-  for (let i = 0; i < text.length && rows.length < 251; i++) {
+  for (let i = 0; i < text.length && rows.length <= MAX_TABLE_PREVIEW_ROWS; i++) {
     const c = text[i]!;
     if (quoted && c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
     else if (c === '"') quoted = !quoted;

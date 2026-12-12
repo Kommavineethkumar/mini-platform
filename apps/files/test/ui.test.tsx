@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { App, CURRENT_ID, filesTitle, middleEllipsis, rewindItems } from "../src/App";
-import { contentHash } from "../src/core";
+import { contentHash, previewOf } from "../src/core";
 
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false }] })),
@@ -52,6 +52,25 @@ describe("Files view", () => {
     expect(apiMocks.read).toHaveBeenCalledWith("README.md");
     expect(host.textContent).toContain("Welcome");
   });
+  it.each([["csv", ",", 251], ["tsv", "\t", 251], ["csv", ",", 250]] as const)(
+    "discloses omitted rows only when a %s preview is incomplete (%s, %s rows)",
+    async (ext, delimiter, rows) => {
+      const path = `table.${ext}`;
+      const contents = Array.from({ length: rows }, (_, i) => `row ${i + 1}${delimiter}"one record"`).join("\n");
+      apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+        { path, name: path, kind: "file", size: contents.length, mtime: 1, hidden: false, blocked: false },
+      ] });
+      apiMocks.read.mockResolvedValueOnce({ preview: previewOf(path, contents) });
+      await mount();
+      const table = host.querySelector(".csv-wrap table");
+      expect(table?.querySelectorAll("tr")).toHaveLength(250);
+      expect(table?.textContent).toContain("row 250");
+      expect(table?.textContent).not.toContain("row 251");
+      const caption = table?.querySelector("caption");
+      if (rows > 250) expect(caption?.textContent).toBe("Showing the first 250 rows. More rows are in the file.");
+      else expect(caption).toBeNull();
+    },
+  );
   it("shows a failed preview instead of spinning and retries the same file once", async () => {
     apiMocks.read.mockRejectedValueOnce(new Error("Temporary preview read failure"));
     const count = apiMocks.read.mock.calls.length;
