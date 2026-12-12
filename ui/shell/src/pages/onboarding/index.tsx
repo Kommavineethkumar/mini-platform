@@ -537,40 +537,63 @@ function CombinedReview({ reviews, onClose, onDone }: { reviews: InstallReview[]
 export function BrowserEngine(c: Ctx) {
   const list = useLoad(() => api.engines(), []);
   const [picked, setPicked] = useState<string | undefined>();
-  const [reviews, setReviews] = useState<InstallReview[] | undefined>();
+  const pickedNow = useRef<string>();
+  const [review, setReview] = useState<{ review: InstallReview; id: string; name: string }>();
+  const reviewNow = useRef<typeof review>();
+  const running = useRef(false);
+  const leaving = useRef(false);
+  useLayoutEffect(() => () => { leaving.current = true; reviewNow.current = undefined; }, []);
   const act = useAction();
   const engines = list.data ?? [];
   const cards = onboardingCards(engines, platformOf(typeof navigator !== "undefined" ? navigator.userAgent : ""));
   const current = currentEngineId(engines);
-  const chosen = cards.find((x) => x.engine.id === (picked ?? cards[0]?.engine.id) && !x.disabled);
+  const choice = (id: string | undefined) => cards.find(x => x.engine.id === (id ?? cards[0]?.engine.id) && !x.disabled);
+  const chosen = choice(picked);
+  const advance = () => { if (!leaving.current) { leaving.current = true; c.next(); } };
+  const perform = (fn: () => Promise<void>) => {
+    if (running.current || leaving.current) return;
+    running.current = true;
+    void act.run(fn).finally(() => { running.current = false; });
+  };
 
   /** Download in the background and let the watcher switch when it is ready; nothing is open yet, so there is nothing to lose. */
   const download = async (id: string, name: string) => {
     await api.downloadEngine(id);
+    if (leaving.current) return;
     switchWatcher.arm(id);
     c.toast(`Downloading ${name} in the background. Mini switches to it when it is ready.`);
-    c.next();
+    advance();
   };
   /** The pack is installed now: the host may already have the engine on disk (a local override), so ask again before downloading. */
   const afterInstall = async (id: string, name: string) => {
     const all = await api.engines();
+    if (leaving.current) return;
     const fresh = all.find((x) => x.id === id);
-    if (fresh && pickPlan(fresh, currentEngineId(all)) === "switch") { await api.switchEngine(id, false); c.next(); return; }
+    if (fresh && pickPlan(fresh, currentEngineId(all)) === "switch") { await api.switchEngine(id, false); advance(); return; }
     await download(id, name);
   };
-  const go = () => act.run(async () => {
-    if (!chosen) { c.next(); return; }
-    const e = chosen.engine;
+  const go = () => perform(async () => {
+    if (reviewNow.current) return;
+    const selected = choice(pickedNow.current);
+    if (!selected) { advance(); return; }
+    const e = selected.engine;
     const name = e.family === "chromium" ? "Chromium" : e.label;
     switch (pickPlan(e, current)) {
-      case "stay": c.next(); return;
-      case "switch": await api.switchEngine(e.id, false); c.next(); return;
+      case "stay": advance(); return;
+      case "switch": await api.switchEngine(e.id, false); advance(); return;
       case "download": await download(e.id, name); return;
       case "install": {
-        const entry = (await api.catalog()).find((x) => x.packageId === e.id);
+        const entry = (await api.catalog()).find(x => x.packageId === e.id);
+        if (leaving.current) return;
         if (!entry) throw new Error(`Mini cannot find ${name} in its catalog.`);
         const r = await api.install(installSource(entry), { kind: "user" });
-        if (r.status === "review") { setReviews([r.review]); return; }
+        if (leaving.current) return;
+        if (r.status === "review") {
+          const pending = { review: r.review, id: e.id, name };
+          reviewNow.current = pending;
+          setReview(pending);
+          return;
+        }
         await afterInstall(e.id, name);
       }
     }
@@ -579,8 +602,10 @@ export function BrowserEngine(c: Ctx) {
   return (
     <Frame title="How should Mini browse?" sub="Built-in is the lightest and needs nothing. You can change this any time in Settings, Browser engine." left={stepText(c)}
       right={<>
-        <Button kind="ghost" onClick={c.back}>Back</Button>
-        <Button onClick={c.next} disabled={act.busy}>Skip</Button>
+        <Button kind="ghost" disabled={act.busy || !!review} onClick={() => {
+          if (!running.current && !reviewNow.current && !leaving.current) { leaving.current = true; c.back(); }
+        }}>Back</Button>
+        <Button onClick={() => { if (!running.current && !reviewNow.current) advance(); }} disabled={act.busy || !!review}>Skip</Button>
         <Button kind="primary" onClick={() => void go()} disabled={act.busy || (list.loading && !list.data)}>{act.busy ? "Working..." : pickLabel(chosen?.engine, current)}</Button>
       </>}>
       {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot list the engines" safe="Your engines were not changed." />
@@ -588,12 +613,25 @@ export function BrowserEngine(c: Ctx) {
         : cards.length === 0 ? <Empty icon="globe" title="Built-in only" sub="This version of Mini offers one engine, the one built into your system." />
         : (
           <div class="onb-choices" role="radiogroup" aria-label="Browser engine">
-            {cards.map((card) => <EngineChoice key={card.engine.id} card={card} selected={chosen?.engine.id === card.engine.id} onPick={() => setPicked(card.engine.id)} />)}
+            {cards.map((card) => <EngineChoice key={card.engine.id} card={card} selected={chosen?.engine.id === card.engine.id} onPick={() => {
+              if (running.current || reviewNow.current || leaving.current) return;
+              pickedNow.current = card.engine.id; setPicked(card.engine.id);
+            }} />)}
           </div>
         )}
       <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-2)", alignItems: "flex-start" }}><span style={{ display: "flex", paddingTop: "var(--sp-05)" }}><Icon name="info" size={13} /></span>One profile is shared by every engine. Your tabs, history, bookmarks and passwords stay with Mini.</div>
       <ErrorNote error={act.error} />
-      {reviews && <CombinedReview reviews={reviews} onClose={() => setReviews(undefined)} onDone={(failed) => { setReviews(undefined); if (failed.length) act.setError(failed.join(" ")); else void act.run(async () => { const e = chosen!.engine; await afterInstall(e.id, e.family === "chromium" ? "Chromium" : e.label); }); }} />}
+      {review && <CombinedReview reviews={[review.review]} onClose={() => {
+        if (reviewNow.current !== review) return;
+        reviewNow.current = undefined;
+        setReview(undefined);
+      }} onDone={failed => {
+        if (reviewNow.current !== review || leaving.current) return;
+        reviewNow.current = undefined;
+        setReview(undefined);
+        if (failed.length) act.setError(failed.join(" "));
+        else perform(() => afterInstall(review.id, review.name));
+      }} />}
     </Frame>
   );
 }
@@ -1184,13 +1222,29 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
     })();
   }, [cat.data]);
 
+  const [inventory, setInventory] = useState<"ready" | "checking" | "failed">("ready");
+  const inventoryFlight = useRef(false);
+  const inventoryView = useRef(true);
+  useLayoutEffect(() => () => { inventoryView.current = false; }, []);
+  const checkInventory = async () => {
+    if (inventoryFlight.current || !inventoryView.current) return;
+    inventoryFlight.current = true;
+    setInventory("checking");
+    try {
+      await refreshApps();
+      if (inventoryView.current) setInventory("ready");
+    } catch {
+      if (inventoryView.current) setInventory("failed");
+    } finally { inventoryFlight.current = false; }
+  };
+
   const finishReview = (failed: string[], skipped: boolean) => {
     const ids = new Set((reviews ?? []).map((r) => r.app.id));
     setRows((x) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, ids.has(k) && v === "review" ? (skipped ? "skipped" : failed.some((f) => f.startsWith(`${(reviews ?? []).find((r) => r.app.id === k)?.app.name}:`)) ? "failed" : "installed") : v])));
     setErrors((e) => [...e, ...failed]);
     setReviews(undefined);
     setPhase("done");
-    void refreshApps();
+    void checkInventory();
   };
 
   const apps = appsSignal.value;
@@ -1247,10 +1301,14 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
           </div>
         </div>
       )}
+      {inventory === "failed" && <div class="onb-note" role="status">
+        <span>Could not refresh the app list. Your setup choices have not changed.</span>
+        <Button size="sm" onClick={() => void checkInventory()}>Retry app list</Button>
+      </div>}
       {!busy && (
         <div class="onb-sum">
           {[
-            { icon: "grid", text: apps.length ? `${apps.length} ${apps.length === 1 ? "app" : "apps"} ready: ${apps.slice(0, 5).map((a) => a.manifest.name).join(", ")}${apps.length > 5 ? "…" : ""}` : "No apps yet. Add some from the Library." },
+            { icon: "grid", text: inventory !== "ready" ? (inventory === "checking" ? "Refreshing the app list…" : "App list not current.") : apps.length ? `${apps.length} ${apps.length === 1 ? "app" : "apps"} ready: ${apps.slice(0, 5).map((a) => a.manifest.name).join(", ")}${apps.length > 5 ? "…" : ""}` : "No apps yet. Add some from the Library." },
             { icon: "cpu", text: hasModel(prov.data ?? [], det.data) ? `Models: ${[...usableAgents(det.data).map((a) => a.name), ...usableEnvKeys(det.data).map((k) => k.name), ...(prov.data ?? []).map((p) => kindLabel(p.kind))].join(", ")}` : `No model connected yet. ${NO_MODEL_APPS.slice(0, 3).join(", ")} and more work without one; add a model in Settings, Models.` },
             ...(tree?.accounts.length ? [{ icon: "org", text: `Connected to ${tree.accounts[0]!.portalUrl.replace(/^https?:\/\//, "")}` }] : []),
             ...(fifteenPlan.data ?? []).map((x) => ({ icon: x.id === "room" ? "columns" : x.id === "quiet" ? "bell" : x.id === "leash" ? "shield" : "window", text: `From your sentence: ${x.sentence}` })),
