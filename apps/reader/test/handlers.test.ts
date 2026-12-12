@@ -70,6 +70,21 @@ describe("agent actions on a real PDF", async () => {
     expect((await f.h["reader.open.v1"]({})).title).toBe("Structured Reflow Fixture");
   });
 
+  it("resumes a previously read PDF when Open does not name a page", async () => {
+    const { h, session, state } = fake(structured, { pages: 12 });
+    // Model ReaderSession's choice between an explicit starting page and remembered progress.
+    const open = vi.mocked(session.openPath);
+    open.mockImplementation(async (path, page) => {
+      state.path = String(path);
+      state.page = page ?? 7;
+      return state;
+    });
+    const path = "papers/previously-read.pdf";
+    expect(await h["reader.open.v1"]({ path })).toMatchObject({ path, page: 7 });
+    expect(open).toHaveBeenCalledWith(path, undefined);
+    expect(await h["reader.open.v1"]({ path, page: 1 })).toMatchObject({ path, page: 1 });
+  });
+
   it("opens the named PDF first when it is not the open one, and rejects non-PDF or escaping paths", async () => {
     const { h, calls } = fake(structured);
     await h["reader.info.v1"]({ path: "other/y.pdf" });
