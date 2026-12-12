@@ -17,7 +17,7 @@
       const response = await fetch(route, { method: "POST", body: JSON.stringify({ kind, value }) });
       if (!response.ok) throw new Error("Could not record the observation");
       const { remaining } = await response.json();
-      element("next").textContent = remaining.length ? "Still needed — " + remaining.join(", ") :
+      element("next").textContent = remaining.length ? `Still needed — ${remaining.join(", ")}` :
         "Ready. Use Move to new window, then click the new window button there.";
     }).catch(() => { element("next").textContent = "Observation failed. Restart this check."; });
   };

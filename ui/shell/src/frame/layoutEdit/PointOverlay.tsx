@@ -19,6 +19,7 @@ import { boxOf } from "./shellRegions";
 import { appPartFrom, changePartSetting, closePart, leavePointing, openAppSettings, openPart, openSetting, openedFrom, partName, partOf, pointPhase, pointTarget, pointTargets, pointUndo, stopPointing, targetAt, undoPointChange } from "./point";
 import { appControlKind, appPartValues, appValueOf, changeAppPartSetting, forgetAppPartValues, heldReason, heldWords, loadAppPartValues, numberRange, rangeWords, readTypedNumber, stepNumber, typedWords, valueWords, type AppControlKind, type AppValue, type NumberRange } from "./pointAppControls";
 import { labPointLive } from "../../state/labSignals";
+import { paneAround, paneOfFramePart, framePaneWord, splitOf, splitWords, type SplitOf } from "./pointSplit";
 import { APP_SECTION_LABELS, appNameOf, appSettingsOf, askFrameLists, clearFramePart, frameListsSeen, settingsOfPart, showFramePart, type AppSettingInfo, framePart, framePartFor, heldFramePart, pointStops, probeFrame, stepStop, type FramePart } from "./pointFrame";
 import "./point.css";
 
@@ -26,6 +27,17 @@ export const POINT_START = "Change it by pointing. Point at a part of Mini, or u
 const HINT = "Point at a part · Tab moves · Enter shows its settings · Esc leaves";
 
 const count = (n: number) => `${n} ${n === 1 ? "setting" : "settings"}`;
+/**
+ * What is said of the split when a panel opens: " Split: Notes and Agent.", with the pane first (" Notes pane 2. Split: …") where the
+ * panel's own name does not already say it (an app's own part). Nothing outside a split.
+ */
+const splitSaid = (s: SplitOf | null, withPane = false): string => (s ? `${withPane ? ` ${s.pane}.` : ""} Split: ${s.panes}.` : "");
+
+/** The hub's line under a panel's name in a split: "Notes pane · Split: Notes and Agent". Nothing outside a split. */
+function SplitLine({ id, split }: { id: string; split: SplitOf | null }) {
+  return split ? <span id={id} class="pt-split" data-point-split="">{splitWords(split)}</span> : null;
+}
+
 const say = (el: HTMLElement) => { const p = partOf(el); announce(`${partName(el)}. ${count(p?.settings.length ?? 0)}.`, { key: "point" }); };
 
 /** Re-measure on anything that can move a part: resize, scroll, the shell's DOM (rAF-throttled). */
@@ -132,11 +144,12 @@ function PointLayer() {
   const fp = live ? framePartFor(live, ph === "open" ? heldFramePart.value : framePart.value) : null;
   const fpKey = fp ? `${fp.itemId}/${fp.part.id}` : "";
   useEffect(() => {
-    if (fp && pointPhase.peek() === "pointing") announce(`${fp.part.label} in ${appNameOf(fp.appId)}. Its settings are in ${appNameOf(fp.appId)} settings.`, { key: "point" });
+    if (fp && pointPhase.peek() === "pointing") announce(`${fp.part.label} in ${framePaneWord(fp, appNameOf(fp.appId))}. Its settings are in ${appNameOf(fp.appId)} settings.`, { key: "point" });
   }, [fpKey]);
   const r = fp ? fp.box : live ? boxOf(live) : null;
   const part = live ? partOf(live) : undefined;
-  const name = fp ? `${fp.part.label} · ${appNameOf(fp.appId)}` : live ? partName(live) : "";
+  // Two panes of one app: an app's own part names its pane ("Notes list · Notes pane 2"), as a shell part in a pane does.
+  const name = fp ? `${fp.part.label} · ${framePaneWord(fp, appNameOf(fp.appId))}` : live ? partName(live) : "";
   // A change from the panel can move or remove the part (collapsing the sidebar): the panel stays where it was.
   const lastOpen = useRef<{ el: HTMLElement; name: string; part: Part; box: { x: number; y: number; w: number; h: number } } | null>(null);
   if (ph !== "open") lastOpen.current = null;
@@ -194,6 +207,8 @@ function PartPanel({ el, name, part, anchor, ready }: { el: HTMLElement; name: s
   const [pos, setPos] = useState(at);
   const first = part.settings[0];
   const live = part.settings.filter((s) => controlFor(s)).length;
+  // In a split, which pane this is and what the split holds (the hub's "Notes pane · Split: Notes and Agent"). Only words.
+  const split = splitOf(paneAround(el));
   const undo = pointUndo.value.at(-1);
   // Undo from its button: when the button goes (nothing left to undo), focus moves to the control that was put back.
   const undoAndRefocus = (key: string) => {
@@ -207,7 +222,7 @@ function PartPanel({ el, name, part, anchor, ready }: { el: HTMLElement; name: s
   };
   useFocusScope(ref, { trap: true, restore: false, first: '.pt-ctl [role="tab"][aria-selected="true"], .pt-ctl select, .pt-link' });
   useEffect(() => {
-    announce(`${name}. ${count(part.settings.length)} style this part.${live ? ` ${live === 1 ? "One changes" : `${live} change`} here at once.` : ""}`, { key: "point" });
+    announce(`${name}.${splitSaid(split)} ${count(part.settings.length)} style this part.${live ? ` ${live === 1 ? "One changes" : `${live} change`} here at once.` : ""}`, { key: "point" });
   }, [name]);
   // Keep it inside the window: measure after layout and nudge it back (as the kit's menus do).
   useLayoutEffect(() => {
@@ -219,9 +234,9 @@ function PartPanel({ el, name, part, anchor, ready }: { el: HTMLElement; name: s
     setPos((p) => (p.x === left && p.y === top ? p : { x: left, y: top }));
   }, [at.x, at.y, part.settings.length, !!undo]);
   return (
-    <div ref={ref} class="pt-panel" role="dialog" aria-modal="false" aria-labelledby={`${ids}-t`} aria-describedby={`${ids}-d`} data-mle-ui="" data-ready={ready ? "1" : "0"}
+    <div ref={ref} class="pt-panel" role="dialog" aria-modal="false" aria-labelledby={`${ids}-t`} aria-describedby={split ? `${ids}-d ${ids}-s` : `${ids}-d`} data-mle-ui="" data-ready={ready ? "1" : "0"}
       style={{ left: pos.x, top: pos.y, width: PANEL_W }}>
-      <div class="pt-head"><b id={`${ids}-t`}>{name} settings</b><span id={`${ids}-d`}>{count(part.settings.length)} style this part{live ? ". Changes apply at once" : ""}</span></div>
+      <div class="pt-head"><b id={`${ids}-t`}>{name} settings</b><span id={`${ids}-d`}>{count(part.settings.length)} style this part{live ? ". Changes apply at once" : ""}</span><SplitLine id={`${ids}-s`} split={split} /></div>
       <div class="pt-rows">
         {part.settings.map((s) => {
           const c = controlFor(s);
@@ -289,6 +304,7 @@ function AppPartPanel({ fp, ready }: { fp: FramePart; ready: boolean }) {
   const loaded = !!vals && vals.appId === fp.appId;
   const live = loaded && anyKind;
   const undo = pointUndo.value.at(-1);
+  const split = splitOf(paneOfFramePart(fp));
   const where = APP_SECTION_LABELS[fp.part.section];
   const at = anchorOf(fp.box);
   const [pos, setPos] = useState(at);
@@ -316,7 +332,7 @@ function AppPartPanel({ fp, ready }: { fp: FramePart; ready: boolean }) {
     if (!defs) return;
     const titles = settings.map((s) => s.title).join(", ");
     const here = anyKind ? (settings.length > 1 ? " Its plain choices change here at once." : " It changes here at once.") : "";
-    announce(`${fp.part.label} settings. In ${app} settings${settings.length ? `, ${titles}` : `, under ${where}`}.${here}`, { key: "point" });
+    announce(`${fp.part.label} settings.${splitSaid(split, true)} In ${app} settings${settings.length ? `, ${titles}` : `, under ${where}`}.${here}`, { key: "point" });
   }, [fp.part.id, !!defs]);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -327,9 +343,9 @@ function AppPartPanel({ fp, ready }: { fp: FramePart; ready: boolean }) {
     setPos((p) => (p.x === left && p.y === top ? p : { x: left, y: top }));
   }, [at.x, at.y, settings.length, live, !!undo]);
   return (
-    <div ref={ref} class="pt-panel" role="dialog" aria-modal="false" aria-labelledby={`${ids}-t`} aria-describedby={`${ids}-d`} data-mle-ui="" data-ready={ready ? "1" : "0"}
+    <div ref={ref} class="pt-panel" role="dialog" aria-modal="false" aria-labelledby={`${ids}-t`} aria-describedby={split ? `${ids}-d ${ids}-s` : `${ids}-d`} data-mle-ui="" data-ready={ready ? "1" : "0"}
       data-point-app={fp.appId} tabIndex={-1} style={{ left: pos.x, top: pos.y, width: PANEL_W }}>
-      <div class="pt-head"><b id={`${ids}-t`}>{fp.part.label} settings</b><span id={`${ids}-d`}>{live ? `Changes apply at once and are saved in ${app} settings` : `${app} keeps them in its own settings`}</span></div>
+      <div class="pt-head"><b id={`${ids}-t`}>{fp.part.label} settings</b><span id={`${ids}-d`}>{live ? `Changes apply at once and are saved in ${app} settings` : `${app} keeps them in its own settings`}</span><SplitLine id={`${ids}-s`} split={split} /></div>
       <div class="pt-rows">
         {settings.length
           ? settings.map((s, i) => {

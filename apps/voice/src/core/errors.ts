@@ -24,6 +24,16 @@ export function explainTranscribe(e: unknown): VoiceError {
 
 export const MIC_GRANT: VoiceError = { kind: "mic_grant", message: "Voice is not allowed to use your microphone yet. Allow it, then talk." };
 
+/**
+ * What it can touch (Labs): the person took Voice's microphone away on Mini's map while it was listening. The shell stops the
+ * recording and says so (`mic.error`, NotAllowedError), and tells Voice with `access.changed`. Fixed in the Library, like a
+ * missing grant, so it keeps that kind and its Allow Microphone button, which only opens the Library.
+ */
+export const MIC_TAKEN: VoiceError = { kind: "mic_grant", message: "You took Voice's microphone away, so it stopped listening and kept nothing it heard. Allow it again in the Library to talk." };
+
+/** The shell's words when it stopped a recording because the person revoked the microphone (ui/shell state/mic.ts). */
+export const isMicTaken = (e: unknown): boolean => /took the microphone away/i.test(msg(e));
+
 /** The operating system, for words that name its settings. */
 export type Os = "mac" | "windows" | "linux" | "other";
 
@@ -64,6 +74,7 @@ export function micSteps(kind: "denied" | "missing", os: Os): string[] {
 export function explainMic(e: unknown, os: Os = currentOs()): VoiceError {
   const name = (e as { name?: string })?.name;
   // The shell refuses an app that has no microphone grant with its own words: that is fixed in the Library, not in System Settings.
+  if (isMicTaken(e)) return MIC_TAKEN;
   if (/have not allowed this app|did not ask to use the microphone/i.test(msg(e))) return MIC_GRANT;
   if (name === "NotAllowedError" || name === "SecurityError") {
     const where = os === "mac" ? "System Settings › Privacy & Security › Microphone" : os === "windows" ? "Settings › Privacy & security › Microphone" : "your system's privacy settings";

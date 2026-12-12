@@ -56,8 +56,8 @@ function HomeContent({ needs }: InboxLayoutProps) {
   }, [org], false, ["tree"]);
   // Policy and skill news, readable by every member including guests.
   // A failed load leaves the news without policy items; the sentences (Labs) say so rather than vanish.
-  const [policyFailed, setPolicyFailed] = useState(false);
-  const policy = useResource(() => api.effectivePolicy(org).then((p) => { setPolicyFailed(false); return p; }, () => { setPolicyFailed(true); return undefined; }), [org], false, ["policy"]);
+  const policy = useResource(() => api.effectivePolicy(org), [org], false, ["policy"]);
+  const currentPolicy = policy.loading || policy.error ? undefined : policy.data;
   const skills = useResource(() => api.skills(org).catch(() => [] as Awaited<ReturnType<typeof api.skills>>), [org], false, ["policy"]);
   const tasks = useResource(() => api.orgTasks(org, { assignee: "me" }), [org], false, ["tasks"]);
   const shared = useResource(() => api.snapshots(org, { limit: 5 }), [org], false, ["snapshots"]);
@@ -91,7 +91,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
   const hasCatalog = (catalog.data?.length ?? 0) > 0 || !!catalog.error;
   const news: News[] = [
     ...(notes.data ?? []).map((r) => announcementOf(r, s.nameOf)).filter((x): x is News => !!x),
-    ...memberNews(policy.data, skills.data).map((n) => ({ ...n, go: n.kind === "Team skill" ? () => s.go("shared", { tab: "skills" }) : undefined })),
+    ...memberNews(currentPolicy, skills.data).map((n) => ({ ...n, go: n.kind === "Team skill" ? () => s.go("shared", { tab: "skills" }) : undefined })),
   ].sort((a, b) => b.at - a.at).slice(0, 3);
 
   return (
@@ -177,7 +177,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
           ))}
         </ul>
       )}
-      {readable && <PolicyYouCanRead policies={policy.data?.policies} orgName={s.org.name} failed={policyFailed} loading={policy.loading} onRetry={() => void policy.reload()} />}
+      {readable && <PolicyYouCanRead policies={currentPolicy?.policies} orgName={s.org.name} failed={!!policy.error} loading={policy.loading} onRetry={() => void policy.reload()} />}
 
       {(hasShared || hasApps) && (
         <div class={hasShared && hasApps ? "portal-home-columns" : undefined}>

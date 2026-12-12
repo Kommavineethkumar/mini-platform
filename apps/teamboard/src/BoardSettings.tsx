@@ -19,7 +19,8 @@ const SOURCE_WORDS: Record<string, string> = {
 export function BoardSettings({ api, data, today, onClose, onSaved }: { api: BoardApi; data: BoardData; today: string; onClose: () => void; onSaved: () => void }) {
   const { board, can } = data;
   const choices = levelChoices(board, can);
-  const [level, setLevel] = useState<SettingsLevel>(() => defaultLevel(board, can, board.sources?.fields));
+  const [level, paintLevel] = useState<SettingsLevel>(() => defaultLevel(board, can, board.sources?.fields));
+  const selectedLevel = useRef(level);
   const [columns, setColumns] = useState<Column[]>(board.columns);
   const [reviewEnabled, setReviewEnabled] = useState(!!board.reviewWorkflow);
   const [exactReviewDraft, setExactReviewDraft] = useState<boolean>();
@@ -42,6 +43,11 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   };
   const savingNow = useRef(false);
   const closed = useRef(false);
+  const setLevel = (next: SettingsLevel) => {
+    if (closed.current || savingNow.current) return;
+    selectedLevel.current = next;
+    paintLevel(next);
+  };
   const leave = () => {
     if (closed.current) return;
     closed.current = true;
@@ -62,7 +68,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const tasksIn = (id: string) => data.tasks.filter((t) => t.column === id).length;
 
   const save = async () => {
-    if (closed.current || discardReview.current || !dirty || problems.length || reviewInvalid || savingNow.current) return;
+    if (closed.current || selectedLevel.current !== level || discardReview.current || !dirty || problems.length || reviewInvalid || savingNow.current) return;
     savingNow.current = true;
     setSaving(true); setError(null);
     try {

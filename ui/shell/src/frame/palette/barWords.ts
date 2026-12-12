@@ -8,9 +8,14 @@
 // "Search notes: “ring”". The row is the action's own row with its form filled from the words, so the dry run, the pane's
 // fill, the confirm step for anything that sends data out and the person's press all work as they already do. Nothing
 // runs, is stored or is sent for it; only what the person presses runs.
+//
+// Numbers and times (barNumbers.ts): when the words after the verb are a number or a length of time ("start 25", "go to
+// page 12", "open line 40", "start 1 hour"), they go into the action's number field that fits them instead, as "Session
+// Start: 25 minutes", by the same row, form, dry run and press.
 import { actionPreviewOf, type ActionInfo } from "@mini/types";
 import type { PaletteItem } from "../../state/rank";
 import { isSensitiveField, looksLikeCardNumber } from "../../state/recdo";
+import { numberFill } from "./barNumbers";
 
 export const WORDS_GROUP_KEY = "bar:words";
 export const WORDS_ROW_PREFIX = "words:";
@@ -29,7 +34,14 @@ const SAME_VERB: Readonly<Record<string, readonly string[]>> = {
   jot: ["create"],
   tell: ["steer"],
   goto: ["go"],
+  jump: ["go"],
+  begin: ["start"],
 };
+/**
+ * Verbs a two-word title may name last ("Session Start", "Presets Save"): for a number, the typed verb may stand for that
+ * word too, so "start 25" reaches Session Start. Free words keep to the title's first word, as before.
+ */
+const LAST_VERB = new Set(["start", "pause", "resume", "complete", "cancel", "save", "open", "set"]);
 /** Small words between the verb and what it acts on ("search notes for ring"): skipped, like the title's own words. */
 const FILLER = new Set(["a", "an", "the", "for", "about", "to", "into", "in", "on", "called", "named", "saying", "that", "with", ":", "-"]);
 /** The free-text keys the words go to first when an action has more than one. */
@@ -42,7 +54,17 @@ const hasCard = (s: string): boolean => (s.match(/\d[\d -]{11,22}\d/g) ?? []).so
 const norm = (w: string): string => w.toLowerCase().replace(/^["'“‘]+|["'”’:,.]+$/g, "");
 
 /** The words a row puts in its form: the field and the text. */
-export interface WordsSeed { key: string; label: string; text: string }
+export interface WordsSeed {
+  key: string;
+  label: string;
+  text: string;
+  /** For a number or a time: how the row says it ("25 minutes", "page 12"). Absent for free words. */
+  shown?: string;
+  /** For a number or a time typed another way than the value ("1 hour" for 60 minutes): the words as typed. */
+  said?: string | null;
+  /** For a number or a time: the verb of the title the typed word stood for ("start" for "Session Start"). */
+  verb?: string;
+}
 
 type Prop = { type?: unknown; enum?: unknown; const?: unknown; pattern?: unknown; format?: unknown; maxLength?: unknown; minLength?: unknown; title?: unknown };
 
@@ -83,6 +105,12 @@ function offered(a: ActionInfo): boolean {
 
 /** The first word of an action's title, as a verb ("Search notes" → "search"). */
 const titleVerb = (title: string): string => norm(title.trim().split(/\s+/)[0] ?? "");
+/** The verb a two-word title names last ("Session Start" → "start"), or "". */
+function lastVerb(title: string): string {
+  const w = title.trim().split(/\s+/);
+  const last = w.length === 2 ? norm(w[1] ?? "") : "";
+  return LAST_VERB.has(last) ? last : "";
+}
 
 /** Whether the typed first word stands for the title's verb. */
 export function sameVerb(typed: string, verb: string): boolean {
@@ -101,9 +129,12 @@ export function wordsSeed(a: Pick<ActionInfo, "title" | "input">, query: string)
   const q = query.trim();
   const tokens = [...q.matchAll(/\S+/g)];
   const first = tokens[0];
-  if (!first || tokens.length < 2 || !sameVerb(first[0], titleVerb(a.title))) return null;
-  const key = wordsKey(a);
-  if (!key) return null;
+  if (!first || tokens.length < 2) return null;
+  const firstVerb = titleVerb(a.title);
+  const byFirst = sameVerb(first[0], firstVerb);
+  const last = byFirst ? "" : lastVerb(a.title);
+  if (!byFirst && !(last && sameVerb(first[0], last))) return null;
+  const key = byFirst ? wordsKey(a) : null;
   const own = new Set(a.title.toLowerCase().split(/\s+/).map(norm).filter(Boolean));
   let i = 1;
   // The first word may carry a colon ("steer: fewer tabs"); the skipped words may too. Words that only spell the title
@@ -115,6 +146,15 @@ export function wordsSeed(a: Pick<ActionInfo, "title" | "input">, query: string)
   }
   const at = tokens[i]?.index;
   if (at === undefined) return null;
+  // A number or a time goes into the number field that fits it: always when the words name a unit or field ("page 12",
+  // "25 minutes"), and a bare number only when the action has no free-text field for it ("search 12" still searches).
+  const num = numberFill(a.input, q.slice(at));
+  if (num && (num.named || !key)) {
+    const p = isObj(a.input) && isObj((a.input as { properties?: unknown }).properties) ? ((a.input as { properties: Record<string, unknown> }).properties[num.key] as Prop | undefined) : undefined;
+    const label = p && typeof p.title === "string" && p.title.trim() ? p.title.trim() : humanKey(num.key);
+    return { key: num.key, label, text: num.text, shown: num.shown, said: num.said, verb: byFirst ? firstVerb : last };
+  }
+  if (!key) return null;
   let text = q.slice(at).trim();
   const quoted = /^(["“'‘])([\s\S]*)(["”'’])$/.exec(text);
   const inner = quoted?.[2]?.trim();
@@ -161,7 +201,8 @@ export function wordsItems(query: string, actions: readonly ActionInfo[], paneAp
     if (a.appId !== paneAppId || HAS_ROW.has(a.id) || !offered(a)) continue;
     const seed = wordsSeed(a, query);
     if (!seed) continue;
-    const item: PaletteItem = { id: wordsRowId(a), kind: "action", icon: "zap", title: `${a.title}: “${shortWords(seed.text)}”`, sub: `Your words fill ${seed.label} · ${a.id}`, data: a };
+    const title = seed.shown ? `${a.title}: ${seed.shown}` : `${a.title}: “${shortWords(seed.text)}”`;
+    const item: PaletteItem = { id: wordsRowId(a), kind: "action", icon: "zap", title, sub: `Your words fill ${seed.label} · ${a.id}`, data: a };
     (a.sideEffect === "external" ? out : near).push(item);
   }
   return [...near, ...out].slice(0, WORDS_CAP);
@@ -175,6 +216,7 @@ export function seededValues<V extends Record<string, string | boolean>>(values:
 /** The line under the form while the field still holds the words: "Your words fill Query: “ring”. Change it if you mean something else." */
 export function wordsLine(seed: WordsSeed | null, current: unknown): string | null {
   if (!seed || current !== seed.text) return null;
+  if (seed.shown) return `Your words fill ${seed.label}: ${seed.text}${seed.said ? `, from “${shortWords(seed.said, 30)}”` : ""}. Change it here if you mean something else.`;
   return `Your words fill ${seed.label}: “${shortWords(seed.text, 60)}”. Change it here if you mean something else.`;
 }
 
@@ -184,9 +226,11 @@ export function wordsReasons(item: Pick<PaletteItem, "data">, query: string, pan
   if (!a) return [];
   const seed = wordsSeed(a, query);
   const typed = norm(query.trim().split(/\s+/)[0] ?? "");
-  const verb = titleVerb(a.title);
+  const verb = seed?.verb ?? titleVerb(a.title);
+  const how = verb === titleVerb(a.title) ? `how ${a.title} starts` : `the verb ${a.title} names`;
+  const what = seed?.shown ? `${seed.said ? `“${shortWords(seed.said, 30)}”` : "the number after it"} fills` : "the words after it fill";
   const out: string[] = [];
-  out.push(typed === verb ? `"${typed}" is how ${a.title} starts, so the words after it fill ${seed?.label ?? "its field"}.` : `"${typed}" stands for "${verb}", how ${a.title} starts, so the words after it fill ${seed?.label ?? "its field"}.`);
+  out.push(typed === verb ? `"${typed}" is ${how}, so ${what} ${seed?.label ?? "its field"}.` : `"${typed}" stands for "${verb}", ${how}, so ${what} ${seed?.label ?? "its field"}.`);
   if (paneApp) out.push(`${paneApp} offers it, and ${paneApp} is the pane you are in.`);
   out.push(a.sideEffect === "external" ? "It sends data out of Mini, so it asks before it runs." : "Nothing runs until you press it.");
   return out;

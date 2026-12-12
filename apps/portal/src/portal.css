@@ -212,7 +212,7 @@
 .portal-pane[hidden] { display: none; }
 /* Page-level tabs. They line up with .portal-page's side padding; the kit's Tabs scrolls sideways when they do not fit,
    so a narrow pane never scrolls the page. Tabs inside a section are a Segmented control, one level down. */
-.portal-navtabs { flex: none; min-width: 0; padding: var(--sp-2) 26px 0; }
+.portal-navtabs { flex: none; min-width: 0; padding: var(--sp-2) 26px 0; } /* style-ok: lines the tabs up with the page's 26px side padding */
 .portal-navtabs .mini-tabs { gap: var(--sp-5); }
 .portal-navtabs .mini-tabs > button { font-weight: var(--fw-semibold); }
 .portal-navtabs-count { margin-left: var(--sp-15); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-micro); font-weight: var(--fw-semibold); }

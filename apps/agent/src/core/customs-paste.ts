@@ -9,7 +9,8 @@
 // read by the model for this: the words are compared on this device, and only the Room's name and counts are shown.
 //
 // What it can compare is what the Agent itself keeps: memory notes and this chat's turns. A page or a note in another
-// app that the Agent never read is not known here, so a paste from it says nothing. Words already readable here (shared,
+// app that the Agent never read is not known here; since round seventy-three Mini's shell answers for those
+// (`pasteCrossingWithPanes`): it remembers what the person selected in panes and in which Room, and says only the Room. Words already readable here (shared,
 // this Room's own, or brought in by the person) never warn. Pure; no I/O.
 import { HALLWAY, isHallway } from "./memory/rooms";
 import { carriesRoom, readableIn, type ResultRoom } from "./customs-results";
@@ -134,6 +135,8 @@ export interface PasteCrossing {
   turns: number;
   /** The window is in the hallway: a message sent there is read in every Room. */
   hallway: boolean;
+  /** Mini's shell says the person selected these words in a pane while the window was in that Room (`room.paste`). */
+  selected?: boolean;
 }
 
 /**
@@ -159,13 +162,41 @@ export function pasteCrossing(matches: readonly PasteMatches[], room: string): P
   return best;
 }
 
+/**
+ * What Mini's shell said about a paste (`mini.ui.pasteRoom`, CONTRACT § 5 `room.paste`): the words match text the person
+ * selected in a pane while the window was in another Room, or they were selected here already. Never the words themselves.
+ */
+export interface PaneAnswer {
+  here?: true;
+  room?: { id: string; name: string };
+}
+
+/**
+ * Round seventy-three, a paste from another Room's pane: the Agent's own comparisons (`matches`) and the shell's answer
+ * about what the person selected in panes, put together. Words readable here, by either account, never warn. The Agent's
+ * own find leads; the shell's adds that the words were also selected in a pane of that Room (and the shell's name for the
+ * Room, which follows a rename), or, when the Agent kept nothing that matches, is the whole find: the page or note the Agent
+ * never read.
+ */
+export function pasteCrossingWithPanes(matches: readonly PasteMatches[], room: string, pane: PaneAnswer): PasteCrossing | undefined {
+  if (pane.here || matches.some((m) => m.here > 0)) return undefined;
+  const c = pasteCrossing(matches, room);
+  const p = pane.room;
+  if (!p?.id || p.id === room || p.id === HALLWAY) return c;
+  if (c && c.room !== p.id) return c;
+  if (c) return { ...c, roomName: p.name || c.roomName, selected: true };
+  return { room: p.id, ...(p.name ? { roomName: p.name } : {}), notes: 0, turns: 0, hallway: isHallway(room), selected: true };
+}
+
 /** The line the message box shows. Counts and the Room's name only. */
-export function pasteLine(c: Pick<PasteCrossing, "roomName" | "notes" | "turns" | "hallway">): string {
+export function pasteLine(c: Pick<PasteCrossing, "roomName" | "notes" | "turns" | "hallway" | "selected">): string {
+  const tail = c.hallway ? "Sent from the hallway, every room can read it." : "If you send it, the agent here reads it.";
+  if (!c.notes && !c.turns && c.selected) return `This paste matches text you selected in a pane in ${c.roomName ?? "another room"}. ${tail}`;
   const where = c.roomName ? `kept in ${c.roomName}` : "kept in another room";
   const notes = c.notes === 1 ? "a note" : c.notes > 1 ? `${c.notes} notes` : "";
   const what = notes && c.turns ? `${notes} and words this chat` : notes || "words this chat";
-  const lead = `This paste matches ${what} ${where}.`;
-  return `${lead} ${c.hallway ? "Sent from the hallway, every room can read it." : "If you send it, the agent here reads it."}`;
+  const lead = c.selected ? `This paste matches ${what} ${where}, and text you selected in a pane there.` : `This paste matches ${what} ${where}.`;
+  return `${lead} ${tail}`;
 }
 
 /** Take the pasted words out of the message box: the last place they stand (the paste is usually the newest), and where. */

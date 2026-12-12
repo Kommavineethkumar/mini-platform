@@ -93,8 +93,17 @@ export interface MicDeps {
 }
 export interface MicActive { appId: string; since: number }
 
-/** How a recording ends when the frame is not asking for it: `clip` delivers what was recorded, `error` tells the app, `drop` is silent. */
-export type MicRelease = "clip" | "error" | "drop";
+/**
+ * How a recording ends when the frame is not asking for it: `clip` delivers what was recorded, `error` tells the app, `drop` is
+ * silent, and `revoked` throws the audio away and tells the app the person took the microphone away (`MIC_TAKEN`).
+ */
+export type MicRelease = "clip" | "error" | "drop" | "revoked";
+
+/**
+ * What it can touch (Labs): the person revoked this app's microphone on the map while it was listening. The words the app gets
+ * with `mic.error` (name `NotAllowedError`), so it can say why it stopped. The audio is thrown away, never delivered.
+ */
+export const MIC_TAKEN = "You took the microphone away from this app, so Mini stopped listening. Nothing it heard was kept.";
 
 interface Rec {
   frame: MicFrame;
@@ -105,7 +114,7 @@ interface Rec {
   startedAt: number;
   peak: number;
   /** Set when the frame went away while the microphone was still opening. */
-  cancelled?: "drop" | "error";
+  cancelled?: "drop" | "error" | "revoked";
   done: boolean;
 }
 
@@ -139,6 +148,12 @@ export function createMicBridge(deps: MicDeps) {
     } finally { free(r); }
   }
 
+  /** What a start cancelled while the microphone was opening tells the app: nothing for `drop`. */
+  function cancelledWord(how: "drop" | "error" | "revoked", fail: (name: string, message: string) => void): void {
+    if (how === "error") fail("AbortError", "The microphone was stopped.");
+    else if (how === "revoked") fail("NotAllowedError", MIC_TAKEN);
+  }
+
   function drop(r: Rec) {
     r.done = true;
     try { r.cap?.abort(); } catch { /* already released */ }
@@ -158,7 +173,7 @@ export function createMicBridge(deps: MicDeps) {
     try {
       const gate = await deps.gate(frame.appId);
       if (!gate.ok) { leave(); return fail("NotAllowedError", gate.message); }
-      if (r.cancelled) { leave(); return r.cancelled === "error" ? fail("AbortError", "The microphone was stopped.") : undefined; }
+      if (r.cancelled) { leave(); return cancelledWord(r.cancelled, fail); }
       cap = await deps.open(m.deviceId ?? "");
     } catch (e) {
       leave();
@@ -170,7 +185,7 @@ export function createMicBridge(deps: MicDeps) {
       // The frame went away while the permission prompt or the device was opening: give the microphone straight back.
       cap.abort();
       leave();
-      return r.cancelled === "error" ? fail("AbortError", "The microphone was stopped.") : undefined;
+      return cancelledWord(r.cancelled, fail);
     }
     r.cap = cap;
     r.startedAt = now();
@@ -194,14 +209,16 @@ export function createMicBridge(deps: MicDeps) {
   }
 
   /** The frame is going away, hiding or restarting: let go of the microphone if it holds it. */
-  function release(frame: MicFrame, how: MicRelease) {
+  function release(frame: MicFrame, how: MicRelease): boolean {
     const r = cur;
-    if (!r || r.frame !== frame || r.done) return;
-    if (!r.cap) { r.cancelled = how === "drop" ? "drop" : "error"; return; }
-    if (how === "clip") { void finish(r, "hidden"); return; }
+    if (!r || r.frame !== frame || r.done) return false;
+    if (!r.cap) { r.cancelled = how === "drop" || how === "revoked" ? how : "error"; return true; }
+    if (how === "clip") { void finish(r, "hidden"); return true; }
     const id = r.id;
     drop(r);
     if (how === "error") frame.post({ type: "mic.error", re: id, name: "AbortError", message: "The microphone was stopped." });
+    else if (how === "revoked") frame.post({ type: "mic.error", re: id, name: "NotAllowedError", message: MIC_TAKEN });
+    return true;
   }
 
   return {
@@ -223,9 +240,9 @@ export function createMicBridge(deps: MicDeps) {
       }
     },
     release,
-    /** Every frame of an app (the app was stopped, disabled or removed). */
-    releaseApp(appId: string, how: MicRelease = "error") {
-      if (cur && cur.frame.appId === appId) release(cur.frame, how);
+    /** Every frame of an app (the app was stopped, disabled or removed, or its microphone revoked). True when it held the microphone. */
+    releaseApp(appId: string, how: MicRelease = "error"): boolean {
+      return cur !== null && cur.frame.appId === appId && release(cur.frame, how);
     },
     /** The person pressed the indicator: deliver what was recorded so far. */
     stopByUser() {

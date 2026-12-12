@@ -31,7 +31,8 @@ async function lostTurn(change: () => Promise<void>, beforeReport = false) {
   p.store = disk;
   const store = new AgentStore(disk);
   const before = await store.getRun(runId);
-  const [interrupted] = await findInterruptedRuns(store, before!.resume!.heartbeatAt + OWNER_TIMEOUT_MS + 1);
+  if (!before?.resume) throw new Error("Expected a persisted provider checkpoint");
+  const [interrupted] = await findInterruptedRuns(store, before.resume.heartbeatAt + OWNER_TIMEOUT_MS + 1);
   expect(interrupted.id).toBe(runId);
   return { p, runId, store, interrupted };
 }
@@ -82,7 +83,8 @@ it("allows only one reviewed retry of the same interrupted attempt and gives it 
 
 it("recognizes pre-upgrade external reports and retains them across an explicitly reviewed retry", async () => {
   const { p, runId, interrupted } = await lostTurn(async () => {});
-  delete interrupted.resume!.providerAttempt;
+  if (!interrupted.resume) throw new Error("Expected a checkpoint for the interrupted turn");
+  delete interrupted.resume.providerAttempt;
   for (const step of interrupted.steps) delete step.providerAttemptId;
   await p.store.set(K.run(runId), interrupted);
   await expect(resumeRun(p, runId)).rejects.toThrow("unknown");

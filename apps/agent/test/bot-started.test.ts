@@ -55,6 +55,18 @@ describe("startedWork", () => {
     expect(pieces).toEqual([{ id: "st1", kind: "hand-off", title: "Look into the logs", who: "Relay", botId: "bot2", state: "running", startedAt: NOW - 5000, endedAt: undefined, runId: "sub_1" }]);
   });
 
+  it("keeps recovered work waiting or running while its remote owner still reports", () => {
+    const parent = run({
+      status: "waiting",
+      resume: { heartbeatAt: NOW - 1000 } as Run["resume"],
+      steps: [step({ status: "waiting", subRunId: "sub_1" }), step({ id: "st2", children: [kid({})] })],
+      childJobs: [job({})],
+    });
+    const remote = view([parent]);
+    expect(startedWork(remote, conv, NOW).map((p) => p.state)).toEqual(["waiting", "running", "running"]);
+    expect(startedWork(remote, conv, NOW + 60_000).map((p) => p.state)).toEqual(["lost", "lost", "lost"]);
+  });
+
   it("names a sub-task with no bot by its role, and leaves the doer out when there is none", () => {
     const parent = run({ steps: [step({ subRunId: "sub_1", subRole: "researcher" }), step({ id: "st2", subRunId: "sub_2" })] });
     const pieces = startedWork(view([parent], { live: "r1" }), conv, NOW);

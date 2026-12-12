@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   agentPublished: { allowFull: false } as Record<string, unknown>,
   effective: { dashboard: { version: 3, json: { startPage: "dashboard" } } } as Record<string, unknown>,
   effectiveFails: false,
+  heldEffective: undefined as Promise<unknown> | undefined,
 }));
 
 vi.mock("./host", async (orig) => {
@@ -37,6 +38,11 @@ vi.mock("./host", async (orig) => {
         async request(_: string, method: string, path: string, body?: unknown) {
           if (method !== "GET") { state.writes.push({ method, path, body }); return {}; }
           if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "admin", workspaces: [] }] };
+          if (path === "/orgs/acme/policy" && state.heldEffective) {
+            const prior = state.heldEffective;
+            state.heldEffective = undefined;
+            return prior;
+          }
           if (path === "/orgs/acme/policy" && state.effectiveFails) throw new Error("offline");
           if (path === "/orgs/acme/policy") return { orgId: "acme", policies: state.effective };
           if (path === "/orgs/acme/policies") return { policies: [{ area: "agent", published: { area: "agent", version: 2, isDraft: false, json: state.agentPublished, publishedAt: 1 }, draft: null }] };
@@ -57,7 +63,7 @@ function Harness() {
   return h(SessionProvider, { session: boot.session }, h(Policies, {}), h(ConfirmHost, {}), h(ToastHost, {}));
 }
 
-beforeEach(() => { state.effectiveFails = false; state.settings = { labsPolicyRead: true }; state.listeners = []; state.writes = []; document.body.append(root); });
+beforeEach(() => { state.effectiveFails = false; state.heldEffective = undefined; state.settings = { labsPolicyRead: true }; state.listeners = []; state.writes = []; document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
 
 describe("Policies editor with the lab on", () => {
@@ -304,6 +310,28 @@ describe("Home, through the real page", () => {
     await flush();
     expect(line("dashboard.startPage")?.textContent).toContain("Mini opens on the Dashboard for everyone.");
     expect([...root.querySelectorAll('[role="alert"]')].some((e) => e.textContent?.includes("could not load"))).toBe(false);
+    expect(state.writes).toEqual([]);
+  });
+
+  it("keeps the current failed read and retry visible after an older policy request succeeds", async () => {
+    let finish!: (data: unknown) => void;
+    state.heldEffective = new Promise(resolve => { finish = resolve; });
+    await act(() => render(h(HomeHarness, {}), root));
+    await flush();
+    await vi.waitFor(() => expect(state.heldEffective).toBeUndefined());
+    state.effectiveFails = true;
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["policy"] } })); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Portal could not load what Acme sets"));
+    await act(async () => finish({ orgId: "acme", policies: state.effective }));
+    await flush();
+    expect(root.textContent).toContain("Portal could not load what Acme sets");
+    expect(line("dashboard.startPage")).toBeNull();
+
+    const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Try again");
+    if (!retry) throw new Error("Missing current policy retry");
+    state.effectiveFails = false;
+    await act(() => retry.click());
+    await vi.waitFor(() => expect(line("dashboard.startPage")).toBeTruthy());
     expect(state.writes).toEqual([]);
   });
 

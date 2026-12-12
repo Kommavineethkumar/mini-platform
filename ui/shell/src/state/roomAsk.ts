@@ -18,6 +18,7 @@ import { visibleFrames } from "./frames";
 import { AGENT_APP, labCustoms } from "./labs";
 import { currentRoomId, enterRoom, roomsState } from "./roomsStore";
 import { openView } from "./store";
+import "./roomPaste"; // Customs: also answers `room.paste` (a paste from another Room's pane)
 
 /** The card on screen: the Room by the shell's own name for it, the question, and the one way to answer. */
 export interface RoomAskCard {

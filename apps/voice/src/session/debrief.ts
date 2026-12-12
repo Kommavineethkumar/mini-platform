@@ -3,7 +3,7 @@
 // This is deliberately not the voice controller. It never listens on its own, never hands text to the Agent, never writes the
 // history (`voice.recent`) and never sends audio anywhere: the only transcriber it accepts is one the host says runs on this device.
 // Everything it holds (clip, transcript, draft) is in memory, private to this view, and gone on cancel, publish or dispose.
-import { explainMic } from "../core/errors";
+import { explainMic, MIC_TAKEN } from "../core/errors";
 import {
   addLine, buildDraft, buildPreview, editLine, renameTerm, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee, setTitle,
   type Draft, type Member, type Preview, type PreviewItem, type Project,
@@ -134,6 +134,19 @@ export class DebriefSession {
       return;
     }
     await this.transcribe(mine);
+  }
+
+  /**
+   * What it can touch (Labs): the person took Voice's microphone away on Mini's map while this debrief was recording (or
+   * opening the microphone). The recording is thrown away, never transcribed, and the view says why. A draft already made
+   * from an earlier recording is left alone.
+   */
+  micTaken(): void {
+    if (this.s.phase !== "capturing" && !this.opening) return;
+    ++this.token; // a microphone still opening is let go as soon as it answers
+    this.opening = false;
+    this.drop();
+    this.set({ phase: "failed", recordingSince: null, error: { kind: "mic", message: MIC_TAKEN.message } });
   }
 
   /** Try the transcription again with the recording we still hold. */

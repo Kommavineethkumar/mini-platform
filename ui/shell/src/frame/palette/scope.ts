@@ -54,3 +54,15 @@ export function scopedEmpty(query: string, minChars: number, workspaceName: stri
   if (q.length < minChars) return `Type to search the open tabs, Editor files, Agent chats and more in ${where}.`;
   return `Nothing in ${where} matches "${q}".`;
 }
+
+/** The key of Half-remembered's group in the scoped search (labs.recall; state/recallWorkspace.ts). */
+export const RECALL_SCOPE_GROUP_KEY = "scope:recall";
+
+/**
+ * Half-remembered's rows (layouts and things recorded in this workspace) as one group after the apps' own results, so
+ * what the workspace holds now comes first and what it held before follows. No rows, no group.
+ */
+export function withScopedRecall(groups: readonly PaletteGroup[], rows: readonly PaletteItem[], title: string): PaletteGroup[] {
+  if (!rows.length) return [...groups];
+  return [...groups, { kind: "view", key: RECALL_SCOPE_GROUP_KEY, title, items: [...rows] }];
+}

@@ -48,7 +48,7 @@ export async function measurePortalLoad({ rows, writers, writesPerWriter }, { po
         ops.some((_, i) => json.applied[i]?.i !== i || json.applied[i]?.seq !== offset + i + 1)) {
       throw new Error(`Prefill failed at row ${offset} (HTTP ${status}).`);
     }
-    ops.forEach((op, i) => expected.set(op.id, { value: op.value, seq: offset + i + 1 }));
+    for (const [i, op] of ops.entries()) expected.set(op.id, { value: op.value, seq: offset + i + 1 });
   }
   const prefillMs = ms(clock() - seedAt);
   const receipts = [], statuses = {};

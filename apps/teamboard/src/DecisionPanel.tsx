@@ -58,10 +58,20 @@ function DecisionRecordView({ task, api, meId, people, tasks }: RecordProps) {
   const live = useRef(true);
   useLayoutEffect(() => () => { live.current = false; }, []);
   const latest = useRef<DecisionVersionIn | null>(null);
+  const composing = useRef(new Set<"outcome" | "rationale">());
   const acting = useRef(false);
-  const setDraft = (next: DecisionVersionIn | null) => { latest.current = next; renderDraft(next); };
+  const setDraft = (next: DecisionVersionIn | null) => {
+    if (!next) composing.current.clear();
+    latest.current = next;
+    renderDraft(next);
+  };
   const editDraft = (update: (draft: DecisionVersionIn) => DecisionVersionIn) => {
     if (!acting.current && latest.current) setDraft(update(latest.current));
+  };
+
+  const beginText = (field: "outcome" | "rationale") => { if (latest.current && !acting.current) composing.current.add(field); };
+  const finishText = (field: "outcome" | "rationale", text: string) => {
+    if (composing.current.delete(field)) editDraft(d => ({ ...d, [field]: text }));
   };
 
   const load = async () => {
@@ -151,12 +161,14 @@ function DecisionRecordView({ task, api, meId, people, tasks }: RecordProps) {
         <form class="dr-form" onSubmit={(e) => {
           e.preventDefault();
           const exact = latest.current;
-          if (rec.canSuggest && exact?.outcome.trim()) void act(() => api.suggestDecision(task.id, exact), () => setDraft(null));
+          if (rec.canSuggest && composing.current.size === 0 && exact?.outcome.trim()) void act(() => api.suggestDecision(task.id, exact), () => setDraft(null));
         }}>
           <label class="lbl" for="dr-outcome">Outcome</label>
-          <input id="dr-outcome" class="inp" readOnly={busy} required maxLength={2000} value={draft.outcome} onInput={(e) => editDraft(d => ({ ...d, outcome: (e.target as HTMLInputElement).value }))} />
+          <input id="dr-outcome" class="inp" readOnly={busy} required maxLength={2000} value={draft.outcome}
+            onCompositionStart={() => beginText("outcome")} onCompositionEnd={e => finishText("outcome", e.currentTarget.value)} onInput={(e) => editDraft(d => ({ ...d, outcome: (e.target as HTMLInputElement).value }))} />
           <label class="lbl" for="dr-rationale">Rationale</label>
-          <textarea id="dr-rationale" class="inp notes" readOnly={busy} rows={3} maxLength={10000} value={draft.rationale} onInput={(e) => editDraft(d => ({ ...d, rationale: (e.target as HTMLTextAreaElement).value }))} />
+          <textarea id="dr-rationale" class="inp notes" readOnly={busy} rows={3} maxLength={10000} value={draft.rationale}
+            onCompositionStart={() => beginText("rationale")} onCompositionEnd={e => finishText("rationale", e.currentTarget.value)} onInput={(e) => editDraft(d => ({ ...d, rationale: (e.target as HTMLTextAreaElement).value }))} />
           <label class="lbl" for="dr-owner">Owner</label>
           <select id="dr-owner" class="inp" disabled={busy} value={draft.ownerId} onChange={(e) => editDraft(d => ({ ...d, ownerId: (e.target as HTMLSelectElement).value }))}>
             {people.map((p) => <option key={p.id} value={p.id}>{p.id === meId ? `${p.name} (you)` : p.name}</option>)}

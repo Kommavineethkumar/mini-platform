@@ -50,7 +50,7 @@ export function AssignmentIncoming({ account, offer, outgoing = false, allowDism
     try {
       const result = await checkAssignmentOffer(account, value, decision);
       if (current()) {
-        setVerified(result); setUncertain(undefined); setReviewing(undefined);
+        setVerified(result); setUncertain(result.state === "offered" ? decision ?? uncertain : undefined); setReviewing(undefined);
         if (result.state !== "offered") onSettled?.();
       }
     } catch {
@@ -78,7 +78,9 @@ export function AssignmentIncoming({ account, offer, outgoing = false, allowDism
         <Button kind="primary" size="sm" disabled={busy} onClick={() => void act(reviewing)}>Confirm handoff {LABEL[reviewing.decision]}</Button>
         <Button size="sm" disabled={busy} onClick={() => { if (!writing.current && review.current === reviewing) setReviewing(undefined); }}>Cancel review</Button></>)}
     {uncertain && <>
-      <p role="status">Mini couldn’t confirm {LABEL[uncertain]}. Check Portal for this exact offer before trying again.</p>
+      <p role="status">{verified?.state === "offered"
+        ? "The last check still showed an open offer. The original decision may still arrive."
+        : `Mini couldn’t confirm ${LABEL[uncertain]}. Check Portal for this exact offer before trying again.`}</p>
       <Button size="sm" disabled={busy} onClick={() => void act()}>Check handoff {LABEL[uncertain]}</Button>
     </>}
   </section>;

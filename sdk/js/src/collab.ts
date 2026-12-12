@@ -51,7 +51,7 @@ export type CollabChangeOrigin = "local" | "remote" | "window";
 
 export interface CollabEvents<T, A> {
   /** A replacement room can reuse entry IDs and revisions. Discard history and in-progress gestures. */
-  replaced: void;
+  replaced: undefined;
   change: { entries: CollabEntry<T>[]; removed: string[]; origin: CollabChangeOrigin; by?: CollabPeer };
   arrange: { patch: Record<string, A | null>; origin: CollabChangeOrigin; by?: CollabPeer };
   presence: { peers: CollabPeer[]; joined: CollabPeer[]; left: CollabPeer[] };

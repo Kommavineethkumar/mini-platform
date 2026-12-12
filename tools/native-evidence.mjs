@@ -25,8 +25,8 @@ export function remaining(visit) {
 
 export async function fixture() {
   const [page, script] = await Promise.all(["native-address-focus.html", "native-interactions.js"]
-    .map(file => readFile(new URL("./e2e/fixtures/" + file, import.meta.url), "utf8")));
-  const base = "/" + randomUUID();
+    .map(file => readFile(new URL(`./e2e/fixtures/${file}`, import.meta.url), "utf8")));
+  const base = `/${randomUUID()}`;
   const visits = [];
   const server = createServer(async (req, res) => {
     const reject = () => { res.writeHead(400).end(); };
@@ -36,10 +36,10 @@ export async function fixture() {
       const source = id > 0 && !remaining(visits[id - 1]).length ? id - 1 : -1;
       visits.push({ id, source });
       res.setHeader("Content-Type", "text/html; charset=utf-8");
-      res.end(page + `<script data-report="${base}/${id}">${script}</script>`);
+      res.end(`${page}<script data-report="${base}/${id}">${script}</script>`);
       return;
     }
-    if (req.method !== "POST" || !req.url.startsWith(base + "/")) return reject();
+    if (req.method !== "POST" || !req.url.startsWith(`${base}/`)) return reject();
     const visit = visits[Number(req.url.slice(base.length + 1))];
     if (!visit) return reject();
     try {
@@ -110,7 +110,7 @@ async function run(args) {
       binarySHA256, exitCode, confirmed, visits: session.visits,
     };
     assert.equal(await digest(binary), binarySHA256, "The executable changed during the run");
-    await writeFile(args.out, JSON.stringify(report, null, 2) + "\n", { flag: "wx" });
+    await writeFile(args.out, `${JSON.stringify(report, null, 2)}\n`, { flag: "wx" });
     verify(report, args.revision);
     console.log(`Recorded one operator-observed ${report.engine} run.`);
   } finally {

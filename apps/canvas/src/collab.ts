@@ -99,8 +99,8 @@ export function roomOps(before: Doc, after: Doc, ids: Iterable<ShapeId>, room?: 
     if (now && !was) ops.push({ op: "set", id, value: now, ifSeq: 0 });
     else if (now && was && now !== was) ops.push({ op: "set", id, value: now, base: was });
     else if (!now && was) {
-      const seen = room && room.get(id);
-      if (seen && seen.pending) throw new Error("This shape is still saving. Wait for it to finish before deleting it.");
+      const seen = room ? room.get(id) : undefined;
+      if (seen?.pending) throw new Error("This shape is still saving. Wait for it to finish before deleting it.");
       if (!seen || !matchesShape(was, seen.value)) throw new Error("This shape changed. Review it before deleting it.");
       ops.push({ op: "del", id, ifSeq: seen.seq });
     }

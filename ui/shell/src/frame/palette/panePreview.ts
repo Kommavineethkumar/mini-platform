@@ -58,13 +58,28 @@ function askOf(a: ActionInfo, values: Readonly<Record<string, unknown>>, paneApp
   for (const [k, raw] of Object.entries(values)) {
     if (!(k in props) || raw === undefined || raw === null || raw === "") continue;
     if (isSensitiveField(k, props[k], raw)) return null;
-    const v = barPreviewValue(raw);
+    const v = barPreviewValue(asNumber(props[k], raw));
     if (v === undefined) { if (dropUnplain && typeof raw === "object") continue; return null; }
     if (typeof v === "string" && hasCard(v)) return null;
     input[k] = v;
   }
   if (Object.keys(input).length > BAR_PREVIEW_LIMITS.keys) return null;
   return { actionId: a.id, appId: a.appId, input };
+}
+
+/**
+ * A number field's value as the app would get it when the action runs. The bar's form holds every value as text, so a
+ * typed "25" for a whole-number field went to the pane as "25", and the app's dry run refused it ("a block is 15 to 180
+ * minutes") though Return would run it. Plain decimal text in a number or integer field (nine digits at most before the
+ * point, so a card number stays text and keeps the card check) is sent as the number; anything else is left as it was,
+ * so the app still says why it would refuse it.
+ */
+function asNumber(prop: unknown, raw: unknown): unknown {
+  if (typeof raw !== "string" || !isObj(prop) || (prop.type !== "integer" && prop.type !== "number")) return raw;
+  const s = raw.trim();
+  if (!/^-?\d{1,9}(\.\d{1,6})?$/.test(s)) return raw;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : raw;
 }
 
 /** One key for an ask, so the same row with the same input is asked once. */
