@@ -7,7 +7,7 @@
 // neither opens while a run of the chat goes.
 import { Button } from "@mini/kit";
 import { createContext } from "preact";
-import { useContext, useEffect, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Conversation, Run, Step } from "../core/types";
 import type { Controller } from "./controller";
 import { replayLocked, replayStepIn, type ReplayStepAt } from "./replayModel";
@@ -96,10 +96,18 @@ export function useTraceReplay(c: TraceHost, run: Run): ((stepId: string) => Rep
  * before that the chat is read again, so a run started since (in any view) keeps them closed.
  */
 export function ReplayTraceActions({ c, run, at, stepId }: { c: TraceHost; run: Run; at: ReplayStepAt; stepId: string }) {
+  const view = useRef<symbol>();
+  useLayoutEffect(() => {
+    view.current = Symbol();
+    return () => { view.current = undefined; };
+  }, [c, run.conversationId, run.id, stepId]);
   return (
     <StepActionsView at={at} where="the chat in Replay" go={async (rewind) => {
+      const opened = view.current;
+      if (!opened) return;
       if (live(run) || live(c.state.runs[run.id])) return WAIT;
       const fresh = await c.store.getConversation(run.conversationId).catch(() => undefined);
+      if (view.current !== opened) return;
       if (!fresh || replayLocked({ conv: fresh, sessions: c.state.sessions })) return fresh ? WAIT : "This chat is gone, so Replay can't open it.";
       const now = replayStepIn(fresh, run, stepId);
       if (!now) return "This step is no longer in the chat's turns, so Replay can't open at it.";
