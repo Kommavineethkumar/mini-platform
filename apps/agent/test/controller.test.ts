@@ -2988,6 +2988,52 @@ describe("Sending before the model list arrives", () => {
     }
   });
 
+  it.each(["available","removed"])("pins an ordinary explicit Send through the durable reservation (%s)", async (route) => {
+    const { c, mini, requests } = fresh();
+    mini.model.models = async () => [
+      { id:"same",provider:"first",default:true,contextWindow:32000 },
+      { id:"same",provider:"second",default:false,contextWindow:128000 },
+    ];
+    let resume!: () => void, arrived!: () => void;
+    const gate = new Promise<void>(resolve => { resume=resolve; });
+    const waiting = new Promise<void>(resolve => { arrived=resolve; });
+    const cap = mini.cap;
+    let held = false;
+    mini.cap = async (service,op,arg) => {
+      if (!held && service === "storage.kv" && op === "compareExchange" && arg.key === UNSENT_KEY &&
+          Array.isArray(arg.replacement.value) && arg.replacement.value.some((r: { text?: string; kind?: string }) => r.kind === "sending" && r.text === "Private direct draft")) {
+        held = true;
+        arrived();
+        await gate;
+      }
+      return cap(service,op,arg);
+    };
+    let pending: Promise<boolean | void> | undefined;
+    try {
+      await c.load({ openLast:false });
+      c.setModel("first::same");
+      c.saveDraft(undefined,"Private direct draft");
+      pending = c.send("Private direct draft",{ fromDraft:true });
+      await waiting;
+      c.setModel("second::same");
+      if (route === "removed") {
+        mini.model.models = async () => [{ id:"same",provider:"second",default:true,contextWindow:128000 }];
+        await c.loadModels();
+      }
+      resume();
+      await pending;
+      await c.session.idle();
+      if (route === "available") {
+        expect(requests).toEqual([expect.objectContaining({ provider:"first", model:"same", maxTokens:4096 })]);
+      } else {
+        expect(requests).toEqual([]);
+        await vi.waitFor(() => expect(c.state.recovered).toEqual(expect.arrayContaining([
+          expect.objectContaining({ text:"Private direct draft", reviewedModelRoute:"first::same", kind:"failed" }),
+        ])));
+      }
+    } finally { resume(); await pending; await c.session.idle(); await c.dispose(); }
+  });
+
   it("still says so when the list arrives empty", async () => {
     const { c, requests, done } = await make({ models: false });
     await c.send("hello");

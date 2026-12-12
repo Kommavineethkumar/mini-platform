@@ -2870,8 +2870,8 @@ export class Controller {
         : "Choose an available model before sending this recovered message." });
       return false;
     }
-    const reviewedModel = !recovery && explicit && this.state.model === explicit && !conv?.bot && !delegatesToBot &&
-      !(opts.how === "steer" && sess.snapshot.running) ? explicit : undefined;
+    const steering = (opts.how ?? readSettings(this.mini.settings).followUp) === "steer" && sess.snapshot.running && !sess.snapshot.waiting;
+    const reviewedModel = !recovery && explicit && this.state.model === explicit && !conv?.bot && !delegatesToBot && !steering ? explicit : undefined;
     if (reviewedModel && !this.reviewedModelCurrent(reviewedModel)) {
       this.set({ error: "Your chosen model is unavailable. Choose a model before sending again." });
       return false;
@@ -2988,9 +2988,9 @@ export class Controller {
     // so a crash from here on leaves it to restore. Nothing here trusts a lease or a clock: the session admits the attempt
     // (`commit`) right before the message joins a run, and a view that lost it meanwhile (suspended, stale) never sends it.
     // A bot's message needs no attempt: its journal is its durable copy, and its run delivers only what is still there.
-    const queuedModel = recovery?.route ?? (opts.how === "queue" ? reviewedModel : undefined);
+    const pinnedModel = recovery?.route ?? reviewedModel;
     const attempt = journalId ? undefined : { id: this.newKeptId(), ...(convId ?? this.chatOf(sess) ? { fromConv: convId ?? this.chatOf(sess) } : {}),
-      ...(queuedModel ? { reviewedModelRoute: queuedModel } : {}) };
+      ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) };
     const r = await this.unsent.reserve(fenced, { text: t, attachments, attempt });
     // Closed while it was reserved, or after (before this continuation ran): `dispose` already released the composer's
     // draft whole, with these words and chips, and the store drops the attempt (`UnsentStore.close`, `reserve`). Sending
@@ -3006,7 +3006,7 @@ export class Controller {
       else this.set({ error: `${what}: storage could not confirm that no other view has taken it over. Try again.` });
       return;
     }
-    const admit = r.attempt ? this.admitter(sess, r.attempt, queuedModel) : journalId ? this.botAdmitter(journalId) : undefined;
+    const admit = r.attempt ? this.admitter(sess, r.attempt, pinnedModel) : journalId ? this.botAdmitter(journalId) : undefined;
     // (Its id is its attempt's, so the session's queue and steering messages name the record that keeps each.)
     // An `@bot` chip hands this message to that bot (with its instructions and limits).
     const target = attachments.find((a) => a.kind === "bot" && a.refId && a.refId !== convId)?.refId;
@@ -3016,7 +3016,7 @@ export class Controller {
     // hand-offs from other views) sends `literal` or without it, so a message that is `fromDraft` and not `literal` is what the
     // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`). Not in a bot's chat: its runs
     // are the bot's work under its own role and limits, and are never counted.
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(queuedModel ? { reviewedModelRoute: queuedModel } : {}) }, admit);
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
     // The composer's board choice was for this message; the next one starts from the setting again.
     if (board && !opts.board && this.state.boardChoice) this.set({ boardChoice: undefined });
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
@@ -3071,18 +3071,18 @@ export class Controller {
    * over or discarded in another view meanwhile, it is theirs and leaves this view; unconfirmed (storage did not answer),
    * it is not sent and is let go of, kept under Unsent messages.
    */
-  private admitter(sess: AgentSession, id: string, queuedModel?: string): Admit {
+  private admitter(sess: AgentSession, id: string, pinnedModel?: string): Admit {
     return async () => {
-      if (queuedModel && this.modelsLoading) await this.waitForModelCatalog();
+      if (pinnedModel && this.modelsLoading) await this.waitForModelCatalog();
       const r = await this.unsent.commit(id);
       if (r === "ok") {
         this.letGo.delete(id);
-        if (queuedModel && this.modelsLoading) await this.waitForModelCatalog();
-        if (queuedModel && (this.disposed || !this.modelRouteAvailable(queuedModel))) {
+        if (pinnedModel && this.modelsLoading) await this.waitForModelCatalog();
+        if (pinnedModel && (this.disposed || !this.modelRouteAvailable(pinnedModel))) {
           const rec = this.takePending(sess, id);
           if (rec) this.unsent.release(rec.id, { kind:"failed", text:rec.text, attachments:rec.attachments, reviewedModelRoute:rec.reviewedModelRoute,
             ...(rec.fromConv ? { fromConv:rec.fromConv } : {}) });
-          if (!this.disposed) this.note("A queued message was not sent: its chosen model is unavailable. It is kept under Unsent messages.");
+          if (!this.disposed) this.note("A message was not sent: its chosen model is unavailable. It is kept under Unsent messages.");
           return false;
         }
         return true;
