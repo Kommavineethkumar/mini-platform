@@ -956,3 +956,45 @@ it.each(["only a conflicting edit", "also a nonconflicting edit"] as const)("can
   expect(f.patches()).toHaveLength(0);
   expect(saved).not.toHaveBeenCalled();
 });
+
+it.each(["outcome", "rationale"] as const)("keeps unsent decision %s when choosing to stay in the task sheet", async field => {
+  const close = vi.fn();
+  const text = field === "outcome" ? "My unsent decision wording" : "判断の理由";
+  const current = { taskId: task.id, version: 1, baseVersion: null, status: "approved", current: true, superseded: false,
+    owner: task.createdBy, outcome: "Current decision", rationale: "", evidence: [], reviewDate: null, reviewDue: false,
+    createdBy: task.createdBy, createdAt: 1, decidedBy: task.createdBy, decidedAt: 1 };
+  const request = vi.fn(async (method: string, path: string, _body?: unknown) => {
+    if (method === "GET" && path === "/tasks/t1/decision") return {
+      decision: { taskId: task.id, title: task.title, workspaceId: task.workspaceId, projectId: null },
+      current, versions: [current], reviewedWork: [], canSuggest: true,
+    };
+    if (path.endsWith("/comments")) return { comments: [] };
+    if (path.endsWith("/bots/members")) return { members: [] };
+    return {};
+  });
+  const writes = () => request.mock.calls.filter(([method, path]) => method === "POST" && path === "/tasks/t1/decision/versions");
+  await show(request as PortalClient["request"], { initial: { ...task, labels: ["Decision"] }, onClose: close });
+  await vi.waitFor(() => expect(button("Suggest a change")).toBeDefined());
+  await click("Suggest a change");
+  const input = must(root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#dr-${field}`), "decision draft field");
+  const closeSheet = must(root.querySelector<HTMLButtonElement>('button[aria-label="Close"]'), "sheet Close");
+  const form = must(input.closest("form"), "decision draft form");
+  const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await act(() => {
+    if (field === "rationale") input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = text;
+    if (field === "outcome") input.dispatchEvent(new Event("input", { bubbles: true }));
+    closeSheet.click();
+    submit();
+  });
+  expect(close).not.toHaveBeenCalled();
+  expect(writes()).toEqual([]);
+  await click("Keep editing");
+  if (field === "rationale") await act(() => {
+    input.value = text;
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  expect(input.value).toBe(text);
+  await act(() => { submit(); submit(); });
+  expect(writes()).toEqual([["POST", "/tasks/t1/decision/versions", expect.objectContaining({ [field]: text })]]);
+});

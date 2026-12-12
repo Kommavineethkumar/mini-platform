@@ -143,6 +143,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   }, [deleteScope, api]);
   const [discard, renderDiscard] = useState<{ then: () => void }>();
   const currentDiscard = useRef<typeof discard>();
+  const decisionDraftDirty = useRef(false);
   const setDiscard = (review?: typeof discard) => { currentDiscard.current = review; renderDiscard(review); };
   const [showProposals, setShowProposals] = useState(false);
   const [reviewDraft, setReviewDraft] = useState<Pick<TaskPatch, "title" | "notes">>();
@@ -279,7 +280,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const requestLeave = (then: () => void) => {
     if (!sheet.open || savingTask.current || reviewDraft || showProposals || currentDiscard.current) return;
     const unsentComment = !postingComment.current && (composingComment.current || !!commentDraft.current.text.trim());
-    if (unsentComment || ((dirty || !draftReviewed()) && canEdit)) setDiscard({ then }); else then();
+    if (unsentComment || decisionDraftDirty.current || ((dirty || !draftReviewed()) && canEdit)) setDiscard({ then }); else then();
   };
   const close = () => requestLeave(retire);
   const openBlocker = (id: string) => requestLeave(() => {
@@ -568,7 +569,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
           </div>
 
           {!data.board.personal && (isDecision(task)
-            ? <DecisionRecordPanel task={task} api={api} meId={meId} people={data.people} tasks={data.tasks} />
+            ? <DecisionRecordPanel task={task} api={api} meId={meId} people={data.people} tasks={data.tasks}
+              draftDirty={decisionDraftDirty} maySubmitDraft={() => sheet.open && !currentDiscard.current} />
             : <WorkDecisionsPanel task={task} api={api} tasks={data.tasks} canEdit={canEdit} />)}
 
           <ErrorNote error={error} />

@@ -39,13 +39,15 @@ function VersionBody({ v }: { v: DecisionVersion }) {
 }
 
 /** The record of a task labelled "Decision". */
-type RecordProps = { task: Task; api: BoardApi; meId: string; people: Person[]; tasks: Task[] };
+type RecordProps = { task: Task; api: BoardApi; meId: string; people: Person[]; tasks: Task[];
+  draftDirty?: { current: boolean }; maySubmitDraft?: () => boolean;
+};
 
 export function DecisionRecordPanel(p: RecordProps) {
   return <DecisionRecordView key={JSON.stringify([p.task.workspaceId, p.task.projectId, p.task.id, p.meId])} {...p} />;
 }
 
-function DecisionRecordView({ task, api, meId, people, tasks }: RecordProps) {
+function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySubmitDraft }: RecordProps) {
   const [rec, setRec] = useState<DecisionRecord | null>(null);
   const confirmedVersion = useRef<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -57,12 +59,14 @@ function DecisionRecordView({ task, api, meId, people, tasks }: RecordProps) {
   const setRead = (value: Read) => { currentRead.current = value; paintRead(value); };
   const [draft, renderDraft] = useState<DecisionVersionIn | null>(null);
   const live = useRef(true);
-  useLayoutEffect(() => () => { live.current = false; }, []);
+  useLayoutEffect(() => () => { live.current = false; if (draftDirty) draftDirty.current = false; }, [draftDirty]);
   const latest = useRef<DecisionVersionIn | null>(null);
+  const baseline = useRef<DecisionVersionIn | null>(null);
   const composing = useRef(new Set<"outcome" | "rationale">());
   const acting = useRef(false);
   const setDraft = (next: DecisionVersionIn | null) => {
-    if (!next) composing.current.clear();
+    if (!next) { composing.current.clear(); baseline.current = null; }
+    if (draftDirty) draftDirty.current = !!next && (composing.current.size > 0 || JSON.stringify(next) !== JSON.stringify(baseline.current));
     latest.current = next;
     renderDraft(next);
   };
@@ -70,7 +74,11 @@ function DecisionRecordView({ task, api, meId, people, tasks }: RecordProps) {
     if (!acting.current && latest.current) setDraft(update(latest.current));
   };
 
-  const beginText = (field: "outcome" | "rationale") => { if (latest.current && !acting.current) composing.current.add(field); };
+  const beginText = (field: "outcome" | "rationale") => {
+    if (!latest.current || acting.current) return;
+    composing.current.add(field);
+    if (draftDirty) draftDirty.current = true;
+  };
   const finishText = (field: "outcome" | "rationale", text: string) => {
     if (composing.current.delete(field)) editDraft(d => ({ ...d, [field]: text }));
   };
@@ -159,12 +167,12 @@ function DecisionRecordView({ task, api, meId, people, tasks }: RecordProps) {
         </div>
       )}
 
-      {rec.canSuggest && !draft && <Button size="sm" icon="edit" disabled={busy || unavailable} onClick={() => { if (!acting.current && currentRead.current.status === "ready") setDraft(draftFrom(cur, meId)); }}>{cur ? "Suggest a change" : "Suggest the decision"}</Button>}
+      {rec.canSuggest && !draft && <Button size="sm" icon="edit" disabled={busy || unavailable} onClick={() => { if (!acting.current && currentRead.current.status === "ready") { const next = draftFrom(cur, meId); baseline.current = next; setDraft(next); } }}>{cur ? "Suggest a change" : "Suggest the decision"}</Button>}
       {draft && (
         <form class="dr-form" onSubmit={(e) => {
           e.preventDefault();
           const exact = latest.current;
-          if (rec.canSuggest && composing.current.size === 0 && exact?.outcome.trim() && exact.baseVersion === confirmedVersion.current) void act(() => api.suggestDecision(task.id, exact), () => setDraft(null));
+          if ((maySubmitDraft?.() ?? true) && rec.canSuggest && composing.current.size === 0 && exact?.outcome.trim() && exact.baseVersion === confirmedVersion.current) void act(() => api.suggestDecision(task.id, exact), () => setDraft(null));
         }}>
           {draftNeedsBaseReview && <>
             <p role="status">The current decision changed. Review it above before updating the base of this draft. Your edits will stay.</p>
