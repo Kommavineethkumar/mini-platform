@@ -5,9 +5,14 @@
 // first, each through its own step (point.ts for Mini's rows, pointAppControls.ts for an app's): a step puts its value back only
 // while the setting still holds what the panel set, so anything changed since, here, in Settings, by the app or on another device,
 // is left as it is and named. It runs only on the person's press, and only once.
+// ⌘Z (Ctrl+Z off a Mac) is the same press while the newest such notice is on screen: in Mini's own window, with the focus not in a
+// field or an app's frame (where ⌘Z is theirs) and no part's panel open (whose ⌘Z undoes that panel's last change). It runs the
+// notice's one Undo and takes the notice down, exactly as its button does. Memory only; nothing runs without the key or the press.
+import { modPressed } from "@mini/kit";
 import { announce } from "../../state/announce";
-import { toast } from "../../state/store";
-import type { PointChange } from "./point";
+import { labPoint } from "../../state/labs";
+import { dismissToast, toast, toasts } from "../../state/store";
+import { pointPhase, type PointChange } from "./point";
 
 /** How long the notice stays up (the kit raises it to its undo window under Tide). */
 export const POINT_KEEP_MS = 10_000;
@@ -54,22 +59,67 @@ export async function undoKept(steps: readonly PointChange[]): Promise<KeptUndon
   return { undone: back, left: [...new Set(left)].reverse() };
 }
 
+/** The newest notice ⌘Z can answer: its id and its one Undo. In this window's memory only. */
+let keyKept: { id: number; run: () => void } | null = null;
+
 /** The panel closed with these changes: offer one Undo for all of them. Returns the notice's id, or null with nothing to keep. */
 export function keepPointUndo(steps: readonly PointChange[]): number | null {
   if (!steps.length) return null;
   const kept = [...steps];
   let used = false;
-  return toast(keptWords(kept), {
-    action: "Undo", undo: true, icon: "history", ttl: POINT_KEEP_MS,
-    onAction: () => {
-      if (used) return;
-      used = true;
-      void undoKept(kept).then((r) => {
-        const words = undoneWords(r);
-        if (!words) return;
-        if (r.left.length) toast(words, { icon: "warn" });
-        else announce(words, { key: "point" });
-      });
-    },
-  });
+  const run = () => {
+    if (used) return;
+    used = true;
+    if (keyKept?.run === run) keyKept = null;
+    void undoKept(kept).then((r) => {
+      const words = undoneWords(r);
+      if (!words) return;
+      if (r.left.length) toast(words, { icon: "warn" });
+      else announce(words, { key: "point" });
+    });
+  };
+  const id = toast(keptWords(kept), { action: "Undo", undo: true, icon: "history", ttl: POINT_KEEP_MS, onAction: run });
+  // Only the newest notice answers ⌘Z; an older one still on screen keeps its own button.
+  keyKept = { id, run };
+  listenForUndoKey();
+  return id;
 }
+
+// ---------------------------------------------------------------- ⌘Z after the panel closed
+
+/** ⌘Z (Ctrl+Z off a Mac) with no other modifier, read from `code` too for layouts that put Z elsewhere. */
+const isUndoCombo = (e: Pick<KeyboardEvent, "key" | "code" | "altKey" | "shiftKey">, mod: boolean): boolean =>
+  mod && !e.altKey && !e.shiftKey && (e.code === "KeyZ" || e.key === "z" || e.key === "Z");
+
+/** Whether a key press there is a field's own (a text field, an editable area) or an app's (its frame). */
+function keysBelongTo(el: unknown): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  return el.tagName === "IFRAME" || el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable;
+}
+
+/**
+ * ⌘Z in Mini's own window, after a panel closed with changes: undo them as the notice's Undo would, while that notice is still on
+ * screen, the lab is on, no part's panel is open and the focus is not in a field or an app's frame. True when it took the key.
+ */
+export function pointKeepUndoKey(e: KeyboardEvent, mod: boolean, active: Element | null): boolean {
+  const k = keyKept;
+  if (!k || e.defaultPrevented || !isUndoCombo(e, mod)) return false;
+  if (!toasts.peek().some((t) => t.id === k.id)) { keyKept = null; return false; }
+  if (!labPoint.peek() || pointPhase.peek() === "open") return false;
+  if (keysBelongTo(active) || keysBelongTo(e.target)) return false;
+  e.preventDefault();
+  keyKept = null;
+  k.run();
+  dismissToast(k.id);
+  return true;
+}
+
+let listening = false;
+function listenForUndoKey(): void {
+  if (listening || typeof window === "undefined") return;
+  listening = true;
+  window.addEventListener("keydown", (e) => { if (pointKeepUndoKey(e, modPressed(e), document.activeElement)) e.stopPropagation(); });
+}
+
+/** Test hook: forget the notice ⌘Z would answer. */
+export function forgetPointKeepKeyForTests(): void { keyKept = null; }
