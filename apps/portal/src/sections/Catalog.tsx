@@ -149,6 +149,9 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
   const currentAvailability = useRef(availability);
   const [note, setNote] = useState("");
   const currentNote = useRef(note);
+  const composingNote = useRef(false);
+  const [unfinishedNote, setUnfinishedNote] = useState(false);
+  const composeNote = (next: boolean) => { composingNote.current = next; setUnfinishedNote(next); };
   const changeNote = (text: string) => { currentNote.current = text; setNote(text); };
   const chooseAvailability = (value: string) => {
     if (value === "available" || value === "required") { currentAvailability.current = value; setAvailability(value); }
@@ -160,6 +163,7 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
   const scopeName = scopeLabel(s, listing.scopeKind, listing.scopeId);
 
   const decide = (decision: "approve" | "reject" | "block") => {
+    if (composingNote.current) return;
     const label = decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "blocked";
     const reviewed = {
       decision, note: currentNote.current.trim() || undefined, availability: decision === "approve" && canRequire ? currentAvailability.current : undefined,
@@ -181,7 +185,7 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
 
   return (
     <Sheet title={pending ? "Review request" : "Listing"} sub={`Catalog › ${name}`} width={460} onClose={() => { if (retire()) onClose(); }}
-      footer={pending ? <><Button kind="danger" disabled={busy} onClick={() => decide("block")}>Block</Button><Button disabled={busy} onClick={() => decide("reject")}>Reject</Button><Button kind="primary" disabled={busy} onClick={() => decide("approve")}>Approve for {scopeName.replace(/^.* · /, "")}</Button></>
+      footer={pending ? <><Button kind="danger" disabled={busy || unfinishedNote} onClick={() => decide("block")}>Block</Button><Button disabled={busy || unfinishedNote} onClick={() => decide("reject")}>Reject</Button><Button kind="primary" disabled={busy || unfinishedNote} onClick={() => decide("approve")}>Approve for {scopeName.replace(/^.* · /, "")}</Button></>
         : listing.status === "approved" ? <Button kind="danger" disabled={busy} onClick={() => decide("block")}>Block</Button> : undefined}>
       {listing.versionBlockedAt ? <Note icon="lock" tone="err">
         <div>Version {listing.version} is blocked on this whole portal since {fmtDate(listing.versionBlockedAt)}. Nobody can install or update to it.{s.isOperator ? "" : " Only the portal operator can unblock it."}</div>
@@ -202,7 +206,12 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
 
       {pending && canRequire && <Select label="Make it" disabled={busy} value={availability} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone it covers)" }]} onChange={chooseAvailability} />}
       {!pending && <div class="muted" style={{ fontSize: 12.5 }}>Members get it as: {listing.availability === "required" ? "required (installed for everyone it covers)" : "suggested (members choose)"}.</div>}
-      {pending && <TextArea label="Note to the requester (optional)" disabled={busy} rows={2} value={note} onInput={changeNote} placeholder="Why you decided this" />}
+      {pending && <div onCompositionStart={() => composeNote(true)} onCompositionEnd={e => {
+        if (e.target instanceof HTMLTextAreaElement) changeNote(e.target.value);
+        composeNote(false);
+      }}>
+        <TextArea label="Note to the requester (optional)" disabled={busy} rows={2} value={note} onInput={changeNote} placeholder="Why you decided this" />
+      </div>}
       {!pending && <div class="muted" style={{ fontSize: 12.5 }}>{listing.status === "approved" ? "Approved" : listing.status === "rejected" ? "Rejected" : listing.status === "blocked" ? "Blocked" : "Withdrawn"}{listing.decidedBy ? ` by ${listing.decidedByName ?? s.nameOf(listing.decidedBy)}` : ""}{listing.decidedAt ? ` · ${fmtDate(listing.decidedAt)}` : ""}{listing.note ? ` — “${listing.note}”` : ""}</div>}
     </Sheet>
   );

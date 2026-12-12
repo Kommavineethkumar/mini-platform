@@ -104,6 +104,23 @@ it("sends only one Catalog decision when Approve and Reject are pressed before r
   } finally { release({}); }
 });
 
+it("does not send a Catalog listing decision until the optional note is finished", async () => {
+  await open(listing({ status: "pending", versionBlockedAt: null }));
+  const note = root.querySelector("textarea")!;
+  const approval = () => [...root.querySelectorAll("button")].find(b => b.textContent?.startsWith("Approve for "))!;
+  const fire = (name: string) => note.dispatchEvent(new Event(name, { bubbles: true }));
+  await act(() => {
+    fire("compositionstart");
+    note.value = "確認"; fire("input");
+    approval().click();
+  });
+  expect(world.decisions).toEqual([]);
+  expect(approval().disabled).toBe(true);
+  await act(() => { note.value = "確認して承認しました"; fire("compositionend"); });
+  await click(approval());
+  expect(world.decisions).toEqual([{ decision: "approve", note: "確認して承認しました", availability: "available" }]);
+});
+
 it("uses the latest suggested choice and note in a Catalog approval before repaint", async () => {
   await open(listing({ status: "pending", versionBlockedAt: null, availability: "required" }));
   const menu = root.querySelector("select")!, note = root.querySelector("textarea")!;
