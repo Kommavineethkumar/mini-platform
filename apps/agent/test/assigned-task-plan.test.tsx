@@ -14,6 +14,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { AgentSendChecks, AssignedTaskPlan } from "../src/ui/AssignedTaskPlan";
+import { AssignedPlanRevision } from "../src/ui/AssignedPlanRevision";
 import type { Mini } from "@mini/sdk";
 
 const root = document.createElement("div");
@@ -56,6 +57,86 @@ const instructions = (value: string) => act(async () => {
 const start = () => act(async () => {
   const b = [...root.querySelectorAll("button")].find(x => x.textContent?.trim() === "Draft plan");
   expect(b).toBeDefined(); b?.click();
+});
+
+it("requires a fresh private plan preview after editing just before Save", async () => {
+  const source = { account: seed.account, hostWorkspace: seed.hostWorkspace, projectId: null, ownerId: "alice",
+    taskId: "task", admissionId: "admission", originalResultId: "result", planDigest: "b".repeat(64),
+    reviewerId: "reviewer", workflowRevision: "workflow", reviewedRevision: seed.reviewedRevision,
+    feedbackRecordedAt: 1, path: "/fixture-plan" };
+  const previewDigest = "c".repeat(64);
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+  const portal = vi.fn(async (_account: string, method: string, path: string, body?: { replacementDigest?: string; output?: string }) => {
+    if (path === "/me") return { user: { id: "alice" } };
+    if (path.endsWith("/revision-preview")) return { previewDigest, preview: { ...source,
+      originalPlanDigest: source.planDigest, replacementDigest: body?.replacementDigest, reviewer: { id: "reviewer", name: "Reviewer" },
+    } };
+    if (method === "POST" && path.endsWith("/revision-draft") && body?.output) return { receipt: {
+      id: "revision", admissionId: source.admissionId, originalResultId: source.originalResultId,
+      digest: sha(body.output), previewDigest, savedAt: 1,
+    }, draft: { output: body.output } };
+    if (method === "POST" && path.endsWith("/revision-publication")) return {
+      kind: "text-plan-revision-published", receipt: { ...source, draftId: "revision",
+        digest: sha("Fresh unreviewed text"), publishedAt: 1 },
+    };
+    throw new Error("Unexpected fixture request");
+  });
+  const f = fixture(seed, portal);
+  await act(async () => { render(h(AssignedPlanRevision, { mini: f.mini, source, current: () => true }), root); });
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+  const click = async (name: string) => {
+    await vi.waitFor(() => expect(button(name)?.disabled, `Waiting for ${name}: ${root.textContent}`).toBe(false));
+    await act(async () => { button(name)?.click(); });
+  };
+  await click("Write revised plan");
+  const field = need(root.querySelector("textarea"), "revision field");
+  const edit = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => edit("Old reviewed text"));
+  await click("Preview private revision");
+  await waitText("This revision is intended for Reviewer");
+  const stale = need(button("Save revised plan privately"), "old Save");
+  await act(() => { edit("Fresh unreviewed text"); stale.click(); });
+  await vi.waitFor(() => expect(button("Preview private revision")?.disabled).toBe(false));
+  const saves = () => portal.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/revision-draft"));
+  expect(saves()).toEqual([]);
+  expect(f.journal.size).toBe(0);
+  const previewReads = () => portal.mock.calls.filter(([, , path]) => path.endsWith("/revision-preview"));
+  const beforeComposition = previewReads().length;
+  await act(async () => {
+    field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    edit("Fresh unreviewed");
+    need(button("Preview private revision"), "Preview").click();
+  });
+  await vi.waitFor(() => expect(button("Preview private revision")?.disabled, "Preview action should remain idle while composing").toBe(false));
+  expect(previewReads()).toHaveLength(beforeComposition);
+  expect(saves()).toEqual([]);
+  await act(async () => {
+    field.value = "Fresh unreviewed text";
+    field.dispatchEvent(new Event("compositionend", { bubbles: true }));
+  });
+  await click("Preview private revision");
+  await click("Save revised plan privately");
+  await waitText("Revised plan saved privately");
+  expect(saves()).toHaveLength(1);
+  expect(saves()[0]?.[3]).toMatchObject({ output: "Fresh unreviewed text" });
+  await click("Review publication");
+  await waitText("Publish this exact revised plan to Reviewer");
+  const beforeCancel = [...f.journal];
+  const cancelledConfirm = need(button("Confirm publish revised plan"), "cancelled Confirm");
+  await act(() => { need(button("Cancel publication"), "Cancel").click(); cancelledConfirm.click(); });
+  await vi.waitFor(() => expect(button("Review publication")?.disabled === false ||
+    root.textContent?.includes("Revised plan published for fresh review")).toBe(true));
+  const publications = () => portal.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/revision-publication"));
+  expect(publications()).toEqual([]);
+  expect([...f.journal]).toEqual(beforeCancel);
+
+  await click("Review publication");
+  await waitText("Publish this exact revised plan to Reviewer");
+  await click("Confirm publish revised plan");
+  await waitText("Revised plan published for fresh review");
+  expect(publications()).toHaveLength(1);
+  expect(publications()[0]?.[3]).toMatchObject({ draftId: "revision", previewDigest });
+  expect(f.complete).not.toHaveBeenCalled();
 });
 
 it("does not dispatch after a changed context while checking the assignment", async () => {
@@ -106,6 +187,53 @@ it("does not call the model if assignment changes after the first admission repl
   expect(preflights).toBe(3);
   expect(f.complete).not.toHaveBeenCalled();
   expect(f.journal.size).toBe(1);
+});
+
+it("keeps the original Agent plan private when cancelling its reviewer preview", async () => {
+  const output = "Private plan fixture";
+  const digest = createHash("sha256").update(output).digest("hex");
+  const admissionId = "admitted", id = "result", taskTitle = "Reviewed task";
+  const receipt = { admissionId, resultId: id, previewDigest: "b".repeat(64), reviewerId: "bob",
+    workflowRevision: "workflow", reviewColumn: "review" };
+  const portal = vi.fn(async (_account: string, method: string, path: string) => {
+    if (path.endsWith("/preflight")) return { verified: true };
+    if (path.endsWith("/result")) return { result: { id, admissionId, digest, output } };
+    if (path.endsWith("/review-preview")) return { previewDigest: receipt.previewDigest, preview: {
+      taskId: seed.taskId, taskTitle, ownerId: seed.assigneeId, reviewedRevision: seed.reviewedRevision,
+      resultId: id, resultDigest: digest, admissionId, workflowRevision: receipt.workflowRevision,
+      reviewer: { id: receipt.reviewerId, name: "Bob" }, reviewColumn: { id: receipt.reviewColumn, name: "Review" },
+    } };
+    if (method === "POST" && path.endsWith("/review")) return { receipt };
+    return { reviewedRevision: seed.reviewedRevision, task: { id: seed.taskId, orgId: seed.orgId,
+      workspaceId: seed.workspaceId, projectId: seed.projectId, boardId: seed.boardId, assignee: "user:alice",
+      title: taskTitle, notes: "" } };
+  });
+  const f = fixture(seed, portal);
+  const key = `assigned-plan.v1.${createHash("sha256").update(JSON.stringify(seed)).digest("hex")}`;
+  f.journal.set(key, { v: 1, operationId: "d54f97e8-7414-4bad-9b06-49b017b225bb",
+    intentDigest: "a".repeat(64), planSave: { admissionId, digest } });
+  await mount(f.mini, seed);
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+  const click = async (name: string) => {
+    await vi.waitFor(() => expect(button(name)?.disabled).toBe(false));
+    await act(async () => { button(name)?.click(); });
+  };
+  await click("Check saved plan");
+  await click("Preview for review");
+  const oldSend = need(button("Send to Bob"), "old Send");
+  const before = [...f.journal];
+  await act(async () => { need(button("Cancel preview"), "Cancel").click(); oldSend.click(); });
+  await vi.waitFor(() => expect(button("Preview for review")?.disabled === false ||
+    root.textContent?.includes("Portal recorded this plan’s send to Review")).toBe(true));
+  const sends = () => portal.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/review"));
+  expect(sends()).toHaveLength(0);
+  expect([...f.journal]).toEqual(before);
+
+  await click("Preview for review");
+  await click("Send to Bob");
+  await waitText("Portal recorded this plan’s send to Review");
+  expect(sends()).toHaveLength(1);
+  expect(f.complete).not.toHaveBeenCalled();
 });
 
 it("hides the private send checks immediately when the Agent workspace changes", async () => {

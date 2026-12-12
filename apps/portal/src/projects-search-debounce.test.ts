@@ -4,7 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const spy = vi.hoisted(() => ({ filterRows: vi.fn(), postCheckIn:vi.fn(), getUpdates:vi.fn(async ():Promise<unknown[]> => []), getMilestones:vi.fn(async ():Promise<unknown[]> => []), deleteUpdate:vi.fn(), deleteMilestone:vi.fn(), patchProject:vi.fn(), createMilestone:vi.fn() }));
+const spy = vi.hoisted(() => ({ filterRows: vi.fn(), orgTasks: vi.fn(async () => []), postCheckIn:vi.fn(), getUpdates:vi.fn(async ():Promise<unknown[]> => []), getMilestones:vi.fn(async ():Promise<unknown[]> => []), deleteUpdate:vi.fn(), deleteMilestone:vi.fn(), patchProject:vi.fn(), createMilestone:vi.fn() }));
 vi.mock("./projects", async (orig) => {
   const real = await orig<typeof import("./projects")>();
   spy.filterRows.mockImplementation(real.filterRows);
@@ -12,7 +12,7 @@ vi.mock("./projects", async (orig) => {
 });
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
-  orgTasks: async () => [], projects: async () => [], projectSummaries: async () => null,
+  orgTasks: spy.orgTasks, projects: async () => [], projectSummaries: async () => null,
   projectUpdates:spy.getUpdates, postProjectUpdate:spy.postCheckIn, deleteProjectUpdate:spy.deleteUpdate,
   milestones:spy.getMilestones, deleteMilestone:spy.deleteMilestone, patchProject:spy.patchProject, createMilestone:spy.createMilestone,
 }));
@@ -42,6 +42,57 @@ const type = async (value: string) => {
 
 beforeEach(() => { vi.useFakeTimers(); spy.getUpdates.mockResolvedValue([]); spy.getMilestones.mockResolvedValue([]); });
 afterEach(() => { render(null, root); vi.useRealTimers(); vi.clearAllMocks(); });
+
+it("does not show empty project task counts when the first task read fails", async () => {
+  spy.orgTasks.mockRejectedValueOnce(new Error("Fixture counts offline"));
+  await act(async () => { render(h(Projects, {}), root); });
+  await advance(0);
+  expect(root.textContent).toContain("Task counts are not available right now");
+  const card = root.querySelector('article[aria-label="Payments"]');
+  if (!card) throw new Error("Missing Payments project");
+  expect(card.textContent).not.toContain("No tasks yet");
+  expect(card.textContent).toContain("Task counts unavailable");
+  const stats = () => [...root.querySelectorAll(".portal-stats > .card")].map(el => el.querySelector(".num")?.textContent);
+  expect(stats()).toEqual(["–", "–", "–", "–"]);
+  const retry = [...root.querySelectorAll("button")].find(b => b.textContent === "Try again");
+  if (!retry) throw new Error("Missing task count retry");
+  await act(async () => { retry.click(); });
+  await advance(0);
+  expect(spy.orgTasks).toHaveBeenCalledTimes(2);
+  expect(card.textContent).toContain("No tasks yet");
+  expect(stats()).toEqual(["0", "0", "0", "0"]);
+});
+
+it("does not claim the project task and review lists are empty after a read fails", async () => {
+  spy.orgTasks.mockRejectedValueOnce(new Error("Fixture tasks offline"));
+  await act(async () => { render(h(Projects, {}), root); });
+  await advance(0);
+  const control = (scope: ParentNode, label: string) => {
+    const button = [...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!button) throw new Error(`Missing ${label}`);
+    return button;
+  };
+  const card = root.querySelector('article[aria-label="Payments"]');
+  if (!card) throw new Error("Missing Payments project");
+  await act(() => control(card, "Details").click());
+  await advance(0);
+  const sheet = () => {
+    const dialog = root.querySelector('[role="dialog"]');
+    if (!dialog) throw new Error("Missing Project details");
+    return dialog;
+  };
+  expect(sheet().textContent).not.toContain("Nothing is waiting for review");
+  expect(sheet().textContent).not.toContain("No open tasks outside review");
+  expect(sheet().textContent).toContain("Task list unavailable");
+  await act(() => control(sheet(), "Overview").click());
+  expect(sheet().textContent).not.toContain("No tasks yet");
+  expect(sheet().textContent).not.toContain("Nothing open here");
+  expect(sheet().textContent).toContain("Task list unavailable");
+  await act(async () => { control(root, "Try again").click(); });
+  await advance(0);
+  expect(sheet().textContent).toContain("Nothing open here");
+  expect(sheet().textContent).toContain("No tasks yet");
+});
 
 it("filters once for a burst of keystrokes, after the pause", async () => {
   await act(async () => { render(h(Projects, {}), root); });

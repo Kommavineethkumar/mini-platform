@@ -27,7 +27,7 @@ describe("shell overlay surfaces", () => {
   it("gives the layout picker and quick style popovers the regular material", () => {
     for (const f of ["layoutPicker.css", "quickStyle.css"]) {
       const css = readFileSync(join(SRC, "frame", f), "utf8");
-      expect(css).toMatch(/background:\s*var\(--mat-regular\)/);
+      expect(css).toMatch(/background:\s*var\(--c-pop-c, var\(--mat-regular\)\)/);
       expect(css).toMatch(/backdrop-filter:\s*var\(--mat-regular-filter\)/);
     }
   });

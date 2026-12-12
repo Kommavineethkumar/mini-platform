@@ -88,6 +88,22 @@ describe("Baton in Notes", () => {
     expect(host.querySelector("[data-testid=baton-review]")).toBeNull();
   });
 
+  it("keeps the held Agent edit after Later and an obsolete Take", async () => {
+    await agentWrites("Plan\nmilk\nfree-range eggs\ntea");
+    expect(textarea().value).toBe(PLAN.text);
+    const take = button("Take"), later = button("Later");
+    apiMocks.update.mockClear();
+    await act(() => { later.click(); take.click(); });
+    await tick();
+    expect(textarea().value).toBe(PLAN.text);
+    expect(said("baton-marker")).toBe("1 Agent edit waiting");
+    expect(apiMocks.update).not.toHaveBeenCalled();
+    await act(() => { (host.querySelector("[data-testid=baton-marker]") as HTMLButtonElement).click(); });
+    await act(() => button("Take").click());
+    await tick();
+    expect(textarea().value).toBe("Plan\nmilk\nfree-range eggs\ntea");
+  });
+
   it("folds the review away while the person types, then shows a clash with both versions once they stop", async () => {
     await type("Plan\nmilk\nsix eggs\ntea");
     await agentWrites("Plan\nmilk\nfree-range eggs\ntea");

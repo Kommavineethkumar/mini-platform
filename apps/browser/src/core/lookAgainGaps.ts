@@ -7,7 +7,7 @@
 // which the page shows now, is looked for, and nothing is drawn for it.
 import { diffParagraphs, paragraphsOf, type DiffEntry } from "./lookAgain";
 import type { MarkPassage } from "./lookAgainMarks";
-import { passageGist } from "./lookAgainMarks";
+import { markablePassages, passageGist } from "./lookAgainMarks";
 
 /** Most removed paragraphs given a stop of their own; the rest stay in the panel's list. */
 export const MAX_GAPS = 40;
@@ -59,6 +59,14 @@ export function gapStops(prev: string, latest: string, entries: readonly DiffEnt
   return out;
 }
 
+/**
+ * Whether stepping through a page's changes has anything to stop at: a passage to mark, or a removed paragraph that replaced
+ * nothing. A page whose only changes are removals has no marks but still has stops, so it gets Show in page too.
+ */
+export function hasStops(entries: readonly DiffEntry[], gaps?: readonly GapStop[]): boolean {
+  return markablePassages(entries, 1).length > 0 || !!gaps?.length;
+}
+
 /** One stop while stepping: a mark in the page (`mark`, an index among the marked passages) or a removed paragraph (`gap`). */
 export type Stop = { kind: "mark"; mark: number; entry: number } | { kind: "gap"; gap: number; entry: number };
 
@@ -85,6 +93,39 @@ export function unseenStopIndex(stops: readonly Stop[], unseen: (entry: number) 
   if (!n) return 0;
   for (let k = 0; k < n; k++) { const i = d === 1 ? k : n - 1 - k; if (unseen(stops[i].entry)) return i; }
   return d === 1 ? 0 : n - 1;
+}
+
+/**
+ * How many removal stops are not seen yet: `ids` are the change ids of the note's entries (core/lookAgainSeen.ts `changeIds`),
+ * `seenIds` the ones the person has seen.
+ */
+export function unseenGapCount(gaps: readonly GapStop[] | undefined, ids: readonly (string | undefined)[], seenIds: readonly string[] = []): number {
+  if (!gaps?.length) return 0;
+  const seen = new Set(seenIds);
+  return gaps.filter((g) => { const id = ids[g.entry]; return !!id && !seen.has(id); }).length;
+}
+
+/** What quietly kept removal stops say (a page whose only changes are removals, so nothing is marked in it). */
+export function keptGapsLine(n: number): string {
+  return n === 1
+    ? "1 removed paragraph hasn’t been seen yet. Next change shows where it was."
+    : `${n} removed paragraphs haven’t been seen yet. Next change shows where they were.`;
+}
+
+/**
+ * What quietly kept marks say on a mixed page: some changes are drawn in the page again and some removed paragraphs (which are never
+ * drawn) have not been seen yet either. Next goes to the first stop not seen yet, a mark or a removed paragraph, in reading order.
+ */
+export function keptMixedLine(marked: number, removed: number): string {
+  const m = marked === 1 ? "1 change is still marked in the page" : `${marked} changes are still marked in the page`;
+  const r = removed === 1 ? "1 removed paragraph hasn’t been seen yet" : `${removed} removed paragraphs haven’t been seen yet`;
+  return `${m}, and ${r}. Next change goes to the first one you haven’t seen.`;
+}
+
+/** The short count beside the step buttons for quietly kept marks: "3 marked", "2 not seen" (removals only) or "3 marked, 1 removed". */
+export function keptCountLabel(marked: number, removed: number): string {
+  if (!marked) return `${removed} not seen`;
+  return removed ? `${marked} marked, ${removed} removed` : `${marked} marked`;
 }
 
 /** The words before a removed paragraph's text, in Mini's own controls. */

@@ -33,6 +33,7 @@ pub use topbar::{TopbarAction, TopbarBlock};
 pub mod sidebar_privacy; // AK9 gap (phase 3): `private` marks on sidebar rows, the app's `shell.sidebar` privacy declaration
 pub mod suggestions; // AK10: widget suggestions, `relevance` rules of widget surfaces
 pub mod namespace; // the reserved first-party namespace `dev.mini.*` (ids and publisher ids)
+pub mod desktop; // `host.desktop`: the programs a grant may name, and the ones no grant reaches
 pub mod card; // Trust: the approval card, the manifest hint `ActionDef.card`, stain, ledger-made line constraints
 pub mod action_preview; // CONTRACT § 3 "Action previews": the optional `ActionDef.preview` hint, kept only when valid
 pub use action_preview::ActionPreview;
@@ -639,6 +640,8 @@ pub const CAPABILITIES: &[&str] = &[
     "collab.messages",
     "channels.read",
     "channels.send",
+    "host.desktop",
+    "skills.write",
 ];
 
 /// Capabilities granted without a review prompt. (`shell.views` is not here: an app may always open
@@ -725,6 +728,15 @@ impl Manifest {
         for c in &self.capabilities {
             if !CAPABILITIES.contains(&c.id.as_str()) {
                 return Err(MiniError::invalid(format!("unknown capability {}", c.id)));
+            }
+        }
+        // Every declaration is checked, and there may be only one: a second entry would otherwise skip the check and
+        // could carry a program the first one was refused for.
+        let mut desktops = self.capabilities.iter().filter(|c| c.id == desktop::CAPABILITY);
+        if let Some(c) = desktops.next() {
+            desktop::parse_apps(&c.constraints)?;
+            if desktops.next().is_some() {
+                return Err(MiniError::invalid("host.desktop can be declared only once"));
             }
         }
         self.validate_widgets()?;
@@ -1096,6 +1108,9 @@ pub struct InvokeRequest {
     /// in its because line as the agent's words (`Claude Code says: "…"`), never in a cell and never in Mini's voice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claim: Option<String>,
+    /// Retry identity: the same caller repeating the same key never runs a side-effecting action twice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1686,6 +1701,29 @@ mod tests {
         assert_eq!(m.declares("net.fetch").unwrap().constraints["hosts"][0], "a.example.com");
         let back: Manifest = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
         assert_eq!(back, m);
+    }
+
+    #[test]
+    fn host_desktop_is_installed_only_with_a_list_of_programs() {
+        use serde_json::json;
+        let declare = |extra: Value| {
+            let mut m = sample();
+            let mut c = extra;
+            c["id"] = json!("host.desktop");
+            m.capabilities.push(serde_json::from_value(c).unwrap());
+            m.validate()
+        };
+        declare(json!({ "apps": ["com.apple.mail", "com.apple.Notes"], "reason": "File the receipt into your notes" })).unwrap();
+        assert!(declare(json!({})).unwrap_err().message.contains("needs apps"));
+        assert!(declare(json!({ "apps": ["*"] })).is_err());
+        assert!(declare(json!({ "apps": ["com.apple.Terminal"] })).unwrap_err().message.contains("com.apple.Terminal"));
+        assert!(!AUTO_GRANTED.contains(&"host.desktop"));
+        // A second declaration cannot ride in behind a good first one.
+        let mut m = sample();
+        for apps in [json!(["com.apple.Notes"]), json!(["com.apple.Terminal"])] {
+            m.capabilities.push(serde_json::from_value(json!({ "id": "host.desktop", "apps": apps })).unwrap());
+        }
+        assert!(m.validate().unwrap_err().message.contains("only once"));
     }
 
     #[test]

@@ -1396,10 +1396,14 @@ describe("Canvas chat", () => {
       await click(chatButton());
       await waitFor(() => expect(host.textContent).toContain("could not read the saved draft"));
       expect(composer()?.disabled).toBe(true);
-      expect(button("Retry reading draft")).not.toBeNull();
-      await click(button("Retry reading draft"));
+      const retry = need(button("Retry reading draft"), "saved-draft retry");
+      await click(retry);
       await waitFor(() => expect(composer()?.value).toBe("Private review thoughts"));
       expect(composer()?.disabled).toBe(false);
+      await typeIn("Newer private review thoughts");
+      await click(retry);
+      await tick(20);
+      expect(composer()?.value).toBe("Newer private review thoughts");
       expect(reads).toEqual([`${key}:sending`, key, `${key}:sending`, key]);
       expect(write).not.toHaveBeenCalled();
       expect(device.store.get(key)).toEqual(saved);
@@ -1833,7 +1837,7 @@ describe("Comments on frames", () => {
     const self = teamScope("member");
     mocks.kv = local;
     for (let i = 1; i <= 25; i++) {
-      await local.set("canvas-feedback-draft:" + JSON.stringify([self.key, "usr_me", FEEDBACK_ROOM, `old:${1000 + i}`]), { text: `Private draft ${i}` });
+      await local.set(`canvas-feedback-draft:${JSON.stringify([self.key, "usr_me", FEEDBACK_ROOM, `old:${1000 + i}`])}`, { text: `Private draft ${i}` });
     }
     await mount(self);
     await tick(40);
@@ -1853,11 +1857,34 @@ describe("Comments on frames", () => {
     } finally { list.mockRestore(); }
   });
 
+  it("does not report an empty removed-frame list when another page can contain a draft", async () => {
+    const local = fakeKv();
+    const self = teamScope("member");
+    mocks.kv = local;
+    const key = (i: number) => `canvas-feedback-draft:${JSON.stringify([self.key, "usr_me", FEEDBACK_ROOM, `old:${1000 + i}`])}`;
+    for (let i = 1; i < 25; i++) await local.set(key(i), { text: " " });
+    await local.set(key(25), { text: "Keep this private review" });
+    const notes = await notesOf();
+    const before = [...local.store.entries()];
+    await mount(self);
+    await tick(40);
+    await click(button("Comments"));
+    await vi.waitFor(() => expect(button("View drafts for removed frames")).toBeTruthy());
+    await click(button("View drafts for removed frames"));
+    await vi.waitFor(() => expect(button("More removed-frame drafts")).toBeTruthy());
+    expect(host.textContent).not.toContain("No saved drafts for removed frames.");
+    expect(host.textContent).toContain("No saved drafts on this page.");
+    await click(button("More removed-frame drafts"));
+    await vi.waitFor(() => expect(field("Saved comment for a removed frame")?.value).toBe("Keep this private review"));
+    expect([...local.store.entries()]).toEqual(before);
+    expect(notes.entries()).toEqual([]);
+  });
+
   it("retries the failed second page of private removed-frame drafts without changing them", async () => {
     const local = fakeKv();
     const self = teamScope("member");
     mocks.kv = local;
-    const draftKey = (i: number) => "canvas-feedback-draft:" + JSON.stringify([self.key, "usr_me", FEEDBACK_ROOM, `old:${1000 + i}`]);
+    const draftKey = (i: number) => `canvas-feedback-draft:${JSON.stringify([self.key, "usr_me", FEEDBACK_ROOM, `old:${1000 + i}`])}`;
     for (let i = 1; i <= 25; i++) await local.set(draftKey(i), { text: `Private removed draft ${i}` });
     const notes = await notesOf();
     await mount(self);
@@ -2905,6 +2932,44 @@ describe("Comments on frames", () => {
     expect(notes.entries().map(e => e.value)).toContainEqual(expect.objectContaining({ kind: "reply", text: "The reply stays attached." }));
   });
 
+  it("cannot resolve the previous frame after switching the comments panel", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const first = noteId("t"), second = noteId("t");
+    await notes.update(first, newThread("asha1:1", ASHA, "Review the first frame", 1), { ifSeq: 0 });
+    await notes.update(second, newThread("asha1:2", ASHA, "Review the second frame", 2), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    await tick(40);
+    await click(need(pins().find(pin => pin.dataset.frame === "asha1:1"), "first feedback pin"));
+    await waitFor(() => expect(button("Resolve")).toBeTruthy());
+    const previousResolve = need(button("Resolve"), "first Resolve");
+    await click(need(pins().find(pin => pin.dataset.frame === "asha1:2"), "second feedback pin"));
+    await waitFor(() => expect(shownThreads()[0]?.textContent).toContain("Review the second frame"));
+    const relay = net.room(FEEDBACK_ROOM);
+    const before = relay.log.length;
+    await click(previousResolve);
+    expect(relay.log).toHaveLength(before);
+    expect(notes.get(first)?.value).toMatchObject({ resolved: null });
+    await click(button("Resolve"));
+    expect(relay.log).toHaveLength(before + 1);
+    expect(notes.get(second)?.value).toMatchObject({ resolved: { by: { id: "usr_me" } } });
+  });
+
+  it("does not call an offline Canvas comment list empty", async () => {
+    await mount(teamScope("member"));
+    await click(button("Comments"));
+    await waitFor(() => expect(host.textContent).toContain("No comments yet."));
+    const relay = net.room(FEEDBACK_ROOM);
+    const before = relay.log.length;
+    await act(() => relay.status("offline"));
+    expect(host.textContent).toContain("Comments may be out of date.");
+    expect(host.textContent).not.toContain("No comments yet.");
+    await act(() => relay.status("live"));
+    expect(host.textContent).toContain("No comments yet.");
+    expect(relay.log).toHaveLength(before);
+  });
+
   it("does not submit a new thread resolution while offline", async () => {
     const asha = await teammate();
     await twoFrames(asha);
@@ -2917,10 +2982,15 @@ describe("Comments on frames", () => {
     const relay = net.room(FEEDBACK_ROOM);
     const before = relay.log.length;
     await act(() => relay.status("offline"));
+    expect(host.textContent).toContain("You’re offline. Comments may be out of date.");
+    expect(shownThreads()[0]?.textContent).toContain("Review font size");
     expect(button("Resolve")?.disabled).toBe(true);
     await click(button("Resolve"));
     expect(relay.log.length).toBe(before);
     expect(notes.get(tid)?.value).toMatchObject({ resolved: null });
+    await act(() => relay.status("live"));
+    expect(host.textContent).not.toContain("Comments may be out of date");
+    expect(shownThreads()[0]?.textContent).toContain("Review font size");
   });
 
   it("shows a pending resolution as unconfirmed and prevents a second action", async () => {

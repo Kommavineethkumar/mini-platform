@@ -170,11 +170,55 @@ describe("editor.open.v1 with a review", () => {
     }
   });
 
+  it.each(["Close", "project switch"] as const)("does not open a file from an obsolete Agent review after %s", async action => {
+    await act(() => render(<App />, root));
+    await invoke({ review: review() });
+    const button = (label: string) => {
+      const control = [...root.querySelectorAll<HTMLButtonElement>("section.review button")].find(b => b.textContent?.trim() === label);
+      if (!control) throw new Error(`Missing review control: ${label}`);
+      return control;
+    };
+    vi.mocked(mini.fs.stat).mockClear();
+    await act(() => {
+      const old = button("Open file");
+      if (action === "Close") button("Close").click();
+      else ctx.project = "proj-b";
+      old.click();
+    });
+    expect(mini.fs.stat).not.toHaveBeenCalled();
+    await invoke({ review: review({ id: "fresh", project: ctx.project }) });
+    vi.mocked(mini.fs.stat).mockClear();
+    await act(() => button("Open file").click());
+    expect(mini.fs.stat).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("notes.md"));
+    expect(mini.fs.write).not.toHaveBeenCalled();
+  });
+
   it("closing the panel leaves the workspace unchanged", async () => {
     await act(() => render(<App />, root));
     await invoke({ path: "notes.md", review: review() });
     await act(() => { [...root.querySelectorAll<HTMLButtonElement>("section.review button")].find((b) => b.textContent === "Close")!.click(); });
     expect(panels()).toHaveLength(0);
+    expect(mini.fs.write).not.toHaveBeenCalled();
+  });
+});
+
+describe("a Replay rewind shown beside the chat (kind rewind)", () => {
+  it("parses the kind and the point, and ignores any other kind", () => {
+    expect(parseReview(review({ kind: "rewind", where: "after turn 2" }))).toMatchObject({ review: { kind: "rewind", where: "after turn 2" } });
+    expect(parseReview(review({ kind: "apply", where: "after turn 2" }))).not.toHaveProperty("review.kind");
+    expect(parseReview(review({ kind: "apply", where: "after turn 2" }))).not.toHaveProperty("review.where");
+  });
+
+  it("says it is what a rewind would do, read only, and writes nothing", async () => {
+    await act(() => render(<App />, root));
+    const out = await invoke({ path: "notes.md", review: review({ id: "rewind:c1:abc", kind: "rewind", where: "after turn 2", sourceUrl: undefined, excerpt: undefined }) });
+    expect(out).toMatchObject({ opened: true, review: "shown" });
+    expect(panels()[0]?.getAttribute("aria-label")).toBe("What a rewind would do to notes.md");
+    const text = root.textContent ?? "";
+    expect(text).toContain("back to how it was after turn 2");
+    expect(text).toContain("rewinding stays in Agent's Replay");
+    expect(text).toContain("Nothing is applied here");
+    expect(text).not.toContain("approve or deny");
     expect(mini.fs.write).not.toHaveBeenCalled();
   });
 });

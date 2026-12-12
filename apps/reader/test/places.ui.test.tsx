@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { placesKey } from "../src/place";
+import { endPlaceLight, gravityLab, type PageRect } from "../src/placeLight";
 import type { PageScrollerHandle, PageScrollerProps } from "../src/view/PageScroller";
 import { synthPdf } from "./synth-pdf";
 
@@ -34,6 +35,8 @@ const stub = vi.hoisted(() => ({
   at: { page: 1, y: 0 } as { page: number; y: number; x?: number },
   props: null as PageScrollerProps | null,
   scrollToPage: vi.fn(),
+  picked: null as PageRect | null,
+  light: vi.fn(),
 }));
 vi.mock("@mini/sdk", () => {
   const strip = (p: string) => p.replace(/^\$\{workspace\}\//, "");
@@ -71,7 +74,9 @@ vi.mock("../src/view/PageScroller", async () => {
     PageScroller: (props: PageScrollerProps) => {
       stub.props = props;
       useLayoutEffect(() => {
-        const h: PageScrollerHandle = { scrollToPage: stub.scrollToPage, showMark: () => {}, where: () => ({ ...stub.at }) };
+        const h: PageScrollerHandle = {
+          scrollToPage: stub.scrollToPage, showMark: () => {}, where: () => ({ ...stub.at }), selected: () => stub.picked, light: stub.light,
+        };
         props.handle(h);
         return () => props.handle(null);
       }, []);
@@ -128,13 +133,14 @@ beforeAll(async () => {
 beforeEach(async () => {
   kvHost.data.clear(); sidebar.handlers.clear(); sidebar.set.mockClear(); stub.scrollToPage.mockClear();
   fx.toasts.length = 0; fx.disk.clear(); stub.at = { page: 1, y: 0 };
+  stub.picked = null; stub.light.mockClear(); gravityLab.set(false);
   fx.disk.set("papers/paper.pdf", { bytes: synthPdf(PAPER), mtime: 1000 });
   fx.disk.set("other.pdf", { bytes: synthPdf(2), mtime: 1000 });
   document.body.append(host);
   await act(async () => { render(<App />, host); });
   await flush();
 });
-afterEach(async () => { await act(async () => { render(null, host); }); host.remove(); fx.listeners.clear(); });
+afterEach(async () => { endPlaceLight(true); gravityLab.set(false); await act(async () => { render(null, host); }); host.remove(); fx.listeners.clear(); });
 
 it("pins the open PDF with its spot, and goes back to the page, the point and the zoom from the sidebar", async () => {
   await open("papers/paper.pdf");
@@ -276,4 +282,35 @@ it("a PDF from the computer is not a place", async () => {
   await vi.waitFor(() => expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready"), { timeout: 10_000 });
   await more();
   expect(item("Pin to the sidebar")).toBeUndefined();
+}, 30_000);
+
+it("lights the words selected as the spot was kept on going back, only with Gravity on, and the person's key ends it", async () => {
+  await open("papers/paper.pdf");
+  const words: PageRect = { page: 3, x: 0.1, y: 0.4, w: 0.6, h: 0.05, rot: 0 };
+  stub.at = { page: 3, y: 0.3 };
+  stub.picked = words;
+  await press("Pin to the sidebar");
+  expect(kept()?.pins[0]?.spot).toMatchObject({ page: 3, y: 0.3, lit: words });
+  expect(JSON.stringify(lastRows())).not.toMatch(/"lit"|0\.4/); // nothing of it is in the entry
+
+  // Off: going back moves the view and lights nothing.
+  expect(await command("action", { id: "papers/paper.pdf", action: "place" })).toEqual({ done: true, found: "exact" });
+  expect(stub.light).not.toHaveBeenCalled();
+
+  // On (the shell's word): going back lights the words, and the person's own key ends it at once.
+  gravityLab.set(true); // in Mini, main.tsx follows the shell's labs.gravity word (placeLight.test.ts)
+  expect(await command("action", { id: "papers/paper.pdf", action: "place" })).toEqual({ done: true, found: "exact" });
+  expect(stub.scrollToPage).toHaveBeenLastCalledWith(3, { y: 0.3 });
+  expect(stub.light).toHaveBeenLastCalledWith(words);
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "j" }));
+  expect(stub.light).toHaveBeenLastCalledWith(null);
+
+  // A spot kept with nothing selected is only where the view was: nothing to light.
+  stub.picked = null;
+  stub.at = { page: 4, y: 0.1 };
+  await press("Remember this spot");
+  expect(kept()?.pins[0]?.spot?.lit).toBeUndefined();
+  stub.light.mockClear();
+  await command("action", { id: "papers/paper.pdf", action: "place" });
+  expect(stub.light).not.toHaveBeenCalled();
 }, 30_000);

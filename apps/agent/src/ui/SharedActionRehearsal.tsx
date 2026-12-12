@@ -11,6 +11,14 @@ export function SharedActionRehearsal({ actions, shared, revision }: {
   actions: Pick<PlaybookActions, "fixtureRehearsal">; shared: SharedPlaybookSelection; revision: PlaybookRevision;
 }) {
   const api = useMemo(() => actions.fixtureRehearsal(shared, revision), [actions, shared, revision]);
+  if (!api) return <p>This Mini can display the action pin but cannot rehearse this contract.</p>;
+  const pin = revision.sharedAction;
+  const key = JSON.stringify([shared.target.key, shared.target.account, shared.target.projectId, shared.target.author,
+    shared.entry.publisherId, revision.id, revision.revision, revision.hash, pin?.ownerTeamId, pin?.actionId, pin?.revision, pin?.contractHash]);
+  return <Rehearsal key={key} api={api} actionRevision={pin?.revision} />;
+}
+
+function Rehearsal({ api, actionRevision }: { api: FixtureRehearsal; actionRevision: number | undefined }) {
   const [input, setInput] = useState("");
   const draft = useRef({ input: "" });
   const [review, showReview] = useState<FixtureReview>();
@@ -22,6 +30,7 @@ export function SharedActionRehearsal({ actions, shared, revision }: {
   const [result, setResult] = useState<FixtureRunReceipt>();
   const [pending, setPending] = useState(false);
   const [ready, setReady] = useState(false);
+  const [statusAttempt, retryStatus] = useState(0);
   const [busy, setBusy] = useState(false);
   const [missing, setMissing] = useState(false);
   const [discard, showDiscard] = useState<symbol>();
@@ -38,11 +47,13 @@ export function SharedActionRehearsal({ actions, shared, revision }: {
   useEffect(() => {
     active.current = true;
     let live = true;
-    api?.pending().then(saved => {
+    setReady(false);
+    setError(undefined);
+    api.pending().then(saved => {
       if (live) { setPending(!!saved); setReady(true); }
     }, e => { if (live) setError(errorText(e)); });
     return () => { live = false; active.current = false; };
-  }, [api]);
+  }, [api, statusAttempt]);
 
   const perform = async (task: () => Promise<void>) => {
     if (running.current || !active.current) return;
@@ -52,11 +63,13 @@ export function SharedActionRehearsal({ actions, shared, revision }: {
     finally { running.current = false; if (active.current) setBusy(false); }
   };
 
-  if (!api) return <p>This Mini can display the action pin but cannot rehearse this contract.</p>;
   return <Section title="Rehearse the pinned action" sub="Reads one synthetic record. It does not run a model or start the playbook.">
     <ErrorNote error={error} />
+    {!ready && (error
+      ? <Button size="sm" onClick={() => { setError(undefined); retryStatus((n) => n + 1); }}>Retry rehearsal status</Button>
+      : <p role="status">Checking for a previous rehearsal…</p>)}
     {result && <p role="status">Action revision {result.revision} · {api.contract.output}: {result.value} · rehearsal {result.runId}</p>}
-    {pending ? <>
+    {ready && (pending ? <>
       <p>Check the previous rehearsal before submitting another. Checking does not run the action again.</p>
       <Button size="sm" disabled={busy} onClick={() => void perform(async () => {
         const saved = await api.check();
@@ -79,7 +92,7 @@ export function SharedActionRehearsal({ actions, shared, revision }: {
           }
         })}>Confirm local dismissal</Button>
       </>}
-    </> : ready && <>
+    </> : <>
       <Field label="Synthetic record ID" placeholder="example-service" disabled={busy} value={input} onInput={value => {
         draft.current = { input: value };
         setInput(value); setReview(undefined); setResult(undefined);
@@ -94,7 +107,7 @@ export function SharedActionRehearsal({ actions, shared, revision }: {
         } catch (e) { if (draft.current === requested) throw e; }
       })}>Review fixture read</Button>
       {review && <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }} aria-label="Review exact fixture read">
-        <p>Revision {revision.sharedAction?.revision} will read <strong>{review.input}</strong> ({api.contract.input}).</p>
+        <p>Revision {actionRevision} will read <strong>{review.input}</strong> ({api.contract.input}).</p>
         <p>Approve only {api.contract.scope} for this rehearsal. This does not grant access to any other tool or run.</p>
         <Button size="sm" kind="primary" disabled={busy} onClick={() => void perform(async () => {
           if (readyReview.current !== review) return;
@@ -108,6 +121,6 @@ export function SharedActionRehearsal({ actions, shared, revision }: {
           }
         })}>Approve and rehearse</Button>
       </fieldset>}
-    </>}
+    </>)}
   </Section>;
 }

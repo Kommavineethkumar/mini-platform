@@ -1,6 +1,6 @@
 // Validation of messages that arrive from app iframes (CONTRACT § 5). Pure: callers pass in the expected source.
 // Anything that fails validation is dropped silently, an app can never crash the shell with a malformed message.
-import { COLLAB_ROLES, ROOM_ASK_ID_MAX, ROOM_ASK_TEXT_MAX, SUGGESTION_OPS, type ApprovalRequest, type CollabRole, type Context, type QuestionAnswer, type Slot, type SuggestionOp } from "@mini/types";
+import { COLLAB_ROLES, LASSO_RUN_ACTIONS, ROOM_ASK_ID_MAX, ROOM_ASK_TEXT_MAX, SUGGESTION_OPS, type ApprovalRequest, type CollabRole, type Context, type LassoRunAction, type QuestionAnswer, type Slot, type SuggestionOp } from "@mini/types";
 import { parseLinkMessage, type LinkIn } from "@mini/sdk/link";
 import { isIslandHoldPhase, type IslandHoldPhase } from "@mini/sdk/island";
 import { parseModeRequest, type TakeoverMode } from "./island";
@@ -14,13 +14,16 @@ import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoR
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 import { parseSurfaceMessage, type SurfaceMessage } from "@mini/types/oneSurface";
 import { parseSeamChanged, parseSeamCrossed, parseSeamLifted, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia, type SeamPlace } from "@mini/types/seam";
-import { parsePointHoldMessage, parsePointPartMessage, parsePointPartsMessage, parseShellKeyPoint, type PointHoldMessage, type PointPartMessage, type PointPartsMessage, type ShellKeyPoint } from "@mini/types/pointParts";
+import { parsePointFocusedMessage, parsePointHoldMessage, parsePointPartMessage, parsePointPartsMessage, parseShellKeyPoint, type PointFocusedMessage, type PointHoldMessage, type PointPartMessage, type PointPartsMessage, type ShellKeyPoint } from "@mini/types/pointParts";
 import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/barPreview";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
 import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
 import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDid";
+import { GRAVITY_FRONT, parseGravityFront, type GravityFrontMessage } from "./gravityFrontMsg";
+import { GRAVITY_SOON, parseGravitySoon, type GravitySoonMessage } from "./gravitySoonMsg";
+import { GRAVITY_PLACE, parseGravityPlace, type GravityPlaceMessage } from "./gravityPlacePaneMsg";
 
 export interface FrameCommandReply {
   output?: unknown;
@@ -60,6 +63,9 @@ export type AppMessage =
   | { type: "calls.show"; show: boolean }
   // Copy as call (labs.copycall): the Agent asks to put a `mini call` line it shows in ⌘K's bar (frame/callOpen.ts). Runs nothing.
   | { type: "calls.open"; line: string }
+  // Copy as call (labs.copycall): the Dashboard says where a pinned tile the shell marked for a pasted line is now, or that it is
+  // gone (null); in its frame's own viewport, read only from the frame the shell asked (frame/pastedDash.ts). Runs nothing.
+  | { type: "calls.tile"; tile: string; rect: { x: number; y: number; w: number; h: number } | null }
   // Chrome on demand (labs.chromeond): typing or reading in the frame, or a way back to the band pressed there; the kind only (@mini/types/shellKeys).
   | { type: "shell.busy"; act: ChromeAct }
   // A pane or room swipe over the frame while the phone or tablet shell asked (`shell.swipes {watch: true}`); the direction only (@mini/types/swipes).
@@ -89,6 +95,16 @@ export type AppMessage =
   | PointPartsMessage
   /** Change it by pointing on touch: two fingers held still over the frame, and the named part between them (CONTRACT § 5). */
   | PointHoldMessage
+  /** Change it by pointing, "Change this…": the named part that holds keyboard focus, answering the shell's `point.focus` (CONTRACT § 5). */
+  | PointFocusedMessage
+  /** Gravity (labs): what the note open in a Notes pane links to, ids and web addresses only (state/gravityFrontMsg.ts). */
+  | GravityFrontMessage
+  /** Gravity (labs): the events on now or soon in Schedule and the pages they link to, ids and web addresses only (state/gravitySoonMsg.ts). */
+  | GravitySoonMessage
+  /** Gravity (labs): the pinned item a Notes, Editor or Reader pane shows, its row id only (state/gravityPlacePaneMsg.ts). */
+  | GravityPlaceMessage
+  /** Kin (labs): a press on a "Found in" or "Cited in" line of the Browser's Highlights rail, the tab and the shell's token only (frame/kinBrowser.ts). */
+  | { type: "kin.open"; tabId: string; ref: string }
   /** The bar knows the pane: whether the app drew the dry run the shell asked for (`@mini/types/barPreview`, CONTRACT § 5). */
   | BarPreviewShownMessage
   /** Phone as a remote hand (labs): what a remote click would reach, answering the shell's `hand.at` (`@mini/types/remoteHand`, CONTRACT § 5). */
@@ -96,6 +112,8 @@ export type AppMessage =
   /** Phone as a remote hand (labs): what the frame's press did, answering the shell's `hand.press`. */
   | HandDoneMessage
   | { type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean }
+  /** Flow BRW-21: the Browser's right-click menu ran one of the Lasso card's text shortcuts (the shell acts on it only from the Browser's frame). */
+  | { type: "lasso.run"; action: LassoRunAction; text: string; rect?: { x: number; y: number; w: number; h: number }; url?: string; title?: string }
   /** Liquid Glass: the app's `data-glass` elements, in its viewport (state/glassBridge.ts, CONTRACT § 5). */
   | { type: "glass.panels"; panels: GlassPanelReport[] }
   | { type: "contextMenu"; id?: string; items: MenuSpec[]; x?: number; y?: number }
@@ -113,7 +131,8 @@ export type AppMessage =
   | { type: "developerMode.ask"; id: string }
   // Customs (labs), the crossing: the Agent asks to take the person's question to another Room (state/roomAsk.ts checks the
   // sender, the lab and the Room; only the person's press on the shell's own card switches). Answered with `room.ask.result {re}`.
-  | { type: "room.ask"; id: string; room: string; text: string }
+  // `fresh` (round fifty-nine): start a new chat in that Room with nothing at all, the hub's "Start fresh, no note".
+  | { type: "room.ask"; id: string; room: string; text: string; fresh?: true }
   // Widget suggestions (AK10): an app suggests one of its widgets (`mini.widgets.suggest`, answered with `widgets.suggest.result`); the
   // Dashboard's shelf tells the shell what the person pressed and whether it is on screen.
   | { type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: string }
@@ -178,6 +197,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const str = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.length <= max ? v : undefined);
 const optStr = (v: unknown, max: number): string | undefined | null => (v === undefined ? undefined : str(v, max) ?? null);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+/** A tab id or a token in `kin.open`: 1 to 200 characters, no control characters. */
+const kinToken = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= 200 && ![...v].some((ch) => { const c = ch.charCodeAt(0); return c < 0x20 || c === 0x7f; });
 
 export interface RawEvent { data: unknown; source: unknown; origin: string }
 
@@ -293,6 +314,14 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return typeof d.show === "boolean" ? { type: "calls.show", show: d.show } : null;
     case "calls.open": // the same limit as the palette's MAX_CALL_LINE; read only with the lab on, from the Agent with the keyboard
       return typeof d.line === "string" && d.line.length <= 16_384 && d.line.trim() ? { type: "calls.open", line: d.line } : null;
+    case "calls.tile": {
+      if (typeof d.tile !== "string" || !d.tile || d.tile.length > 100) return null;
+      if (d.rect === null) return { type: "calls.tile", tile: d.tile, rect: null };
+      const r = d.rect as Record<string, unknown> | undefined;
+      const num = (v: unknown) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 100_000;
+      if (!r || typeof r !== "object" || !num(r.x) || !num(r.y) || !num(r.w) || !num(r.h) || (r.w as number) < 0 || (r.h as number) < 0) return null;
+      return { type: "calls.tile", tile: d.tile, rect: { x: r.x as number, y: r.y as number, w: r.w as number, h: r.h as number } };
+    }
     case "shell.busy":
       return isChromeAct(d.act) ? { type: "shell.busy", act: d.act } : null;
     case "shell.swipe": // read only while the phone or tablet shell is on and from a pane on screen (frame/frameSwipes.ts)
@@ -329,6 +358,16 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return parsePointPartsMessage(d);
     case "point.hold": // a two-finger hold in the frame (touch never reaches the shell), with the named part under it; opens only a panel
       return parsePointHoldMessage(d);
+    case "point.focused": // "Change this…": the named part that holds focus, answering `point.focus`; only picks which panel opens
+      return parsePointFocusedMessage(d);
+    case "kin.open": // Kin (labs): read only from a Browser frame, with the lab on, for its tab in front and a token it was given (frame/kinBrowser.ts)
+      return kinToken(d.tabId) && kinToken(d.ref) ? { type: "kin.open", tabId: d.tabId, ref: d.ref } : null;
+    case GRAVITY_FRONT: // Gravity (labs): the note open in a Notes pane, read only from Notes with the lab on (frame/gravityBrowser.ts)
+      return parseGravityFront(d);
+    case GRAVITY_SOON: // Gravity (labs): the events on now or soon in Schedule, read only from Schedule with the lab on (frame/gravityBrowser.ts)
+      return parseGravitySoon(d);
+    case GRAVITY_PLACE: // Gravity (labs): the pinned item a pane shows, read only from Notes, the Editor and the Reader with the lab on (frame/gravityBrowser.ts)
+      return parseGravityPlace(d);
     case "bar.preview.shown": // the bar knows the pane: the app drew (or did not draw) the dry run the bar asked for; only shown
       return parseBarPreviewShown(d);
     case "hand.target": // Phone as a remote hand (labs): what is at the point the shell asked about; the shell decides on it
@@ -351,6 +390,21 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
         ...(url ? { url } : {}),
         ...(typeof d.title === "string" ? { title: d.title.slice(0, 300) } : {}),
         ...(isPrivate ? { private: true } : {}),
+      };
+    }
+    case "lasso.run": { // flow BRW-21: a Lasso shortcut from the Browser's right-click menu, on the text it names
+      if (typeof d.action !== "string" || !(LASSO_RUN_ACTIONS as readonly string[]).includes(d.action)) return null;
+      if (typeof d.text !== "string") return null;
+      const text = d.text.trim().slice(0, 4000);
+      if (!text) return null;
+      const r = isObj(d.rect) ? d.rect : undefined;
+      const [x, y, w, h] = [num(r?.x), num(r?.y), num(r?.w), num(r?.h)];
+      const rect = x !== undefined && y !== undefined && w !== undefined && h !== undefined && w >= 0 && h >= 0 ? { x, y, w, h } : undefined;
+      let url: string | undefined;
+      if (typeof d.url === "string" && d.url.length <= 2048) { try { if (/^https?:$/.test(new URL(d.url).protocol)) url = d.url; } catch { /* not a URL: dropped */ } }
+      return {
+        type: "lasso.run", action: d.action as LassoRunAction, text,
+        ...(rect ? { rect } : {}), ...(url ? { url } : {}), ...(typeof d.title === "string" ? { title: d.title.slice(0, 300) } : {}),
       };
     }
     case "glass.panels": {
@@ -420,7 +474,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return id ? { type: "developerMode.ask", id } : null;
     case "room.ask": { // Customs (labs): needs an id (the answer is `room.ask.result {re}`); a Room id and a question, both bounded
       const room = str(d.room, ROOM_ASK_ID_MAX), text = str(d.text, ROOM_ASK_TEXT_MAX);
-      return id && room && text !== undefined ? { type: "room.ask", id, room, text } : null;
+      if (d.fresh !== undefined && d.fresh !== true) return null;
+      return id && room && text !== undefined ? { type: "room.ask", id, room, text, ...(d.fresh === true ? { fresh: true as const } : {}) } : null;
     }
     case "widgets.suggest": { // needs an id (the answer is `widgets.suggest.result {re}`); the words are cut and cleaned by the shell
       const widget = str(d.widget, 80), reason = str(d.reason, 400), level = optStr(d.level, 20);
@@ -617,6 +672,8 @@ export function parseLayoutEditMessage(d: Record<string, unknown>): LayoutEditFr
       return { type: "layoutEdit.sitesWanted" };
     case "layoutEdit.siteRevert":
       return isSiteKey(d.site) ? { type: "layoutEdit.siteRevert", site: d.site } : null;
+    case "layoutEdit.siteEdit":
+      return { type: "layoutEdit.siteEdit" };
     case "layoutEdit.page": {
       const msg = parsePageMessage(d.msg);
       return isSiteKey(d.site) && msg ? { type: "layoutEdit.page", site: d.site, msg } : null;

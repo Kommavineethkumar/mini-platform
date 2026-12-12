@@ -315,7 +315,7 @@ function TemplatesCard({ cfg, writable, scopeName, targetId, openByDefault, onAp
           <div style={{ fontWeight: 650, fontSize: "var(--fs-title)" }}>{cfg.values.onboarded === false ? "Choose a template for your boards" : "Board templates"}</div>
           <div class="muted" style={{ fontSize: 12.5, marginTop: "var(--sp-05)" }}>
             {cfg.values.onboarded === false
-              ? "Pick the columns and fields your teams work with. Everything stays editable in the Team board's settings."
+              ? "Pick the columns and fields your teams work with. Everything stays editable in the Board's settings."
               : <>Boards here use <b>{templateName(current)}</b>. Applying a template replaces the columns and fields set for {where}. Tasks and their values are kept.</>}
           </div>
         </div>

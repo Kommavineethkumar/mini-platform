@@ -38,8 +38,8 @@ try {
   });
 
   await check("preview shows the steps and a recipe missing its app is told so", async () => {
-    await hoverBtn("Team board standup", "Preview");
-    await frame.waitForSelector("aside >> text=Team board standup");
+    await hoverBtn("Board standup", "Preview");
+    await frame.waitForSelector("aside >> text=Board standup");
     assert.ok((await frame.locator("aside").textContent()).includes("Install"));
     await frame.click("aside button[aria-label=Close]");
     await frame.waitForSelector("aside", { state: "detached" });

@@ -3,7 +3,7 @@
 // LinkButton: an action that reads as a link ("Open in Requests", "Show all", "Check receipt"). It is a <button>, never an
 // <a>: it does something in place. It renders the same <button> as the kit's Button (`btn` class, type="button" default,
 // aria-label / title / aria-pressed / -expanded / -haspopup / -describedby, the kit focus ring and disabled handling), and adds
-// aria-current and aria-busy, which Button does not forward; linkButton.css undoes the push-button surface (pill, shadow,
+// aria-current, which Button does not forward (both take `busy` as aria-busy); linkButton.css undoes the push-button surface (pill, shadow,
 // min-width, press scale) and draws the link. Replaces the per-app `lnk`, `link`, `linkbtn`, `portal-linkbtn` classes
 // (kit-inventory-and-bypasses.md, "Link-style button", 49 raw sites).
 //

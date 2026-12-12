@@ -95,6 +95,21 @@ it("publishes nothing until a file is pinned, then the pinned file as a place", 
   expect(toasts).toContain("Pinned util.ts to the sidebar");
 });
 
+it("pins a file only once on a fast double click and can then unpin it", async () => {
+  await click('.trow[title="util.ts"]');
+  await vi.waitFor(() => expect(pinButton()).not.toBeNull());
+  const pin = must(pinButton());
+  const writes = () => kvHost.set.mock.calls.filter(c => c[0] === placesKey("ws-a"));
+  await act(async () => { pin.click(); pin.click(); });
+  await flush();
+  expect(writes()).toHaveLength(1);
+  expect(toasts.filter(t => t === "Pinned util.ts to the sidebar")).toHaveLength(1);
+  expect(kept()?.pins.map(p => p.path)).toEqual(["util.ts"]);
+  await click('button[aria-label="Pin this file"]');
+  expect(writes()).toHaveLength(2);
+  expect(kept()?.pins).toEqual([]);
+});
+
 it("goes back to where you were after lines were added above it", async () => {
   await pinAtSum();
   await click('.trow[title="b.txt"]');

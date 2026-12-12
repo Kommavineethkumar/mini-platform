@@ -7,7 +7,7 @@ export const CAPABILITY_IDS = [
   "storage.kv", "storage.docs", "storage.person", "host.fs", "host.git", "host.pty", "host.process", "net.fetch", "host.webview", "vault", "model", "condense",
   "actions.invoke", "notify", "portal.api", "shell.views", "activity.read", "browser.data", "schedule", "speech", "device.microphone",
   "shell.sidebar", "host.service", "host.metrics", "system.read", "collab.messages",
-  "channels.read", "channels.send",
+  "channels.read", "channels.send", "host.desktop", "skills.write",
 ] as const;
 
 export interface CapInfo { id: string; title: string; sentence: string; sensitive: boolean }
@@ -57,16 +57,79 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
       const more = procs ? `${parts.length ? ", and" : ":"} the names, processor and memory of the programs that are running (including programs other than Mini)` : "";
       return { id, title: "This computer's resource use", sentence: base + more, sensitive: procs };
     }
+    case "host.desktop": {
+      // Same wording as the host's install review (crates/mini-host/src/desktop_gate.rs `review_label`). Every program is
+      // named, by the bundle id the app declared: the list is what the person agrees to, so none of it is folded away.
+      const apps = list(k.apps);
+      const named = apps.length > 1 ? `${apps.slice(0, -1).join(", ")} and ${apps[apps.length - 1]}` : apps.join("");
+      const sentence = apps.length
+        ? `Read what is on screen in ${named}, and press buttons and type there (asks you each time)`
+        : "Read and press in other programs (none is named, so it reaches nothing)";
+      return { id, title: "Other programs", sentence, sensitive: true };
+    }
     case "browser.data": return { id, title: "Browser data", sentence: "Read and change browser history, bookmarks and downloads", sensitive: true };
     case "collab.messages": return { id, title: "Team messages", sentence: "Read and send your team chats, mentions and mail as you", sensitive: true };
     case "channels.read": return { id, title: "Connected chats", sentence: "See which chat channels are connected", sensitive: false };
     case "channels.send": return { id, title: "Messages to your chats", sentence: "Send you messages through your connected chat channels", sensitive: true };
+    case "skills.write": return { id, title: "Save skills", sentence: "Save a skill to your skills folder after you approve it", sensitive: true };
     case "storage.person": return { id, title: "Your own data, across workspaces", sentence: "Keep data for you that other apps and the Agent can also reach, in every workspace", sensitive: true };
     case "shell.sidebar": return { id, title: "Sidebar", sentence: "Add entries to Mini's sidebar", sensitive: false };
     case "host.service": return { id, title: "Helper program", sentence: cmds.length ? `Keep a helper program running on this Mac while you use it: ${join(cmds)}` : "Keep a helper program running on this Mac while you use it", sensitive: true };
     // A name this version of Mini does not know (a newer app): say so and light it, so it is never shown as ordinary.
     default: return { id, title: id, sentence: `Not recognised by this version of Mini, so it cannot say what this reaches${reason ? `. The app says: ${reason}` : ""}`, sensitive: true };
   }
+}
+
+type CapId = (typeof CAPABILITY_IDS)[number];
+
+/**
+ * What each known capability can lead to, for the two "rules out" claims in `capabilitySummary`. `local`: nothing it does
+ * sends data over the network. `programs`: it can lead to a program running (a terminal, a process or service, git with
+ * its hooks and filters, another app's actions, which may hold a terminal). `host.fs` leads to programs only with write
+ * access (a written script or config), see `canRunPrograms`. The table covers every id, so a new capability that is not
+ * classified here fails to compile; a claim is never made for an id this version does not know.
+ */
+export const CAPABILITY_REACH: Record<CapId, { local: boolean; programs: boolean }> = {
+  "storage.kv": { local: true, programs: false }, "storage.docs": { local: true, programs: false }, "storage.person": { local: true, programs: false },
+  "host.fs": { local: true, programs: false }, "host.git": { local: true, programs: true },
+  "host.pty": { local: false, programs: true }, "host.process": { local: false, programs: true }, "host.service": { local: false, programs: true },
+  "net.fetch": { local: false, programs: false }, "host.webview": { local: false, programs: false }, vault: { local: false, programs: false },
+  model: { local: false, programs: false }, condense: { local: false, programs: false },
+  "actions.invoke": { local: false, programs: true }, notify: { local: true, programs: false }, "portal.api": { local: false, programs: false },
+  "shell.views": { local: true, programs: false }, "activity.read": { local: true, programs: false }, "browser.data": { local: true, programs: false },
+  schedule: { local: true, programs: false }, speech: { local: false, programs: false }, "device.microphone": { local: false, programs: false },
+  "shell.sidebar": { local: true, programs: false }, "host.metrics": { local: true, programs: false }, "system.read": { local: true, programs: false },
+  "collab.messages": { local: false, programs: false }, "channels.read": { local: true, programs: false }, "channels.send": { local: false, programs: false },
+  // Pressing and typing in another program can do whatever that program can: send data out, or run a command in a terminal.
+  "host.desktop": { local: false, programs: true },
+  // A saved skill is a file in the profile, so nothing leaves; the Agent follows it later and the Agent can run programs.
+  "skills.write": { local: true, programs: true },
+};
+const reachOf = (id: string) => (Object.hasOwn(CAPABILITY_REACH, id) ? CAPABILITY_REACH[id as CapId] : undefined);
+/** Whether this request can lead to a program running. Unknown ids are not ruled out by the caller, so this is only asked of known ones. */
+const canRunPrograms = (r: { id: string; mode?: unknown }): boolean => Boolean(reachOf(r.id)?.programs) || (r.id === "host.fs" && r.mode === "rw");
+/** `Its own storage` reads as `its own storage` after "Uses"; names (AI, Mini) keep their capital. */
+const lowerFirst = (t: string): string => (/^(AI|Mini)\b/.test(t) ? t : `${t.charAt(0).toLowerCase()}${t.slice(1)}`);
+
+/**
+ * One plain sentence for a whole request list, shown above the detailed lines in the install review: what it uses, then
+ * the two things people most want ruled out. Titles come from `capabilityInfo`, so it cannot disagree with the lines below it.
+ * A "no network" or "no terminal" claim is made only when every id is known to be free of it; an unknown id says nothing.
+ */
+export function capabilitySummary(requests: readonly { id: string; reason?: string; mode?: unknown; [constraint: string]: unknown }[]): string {
+  if (!requests.length) return "It asks for no permissions.";
+  const titles: string[] = [];
+  for (const r of requests) {
+    const t = capabilityInfo(r.id, r as Partial<CapabilityRequest>).title;
+    if (!titles.includes(t)) titles.push(t);
+  }
+  const known = requests.every((r) => reachOf(r.id));
+  const ruledOut: string[] = [];
+  if (requests.every((r) => reachOf(r.id)?.local)) ruledOut.push("no network");
+  if (known && !requests.some(canRunPrograms)) ruledOut.push("no terminal or programs");
+  const out = `Uses ${join(titles.map(lowerFirst), 4)}.`;
+  const ruled = ruledOut.join(", ");
+  return ruled ? `${out} ${ruled.charAt(0).toUpperCase()}${ruled.slice(1)}.` : out;
 }
 
 /** Strip a capability request down to its constraint fields (everything except id and reason). */

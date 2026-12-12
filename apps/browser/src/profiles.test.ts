@@ -37,12 +37,14 @@ const PS = await import("./profileState");
 const P = await import("./profiles");
 const { openTab } = await import("./tabActions");
 const { KV } = await import("./core/types");
+const { snapshots } = await import("./lookAgain");
+const forgetProfile = vi.spyOn(snapshots(), "forgetProfile");
 
 const acme = { key: "prj-acme-1", projectId: "prj_acme", name: "Acme", createdAt: 1 };
 const beta = { key: "prj-beta-1", projectId: "prj_beta", name: "Beta", createdAt: 2 };
 
 beforeEach(async () => {
-  context.workspace = "fixture-workspace"; store.clear(); kvSet.mockClear(); request.mockClear(); clearStore.mockClear(); closePage.mockClear(); cap.mockClear();
+  context.workspace = "fixture-workspace"; store.clear(); kvSet.mockClear(); request.mockClear(); clearStore.mockClear(); closePage.mockClear(); cap.mockClear(); forgetProfile.mockClear();
   store.set(KV.profiles, [acme, beta]);
   await P.loadProfiles();
   S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
@@ -97,6 +99,8 @@ describe("clearing one project profile", () => {
     expect(PS.profiles.value.map((p) => p.key)).toEqual([acme.key, beta.key]);
     await P.clearProfile(beta.key, { remove: true });
     expect(PS.profiles.value.map((p) => p.key)).toEqual([acme.key]);
+    // Look again: the page text kept in each cleared profile goes with its history (and only that profile's).
+    expect(forgetProfile.mock.calls.map((c) => c[0])).toEqual([`project-${acme.key}`, `project-${beta.key}`]);
     expect(store.get(KV.profiles)).toEqual([acme]);
   });
 

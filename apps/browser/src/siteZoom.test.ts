@@ -1,0 +1,110 @@
+// BRW-06: zoom remembered per site. A change on an ordinary tab is kept for its site and reaches the site's other tabs; a tab
+// that arrives on the site opens at that zoom; Reset forgets it; private and agent tabs neither read nor write the store.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const store = new Map<string, unknown>();
+const wv = {
+  create: vi.fn(async () => ({ id: "wv1" })), navigate: vi.fn(async () => ({})), setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})),
+  hide: vi.fn(async () => ({})), close: vi.fn(async () => ({})), zoom: vi.fn(async () => ({})), eval: vi.fn(async () => ({})),
+  onEvent: vi.fn(() => () => {}),
+};
+vi.mock("./webview", () => ({ wv }));
+vi.mock("./mini", () => ({
+  standalone: false, isVisible: () => true,
+  iframeRect: async () => null, refreshRect: async () => null, hostRole: async () => null, viewId: () => "main", viewInstance: () => "i1", viewParams: () => ({}),
+  ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
+  mini: {
+    handle: () => {}, on: () => () => {},
+    kv: {
+      get: async (k: string) => store.get(k),
+      set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); },
+      delete: async (k: string) => { store.delete(k); }, list: async () => [],
+    },
+    ui: { toast: vi.fn() }, cap: vi.fn(async () => ({})), request: vi.fn(async () => ({})),
+  },
+}));
+
+const S = await import("./state");
+const Z = await import("./siteZoom");
+const KEY = "browser.siteZoom";
+
+const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as never);
+const zoomOf = (id: string) => S.tabs.value.tabs.find((t) => t.id === id)?.zoom ?? 1;
+const go = (id: string, url: string) => S.dispatch({ type: "update", id, patch: { url } });
+
+let stop = () => {};
+beforeEach(async () => {
+  stop();
+  store.clear();
+  S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 } as never;
+  Z.siteZooms.value = {};
+});
+afterEach(() => { stop(); });
+/** Start watching the tabs once the store is read (the loader is async). */
+const start = async () => { stop = Z.startSiteZoom(); await new Promise((r) => setTimeout(r, 0)); };
+
+describe("zoom per site", () => {
+  it("keeps a change for the site, and the site's other ordinary tabs follow (private ones do not)", async () => {
+    await open("a", "https://docs.example/guide");
+    await open("b", "https://docs.example/api");
+    await open("p", "https://docs.example/secret", { private: true });
+    await open("c", "https://other.example/");
+    await start();
+    await Z.zoomTab("a", 1.25);
+    expect(store.get(KEY)).toEqual({ "docs.example": 1.25 });
+    expect([zoomOf("a"), zoomOf("b"), zoomOf("p"), zoomOf("c")]).toEqual([1.25, 1.25, 1, 1]);
+  });
+
+  it("opens a tab that arrives on the site at its zoom, and 100% elsewhere", async () => {
+    store.set(KEY, { "docs.example": 1.5 });
+    await open("a", "https://start.example/");
+    await start();
+    await go("a", "https://docs.example/page");
+    await vi.waitFor(() => expect(zoomOf("a")).toBe(1.5));
+    await go("a", "https://plain.example/");
+    await vi.waitFor(() => expect(zoomOf("a")).toBe(1));
+    await open("n", "https://docs.example/new");
+    await vi.waitFor(() => expect(zoomOf("n")).toBe(1.5));
+  });
+
+  it("Reset forgets the site and brings its tabs back to 100%", async () => {
+    store.set(KEY, { "docs.example": 1.5, "keep.example": 0.8 });
+    await open("a", "https://docs.example/");
+    await open("b", "https://docs.example/two");
+    await start();
+    await vi.waitFor(() => expect([zoomOf("a"), zoomOf("b")]).toEqual([1.5, 1.5]));
+    await Z.zoomTab("a", 1);
+    expect(store.get(KEY)).toEqual({ "keep.example": 0.8 });
+    expect([zoomOf("a"), zoomOf("b")]).toEqual([1, 1]);
+  });
+
+  it("a private tab neither takes the site's zoom nor writes it", async () => {
+    store.set(KEY, { "docs.example": 1.5 });
+    await open("p", "https://start.example/", { private: true });
+    await start();
+    await go("p", "https://docs.example/");
+    await new Promise((r) => setTimeout(r, 10));
+    expect(zoomOf("p")).toBe(1);
+    await Z.zoomTab("p", 2);
+    expect(zoomOf("p")).toBe(2);
+    expect(store.get(KEY)).toEqual({ "docs.example": 1.5 });
+  });
+
+  it("an agent tab neither takes the site's zoom nor writes it", async () => {
+    store.set(KEY, { "docs.example": 1.5 });
+    await open("g", "https://docs.example/", { agent: true });
+    await start();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(zoomOf("g")).toBe(1);
+    await Z.zoomTab("g", 0.5);
+    expect(store.get(KEY)).toEqual({ "docs.example": 1.5 });
+  });
+
+  it("a restored tab keeps its own zoom when the site has none remembered", async () => {
+    await open("a", "https://docs.example/");
+    await S.dispatch({ type: "update", id: "a", patch: { zoom: 1.3 } });
+    await start();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(zoomOf("a")).toBe(1.3);
+  });
+});

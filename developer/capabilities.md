@@ -85,7 +85,9 @@ Look at and change git repositories inside folders you name, without a shell. It
 { "id": "host.git", "roots": ["${workspace}"], "mode": "rw", "reason": "Show what the agent changed and keep each task on its own branch" }
 ```
 
-Every call takes `repo` (a folder in the repository; default: the first root). Reading ops: `status` (branch, upstream, ahead/behind, files with their index and work-tree state), `diff` (unstaged by default, `staged: true`, or against `base`; `includeUntracked`, `paths`, `context`, `stat`), `branches` (`remote: true` adds remote branches), `worktrees`, `log` (`limit`, `ref`, `since` for "what this branch added"). Writing ops need `mode: "rw"`: `stage`, `unstage` (`paths` or `all`), `discard` (`paths`, and `untracked: true` to delete new files), `commit` (`message`, `all`, `paths`), `worktreeAdd` (`branch`, `base`, `newBranch`, `path`; default under `.mini/worktrees/`, which is kept out of the main checkout's status) and `worktreeRemove` (`path`, `force`, `deleteBranch`; never the main checkout). Paths are relative pathspecs checked against the roots and refs are checked against a strict character set, so nothing an app sends is read as a git option; git runs with no prompts, pager, external diff drivers or hooks that read the environment. Mobile hosts refuse it with `unsupported_role`.
+Every call takes `repo` (a folder in the repository; default: the first root). Reading ops: `status` (branch, upstream, ahead/behind, files with their index and work-tree state), `diff` (unstaged by default, `staged: true`, or against `base`; `includeUntracked`, `paths`, `context`, `stat`), `branches` (`remote: true` adds remote branches), `worktrees`, `log` (`limit`, `ref`, `since` for "what this branch added"). Writing ops need `mode: "rw"`: `stage`, `unstage` (`paths` or `all`), `discard` (`paths`, and `untracked: true` to delete new files), `commit` (`message`, `all`, `paths`), `worktreeAdd` (`branch`, `base`, `newBranch`, `path`; default under `.mini/worktrees/`, which is kept out of the main checkout's status; optional `share` and `copy`, below) and `worktreeRemove` (`path`, `force`, `deleteBranch`; never the main checkout). Paths are relative pathspecs checked against the roots and refs are checked against a strict character set, so nothing an app sends is read as a git option; git runs with no prompts, pager, external diff drivers or hooks that read the environment. Mobile hosts refuse it with `unsupported_role`.
+
+`worktreeAdd` can start the new worktree with things git does not track. `share` is a list of folders (at most 32) that are linked from the main checkout, such as `node_modules`: the link points at the one real folder, so a change inside it reaches the main checkout too. `copy` is a list of files (at most 64, 1 MiB each) that are copied, such as `.env.local`. Both take plain relative paths, and only paths git ignores in the main checkout are taken. An entry that cannot be applied never fails the call: the result's `seeded` has one `{ path, kind, done, reason? }` per entry, in the order given, with `reason` one of `missing`, `symlink`, `not_directory`, `not_file`, `too_large`, `not_ignored`, `exists` or `failed`. `worktreeRemove` takes the link away and leaves the shared folder alone.
 
 ## host.pty
 
@@ -146,6 +148,26 @@ const started = await mini.cap<{ service: { id: string; port: number; proxy: str
 const res = await fetch(`${mini.hostUrl}${started.service.proxy}/health`, { headers: { Authorization: "Bearer <your app token>" } });
 console.log(res.status);
 ```
+
+### A pane for a helper
+
+To show a helper in a pane (a local dashboard, a simulator, a language server's status), use `createHelper` from `@mini/sdk/helper`. It runs the start, the wait for the port and the failure, and it keeps the last lines the program printed, so your view can say why it did not start and offer **Restart**. Reach the helper only through `helper.fetch` and `helper.wsUrl`: they go through Mini's loopback proxy, which checks your app's token and sandboxes the helper's pages. Do not hand a webview a raw `http://127.0.0.1:{port}` address: any page on the machine can open it, and nothing checks who is asking.
+
+```ts file=examples/hello-panel/src/panel.tsx region=helper-panel
+// Start the helper when the view opens, show each state it goes through, stop listening when the view closes.
+export function usePanelState(host: HelperHost, options: HelperOptions): { helper: Helper; state: HelperState } {
+  const helper = useMemo(() => createHelper(host, options), [host, options]);
+  const [state, setState] = useState<HelperState>(helper.state());
+  useEffect(() => {
+    const off = helper.subscribe(setState);
+    void helper.start();
+    return () => { off(); helper.dispose(); };
+  }, [helper]);
+  return { helper, state };
+}
+```
+
+`examples/hello-panel` is the whole pane: a manifest with one `host.service` command, the three screens (starting, failed with the program's output and Restart, ready), and a test for each.
 
 ## vault
 
@@ -306,7 +328,7 @@ Team messages: chat channels, direct messages, @mentions and mail between people
 
 ## channels.read and channels.send
 
-Chat channels: the chat apps (Telegram today) through which the person talks to Mini's agent. Use them through [`mini.channels`](sdk-reference.md#minichannels).
+Chat channels: the chat apps (Telegram, Discord, Slack, WhatsApp and iMessage) through which the person talks to Mini's agent. Use them through [`mini.channels`](sdk-reference.md#minichannels).
 
 ```json
 { "id": "channels.send", "reason": "Tell you in your chat when an export is ready" }
@@ -319,6 +341,19 @@ Chat channels: the chat apps (Telegram today) through which the person talks to 
 - **Set-up is the person's.** Tokens, pairing and connecting accounts happen in Settings > Channels; no app can do them, with any capability.
 - **No change event.** `channels.changed` is not delivered to apps; call `list()` when you need the current state.
 - **Not in a remote session.** An app opened through a Mini Relay session is refused on both routes.
+
+## skills.write
+
+Saving a skill to the person's own skills folder. Reserved for Mini's own Agent app: it lets the person turn a task they keep repeating into a skill, after they have read it.
+
+```json
+{ "id": "skills.write", "reason": "Save a task you repeat as a skill, after you review it." }
+```
+
+- **Not granted automatically.** The person allows it at install, and it is shown as sensitive because skill text steers the Agent.
+- **Two ops, `check` and `save`.** `check` takes no arguments and answers `{ ok: true }` when the caller may save, and refuses otherwise; it does not look at a draft. `save` takes `{ name, description, body }` and creates `<profile>/skills/<name>/SKILL.md`.
+- **Never overwrites.** A name that is taken (in any letter case) is refused, and so is a 101st skill. The same name, description (one line, up to 300 characters) and size (64 KB) rules apply as for any skill.
+- **First party only.** Another app that declares and is granted `skills.write` still gets `forbidden`, as does a run, a remote session and any organisation context. Third-party apps should not plan around it.
 
 ## portal.api and browser.data
 
@@ -347,6 +382,32 @@ If you can say "only Mini", use `host.metrics`: the person sees a smaller promis
 * **No command lines** unless you declared `procs` and pass `cmd: true`. Without it a process is a name and numbers.
 * Readings are shared and sampled lazily: calling more often than every 500 ms (disk every 5 s, procs every 2 s) returns `cached: true`. At most 40 calls per 10 seconds per app.
 * A [surface](surfaces.md) can list fewer fields than the app: `"needs": ["system.read:cpu,mem"]`.
+
+## host.desktop
+
+Read a window of another program on this computer and press a control in it, through the system's accessibility interface. macOS only for now; elsewhere `capabilityAvailability["host.desktop"]` says so and calls answer `unsupported_role`. It is the one capability that reaches outside Mini's own windows, so more stands in front of it than an install review.
+
+```json
+{ "id": "host.desktop", "apps": ["com.apple.Notes"], "reason": "Read your open note and fill in its title" }
+```
+
+`apps` is required: 1 to 20 bundle ids, each written out (no wildcard). Terminals, password managers, system sign-in windows and Mini itself are refused whatever you declare.
+
+| Op | Args | Result |
+| --- | --- | --- |
+| `status` | none | `{ platform, accessibility: "granted" \| "notGranted", locked }` |
+| `requestAccess` | none | Shows the system's accessibility prompt, at most once per run of Mini |
+| `windows` | none | `{ windows: [{ app: { name, bundleId, pid }, index, title, minimized }] }` for the declared programs that are open |
+| `snapshot` | `bundleId`, `window?` | `{ id, app, window, tree, elementCount, focusedElement, truncated }` |
+| `describe` | `snapshot`, `element` | `{ app, window, role, label, actions }` |
+| `press` | `snapshot`, `element` | `{ ok, path }` |
+| `setValue` | `snapshot`, `element`, `value` (at most 2,000 characters) | `{ ok, path, verified }` |
+
+* **A snapshot is text.** `tree` has one line per element, at most 500 elements and 64 KiB; `truncated` says when the window had more. A password field never shows its value. A snapshot lasts two minutes and is used up by one `press` or `setValue`, so take a new one before the next action.
+* **Three gates.** The person turns on "Hands on the desk" in Settings › Labs (until then: `forbidden` with `detail.reason` `lab_off`). An organisation can switch it off with `devices.allowDesktopControl` (`denied_by_rule`, `org_policy`). Then the person is asked before `windows`, `snapshot`, `press` and `setValue`.
+* **Acting is asked every time.** For an agent, a rule or a yes for the task can cover `windows` and `snapshot`. `press` and `setValue` take only "Allow once", and the request names the control as it is at that moment. An agent in read-only mode is refused with `denied_by_rule`.
+* **Refusals to handle:** `forbidden` with `permission_denied` (Mini has no accessibility permission yet: call `requestAccess`), `app_not_declared`, `app_blocked` or `secure_field`; `conflict` with `screen_locked`, `snapshot_stale`, `snapshot_expiring` (a `press` or `setValue` on a snapshot with under 16 seconds left: nobody is asked, take a new snapshot) or `element_not_enabled`. At most 60 calls per 10 seconds per app.
+* **What it does not do:** pointer or keyboard input at coordinates, scrolling, dragging, screenshots, or starting a program. A press may bring the other program's window forward.
 
 ## Errors you should handle
 

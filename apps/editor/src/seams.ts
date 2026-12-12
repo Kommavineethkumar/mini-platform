@@ -2,6 +2,7 @@
 // in the Editor (the file being edited, which CodeMirror takes, or a field such as Find), by kind only, never the code.
 // The shell records it as a seam only when another Mini pane copied it or dragged it; a paste from another program is not one.
 import { mini, type SeamPlace, type SeamUi } from "@mini/sdk";
+import type { SeamQuote } from "@mini/types/seam";
 
 export function watchSeams(seam: Partial<SeamUi> | undefined = (mini as { seam?: SeamUi }).seam): () => void {
   // `landing` lets the seam's ledger offer Undo and Take the change for what lands in the file in front (see below); only a token leaves.
@@ -280,4 +281,134 @@ export function sourceSeams(name: (how: "copy" | "cut" | "drag") => string | nul
 /** Say that the passage behind `token` changed here (`seam.changed`), the token only. */
 export function sourceChangedSeam(token: string, seam: Partial<SeamUi> | undefined = (mini as { seam?: SeamUi }).seam): void {
   seam?.changed?.(token);
+}
+
+// ---------------------------------------------------------------- Quote the selection into the Editor (round fifty-six)
+//
+// The hub's "Quote the selection", "quoted with its source", for the people it is for: researchers who move passages from
+// a source into a document all day, and many of them write that document in Markdown in the Editor. With Living seams on,
+// the Lasso card beside text selected in a pane next to this one offers "Quote into Editor", and only the person's press
+// of it sends this pane `seam.quote { text, title?, url?, from? }`. The Editor writes it into the file in front, after the
+// line the caret is on, in the form that file reads: a quoted paragraph with its source in Markdown and plain text, and
+// comment lines with the source under them in code. It goes through CodeMirror like typing (one step of the Editor's own
+// Undo, saved like any edit, never saved by itself), leaves the caret where it was, and answers with a landing token, so
+// the seam's ledger offers Undo as for a paste. Refused, in words the Lasso card shows, with no file in front, a file that
+// is not text, the preview or a diff showing, and a kind of file whose comments the Editor does not know (JSON has none).
+
+export { parseSeamQuote, SEAM_QUOTE } from "@mini/types/seam";
+
+/** How a quote is written into a kind of file. */
+export type QuoteStyle =
+  | { kind: "markdown" }
+  | { kind: "prose" }
+  | { kind: "line"; mark: string }
+  | { kind: "block"; open: string; close: string; lead: string };
+
+/** Line comments by file extension, for kinds of file CodeMirror has no language pack for here too. */
+const LINE_MARKS: Readonly<Record<string, string>> = {
+  js: "//", mjs: "//", cjs: "//", jsx: "//", ts: "//", mts: "//", cts: "//", tsx: "//", rs: "//", go: "//", c: "//", h: "//",
+  cc: "//", cpp: "//", hpp: "//", java: "//", kt: "//", kts: "//", swift: "//", cs: "//", scala: "//", dart: "//", php: "//",
+  py: "#", sh: "#", bash: "#", zsh: "#", fish: "#", rb: "#", yaml: "#", yml: "#", toml: "#", r: "#", pl: "#", ps1: "#",
+  sql: "--", lua: "--", hs: "--",
+};
+/** Files with no extension whose comments start with `#`. */
+const HASH_NAMES = new Set(["makefile", "dockerfile", "gemfile", "rakefile", "procfile"]);
+
+/** The quote style for file `path`, or null when the Editor does not know how comments are written in it. */
+export function quoteStyleOf(path: string): QuoteStyle | null {
+  const name = (path.split("/").pop() ?? "").toLowerCase();
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 ? name.slice(dot + 1) : "";
+  if (ext === "md" || ext === "markdown" || ext === "mdx") return { kind: "markdown" };
+  if (ext === "txt" || ext === "text") return { kind: "prose" };
+  if (ext === "css" || ext === "scss" || ext === "less") return { kind: "block", open: "/*", close: " */", lead: " * " };
+  if (ext === "html" || ext === "htm" || ext === "svg" || ext === "xml") return { kind: "block", open: "<!--", close: "-->", lead: "  " };
+  const mark = LINE_MARKS[ext] ?? (!ext && HASH_NAMES.has(name) ? "#" : undefined);
+  return mark ? { kind: "line", mark } : null;
+}
+
+/** Words that would read as markdown in a link's label, escaped. */
+const linkLabel = (s: string): string => s.replace(/[\\[\]]/g, (c) => `\\${c}`);
+/** An address safe inside a markdown link: brackets and spaces that would end it early are escaped. */
+const linkTarget = (u: string): string => u.replace(/[()\s<>]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
+
+/** "Tideline Coffee · tideline.example": a quote's title and site in words, or "" when it has neither. */
+export function quoteSiteWords(q: Pick<SeamQuote, "title" | "url">): string {
+  let host = "";
+  if (q.url) { try { host = new URL(q.url).host; } catch { host = ""; } }
+  return [q.title, host].filter((p): p is string => !!p && !!p.trim()).join(" · ");
+}
+
+/** The quote's lines, with runs of blank lines kept to one; line breaks JavaScript also reads as one end a line here too. */
+const quoteLines = (text: string): string[] => {
+  const kept: string[] = [];
+  for (const raw of text.split(/\n|\u2028|\u2029/)) {
+    const l = raw.trimEnd();
+    if (l || (kept.length && kept[kept.length - 1] !== "")) kept.push(l);
+  }
+  while (kept.length && kept[kept.length - 1] === "") kept.pop();
+  return kept;
+};
+
+/** What inside a block comment would end it early, made harmless. */
+const blockSafe = (s: string, style: Extract<QuoteStyle, { kind: "block" }>): string =>
+  style.open === "<!--" ? s.replace(/-(?=-)/g, "- ") : s.replace(/\*\//g, "* /");
+
+/**
+ * The quote as the lines it adds to a file of `style`, each but the first prefixed by `indent` (the caret line's own, for
+ * code). Markdown: each line quoted and the source a link under a blank quoted line, as Notes writes it. Plain text: the
+ * same with the address written out. Code: each line a comment, a blank comment line, then "Source: ..." with the address.
+ */
+export function quoteText(q: SeamQuote, style: QuoteStyle, indent = ""): string {
+  const lines = quoteLines(q.text);
+  const site = quoteSiteWords(q);
+  if (style.kind === "markdown" || style.kind === "prose") {
+    const body = lines.map((l) => (l ? `> ${l}` : ">"));
+    const source = style.kind === "markdown"
+      ? (site && q.url ? `[${linkLabel(site)}](${linkTarget(q.url)})` : site || (q.from ? `From ${q.from}` : ""))
+      : (site ? `${site}${q.url ? ` (${q.url})` : ""}` : q.from ? `From ${q.from}` : "");
+    return (source ? [...body, ">", `> ${source}`] : body).join("\n");
+  }
+  const source = site ? `Source: ${site}${q.url ? ` (${q.url})` : ""}` : q.from ? `From ${q.from}` : "";
+  const all = source ? [...lines, "", source] : lines;
+  if (style.kind === "line") return all.map((l, i) => `${i ? indent : ""}${l ? `${style.mark} ${l}` : style.mark}`).join("\n");
+  const inner = all.map((l) => `${indent}${l ? `${style.lead}${blockSafe(l, style)}` : style.lead.trimEnd()}`);
+  return [style.open, ...inner, `${indent}${style.close}`].join("\n");
+}
+
+/**
+ * Where quote `block` of `style` goes in `doc` with the selection at `[from, to]`, and the text to insert there: after the
+ * line the caret is on (or in place of a blank line it is on), as lines of their own; a blank line around it in Markdown and
+ * plain text. `inserted` is everything added, so Undo takes exactly that back out.
+ */
+export function placeQuote(doc: string, sel: { from: number; to: number }, q: SeamQuote, style: QuoteStyle): { at: number; inserted: string } {
+  const clamp = (n: number) => Math.max(0, Math.min(Number.isFinite(n) ? Math.floor(n) : doc.length, doc.length));
+  const from = clamp(sel.from), to = clamp(sel.to);
+  // A selection that ends at the start of a line ends on the line before it.
+  const pos = to > from && to > 0 && doc[to - 1] === "\n" ? to - 1 : to;
+  const lineStart = doc.lastIndexOf("\n", pos - 1) + 1;
+  const nl = doc.indexOf("\n", pos);
+  const lineEnd = nl < 0 ? doc.length : nl;
+  const line = doc.slice(lineStart, lineEnd);
+  const blank = !line.trim();
+  const at = blank ? lineStart : lineEnd;
+  const paragraph = style.kind === "markdown" || style.kind === "prose";
+  const indent = paragraph || blank ? "" : (/^[ \t]*/.exec(line)?.[0] ?? "");
+  const block = `${indent}${quoteText(q, style, indent)}`;
+  const sep = paragraph ? 2 : 1;
+  const before = doc.slice(0, at), after = doc.slice(at);
+  const endN = before ? (/\n*$/.exec(before)?.[0].length ?? 0) : sep;
+  const startN = /^\n*/.exec(after)?.[0].length ?? 0;
+  const lead = "\n".repeat(Math.max(0, sep - endN));
+  const trail = after ? "\n".repeat(Math.max(0, sep - startN)) : "\n";
+  return { at, inserted: `${lead}${block}${trail}` };
+}
+
+/** Why the Editor cannot take a quote now, in words the Lasso card shows, or null when it can. */
+export function editorQuoteRefusal(s: { active: string | null; name?: string; kind: "text" | "binary" | "large" | undefined; editing: boolean }, style: QuoteStyle | null): string | null {
+  if (!s.active) return "Open a file in that pane, then quote into it.";
+  if (s.kind !== "text") return "The Editor can't write into that file.";
+  if (!s.editing) return "Show the file's text in that pane, then quote into it.";
+  if (!style) return /\.(json|jsonc|webmanifest)$/i.test(s.name ?? s.active) ? "A JSON file has no comments, so the Editor can't quote into it." : "The Editor doesn't know how to write a quote in that kind of file.";
+  return null;
 }

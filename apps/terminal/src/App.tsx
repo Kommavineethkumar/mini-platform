@@ -5,12 +5,13 @@ import { Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, Kbd, IconButton,
 import type { FindState } from "./FindBar";
 import { CommandHistory, HISTORY_KEY } from "./history";
 import { CALL_TYPE_COMMAND, plainCallLine, typeRefusal, type PaneNow } from "./callType";
+import { callLineIn, openInBar, openedNote, useCopyCall, watchCopyCall, type OpenLine } from "./callOpen";
 import { watchDpr } from "./dpr";
 import { fontsReady } from "./fonts";
 import { shortcutFor, shortcutLabel, type Shortcut } from "./keys";
 import {
-  MAX_PANES, closePane, cycle, dividers, equalize, moveTab, neighbor, newTabKey, pane, panes, readTabs, reconcile, rects, replace, restoreTabs, setRatio, split,
-  tabOf, type Divider, type SplitDir, type Tab,
+  MAX_PANES, closePane, cycle, dividers, equalize, keepPlaces, moveTab, neighbor, newTabKey, pane, panes, readPlaces, readTabs, reconcile, rects, replace, restoreTabs, setRatio, split,
+  tabOf, type Divider, type Place, type SplitDir, type Tab,
 } from "./layout";
 import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
 import { lineCount, pastePreview } from "./paste";
@@ -24,6 +25,7 @@ import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, t
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
+import { SEAM_UNDO, SEAM_UPDATE, createTermLandings, placeSeams, reportPaste, seamSession, termSeamUndo, termSeamUpdate, type ShellNow, type TermSeamDeps } from "./seams";
 
 const FIND_CLOSED: FindState = { open: false, query: "", caseSensitive: false, regex: false, index: -1, count: 0 };
 
@@ -61,7 +63,7 @@ const GAP = 2;
 const sameSessions = (a: SessionView[], b: SessionView[]) =>
   a.length === b.length && a.every((x, i) => {
     const y = b[i]!;
-    return x.id === y.id && x.ended === y.ended && x.exitCode === y.exitCode && x.title === y.title && x.pid === y.pid && x.cwd === y.cwd && x.lastExit === y.lastExit && x.running === y.running && sameAgent(x, y);
+    return x.id === y.id && x.ended === y.ended && x.exitCode === y.exitCode && x.title === y.title && x.pid === y.pid && x.cwd === y.cwd && x.lastExit === y.lastExit && x.running === y.running && x.fg === y.fg && sameAgent(x, y);
   });
 
 function explain(e: unknown): string {
@@ -101,11 +103,17 @@ export function App() {
   // only flip `hasSelection` when empty <-> non-empty changes.
   const selectionRef = useRef("");
   const [hasSelection, setHasSelection] = useState(false);
+  // Copy as call (callOpen.ts): a selection that is one `mini call` line can be opened in Mini's bar, shown and not run.
+  const [selCall, setSelCall] = useState<OpenLine | null>(null);
+  const copyCall = useCopyCall();
   const updateSelection = useCallback((text: string) => {
     selectionRef.current = text;
     const nonEmpty = text.trim().length > 0;
     setHasSelection((prev) => (prev === nonEmpty ? prev : nonEmpty));
+    const call = nonEmpty ? callLineIn(text) : null;
+    setSelCall((prev) => (prev?.line === call?.line ? prev : call));
   }, []);
+  useEffect(() => watchCopyCall(mini), []);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; key: string } | null>(null);
   const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
@@ -120,6 +128,10 @@ export function App() {
   };
   const [bells, setBells] = useState<Set<string>>(new Set());
   const [agent, setAgent] = useState<boolean | null>(null);
+  const agentRef = useRef(agent);
+  agentRef.current = agent;
+  // The pill next to a selection depends on the Agent being there; show or hide it when the probe answers.
+  useEffect(() => { for (const s of live.current.values()) s.refreshAskPill(); }, [agent]);
   const [width, setWidth] = useState(9999);
   const [find, setFind] = useState<FindState>(FIND_CLOSED);
   const [findTick, setFindTick] = useState(0);
@@ -195,11 +207,14 @@ export function App() {
   /** The first session list fits the saved tabs with `restoreTabs` (keeping ended panes); later ones with `reconcile`. */
   const restored = useRef(false);
 
-  // ---- persistence of the arrangement (tabs, splits, per-session colours)
+  // ---- persistence of the arrangement (tabs, splits, per-session colours, and where each pane's shell was)
+  /** Folder and name of each pane's session, kept after the session is gone so a new one can open in the same place. */
+  const places = useRef<Record<string, Place>>({});
   const saveLayout = useRef(debounce(() => {
     const keep = new Set(tabsRef.current.flatMap((t) => panes(t.layout)));
     const sch = Object.fromEntries(Object.entries(schemes.current).filter(([id]) => keep.has(id)));
-    void kvSet(LAYOUT_KEY, { tabs: tabsRef.current, active: activeTabRef.current, schemes: sch });
+    const where = Object.fromEntries(Object.entries(places.current).filter(([id]) => keep.has(id)));
+    void kvSet(LAYOUT_KEY, { tabs: tabsRef.current, active: activeTabRef.current, schemes: sch, places: where });
   }, 300, 1200)).current;
   const saveHistory = useRef(debounce(() => { if (settingsRef.current.persistHistory) void kvSet(HISTORY_KEY, history.toJSON()); }, 1000, 5000)).current;
 
@@ -213,6 +228,8 @@ export function App() {
   }, []);
 
   const metaRefresh = useRef(debounce(() => { void refresh(); }, 250, 1000)).current;
+  /** Typing and output are when the foreground program changes (vim opens, a build ends): look 250 ms after, at most every 2 s. */
+  const activityRefresh = useRef(debounce(() => { void refresh(); }, 250, 2000)).current;
 
   // Coding agents: what each session's agent was last seen doing, which alerts went out, and which finished turns the
   // person has not looked at yet. The rules live in `watchAgents`; this only feeds it and sends what it asks for.
@@ -264,6 +281,7 @@ export function App() {
     onSelection: (t) => updateSelection(t),
     onContextMenu: (x, y) => setMenu({ x, y }),
     onAskAgent: () => askAgent(),
+    askAvailable: () => agentRef.current !== false,
     onCopied: (ok) => ok ? mini.ui.toast("Copied") : mini.ui.toastError("Could not copy"),
     onExit: (code, id) => {
       void refresh();
@@ -298,17 +316,48 @@ export function App() {
       if (!t?.broadcast) return;
       for (const p of panes(t.layout)) if (p !== id) live.current.get(p)?.type(data);
     },
+    onActivity: () => activityRefresh(),
     onCwd: () => metaRefresh(),
     onTitle: () => metaRefresh(),
     onCommandDone: () => metaRefresh(),
     onBell: (id) => { if (id !== activeRef.current || !lookingRef.current) setBells((b) => new Set(b).add(id)); },
     onFileLink: (l, cwd, id) => openFileLink(l, cwd || sessionsRef.current.find((s) => s.id === id)?.cwd || ""),
     onDropped: (d, id) => { void dropInto(d, id); },
+    // Living seams (labs; seams.ts): a paste that reached the shell is reported by kind, with a token when it can be taken back out.
+    onPasted: (text, id) => {
+      const now = seamNowOf(id);
+      const token = now ? seamLandings.current.land(id, text, now, Boolean(tabOf(tabsRef.current, id)?.broadcast)) : null;
+      reportPaste(text, token);
+    },
   }), []);
+
+  // ---- Living seams (labs; seams.ts, CONTRACT § 5). A paste from another pane is kept here with a token the shell gets in its
+  // place; only the person's press of Undo or Take the change in the seam's ledger sends `seam.undo` or `seam.update`, which
+  // erase (and swap) it with Backspace in that shell only, while it is in front here and nothing was typed into it since.
+  const seamLandings = useRef(createTermLandings());
+  const seamNowOf = (id: string): ShellNow | null => {
+    const s = live.current.get(id);
+    if (!s || endedRef.current.has(id)) return null;
+    return { front: activeRef.current === id && lookingRef.current, ...s.seamNow() };
+  };
+  useEffect(() => {
+    const deps: TermSeamDeps = {
+      landings: seamLandings.current,
+      now: (id) => seamNowOf(id),
+      keys: (id, data) => live.current.get(id)?.seamKeys(data) ?? false,
+      paste: (id, text) => live.current.get(id)?.seamPaste(text) ?? false,
+    };
+    const offUndo = mini.handle(SEAM_UNDO, (input: unknown) => termSeamUndo(deps, input));
+    const offUpdate = mini.handle(SEAM_UPDATE, (input: unknown) => termSeamUpdate(deps, input));
+    // A copy or drag out of here names the session in front, so "Go to where it came from" brings that shell back.
+    const offPlace = placeSeams(() => activeRef.current);
+    return () => { offUndo(); offUpdate(); offPlace(); };
+  }, []);
 
   const newLive = useCallback((scheme?: SchemeId, cwd?: string): LiveSession =>
     new LiveSession(screen.current!, { dark: mini.theme === "dark", settings: settingsRef.current, os: OS, hooks: hooks(), ...(scheme ? { scheme } : {}), ...(cwd ? { cwd } : {}) }), [hooks]);
-  const link = (id: string) => new PtyLink(mini.wsUrl(`/api/v1/ws/pty/${encodeURIComponent(id)}`));
+  /** A socket to a host session. `after` is the stream position this view's screen has reached, so the host sends only what followed. */
+  const link = (id: string, after?: number | null) => new PtyLink(mini.wsUrl(`/api/v1/ws/pty/${encodeURIComponent(id)}`, after != null ? { after } : undefined));
   /** Sessions this view closed. The host forgets them, but a list fetched before the close can still name one: never bring it back. */
   const closedIds = useRef(new Set<string>());
   /** The newest `refresh` asked, and the newest whose answer was applied. */
@@ -316,7 +365,7 @@ export function App() {
   const refreshApplied = useRef(0);
   const agentEvents = useRef(new Map<string, { asked: number; agent: AgentInfo | null }>());
   /** A lost socket is reopened to the same id; the host's session list tells "gone" from "host unreachable". */
-  const recover = (id: string) => ({ open: () => link(id), exists: async () => (await mini.pty.list()).some((p) => String(p.id) === id) });
+  const recover = (id: string) => ({ open: () => link(id, live.current.get(id)?.resumeAt), exists: async () => (await mini.pty.list()).some((p) => String(p.id) === id) });
 
   /** Attach (or reattach) to a host session: the host replays its scrollback on connect. */
   const attach = useCallback((id: string) => {
@@ -422,11 +471,16 @@ export function App() {
         const fallback = next.find((t) => panes(t.layout).some((p) => !ordered.find((s) => s.id === p)?.ended)) ?? next[0];
         setTabs(next, stillActive ? activeTabRef.current : fallback?.key ?? null);
       }
+      const where = keepPlaces(places.current, ordered, next.flatMap((t) => panes(t.layout)));
+      if (JSON.stringify(where) !== JSON.stringify(places.current)) {
+        places.current = where;
+        saveLayout();
+      }
       for (const v of ordered) { const s = live.current.get(v.id); if (s && v.ended && !s.ended) s.ended = true; }
       setError(null);
       return ordered;
     } catch (e) { setError(explain(e)); setSessions((c) => c ?? []); return null; }
-  }, [setEnded, setTabs]);
+  }, [saveLayout, setEnded, setTabs]);
 
   /** `into`: an ended pane the new session takes the place of (same tab, same spot in its splits). */
   const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; into?: string } = {}): Promise<string | null> => {
@@ -442,7 +496,11 @@ export function App() {
         s.show();
         s.safeFit();
       }
-      const created = await mini.pty.spawn(spawnArgs(prof, { cwd: opts.cwd, cols: s.term.cols, rows: s.term.rows, name: opts.name, shellIntegration: settingsRef.current.shellIntegration, agentPatterns: patternsRef.current }));
+      const spawn = (cwd?: string) => mini.pty.spawn(spawnArgs(prof, { cwd, cols: s.term.cols, rows: s.term.rows, name: opts.name, shellIntegration: settingsRef.current.shellIntegration, agentPatterns: patternsRef.current }));
+      // A remembered folder may be gone or no longer allowed, and the host then refuses it: open in the default
+      // folder instead, so "New session" on an ended pane always gives a shell.
+      const remembered = opts.into !== undefined && !!opts.cwd && opts.cwd === places.current[opts.into]?.cwd;
+      const created = await spawn(opts.cwd).catch((e: unknown) => { if (remembered) return spawn(); throw e; });
       const id = String(created.id);
       if (!opening.current.has(s)) return id;
       s.bind(id, link(id), recover(id));
@@ -532,8 +590,8 @@ export function App() {
     const s = id ? live.current.get(id) : undefined;
     const text = s?.term.getSelection() ?? "";
     if (!text.trim()) { mini.ui.toast("Select some terminal output first"); return; }
-    const title = sessionsRef.current.find((x) => x.id === id)?.title ?? "terminal";
-    void mini.intents.send(explainIntent(text, title)).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e)));
+    const view = sessionsRef.current.find((x) => x.id === id);
+    void mini.intents.send(explainIntent(text, view?.title ?? "terminal", view?.cwd)).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e)));
   }, []);
 
   const openFileLink = (l: FileLink, cwd: string) => {
@@ -849,7 +907,7 @@ export function App() {
         void kvGet<unknown>(HISTORY_KEY).then((hist) => { if (!dead) history.restore(hist); });
       }
       const [saved, prof] = await Promise.all([
-        kvGet<{ tabs?: unknown; active?: unknown; schemes?: Record<string, unknown> }>(LAYOUT_KEY),
+        kvGet<{ tabs?: unknown; active?: unknown; schemes?: Record<string, unknown>; places?: unknown }>(LAYOUT_KEY),
         kvGet<unknown>(PROFILES_KEY),
         // Fonts in parallel with KV & PTY list: xterm measures its cells when it opens, and a late font changes the grid under a running shell.
         fontsReady(fontStack(settingsRef.current.fontFamily, OS), settingsRef.current.fontSize),
@@ -858,6 +916,7 @@ export function App() {
       if (saved) {
         tabsRef.current = readTabs(saved.tabs);
         activeTabRef.current = typeof saved.active === "string" ? saved.active : null;
+        places.current = readPlaces(saved.places);
         for (const [id, v] of Object.entries(saved.schemes ?? {})) if ((SCHEME_IDS as readonly unknown[]).includes(v)) schemes.current[id] = v as SchemeId;
         // Into the rendered state too: the first refresh only calls setTabs when reconciling changes something.
         setTabsState(tabsRef.current);
@@ -900,7 +959,14 @@ export function App() {
     });
     const offParams = mini.on("params", (params) => {
       requestedSession = sessionParam(params);
-      if (requestedSession) void update();
+      if (!requestedSession) return;
+      // Living seams: "Go to where it came from" names a session that may have been closed since; say so rather than wait.
+      const back = seamSession(params);
+      void update().then(() => {
+        if (dead || !back || !initialized || requestedSession !== back) return;
+        requestedSession = undefined;
+        mini.ui.toast("The shell it came from has closed.");
+      });
     });
     const offDpr = watchDpr(window, () => live.current.forEach((s) => s.dprChanged()));
     // A view that is not on screen stops painting (and gives its GL context back); output keeps being parsed.
@@ -1006,6 +1072,14 @@ export function App() {
   useEffect(() => { try { mini.ui?.setTitle?.(active?.title || "Terminal", "Terminal"); } catch { /* the title is a nicety */ } }, [active?.title]);
   useEffect(() => { if (activeId) requestAnimationFrame(() => live.current.forEach((s) => { if (s.shown) s.safeFit(); })); }, [compact, activeId]);
 
+  const openSelectedCall = () => {
+    setMenu(null);
+    const o = selCall;
+    if (!o) return;
+    if (!openInBar(o)) { mini.ui.toastError("Mini could not open the bar. Copy the line and paste it there."); return; }
+    const note = openedNote(o);
+    if (note) mini.ui.toast(note);
+  };
   const doCopy = async () => { setMenu(null); const t = selectionRef.current || (activeId ? live.current.get(activeId)?.term.getSelection() : "") || ""; if (t) (await copyToClipboard(t)) ? mini.ui.toast("Copied") : mini.ui.toastError("Could not copy"); };
   const doPaste = async () => {
     setMenu(null);
@@ -1050,6 +1124,7 @@ export function App() {
     <>
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
       <IconButton icon="agent" label="Ask the agent about the selection" onClick={askAgent} disabled={!hasSelection} color={hasSelection ? "var(--agent)" : undefined} />
+      {copyCall && selCall && <IconButton icon="term" label="Open the selected mini call line in Mini's bar. Nothing runs until you confirm there." onClick={openSelectedCall} />}
       <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} disabled={!activeId} />
       <IconButton icon="history" label="Command history (Ctrl+Alt+R)" onClick={() => (histOpen ? closeHistory() : openHistory())} disabled={!activeId} />
       <IconButton icon="zap" label={`Snippets (${sk("snippets")})`} onClick={() => (snipOpen ? setSnipOpen(null) : openSnippets())} disabled={!activeId} />
@@ -1158,9 +1233,12 @@ export function App() {
               // Placed like a live pane (live.ts `place`); the card sits on the terminal surface where the shell was.
               <section key={`ended-${id}`} class="overlay" aria-label="Session ended" data-ended-pane={id}
                 style={{ zIndex: 1, inset: "auto", left: `calc(${r.x * 100}% + ${r.x > 0 ? GAP : 0}px)`, top: `calc(${r.y * 100}% + ${r.y > 0 ? GAP : 0}px)`, width: `calc(${r.w * 100}% - ${r.x > 0 ? GAP : 0}px)`, height: `calc(${r.h * 100}% - ${r.y > 0 ? GAP : 0}px)` }}>
-                <EmptyPanel icon="term" level={2} title="Session ended" body="This shell stopped when Mini quit or while Terminal was closed. Nothing was restarted."
+                <EmptyPanel icon="term" level={2} title="Session ended"
+                  body={places.current[id]
+                    ? `This shell stopped when Mini quit or while Terminal was closed. A new session opens in ${places.current[id].cwd}.`
+                    : "This shell stopped when Mini quit or while Terminal was closed. Nothing was restarted."}
                   actions={<>
-                    <Button kind="primary" icon="plus" disabled={busy} onClick={() => void newSession({ into: id })}>New session</Button>
+                    <Button kind="primary" icon="plus" disabled={busy} onClick={() => void newSession({ into: id, cwd: places.current[id]?.cwd, name: places.current[id]?.name })}>New session</Button>
                     <Button disabled={busy} onClick={() => void close(id)}>Close pane</Button>
                   </>} />
               </section>
@@ -1213,7 +1291,7 @@ export function App() {
         </Dialog>
       )}
 
-      {profilesOpen && <ProfileDialog profiles={profiles} onSave={saveProfiles} onClose={() => setProfilesOpen(false)} />}
+      {profilesOpen && <ProfileDialog profiles={profiles} os={OS} onSave={saveProfiles} onClose={() => setProfilesOpen(false)} />}
       {agentsOpen && (patternsState === "ready"
         ? <AgentCommandsDialog patterns={patterns} onSave={savePatterns} onClose={() => setAgentsOpen(false)} />
         : <Dialog title="Agent commands" width={420} onClose={() => setAgentsOpen(false)}
@@ -1254,6 +1332,7 @@ export function App() {
           <MenuItem icon="history" onClick={() => { setMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
           <MenuItem icon="zap" onClick={() => { setMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem>
           {selectionRef.current.trim() && <MenuItem icon="plus" onClick={() => { setMenu(null); openSnippets(selectionRef.current.trim()); }}>Save selection as snippet…</MenuItem>}
+          {copyCall && selCall && <MenuItem icon="term" onClick={openSelectedCall} sub="Nothing runs until you confirm there">Open in Mini's bar</MenuItem>}
           <MenuSep />
           <MenuItem icon="columns" onClick={() => { setMenu(null); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
           <MenuItem icon="split" onClick={() => { setMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>

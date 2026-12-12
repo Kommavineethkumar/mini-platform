@@ -1,5 +1,6 @@
 // Auto rules for the Look (docs/design/quick-style/DESIGN.md, "Auto rules"): switch the Look by the time of day (Sundown), by
-// the displays attached or by the window's width (Workflo). This module is the model: the setting `appearance.auto`, validated
+// the displays attached, by the window's width (Workflo), by the app in the focused pane or by the active workspace (flow
+// SET-15; both read state the shell already has, nothing is asked of the host). This module is the model: the setting `appearance.auto`, validated
 // on read like `appearance.looks` (junk reads as "no rules"), a pure `evaluate(rules, ctx)` and the next time a schedule can
 // change its answer. The runtime that watches the clock, the window and the displays and applies the Look is
 // state/autoLookRuntime.ts.
@@ -13,7 +14,11 @@ export type DisplayMatch = "external" | "builtin" | "count>=2";
 export type Condition =
   | { kind: "schedule"; from: string; to: string; days?: number[] }
   | { kind: "display"; match: DisplayMatch }
-  | { kind: "width"; min?: number; max?: number };
+  | { kind: "width"; min?: number; max?: number }
+  /** The focused pane shows this app (its id). `label` is the app's name when the rule was saved, for the list. */
+  | { kind: "app"; app: string; label?: string }
+  /** The window's active workspace is this one (its id). `label` is its name when the rule was saved. */
+  | { kind: "workspace"; workspace: string; label?: string };
 /** A built-in or saved Look id, or a theme on its own ("dark after 7 pm"). */
 export type LookRef = string | { theme: "light" | "dark" };
 export interface AutoRule { id: string; name?: string; when: Condition; look: LookRef }
@@ -25,6 +30,10 @@ export interface AutoContext {
   displays?: Displays;
   /** The window's width in CSS px. */
   width: number;
+  /** The app id of the focused pane; undefined when no pane is focused (app rules then never match). */
+  app?: string;
+  /** The active workspace's id; undefined or empty when the window cannot tell (workspace rules then never match). */
+  workspace?: string;
   /** Does a Look id still exist? A rule pointing at a deleted Look is skipped. Defaults to "yes". */
   hasLook?: (id: string) => boolean;
 }
@@ -39,6 +48,9 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ID = /^[\w-]{1,40}$/;
 const LOOK_ID = /^(builtin:)?[\w-]{1,40}$/;
+/** An app id ("dev.mini.notes") or a workspace id: letters, digits and . _ : @ -, never a path or an address. */
+const TARGET_ID = /^[\w.:@-]{1,128}$/;
+export const TARGET_LABEL_MAX = 80;
 export const minutesOf = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 
 function parseCondition(v: unknown): Condition | null {
@@ -57,6 +69,13 @@ function parseCondition(v: unknown): Condition | null {
     if (!ok(v.min) || !ok(v.max) || (v.min === undefined && v.max === undefined)) return null;
     if (v.min !== undefined && v.max !== undefined && (v.min as number) > (v.max as number)) return null;
     return { kind: "width", ...(v.min !== undefined ? { min: v.min as number } : {}), ...(v.max !== undefined ? { max: v.max as number } : {}) };
+  }
+  if (v.kind === "app" || v.kind === "workspace") {
+    const id = v.kind === "app" ? v.app : v.workspace;
+    if (typeof id !== "string" || !TARGET_ID.test(id)) return null;
+    if (v.label !== undefined && (typeof v.label !== "string" || v.label.length > TARGET_LABEL_MAX)) return null;
+    const label = typeof v.label === "string" ? v.label.trim() : "";
+    return v.kind === "app" ? { kind: "app", app: id, ...(label ? { label } : {}) } : { kind: "workspace", workspace: id, ...(label ? { label } : {}) };
   }
   return null;
 }
@@ -116,6 +135,8 @@ export function conditionHolds(c: Condition, ctx: AutoContext): boolean {
       return (d.builtin ? 1 : 0) + d.external >= 2;
     }
     case "width": return Number.isFinite(ctx.width) && (c.min === undefined || ctx.width >= c.min) && (c.max === undefined || ctx.width <= c.max);
+    case "app": return !!ctx.app && ctx.app === c.app;
+    case "workspace": return !!ctx.workspace && ctx.workspace === c.workspace;
   }
 }
 /** The first rule (list order) whose condition holds and whose Look exists, or null. Junk entries are skipped, never thrown on. */
@@ -164,6 +185,8 @@ function daysLabel(days?: number[]): string {
 export function conditionLabel(c: Condition): string {
   if (c.kind === "schedule") { const d = daysLabel(c.days); return `${c.from === c.to ? "All day" : `${c.from}–${c.to}`}${d ? `, ${d}` : ""}`; }
   if (c.kind === "display") return c.match === "external" ? "External display" : c.match === "builtin" ? "Built-in display only" : "Two or more displays";
+  if (c.kind === "app") return `App: ${c.label || c.app.split(".").pop() || c.app}`;
+  if (c.kind === "workspace") return `Workspace: ${c.label || c.workspace}`;
   if (c.min !== undefined && c.max !== undefined) return `Window ${c.min}–${c.max} px`;
   return c.min !== undefined ? `Window ≥ ${c.min} px` : `Window ≤ ${c.max} px`;
 }

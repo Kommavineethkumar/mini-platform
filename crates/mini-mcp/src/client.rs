@@ -555,7 +555,7 @@ impl RequestWaiter for LazyGateway {
 
 /// `mini mcp [--name "Claude Code"]`: connect to the running host (approval on first use) and serve
 /// MCP on stdin/stdout. Diagnostics go to stderr only.
-pub async fn run_mcp_command(profile_dir: &Path, name: &str) -> anyhow::Result<()> {
+pub async fn run_mcp_command(profile_dir: &Path, name: &str, compact: bool) -> anyhow::Result<()> {
     let name = name.trim();
     let name = if name.is_empty() { "MCP agent" } else { name };
     let kind = kind_for(name);
@@ -587,7 +587,7 @@ pub async fn run_mcp_command(profile_dir: &Path, name: &str) -> anyhow::Result<(
             Err(_) => LazyState::Waiting(format!("Approve “{name}” in Mini (Requests) first, then try again.")),
         }),
     });
-    let server = Arc::new(McpServer::new(lazy.clone()).with_waiter(lazy.clone()).with_list_changes(lazy.clone()));
+    let server = Arc::new(McpServer::new(lazy.clone()).with_waiter(lazy.clone()).with_list_changes(lazy.clone()).with_compact(compact));
 
     if let Err(rid) = first {
         eprintln!("Approve “{name}” in Mini (Requests)");

@@ -1,4 +1,4 @@
-import type { Actor, AudienceContext, CapabilityAvailability, Context, RoomContext, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, RequestStatus, Slot, TrustStain, WidgetSurface } from "@mini/types";
+import type { Actor, AudienceContext, CapabilityAvailability, Context, RoomContext, RoomPanes, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, RequestStatus, Slot, TrustStain, WidgetSurface } from "@mini/types";
 import { audiencePolicyOf, redactWidgetOutput } from "@mini/types/redaction";
 import { Bridge, type BridgeEnv, windowEnv } from "./bridge";
 import { makeActivity, makeFs, makeKv, makeModel, makeNet, makeNotify, makePortal, makeVault, type CapCaller } from "./caps";
@@ -8,7 +8,8 @@ import { MiniApiError, toMiniError } from "./errors";
 import { type FetchLike, HostClient, errorFrom, isHostPath, readJson } from "./http";
 import { makePty } from "./pty";
 import { makeGit } from "./git";
-import { type Envelope, type InitInfo, type Material, SLOTS, type Theme, isRecord, parseAccentColor, parseContrast, parseDensity, parsePackFrame, parsePackLayout, parsePackTokens, parseTextScale, parseTransparency } from "./protocol";
+import { type Envelope, type InitInfo, type Material, SLOTS, type Theme, type WireLook, isRecord, parseAccentColor, parseContrast, parseDensity, parseLook, parsePackFrame, parsePackLayout, parsePackTokens, parseTextScale, parseTransparency } from "./protocol";
+import { LOOK_PROPS } from "./themeLook";
 import type { ActionMap } from "./worker";
 import { sseEvents } from "./sse";
 import { makeUi, type MiniUi } from "./ui";
@@ -163,6 +164,8 @@ export interface MiniEnv {
     removeAttribute?(k: string): void;
   } | null;
   document?: Document;
+  /** `matchMedia`, for `(prefers-contrast: more)` (default `window.matchMedia`, else the document's view). */
+  matchMedia?: (query: string) => { matches: boolean; addEventListener?(type: "change", listener: () => void): void };
 }
 
 function defaultEnv(): MiniEnv {
@@ -173,7 +176,32 @@ function defaultEnv(): MiniEnv {
     WebSocket: g.WebSocket,
     root: g.document?.documentElement ?? null,
     document: g.document,
+    matchMedia: typeof g.matchMedia === "function" ? (q: string) => g.matchMedia(q) : undefined,
   };
+}
+
+/** At most this many Rooms, and items per Room, are read from a `room` message's `panes` (Customs). */
+const MAX_ROOM_PANES = 50;
+const MAX_ROOM_ITEMS = 400;
+const ROOM_ITEM = /^[\x21-\x7e]{1,200}$/;
+/** An item's entry id: no control characters and no space at either end (an Editor row's id is a path, which may hold spaces). */
+const ROOM_ITEM_ID = /^(?!\s)[^\p{Cc}]{1,200}(?<!\s)$/u;
+
+/** A `room` message's `panes`, kept only where well formed: undefined when nothing is left. */
+function roomPanesOf(raw: unknown): RoomPanes[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: RoomPanes[] = [];
+  for (const p of raw.slice(0, MAX_ROOM_PANES)) {
+    if (!p || typeof p !== "object") continue;
+    const q = p as { id?: unknown; name?: unknown; items?: unknown };
+    if (typeof q.id !== "string" || !q.id || q.id.length > 64 || !Array.isArray(q.items)) continue;
+    const items = q.items.slice(0, MAX_ROOM_ITEMS).flatMap((x) => {
+      const it = x as { app?: unknown; id?: unknown } | null;
+      return it && typeof it === "object" && typeof it.app === "string" && typeof it.id === "string" && ROOM_ITEM.test(it.app) && ROOM_ITEM_ID.test(it.id) ? [{ app: it.app, id: it.id }] : [];
+    });
+    if (items.length) out.push({ id: q.id, name: typeof q.name === "string" ? q.name.slice(0, 200) : "", items });
+  }
+  return out.length ? out : undefined;
 }
 
 export function createMini(envOverride?: Partial<MiniEnv>) {
@@ -272,6 +300,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const c = parseContrast(m.contrast);
     if (!root || c === undefined || typeof root.setAttribute !== "function" || typeof root.removeAttribute !== "function") return;
     if (c === "more") root.setAttribute("data-contrast", "more"); else root.removeAttribute("data-contrast");
+    paintLook();
   }
 
   /**
@@ -390,6 +419,50 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const root = getEnv().root;
     if (root?.dataset) { const { field } = parsePackLayout(m.layout); if (field) root.dataset.packField = field; else delete root.dataset.packField; }
     if (root?.dataset) { const frame = parsePackFrame(m.frame); if (frame) root.dataset.packFrame = frame; else delete root.dataset.packFrame; }
+    applyLook(m.look);
+  }
+
+  /**
+   * The compiled look of the pack in force (the `pack` message's `look`, validated by `parseLook` when that message or bundle
+   * arrives, `null` for none). Kept while high contrast is on, so leaving it restores the look without a new `pack` message.
+   */
+  let lastLook: WireLook | null = null;
+  let lookWatched = false;
+  const HIGH_CONTRAST = "(prefers-contrast: more)";
+  function highContrastQuery() {
+    const e = getEnv();
+    const view = e.document?.defaultView;
+    const mm = e.matchMedia ?? (typeof view?.matchMedia === "function" ? (q: string) => view.matchMedia(q) : undefined);
+    return typeof mm === "function" ? mm(HIGH_CONTRAST) : undefined;
+  }
+
+  /** A new `pack` message or bundle: remember its look (stored even when null), then paint it. A `look` that is absent clears. */
+  function applyLook(raw: unknown) {
+    lastLook = parseLook(raw);
+    if (!lookWatched) {
+      const q = highContrastQuery();
+      if (q && typeof q.addEventListener === "function") { q.addEventListener("change", paintLook); lookWatched = true; }
+    }
+    paintLook();
+  }
+
+  /**
+   * Steps 1 to 4 of the look on the stored `lastLook`, without parsing again: clear every `--c-*` the look can set (the names in
+   * `LOOK_PROPS`, so an app's own `--c-foo` survives) and `data-look`; under high contrast (`data-contrast="more"` or the media
+   * query) stop there, because an inline value on the root would beat the kit's own contrast rules; else set the variables and
+   * `data-look` (the marks joined by a space, empty when there are none). Also run when `contrast` changes or the media query does.
+   */
+  function paintLook() {
+    const root = getEnv().root;
+    const style = root?.style;
+    if (!root || !style || typeof style.removeProperty !== "function") return;
+    for (const p of LOOK_PROPS) style.removeProperty(p);
+    if (typeof root.removeAttribute === "function") root.removeAttribute("data-look");
+    if (root.dataset?.contrast === "more" || highContrastQuery()?.matches) return;
+    const look = lastLook;
+    if (!look || typeof style.setProperty !== "function") return;
+    for (const [k, v] of Object.entries(look.c)) style.setProperty(`--c-${k}`, v);
+    if (typeof root.setAttribute === "function") root.setAttribute("data-look", look.m.join(" "));
   }
 
   /** Takes the `audience` message's payload. Returns false, and changes nothing, for anything that is not an object. */
@@ -408,11 +481,15 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
    * false, and changes nothing, when it is the same as before.
    */
   function setRoom(r: unknown): boolean {
-    const next: RoomContext | null = !isRecord(r) ? null
+    const base: RoomContext | null = !isRecord(r) ? null
       : typeof r.id === "string" && r.id ? { id: r.id, name: typeof r.name === "string" ? r.name : "" }
       : r.hallway === true ? { id: "", name: "", hallway: true }
       : null;
-    if (next?.id === room?.id && next?.name === room?.name && next?.hallway === room?.hallway) return false;
+    // Customs, walls on panes: what each Room holds, by app and entry id. Anything malformed is left out.
+    const panes = base && isRecord(r) ? roomPanesOf(r.panes) : undefined;
+    const next: RoomContext | null = base && panes ? { ...base, panes } : base;
+    const wire = (x: RoomContext | null) => (x ? JSON.stringify([x.id, x.name, !!x.hallway, x.panes ?? null]) : "");
+    if (wire(next) === wire(room)) return false;
     room = next;
     return true;
   }
@@ -428,7 +505,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     if ("accent" in m) applyAccent(m);
     if ("contrast" in m) applyContrast(m);
     if ("textScale" in m || "density" in m || "transparency" in m) applyAppearance(m);
-    if ("packTokens" in m) applyPack({ ...m, tokens: m.packTokens, layout: m.packLayout });
+    if ("packTokens" in m) applyPack({ ...m, tokens: m.packTokens, layout: m.packLayout, look: m.packLook });
     // The kit reads these two attributes (`data-motion`, `data-frame-hidden`); it sets and clears them itself from `motion` and `visibility` messages.
     const root = getEnv().root;
     if (root && typeof root.setAttribute === "function" && typeof root.removeAttribute === "function") {
@@ -1072,7 +1149,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     actions: { list: () => http().request<any[]>("GET", "/api/v1/actions?context=current"), ...actionDid },
 
     kv: makeKv({ ...callerBase }),
-    fs: makeFs({ ...callerBase }),
+    fs: makeFs({ ...callerBase }, (type, cb) => on(type, cb)),
     /** `host.git`: status, diffs, branches, worktrees, staging and commits inside the granted folders. */
     git: makeGit({ ...callerBase }),
     net: makeNet({ ...callerBase }),
@@ -1114,7 +1191,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     collab,
     /** Team chat, @mentions and mail between people and bots, queued while offline: `mini.messages.open(id).send({body})`. Needs `collab.messages`. docs/design/collaboration-framework.md. */
     get messages() { return messages(); },
-    /** The owner's connected chat channels (Telegram): `mini.channels.send("Your export is ready")`, `mini.channels.list()`. Needs `channels.send` / `channels.read`. */
+    /** The owner's connected chat channels (Telegram, Discord, Slack, WhatsApp and iMessage): `mini.channels.send("Your export is ready")`, `mini.channels.list()`. Needs `channels.send` / `channels.read`. */
     channels: makeChannels({ request: (m, p, b) => http().request(m, p, b) }),
     /** Installed apps' widgets and their data. CONTRACT § 3.7. */
     widgets: makeWidgets(callerBase, (action, input) => call(action, input), async (type, payload, timeoutMs) => {

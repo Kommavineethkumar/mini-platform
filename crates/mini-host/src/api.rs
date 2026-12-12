@@ -73,6 +73,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/messages/conversations/{id}/read", post(messages_read))
         .route("/messages/conversations/{id}/members", post(messages_members))
         .route("/messages/mailbox", get(messages_mailbox))
+        .route("/messages/me", get(messages_me))
         .route("/apps", get(list_apps))
         .route("/apps/install", post(install))
         .route("/apps/install/confirm", post(install_confirm))
@@ -139,6 +140,8 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/trust/keep", post(keep_trust))
         .route("/trust/export", get(export_trust))
         .route("/trust/stain-stats", get(stain_stats))
+        .route("/trust/stain-origins", get(stain_origins_list))
+        .route("/trust/stain-origins/forget", post(stain_origins_forget))
         .route("/trust/leash/rewound", post(leash_rewound))
         .route("/requests", get(list_requests))
         .route("/requests/{id}", get(get_request))
@@ -261,7 +264,7 @@ fn status_json(s: &S, c: &Caller) -> Result<Value, ApiError> {
 
 fn capability_availability(s: &S) -> Value {
     let mut ids: std::collections::BTreeSet<String> = s.caps.keys().cloned().collect();
-    ids.extend(["host.webview", "host.pty", "host.process", "engine.chromium"].into_iter().map(str::to_string));
+    ids.extend(["host.webview", "host.pty", "host.process", "host.desktop", "engine.chromium"].into_iter().map(str::to_string));
     let mobile = s.role == "mobile";
     let mut availability = serde_json::Map::new();
     for id in ids {
@@ -713,6 +716,10 @@ fn messages_scope(s: &S, c: &Caller, account: &str, org: &str) -> Result<(), Api
     if ctx.account.as_deref() == Some(account) && ctx.org.as_deref() == Some(org) {
         return Ok(());
     }
+    // A personal workspace has no account of its own: its messages are on the host's personal portal.
+    if ctx.account.is_none() && account == mini_store::PERSONAL_ACCOUNT_ID {
+        return Ok(());
+    }
     Err(forbidden("This app may use team messages only in the organization it is open in."))
 }
 
@@ -754,6 +761,17 @@ async fn messages_forward(s: &S, c: &Caller, method: Method, id: Option<&str>, t
     };
     let r = portal::call(s, &acct, method.as_str(), &path, body).await?;
     Ok(passthrough(r))
+}
+
+/// `GET /api/v1/messages/me?account=&org=`: the account and organization a messages call from here goes to, and who the
+/// person is there. A personal workspace has no team scope to read this from, so its bots learn their owner here.
+async fn messages_me(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    messages_caller(&s, &c)?;
+    let text = |k: &str| q.get(k).map(String::as_str).filter(|v| !v.is_empty());
+    let (acct, org) = portal::messages_target(&s, text("account"), text("org"))?;
+    messages_scope(&s, &c, &acct.id, &org)?;
+    let personal = acct.id == mini_store::PERSONAL_ACCOUNT_ID;
+    Ok(Json(json!({ "account": acct.id, "org": org, "personal": personal, "self": { "id": acct.user["id"], "name": acct.user["name"] } })))
 }
 
 /// `GET|POST /api/v1/messages/conversations?account=&org=&kind=`
@@ -1936,6 +1954,45 @@ async fn stain_stats(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     ok(off_worker(move || Ok(crate::stain_stats::summary(&s, mini_contract::now_ms())?)).await?)
 }
 
+/// `GET /api/v1/trust/stain-origins` (Labs "Stain", Settings › Labs › Stain): what the host's origin index keeps, one
+/// entry for each token and site and for each site's overflow, a card or routing number masked (stain_origins.rs
+/// `Index::kept`): `{ entries: [{id, kind, display, site, seenAt, overflowed}], more }`. Shell only, never an app, an
+/// agent run, a guest or the command line; `not_found` with the lab off.
+async fn stain_origins_list(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || {
+        let (entries, more) = crate::stain_origins::list(&s)?;
+        Ok(json!({ "entries": entries, "more": more }))
+    })
+    .await?)
+}
+
+/// `POST /api/v1/trust/stain-origins/forget {id} | {all: true}` (Labs "Stain"): the person forgets one entry the list gave,
+/// in every run that kept it, or everything, and the host's database is written to match → `{forgotten}`. Logs
+/// `trust.stain_forgotten` with counts only. Shell only, as the list; `not_found` with the lab off or for an id that names
+/// nothing kept (`reason: "not_kept"`), `invalid_input` (`reason: "bad_request"`) unless the body is exactly one of the two.
+async fn stain_origins_forget(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let bad = || ApiError(MiniError::invalid("Send {id} or {all: true}.").with_detail(json!({ "reason": "bad_request" })));
+    let o = b.as_object().ok_or_else(bad)?;
+    let id = match (o.get("id"), o.get("all")) {
+        (Some(Value::String(id)), None) if !id.is_empty() && id.len() <= 64 => Some(id.clone()),
+        (None, Some(Value::Bool(true))) => None,
+        _ => return Err(bad()),
+    };
+    if o.len() != 1 {
+        return Err(bad());
+    }
+    ok(off_worker(move || {
+        let all = id.is_none();
+        let n = crate::stain_origins::forget_kept(&s, id.as_deref())?;
+        let summary = if all { "Forgot everything Stain kept from web pages" } else { "Forgot one thing Stain kept from a web page" };
+        s.log(&Actor::User, None, "trust.stain_forgotten", None, summary, "ok", json!({ "all": all, "count": n }), None, None);
+        Ok(json!({ "forgotten": n }))
+    })
+    .await?)
+}
+
 /// Renew and keep (TRUST-HOST.md Part 6): only the person, in the shell. A remote (phone) session and a surface token are
 /// refused, as for the leash answers.
 fn need_ledger(c: &Caller) -> Result<(), ApiError> {
@@ -2126,11 +2183,13 @@ struct DecideBody {
 }
 
 async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<DecideBody>) -> ApiResult<Json<Value>> {
-    c.need_shell()?;
+    // The person decides: the shell, or the command line with no agent named. An agent identity is refused before the
+    // request is read, so it learns nothing about a request it may not see.
+    let via = c.need_decider(b.via.as_deref())?;
     if c.relay_session.is_some() && dispatch::get_request(&s, &id)?.kind == RequestKind::AgentConnect {
         return Err(err(ErrorCode::Forbidden, "Authorize persistent agent access from the local Mini shell."));
     }
-    ok(to_value(&dispatch::decide_from_seen(&s, &id, b.decision, b.limits, b.note, b.answer, "user", b.via.as_deref(), b.seen_swaps)?))
+    ok(to_value(&dispatch::decide_from_seen(&s, &id, b.decision, b.limits, b.note, b.answer, "user", via, b.seen_swaps)?))
 }
 
 /// `POST /api/v1/requests/{id}/stain-swap {from, to}` (Labs Stain, "Send to my address instead" on Mini's own card): the
@@ -2861,9 +2920,11 @@ async fn login_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<St
     ok(json!({"sessionId":session["id"],"instruction":login.instruction}))
 }
 
-async fn check_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+/// `?quiet=1` is the shell refreshing quota on its own: a failure is answered but not recorded.
+async fn check_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    ok(crate::agent_autoreg::check_and_record(&s, &id).await?)
+    let quiet = q.get("quiet").is_some_and(|v| v == "1");
+    ok(crate::agent_autoreg::check_and_record(&s, &id, quiet).await?)
 }
 
 /// Coding agents on this machine and env-key providers, joined with their registrations. No side effects.

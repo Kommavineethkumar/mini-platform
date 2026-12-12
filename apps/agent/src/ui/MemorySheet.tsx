@@ -1,20 +1,34 @@
-// Memory (PAR5, MEM4): what the agent knows, as items with a type, a scope and a source, each of which can be edited, pinned,
-// moved or forgotten. Suggested items (a proposal, or anything learned after a page tried to instruct the agent) wait here for
-// a yes. Finished tasks are listed with how long they stay. Everything can be exported.
+// Memory (PAR5, MEM4, flow AGT-26): what the agent knows, as items with a type, a scope and a source, each of which can be
+// edited, pinned, moved to another scope or forgotten, with words on each of those buttons. Items can be shown by type (facts,
+// preferences, procedures); finished tasks are the Episodes tab. Suggested items (a proposal, or anything learned after a page tried to instruct the agent) wait here for
+// a yes. One learned while a page was trying to instruct the agent (the run's injection guard flagged it, `source.flagged`)
+// is held in red with its source, and its Save asks once more before it keeps it (flow AGT-27). Finished tasks are
+// listed with how long they stay. Everything can be exported.
 // Files shows the same notes laid out as the folder the agent reads; History shows what changed and when, with a tidy
-// pass taken back as a whole.
-import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, Pill, Select, Sheet, Spinner, Tabs, ago } from "@mini/kit";
+// pass taken back as a whole, and the tidy setting itself (Apply, Propose or Off, flow AGT-28), which writes the same
+// `memoryDream` setting as the Agent's settings page.
+import { Banner, Button, Empty, ErrorNote, Field, Icon, Pill, Select, Sheet, Spinner, Tabs, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { roomWords } from "../core/memory/rooms";
 import { broughtWords } from "../core/memory/customs";
 import { heldReason, scopeWords, showCommit, sourceLine, typeWords, type Commit, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
 import { readSettings } from "../core/settings";
+import type { DreamMode } from "../core/memory/config";
 import { plural, type Controller, type UiState } from "./controller";
 import { StainKept } from "./StainKeptList";
 import { StainSent } from "./StainSent";
 import { Notebook } from "./Notebook";
+import { Confirm } from "./bots/Confirm";
 
 type Tab = "notebook" | "items" | "suggested" | "tasks" | "faded" | "files" | "history";
+/** The Items tab shows every kept item, or one type of them. */
+type Kind = "all" | "fact" | "preference" | "procedure";
+const KINDS: { value: Kind; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "fact", label: "Facts" },
+  { value: "preference", label: "Preferences" },
+  { value: "procedure", label: "Procedures" },
+];
 
 const daysLeft = (t: MemoryItem, now = Date.now()) => {
   const d = Math.max(0, Math.ceil(((t.expiresAt ?? now) - now) / 86_400_000));
@@ -34,7 +48,15 @@ function download(name: string, text: string, mime: string) {
   }
 }
 
+/** A suggestion learned while a page was trying to give the agent instructions: it waits held, and Save asks again. */
+const heldSuggestion = (it: MemoryItem) => it.status === "proposed" && it.source.flagged === true;
+
+/** Where a held suggestion came from, in words: the pages the run had read, or a page when none was kept. */
+const heldSource = (it: MemoryItem) => `Source: ${it.source.web?.length ? it.source.web.slice(0, 3).join(", ") : "a web page the agent read"}, not you.`;
+
 function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
+  const [confirmSave, setConfirmSave] = useState(false);
+  const held = heldSuggestion(it);
   const [edit, setEdit] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState<string>();
@@ -63,15 +85,16 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
   const cancelEdit = () => { if (!savingEdit.current) changeEdit(undefined); };
   const chat = it.source.chatId ? s.convs.find((x) => x.id === it.source.chatId)?.title : undefined;
   const m = s.memory;
+  // Move scope: this chat, this project, this workspace, or everywhere (it follows the person into each personal workspace).
   const moves: { value: ScopeKind | ""; label: string }[] = [
-    { value: "", label: "Move to…" },
-    ...(m.personWide && !it.origin.org && !m.ctx.org && it.scope !== "person" ? [{ value: "person" as const, label: "Follows me" }] : []),
-    ...(it.scope !== "workspace" ? [{ value: "workspace" as const, label: "This workspace" }] : []),
-    ...(m.ctx.project && it.scope !== "project" ? [{ value: "project" as const, label: "This project" }] : []),
+    { value: "", label: "Move scope…" },
     ...(m.ctx.chatId && it.scope !== "chat" ? [{ value: "chat" as const, label: "This chat" }] : []),
+    ...(m.ctx.project && it.scope !== "project" ? [{ value: "project" as const, label: "This project" }] : []),
+    ...(it.scope !== "workspace" ? [{ value: "workspace" as const, label: "This workspace" }] : []),
+    ...(m.personWide && !it.origin.org && !m.ctx.org && it.scope !== "person" ? [{ value: "person" as const, label: "Everywhere" }] : []),
   ];
   return (
-    <li class={`mem-item ${it.status}`}>
+    <li class={`mem-item ${it.status}${held ? " held" : ""}`}>
       <div style={{ flex: 1, minWidth: 0 }}>
         {edit === undefined ? (
           <div class="mem-text">{it.text}</div>
@@ -81,6 +104,7 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
         )}
         {it.type === "episode" && it.detail && <div class="mem-sub">{it.detail.slice(0, 160)}</div>}
         <div class="mem-chips">
+          {held && <Pill kind="danger" icon="warn">Held: a page tried to instruct</Pill>}
           <Pill>{it.digest ? (it.digest.period === "week" ? "Weekly digest" : "Daily digest") : typeWords(it.type)}</Pill>
           <Pill icon={it.scope === "person" ? "user" : it.scope === "project" ? "folder" : "note"}>{scopeWords(it.scope)}</Pill>
           {it.room && <Pill kind="neutral" icon="grid">{roomWords(it)}</Pill>}
@@ -93,13 +117,25 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
           {it.status === "superseded" && <Pill kind="neutral">Replaced</Pill>}
           {it.conflictWith?.length ? <Pill kind="warn" icon="warn">May disagree with another note</Pill> : null}
         </div>
+        {held && <div class="mem-sub mem-held-source">{heldSource(it)}</div>}
         <div class="mem-sub">{sourceLine(it, chat)}{it.type === "episode" ? ` · ${daysLeft(it)}` : ""}</div>
         {it.why && <div class="mem-sub">{it.why}</div>}
         {it.about && <div class="mem-sub">About {it.about.name}</div>}
         {it.aliases?.length ? <div class="mem-sub">Also found by: {it.aliases.join(", ")}</div> : null}
       </div>
       <div class="mem-acts">
-        {it.status === "proposed" ? (
+        {held ? (
+          <>
+            <Button size="sm" onClick={() => setConfirmSave(true)}>Save</Button>
+            <Button size="sm" kind="primary" onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
+            {confirmSave && (
+              <Confirm title="Save this anyway?" confirmLabel="Save anyway"
+                body={<>A page the agent read while learning “{it.text}” tried to give it instructions. Once saved, the agent uses this in later tasks. {heldSource(it)}</>}
+                onConfirm={async () => { await c.acceptMemory(it.id); setConfirmSave(false); }}
+                onCancel={() => setConfirmSave(false)} />
+            )}
+          </>
+        ) : it.status === "proposed" ? (
           <>
             <Button size="sm" kind="primary" onClick={() => void c.acceptMemory(it.id)}>Save</Button>
             <Button size="sm" onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
@@ -111,11 +147,11 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
                 <Icon name="pin" size={11} />{it.kept ? "Kept" : "Keep"}
               </button>
             ) : (
-              <IconButton icon="pin" size={13} label={it.pinned ? `Unpin: ${it.text}` : `Pin: ${it.text}`} active={it.pinned} onClick={() => void c.pinMemory(it.id, !it.pinned)} />
+              <Button size="sm" kind="ghost" icon="pin" label={it.pinned ? `Unpin: ${it.text}` : `Pin: ${it.text}`} pressed={it.pinned} onClick={() => void c.pinMemory(it.id, !it.pinned)}>{it.pinned ? "Unpin" : "Pin"}</Button>
             )}
-            {it.type !== "episode" && it.status !== "superseded" && <IconButton icon="edit" size={13} label={`Edit: ${it.text}`} onClick={() => { if (!savingEdit.current) changeEdit(it.text); }} />}
-            {moves.length > 1 && it.type !== "episode" && it.status !== "superseded" && <Select<ScopeKind | ""> value="" options={moves} onChange={(v) => v && void c.moveMemory(it.id, v)} width={112} />}
-            <IconButton icon="trash" size={13} label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)} />
+            {it.type !== "episode" && it.status !== "superseded" && <Button size="sm" kind="ghost" icon="edit" label={`Edit: ${it.text}`} onClick={() => { if (!savingEdit.current) changeEdit(it.text); }}>Edit</Button>}
+            {moves.length > 1 && it.type !== "episode" && it.status !== "superseded" && <Select<ScopeKind | ""> ariaLabel={`Move scope: ${it.text}`} value="" options={moves} onChange={(v) => v && void c.moveMemory(it.id, v)} width={124} />}
+            <Button size="sm" kind="ghost" icon="trash" label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)}>Forget</Button>
           </>
         )}
       </div>
@@ -128,7 +164,7 @@ const BY: Record<string, string> = { person: "You", agent: "The agent", dream: "
 const byWords = (by: string) => by.split(", ").map((b) => BY[b] ?? b).map((w, i) => (i ? w.toLowerCase() : w)).join(" and ");
 const fullDay = (t: number) => new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 
-/** The notes as the agent reads them: a list of files, or one file's text. Read-only; notes are edited under Remembered. */
+/** The notes as the agent reads them: a list of files, or one file's text. Read-only; notes are edited under Items. */
 function Files({ files, open, onOpen }: { files: MemoryFile[]; open?: string; onOpen: (path?: string) => void }) {
   const f = open ? files.find((x) => x.path === open) : undefined;
   if (f)
@@ -144,7 +180,7 @@ function Files({ files, open, onOpen }: { files: MemoryFile[]; open?: string; on
   if (!files.length) return <Empty icon="file" title="No files yet" sub="What the agent remembers is also laid out as a folder of files it can list, read and search. They appear once something is remembered." />;
   return (
     <div>
-      <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-2) 0 var(--sp-05)" }}>The same notes, laid out the way the agent reads them. To change one, edit it under Remembered.</div>
+      <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-2) 0 var(--sp-05)" }}>The same notes, laid out the way the agent reads them. To change one, edit it under Items.</div>
       <ul class="mem-list" aria-label="Memory files">
         {files.map((x) => (
           <li key={x.path}>
@@ -164,13 +200,50 @@ function Files({ files, open, onOpen }: { files: MemoryFile[]; open?: string; on
  * What changed and when, newest first. Commits are written when the notes are tidied: one for what changed since the
  * last tidy, then the tidy's own, which is what "Undo this tidy" takes back.
  */
-function History({ c, commits, tidying, why, open, onOpen }: { c: Controller; commits: Commit[]; tidying: boolean; why: { line: string; can: boolean }; open?: string; onOpen: (id?: string) => void }) {
+const TIDY_MODES: { value: DreamMode; label: string }[] = [
+  { value: "apply", label: "Apply" },
+  { value: "propose", label: "Propose" },
+  { value: "off", label: "Off" },
+];
+
+/**
+ * How the agent tidies its notes, chosen where the tidies are listed. It writes the Agent's own `memoryDream` setting,
+ * so this and the Agent's settings page are one choice; the new value shows at once and stays shown while it is saved.
+ */
+function TidySetting({ c, mode, onChosen }: { c: Controller; mode: DreamMode; onChosen: (m: DreamMode | undefined) => void }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+  const choose = async (next: DreamMode) => {
+    if (next === mode || saving) return;
+    setSaving(true);
+    setError(undefined);
+    onChosen(next);
+    try {
+      await c.mini.updateSettings({ memoryDream: next });
+    } catch {
+      onChosen(undefined);
+      setError("Could not change how the agent tidies. Nothing was changed.");
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div class="mem-tidy-setting">
+      <Select<DreamMode> label="Tidying" value={mode} options={TIDY_MODES} onChange={(v) => void choose(v)} disabled={saving} width={160}
+        hint="Apply tidies on its own, and each tidy can be undone. Propose waits for your yes under Suggested. Off never tidies." />
+      {error && <ErrorNote error={error} />}
+    </div>
+  );
+}
+
+function History({ c, commits, tidying, why, mode, onMode, open, onOpen }: { c: Controller; commits: Commit[]; tidying: boolean; why: { line: string; can: boolean }; mode: DreamMode; onMode: (m: DreamMode | undefined) => void; open?: string; onOpen: (id?: string) => void }) {
   return (
     <div>
       <div class="tasks-head" style={{ padding: "var(--sp-2) 0 var(--sp-05)" }}>
         <span class="muted" style={{ fontSize: 12.5, flex: 1, minWidth: 0 }}>{why.line}</span>
         <Button size="sm" icon="wand" disabled={!why.can || tidying} onClick={() => void c.tidyMemory()}>{tidying ? "Tidying…" : "Tidy now"}</Button>
       </div>
+      <TidySetting c={c} mode={mode} onChosen={onMode} />
       {commits.length ? (
         <ul class="mem-list" aria-label="Memory history">
           {commits.map((k) => (
@@ -204,8 +277,13 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const [adding, setAdding] = useState(false);
   const [type, setType] = useState<MemoryType>("fact");
   const [scope, setScope] = useState<ScopeKind>("workspace");
+  const [kind, setKind] = useState<Kind>("all");
   const [file, setFile] = useState<string | undefined>();
   const [commit, setCommit] = useState<string | undefined>();
+  const [tidyChoice, setTidyChoice] = useState<DreamMode | undefined>();
+  const savedTidy = readSettings(c.mini.settings).memoryConfig.dream;
+  // A choice made here shows until the saved setting says otherwise (it arrives, or something else changed it).
+  useEffect(() => { setTidyChoice(undefined); }, [savedTidy]);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string>();
   const exportFlight = useRef<symbol>();
@@ -243,7 +321,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   if (!m.open) return null;
   const cfg = readSettings(c.mini.settings);
   const off = !cfg.memory;
-  const dream = cfg.memoryConfig.dream;
+  const dream = tidyChoice ?? cfg.memoryConfig.dream;
   const often = cfg.memoryConfig.dreamEveryHours === 24 ? "about once a day" : `at most every ${plural(cfg.memoryConfig.dreamEveryHours, "hour")}`;
   const tidy = off
     ? { can: false, line: "Memory is off, so nothing is tidied." }
@@ -254,6 +332,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         : { can: true, line: `The agent tidies its notes ${often}: it merges repeats and drops what is stale. Each tidy can be undone.` };
   const proposed = m.items.filter((i) => i.status === "proposed");
   const live = m.items.filter((i) => i.status === "active" && i.type !== "episode");
+  const shown = kind === "all" ? live : live.filter((i) => i.type === kind);
   const tasks = m.items.filter((i) => i.type === "episode" && i.status !== "proposed");
   const faded = m.items.filter((i) => i.status === "dormant" || i.status === "superseded");
   // Customs (labs): in a Room, what is typed here is kept in that Room, so the field says so.
@@ -303,9 +382,9 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         onChange={setTab}
         items={[
           ...(notebookOn ? [{ value: "notebook" as const, label: "Notebook" }] : []),
-          { value: "items", label: `Remembered${live.length ? ` · ${live.length}` : ""}` },
+          { value: "items", label: `Items${live.length ? ` · ${live.length}` : ""}` },
+          { value: "tasks", label: `Episodes${tasks.length ? ` · ${tasks.length}` : ""}` },
           { value: "suggested", label: `Suggested${proposed.length ? ` · ${proposed.length}` : ""}` },
-          { value: "tasks", label: `Tasks${tasks.length ? ` · ${tasks.length}` : ""}` },
           { value: "faded", label: `Faded${faded.length ? ` · ${faded.length}` : ""}` },
           { value: "files", label: "Files" },
           { value: "history", label: "History" },
@@ -330,7 +409,17 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
             <Select<MemoryType> value={type} onChange={value => { noteRevision.current++; setType(value); }} options={[{ value: "fact", label: "A fact" }, { value: "preference", label: "A preference" }, { value: "procedure", label: "A how-to" }]} width={150} />
             <Select<ScopeKind> value={scope} onChange={value => { noteRevision.current++; setScope(value); }} options={scopes} width={190} />
           </div>
-          {list(live, "Remembered", { title: "Nothing remembered yet", sub: "Tell the agent “remember that I prefer…”, or add something above." })}
+          {live.length > 0 && (
+            <fieldset aria-label="Show items" class="mem-kinds">
+              {KINDS.map((k) => {
+                const n = k.value === "all" ? live.length : live.filter((i) => i.type === k.value).length;
+                return <Button key={k.value} size="sm" kind={kind === k.value ? undefined : "ghost"} pressed={kind === k.value} onClick={() => setKind(k.value)}>{n ? `${k.label} · ${n}` : k.label}</Button>;
+              })}
+            </fieldset>
+          )}
+          {live.length > 0 && shown.length === 0
+            ? <Empty icon="note" title={`No ${KINDS.find((k) => k.value === kind)?.label.toLowerCase()} yet`} sub="Pick All to see everything the agent keeps." />
+            : list(shown, "Items", { title: "Nothing remembered yet", sub: "Tell the agent “remember that I prefer…”, or add something above." })}
           <StainSent c={c} />
           <StainKept c={c} />
         </>
@@ -339,9 +428,9 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       ) : tab === "files" ? (
         <Files files={m.files} open={file} onOpen={setFile} />
       ) : tab === "history" ? (
-        <History c={c} commits={m.commits} tidying={!!m.tidying} why={tidy} open={commit} onOpen={setCommit} />
+        <History c={c} commits={m.commits} tidying={!!m.tidying} why={tidy} mode={dream} onMode={setTidyChoice} open={commit} onOpen={setCommit} />
       ) : tab === "tasks" ? (
-        list(tasks, "Finished tasks", { title: "No finished tasks", sub: `Tasks the agent finishes are kept for ${cfg.memoryConfig.episodeDays} days so it can recall them. Keep one to hold it ${cfg.memoryConfig.keptDays} days.` })
+        list(tasks, "Episodes", { title: "No finished tasks", sub: `Tasks the agent finishes are kept for ${cfg.memoryConfig.episodeDays} days so it can recall them. Keep one to hold it ${cfg.memoryConfig.keptDays} days.` })
       ) : (
         list(faded, "Faded", { title: "Nothing has faded", sub: "Items nobody uses fade out of the agent's view before they are deleted. They come back when you pin or edit them." })
       )}

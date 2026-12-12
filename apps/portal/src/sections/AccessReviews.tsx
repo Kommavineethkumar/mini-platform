@@ -1,6 +1,6 @@
 // Access reviews (PO7): an admin starts a review of who can reach the organisation or one workspace, records keep or
 // remove for each person with a reason, and closes it. Removals are carried out by the portal when the review closes.
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useState } from "preact/hooks";
 import { Button, DateField, Dialog, Field, KV, Pill, SegBar, Select, Sheet, TextArea, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, ErrorState, LoadingRows, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
@@ -87,6 +87,10 @@ function ReviewSheet({ id, onClose, onChanged }: { id: string; onClose: () => vo
   const [filter, setFilter] = useState<"all" | "left">("left");
   const [busy, wrap] = useBusy();
   const r = res.data;
+  const account = api.getAccount();
+  const lifetime = useMemo(() => ({ controller: new AbortController(), pending: false }), [account, id]);
+  useLayoutEffect(() => () => lifetime.controller.abort(), [lifetime]);
+  const dismiss = () => { lifetime.controller.abort(); onClose(); };
   const items = r?.items ?? [];
   const p = reviewProgress(r?.items, r);
   const open = r?.status !== "closed";
@@ -94,13 +98,18 @@ function ReviewSheet({ id, onClose, onChanged }: { id: string; onClose: () => vo
   const after = async () => { await res.reload(); await onChanged(); };
 
   const close = async () => {
-    if (!r) return;
-    if (!(await confirmDialog({ title: "Close this review?", body: p.remove ? `${plural(p.remove, "person loses", "people lose")} access as recorded. The decisions and reasons stay in the audit log.` : "Everyone keeps their access. The decisions and reasons stay in the audit log.", confirmLabel: "Close review", danger: p.remove > 0 }))) return;
-    await wrap(() => run({ done: "Access review closed" }, () => api.closeAccessReview(r.id), after));
+    const { signal } = lifetime.controller;
+    if (!r || !canCloseReview(r, r.items) || signal.aborted || lifetime.pending || account !== api.getAccount()) return;
+    lifetime.pending = true;
+    try {
+      const confirmed = await confirmDialog({ title: "Close this review?", body: p.remove ? `${plural(p.remove, "person loses", "people lose")} access as recorded. The decisions and reasons stay in the audit log.` : "Everyone keeps their access. The decisions and reasons stay in the audit log.", confirmLabel: "Close review", danger: p.remove > 0, signal });
+      if (!confirmed || signal.aborted || account !== api.getAccount()) return;
+      await wrap(() => run({ done: "Access review closed", signal }, () => api.closeAccessReview(r.id), after));
+    } finally { lifetime.pending = false; }
   };
 
   return (
-    <Sheet title={r?.title || (r ? reviewScopeLabel(r, s.org) : "Access review")} sub={r ? `${reviewScopeLabel(r, s.org)} · started ${ago(r.createdAt)}` : undefined} width={560} onClose={onClose}
+    <Sheet title={r?.title || (r ? reviewScopeLabel(r, s.org) : "Access review")} sub={r ? `${reviewScopeLabel(r, s.org)} · started ${ago(r.createdAt)}` : undefined} width={560} onClose={dismiss}
       footer={r ? <>
         <span class="muted num" style={{ fontSize: "var(--fs-sm)" }}>{p.left ? `${p.left} left to decide` : open ? "Everyone is decided" : `Closed ${r.closedAt ? ago(r.closedAt) : ""}`}</span>
         <span style={{ flex: 1 }} />
@@ -157,14 +166,23 @@ function DecideDialog({ review, item, decision, onClose, onDone }: { review: Acc
   const [busy, wrap] = useBusy();
   const err = decisionError(decision, note);
   const who = item.name || item.email;
-  const save = () => wrap(async () => {
+  const account = api.getAccount();
+  const life = useMemo(() => ({ abort: new AbortController(), sending: false }), [account, review.id, item.userId, decision]);
+  useLayoutEffect(() => () => life.abort.abort(), [life]);
+  const close = () => { life.abort.abort(); onClose(); };
+  const save = async () => {
+    if (life.abort.signal.aborted || life.sending || account !== api.getAccount()) return;
     setShow(true);
     if (err) return;
-    await run({ done: decision === "keep" ? `${who} keeps access` : `${who} marked for removal` }, () => api.decideAccessReview(review.id, item.userId, { decision, note: note.trim() }), onDone);
-  });
+    life.sending = true;
+    try {
+      await wrap(() => run({ signal: life.abort.signal, done: decision === "keep" ? `${who} keeps access` : `${who} marked for removal` },
+        () => api.decideAccessReview(review.id, item.userId, { decision, note: note.trim() }), onDone));
+    } finally { life.sending = false; }
+  };
   return (
-    <Dialog title={decision === "keep" ? `Keep ${who}?` : `Remove ${who}?`} sub={decision === "remove" ? "They lose access when the review is closed, not now." : undefined} width={440} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind={decision === "remove" ? "danger" : "primary"} disabled={busy} onClick={save}>{decision === "keep" ? "Record keep" : "Record removal"}</Button></>}>
+    <Dialog title={decision === "keep" ? `Keep ${who}?` : `Remove ${who}?`} sub={decision === "remove" ? "They lose access when the review is closed, not now." : undefined} width={440} onClose={close}
+      footer={<><Button onClick={close}>Cancel</Button><Button kind={decision === "remove" ? "danger" : "primary"} disabled={busy} onClick={save}>{decision === "keep" ? "Record keep" : "Record removal"}</Button></>}>
       <TextArea label="Reason" rows={3} value={note} onInput={setNote} placeholder={decision === "keep" ? "For example: on the support rota" : "For example: moved to another team"} />
       <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
         {show && err ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{err}</span> : <span>Kept in the audit log with your name.</span>}

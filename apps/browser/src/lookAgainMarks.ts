@@ -15,13 +15,25 @@
 // counts as seen until the person steps (Next starts at the first change not seen yet). Only pages where the person put marks up
 // themselves, since a page can read its own highlights. "Clear marks" or Escape, every change seen, forgetting, "Never keep this
 // site" and the switch going off all end it.
+//
+// Across a restart: the same fact is written onto the page's kept reading (core/lookAgain.ts `Snapshot.marksKept`, through
+// `keepMarks`), so after Mini restarts, or in another Browser view, the page's change note says `marksKept` and its marks are drawn
+// again quietly in the same way. Only a flag beside the text Mini already keeps; it goes with the baseline (every change seen,
+// Clear marks) and with the reading itself (Forget, Never keep this site, 30 days, the switch going off).
+//
+// Removal stops are kept too. On a page whose only changes are removed paragraphs there are no marks to draw, so after the person
+// stepped through some of them and left, the next look brings back only Mini's controls ("2 not seen"), quietly, and the page is
+// asked nothing; Next goes to the first removed paragraph not seen yet (`keepQuietGaps`). On a mixed page the controls count the
+// unseen removed paragraphs beside the marks ("3 marked, 1 removed"), and if its marked passages are no longer on the page, the
+// unseen removals still come back as controls only.
 import { effect, signal } from "@preact/signals";
 import { clearMarksScript, markablePassages, marksScript, readMarksResult, stepIndex, unseenMarkIndex, type MarkPassage } from "./core/lookAgainMarks";
 import { mayKeep, normalisePageUrl } from "./core/lookAgain";
 import { changeIds } from "./core/lookAgainSeen";
-import { stopIndex, stopsOf, unseenStopIndex } from "./core/lookAgainGaps";
+import { hasStops, stopIndex, stopsOf, unseenGapCount, unseenStopIndex, type GapStop } from "./core/lookAgainGaps";
 import {
-  changeNotes, dropMarks, evaluatorFor, lookAgainListeners, lookAgainOn, lookingAgain, markChangesSeen, neverHosts, pageMarks, type ChangeNote, type PageMarks,
+  changeNotes, dropMarks, evaluatorFor, lookAgainListeners, lookAgainOn, lookingAgain, markChangesSeen, neverHosts, pageMarks, snapshots, type ChangeNote,
+  type PageMarks,
 } from "./lookAgain";
 import { tabs } from "./state";
 
@@ -54,9 +66,13 @@ async function run(next: Omit<PageMarks, "seq" | "busy">, send: MarkPassage[], i
   // Another tab's marks go from its page first: one set at a time (the person left that page, so they may be kept for it).
   if (prev && prev.tabId !== next.tabId) dropMarks(prev.tabId, true, true);
   pageMarks.value = { ...next, busy: true, seq: s };
-  // Kept marks that cannot be drawn again end quietly: no problem line for something the person did not just ask for.
+  // Kept marks that cannot be drawn again end quietly: no problem line for something the person did not just ask for. On a mixed
+  // page whose marked passages are no longer found, removed paragraphs not seen yet still stand: they come back as controls only.
   const fail = (problem: "unsupported" | "not-found") => {
-    if (quiet) { pageMarks.value = null; forgetKept(next.url, changeNotes.peek()[next.tabId]?.profile); }
+    const note = changeNotes.peek()[next.tabId];
+    if (quiet && problem === "not-found" && note && note.url === next.url && unseenGapsOf(note, next.gaps)) {
+      pageMarks.value = { tabId: next.tabId, url: next.url, passages: [], index: 0, total: 0, busy: false, seq: s, quiet: true, gaps: next.gaps ?? [] };
+    } else if (quiet) { pageMarks.value = null; forgetKept(next.url, note?.profile); }
     else pageMarks.value = { ...next, passages: [], index: 0, busy: false, problem, seq: s };
     return false;
   };
@@ -67,8 +83,9 @@ async function run(next: Omit<PageMarks, "seq" | "busy">, send: MarkPassage[], i
   const r = readMarksResult(raw, send.length);
   if (!r) return fail("unsupported");
   const found = send.filter((_, i) => r.found[i]);
-  if (!found.length) return fail("not-found");
-  const index2 = gap ? Math.min(Math.max(0, next.index), found.length - 1) : r.index;
+  // A step to a removed paragraph needs no mark: on a page whose only changes are removals there is none to draw.
+  if (!found.length && !gap) return fail("not-found");
+  const index2 = gap ? Math.min(Math.max(0, next.index), Math.max(0, found.length - 1)) : r.index;
   pageMarks.value = {
     tabId: next.tabId, url: next.url, total: next.total, passages: found, index: index2, busy: false, seq: s, ...(quiet ? { quiet: true } : {}),
     ...gaps, ...(gap ? { gap: next.gap } : {}),
@@ -83,16 +100,18 @@ async function run(next: Omit<PageMarks, "seq" | "busy">, send: MarkPassage[], i
 
 /**
  * Mark a tab's changed passages in its page and make the first one current (scrolled into view); that one counts as seen.
- * Answers whether anything was marked.
+ * On a page whose only changes are removed paragraphs there is nothing to mark: the first removed one is the current stop instead,
+ * the page scrolled to where it stood, so stepping alone can settle that page too. Answers whether it did either.
  */
 export async function showMarks(tabId: string): Promise<boolean> {
   const tab = tabOf(tabId);
   const url = tab ? normalisePageUrl(tab.url) : null;
   const note = changeNotes.peek()[tabId];
-  if (!tab || !url || !note || note.url !== url || !lookAgainOn.peek()) return false;
+  if (!tab || !url || !note || note.url !== url || !lookAgainOn.peek() || !hasStops(note.entries, note.gaps)) return false;
   const passages = markablePassages(note.entries);
-  if (!passages.length) return false;
-  return run({ tabId, url, passages, index: 0, total: passages.length, ...(note.gaps?.length ? { gaps: note.gaps } : {}) }, passages, 0);
+  const gaps = note.gaps?.length ? { gaps: note.gaps } : {};
+  if (!passages.length) return run({ tabId, url, passages, index: 0, total: 0, ...gaps, gap: 0 }, passages, 0);
+  return run({ tabId, url, passages, index: 0, total: passages.length, ...gaps }, passages, 0);
 }
 
 /** Make the mark `to` (an index among the marked passages) current and scroll it into view. */
@@ -106,7 +125,7 @@ export async function goToMark(tabId: string, to: number): Promise<boolean> {
 /** Make the removed paragraph `gaps[to]` the current stop: the page scrolls to where it stood, and Mini says what it was. */
 export async function goToGap(tabId: string, to: number): Promise<boolean> {
   const m = pageMarks.peek();
-  if (!m || m.tabId !== tabId || !m.passages.length || !m.gaps?.[to]) return false;
+  if (!m || m.tabId !== tabId || !m.gaps?.[to]) return false;
   return run({ tabId, url: m.url, passages: m.passages, index: m.index, total: m.total, gaps: m.gaps, gap: to }, m.passages, 0);
 }
 
@@ -116,8 +135,9 @@ export async function goToGap(tabId: string, to: number): Promise<boolean> {
  */
 export function stepMarks(tabId: string, d: 1 | -1): Promise<boolean> {
   const m = pageMarks.peek();
-  if (!m || m.tabId !== tabId || !m.passages.length) return Promise.resolve(false);
+  if (!m || m.tabId !== tabId || m.problem) return Promise.resolve(false);
   const stops = stopsOf(m.passages, m.gaps);
+  if (!stops.length) return Promise.resolve(false);
   let to: number;
   if (m.quiet) {
     const note = changeNotes.peek()[tabId];
@@ -151,30 +171,50 @@ export async function clearMarks(tabId: string): Promise<void> {
 /** Most pages whose marks are kept for the next look; the oldest goes first. */
 export const MAX_KEPT_MARKS = 200;
 const keyOf = (url: string, profile?: string) => `${profile ?? ""}\n${url}`;
-/** Pages (profile and normalised address) whose marks the person left up with changes unseen. In memory only. */
+/**
+ * Pages (profile and normalised address) whose marks the person left up with changes unseen, in this Browser view. The device
+ * keeps the same fact with each page's reading (`marksKept` on its change note), so it outlasts a restart.
+ */
 export const keptMarks = signal<ReadonlySet<string>>(new Set());
 
+const sameProfile = (a?: string, b?: string) => (a ?? "") === (b ?? "");
+/** Whether a page's change note says its marks were kept on the device (an earlier visit, perhaps before Mini restarted). */
+const noteKept = (n: ChangeNote | undefined, url: string, profile?: string) => !!n && n.marksKept === true && n.url === url && sameProfile(n.profile, profile);
+
+/** The page's marks are no longer kept: here, on every change note about it, and on the device. */
 function forgetKept(url: string, profile?: string): void {
   const k = keyOf(url, profile);
-  if (!keptMarks.peek().has(k)) return;
-  const next = new Set(keptMarks.peek());
-  next.delete(k);
-  keptMarks.value = next;
+  const inMemory = keptMarks.peek().has(k);
+  if (inMemory) { const next = new Set(keptMarks.peek()); next.delete(k); keptMarks.value = next; }
+  const notes = changeNotes.peek();
+  const flagged = Object.entries(notes).filter(([, n]) => noteKept(n, url, profile));
+  if (flagged.length) {
+    const next = { ...notes };
+    for (const [id, n] of flagged) { const { marksKept: _m, ...rest } = n; next[id] = rest; }
+    changeNotes.value = next;
+  }
+  if ((inMemory || flagged.length) && lookAgainOn.peek()) void snapshots().keepMarks(url, profile, null, false).catch(() => false);
 }
 
 /** Whether a page's marks are kept for the next look. */
-export const marksKeptFor = (url: string, profile?: string): boolean => keptMarks.value.has(keyOf(normalisePageUrl(url) ?? url, profile));
+export const marksKeptFor = (url: string, profile?: string): boolean => {
+  const u = normalisePageUrl(url) ?? url;
+  return keptMarks.value.has(keyOf(u, profile)) || Object.values(changeNotes.value).some((n) => noteKept(n, u, profile));
+};
 
 const unseenLeft = (n: ChangeNote) => !n.seen && (n.unseen ?? n.entries.length) > 0;
 
 lookAgainListeners.add({
   marksLeft(m, note) {
-    // Only marks that were drawn, on the page the note is about, with changes still unseen.
-    if (m.problem || !note || note.url !== m.url || !unseenLeft(note) || !lookAgainOn.peek()) return;
+    // Only marks the person put up, on the page the note is about, with changes still unseen. A page whose only changes are
+    // removals has no marks, but its removal stops are kept the same way: they come back as controls only (`keepQuietGaps`).
+    if (m.problem || (!m.passages.length && !m.gaps?.length) || !note || note.url !== m.url || !unseenLeft(note) || !lookAgainOn.peek()) return;
     const k = keyOf(m.url, note.profile);
     const next = [...keptMarks.peek()].filter((x) => x !== k);
     next.push(k);
     keptMarks.value = new Set(next.slice(-MAX_KEPT_MARKS));
+    // And on the device, with the page's reading, for a look after Mini restarts.
+    void snapshots().keepMarks(m.url, note.profile, note.at, true).catch(() => false);
   },
   forgot(match) {
     const cur = keptMarks.peek();
@@ -182,6 +222,24 @@ lookAgainListeners.add({
     if (keep.length !== cur.size) keptMarks.value = new Set(keep);
   },
 });
+
+/** How many of a note's removal stops are not seen yet (core/lookAgainGaps.ts `unseenGapCount`). */
+export const unseenGapsOf = (note: ChangeNote | undefined, gaps: readonly GapStop[] | undefined): number =>
+  note ? unseenGapCount(gaps, changeIds(note.entries), note.seenIds) : 0;
+
+/**
+ * Kept marks on a page whose only changes are removals: there is nothing to draw, so the page is not asked anything at all. The
+ * controls come back quietly (none current, nothing counted as seen, "2 not seen"), and Next goes to the first removed paragraph
+ * not seen yet, which scrolls the page to where it stood as a step does. Answers whether there was a removal stop left to keep.
+ */
+function keepQuietGaps(tabId: string, url: string, note: ChangeNote): boolean {
+  const gaps = note.gaps ?? [];
+  if (!unseenGapsOf(note, gaps)) return false;
+  const prev = pageMarks.peek();
+  if (prev && prev.tabId !== tabId) dropMarks(prev.tabId, true, true);
+  pageMarks.value = { tabId, url, passages: [], index: 0, total: 0, busy: false, seq: ++seq, quiet: true, gaps };
+  return true;
+}
 
 /** Tests: forget every kept page. */
 export function resetKeptMarksForTests(): void { keptMarks.value = new Set(); }
@@ -199,12 +257,13 @@ export function startKeptMarks(): () => void {
     const tab = frontTab();
     const m = pageMarks.value;
     if (!on) { if (kept.size) keptMarks.value = new Set(); return; }
-    if (!tab || !kept.size) return;
+    if (!tab) return;
     const url = normalisePageUrl(tab.url);
     const note = notes[tab.id];
     if (!url || !note || note.url !== url) return;
     const k = keyOf(url, note.profile);
-    if (!kept.has(k)) return;
+    // Kept in this view, or on the device from an earlier visit (after a restart, or in another Browser view).
+    if (!kept.has(k) && note.marksKept !== true) return;
     // Every change seen: nothing left to keep marked.
     if (!unseenLeft(note)) { forgetKept(url, note.profile); return; }
     if (m && m.tabId === tab.id) return;
@@ -216,12 +275,12 @@ export function startKeptMarks(): () => void {
       const n = t ? changeNotes.peek()[t.id] : undefined;
       const now = pageMarks.peek();
       if (!t || t.id !== tab.id || !n || n.url !== url || normalisePageUrl(t.url) !== url || !lookAgainOn.peek()) return;
-      if (!keptMarks.peek().has(k) || !unseenLeft(n) || (now && now.tabId === t.id) || !evaluatorFor(t.id)) return;
+      if ((!keptMarks.peek().has(k) && n.marksKept !== true) || !unseenLeft(n) || (now && now.tabId === t.id) || !evaluatorFor(t.id)) return;
       if (!mayKeep(t, true, neverHosts.peek())) { forgetKept(url, n.profile); return; }
       const look = lookingAgain.peek();
       if (look && look.tabId === t.id && look.state === "reading") return;
       const passages = markablePassages(n.entries);
-      if (!passages.length) { forgetKept(url, n.profile); return; }
+      if (!passages.length) { if (!keepQuietGaps(t.id, url, n)) forgetKept(url, n.profile); return; }
       void run({ tabId: t.id, url, passages, index: 0, total: passages.length, quiet: true, ...(n.gaps?.length ? { gaps: n.gaps } : {}) }, passages, 0);
     }, 0);
   });

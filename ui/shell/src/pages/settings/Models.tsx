@@ -1,8 +1,9 @@
 // Models (V2): providers (keys go to the host's vault), routing per task type.
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Select, Table, Toggle } from "@mini/kit";
-import { api, type AcpRegistration, type DetectedAgent, type DetectedView, type ModelProvider, type ProviderQuotaWindow } from "../../api/client";
+import { api, type AcpRegistration, type DetectedAgent, type DetectedView, type ModelProvider } from "../../api/client";
 import { contexts, modelsTick } from "../../state";
+import { visibleInterval } from "../../state/visibleInterval";
 import { labPremended } from "../../state/labSignals";
 import { connectError, modelKeyError, planFix, routingError } from "../common/fixPlanners";
 import { keepFix, scopeOf } from "../common/fixKeep";
@@ -12,7 +13,11 @@ import { ErrorState, Loading, useStagedFix } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { PROVIDER_KINDS, ROUTING_TASKS, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, hasSpeech, providerBody, validateProvider, type ProviderForm, type ProviderKind } from "./modelsLogic";
 import { AcpRegistry } from "./AcpRegistry";
+import { AgentHarness } from "./AgentHarness";
+import { HARNESS_LINES, RUNTIME_PRESETS, protocolOf, type RuntimePreset } from "./harnessLogic";
 import { Choice, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { QuotaMeters } from "./QuotaMeters";
+import { needsQuotaRefresh, quotaExpired, quotaReading, quotaText } from "./quotaMeter";
 
 export function Models(props: PageProps) {
   const providers = useLoad(() => api.providers(), []);
@@ -22,6 +27,8 @@ export function Models(props: PageProps) {
   useWatch(() => modelsTick.value, () => { void providers.reload(); void routing.reload(); void registrations.reload(); });
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<ModelProvider | undefined>();
+  // A preset picked under Agent harness › Set up another opens the Register agent provider dialog with it filled in.
+  const [preset, setPreset] = useState<RuntimePreset>();
   const rm = useAction();
   const route = useAction();
   const opts = [
@@ -99,9 +106,12 @@ export function Models(props: PageProps) {
         </div>
       </SettingGroup>
 
+      <AgentHarness providers={providers.data} registrations={registrations.data} toast={props.toast}
+        onChanged={() => void registrations.reload()} onSetUp={setPreset} />
+
       <DetectedAgents openApp={props.openApp} toast={props.toast} onChanged={() => void registrations.reload()} />
 
-      <AcpRegistrations registrations={registrations} openApp={props.openApp} toast={props.toast} />
+      <AcpRegistrations registrations={registrations} openApp={props.openApp} toast={props.toast} preset={preset} onPresetOpened={() => setPreset(undefined)} />
 
       <SettingGroup id="routing" title="Routing" sub="Which model handles what. A chat can override it.">
         {labPremended.value && routeFix ? <ErrorState title="Some tasks are routed to a model that is gone" error={routeFix.message} fix={routeFix} />
@@ -173,26 +183,6 @@ export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic" }: 
   );
 }
 
-const runtimePresets = [
-  { label: "Claude", command: "claude", args: [], profile: "CLAUDE_CONFIG_DIR" },
-  { label: "ChatGPT (Codex)", command: "codex", args: ["app-server"], profile: "CODEX_HOME" },
-  { label: "Pi", command: "pi", args: ["--mode", "rpc", "--no-session", "--no-extensions"], profile: "PI_CODING_AGENT_DIR" },
-  { label: "Antigravity", command: "agy", args: ["acp"], profile: "GEMINI_HOME" },
-  { label: "OpenCode", command: "opencode", args: ["acp"], profile: "OPENCODE_XDG" },
-  { label: "Hermes", command: "hermes", args: ["acp"], profile: "HERMES_HOME" },
-];
-
-function quotaWindow(window: ProviderQuotaWindow, now = Date.now()) {
-  const left = 100 - window.usedPercent;
-  const remainingMinutes = window.resetsAt === null ? null : (window.resetsAt * 1000 - now) / 60000;
-  const reset = window.resetsAt === null ? "" : remainingMinutes !== null && remainingMinutes <= 0
-    ? " · reset passed, refresh quota" : ` · resets ${new Date(window.resetsAt * 1000).toLocaleString()}`;
-  const pace = remainingMinutes !== null && remainingMinutes > 0 && window.durationMinutes
-    ? ` · ${window.usedPercent > 100 * (1 - Math.min(1, remainingMinutes / window.durationMinutes)) ? "Ahead of" : "Within"} even pace`
-    : "";
-  return `${window.label ?? (window.durationMinutes ? `${window.durationMinutes} min window` : "Quota window")} · ${left.toFixed(1)}% left${reset}${pace}`;
-}
-
 /** Coding agents found on this Mac (signed-in ones are on by default) and providers read live from env keys. */
 export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "openApp" | "toast"> & { onChanged?: () => void }) {
   const detected = useLoad(api.detected, []);
@@ -243,8 +233,14 @@ export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "o
   </SettingGroup>;
 }
 
-function AcpRegistrations({ registrations, openApp, toast }: Pick<PageProps, "openApp" | "toast"> & {
+/** How often an open Models page looks for a quota reading that has gone out of date. */
+const QUOTA_LOOK_MS = 60_000;
+
+export function AcpRegistrations({ registrations, openApp, toast, preset, onPresetOpened }: Pick<PageProps, "openApp" | "toast"> & {
   registrations: ReturnType<typeof useLoad<AcpRegistration[]>>;
+  /** A preset to open the Register dialog with (Agent harness › Set up another). */
+  preset?: RuntimePreset;
+  onPresetOpened?: () => void;
 }) {
   const action = useAction();
   const [adding, setAdding] = useState(false);
@@ -256,6 +252,52 @@ function AcpRegistrations({ registrations, openApp, toast }: Pick<PageProps, "op
   const [checking, setChecking] = useState<string>();
   const [enabling, setEnabling] = useState<AcpRegistration>();
   const [showRegistry, setShowRegistry] = useState(false);
+  // Quota goes out of date while this page is open, so one stale reading at a time is read again unasked. Each read
+  // starts the provider's CLI: it only happens while the page can be seen, and `needsQuotaRefresh` spaces the attempts.
+  // It is a quiet check outside `action`: a background attempt disables no button and shows no error, and when it
+  // fails the host records nothing, so it can never mark a working provider unreachable.
+  const [auto, setAuto] = useState<string>();
+  const attempts = useRef<Record<string, number>>({});
+  const inFlight = useRef(false);
+  const mounted = useRef(true);
+  const refreshStaleQuota = useRef(() => {});
+  refreshStaleQuota.current = () => {
+    if (document.visibilityState !== "visible" || action.busy || inFlight.current) return;
+    const now = Date.now();
+    const row = registrations.data?.find((row) => needsQuotaRefresh(row, now, attempts.current[row.id]));
+    if (!row) return;
+    inFlight.current = true;
+    attempts.current[row.id] = now;
+    setAuto(row.id);
+    void api.checkAcp(row.id, { quiet: true }).then(() => true, () => false).then((read) => {
+      inFlight.current = false;
+      if (!mounted.current) return;
+      setAuto(undefined);
+      // The reload brings the next stale row round; after a failure it waits for the next look.
+      if (read) void registrations.reload();
+    });
+  };
+  // A fresh list may arrive while an attempt is still out (`models.changed` reloads this page): `inFlight` holds it back.
+  useEffect(() => { refreshStaleQuota.current(); }, [registrations.data]);
+  useEffect(() => {
+    mounted.current = true;
+    const stop = visibleInterval(() => refreshStaleQuota.current(), QUOTA_LOOK_MS);
+    return () => { mounted.current = false; stop(); };
+  }, []);
+  const applyPreset = (p: RuntimePreset) => {
+    setCommand(p.command);
+    setArgs([...p.args]);
+    setProfileKey(p.profile);
+    setProfilePath("");
+  };
+  useEffect(() => {
+    if (!preset) return;
+    action.setError(undefined);
+    applyPreset(preset);
+    if (!name.trim()) setName(preset.label);
+    setAdding(true);
+    onPresetOpened?.();
+  }, [preset]);
   const setTurns = async (row: AcpRegistration, allow: boolean) => {
     if (await action.run(() => api.setAcpTurns(row.id, allow))) {
       setEnabling(undefined);
@@ -313,19 +355,20 @@ function AcpRegistrations({ registrations, openApp, toast }: Pick<PageProps, "op
             if (await action.run(() => api.removeAcp(row.id)) !== undefined) await registrations.reload();
           }}>Remove</Button>
         </>} />
+      <QuotaMeters row={row} refreshing={checking === row.id || auto === row.id} />
       {row.status && <details style={{ margin: "0 0 var(--sp-3)" }}>
         <summary>Models and usage</summary>
         {row.status.authMethodsOffered && !row.canSignIn && <p>Use the agent’s own sign-in flow on the runtime host.</p>}
         {!!row.status.models.length && <p>{row.status.models.join(", ")}</p>}
-        {row.status.usage?.length
-          ? <ul>{row.status.usage.map((window, index) => <li key={index}>{quotaWindow(window)}</li>)}</ul>
-          : <p>Account quota unavailable.</p>}
+        {!quotaReading(row, Date.now()) && <p>{quotaExpired(row, Date.now())
+          ? "The last quota reading is more than a day old. Press Refresh to read it again."
+          : "Account quota unavailable."}</p>}
         {!!row.history.length && <>
           <strong>Recent usage</strong>
           <ul>{row.history.slice().reverse().map((sample, index) => <li key={index}>
             {new Date(sample.at).toLocaleString()} · {sample.kind === "turn"
               ? `${sample.model} · ${sample.tokens.inputTokens.toLocaleString()} input / ${sample.tokens.outputTokens.toLocaleString()} output tokens${sample.tokens.cachedInputTokens === undefined ? "" : ` · ${sample.tokens.cachedInputTokens.toLocaleString()} cached input`}`
-              : sample.windows.map((window) => quotaWindow(window, sample.at)).join(" · ")}
+              : sample.windows.map((window) => quotaText(window, sample.at)).join(" · ")}
           </li>)}</ul>
         </>}
       </details>}
@@ -342,15 +385,12 @@ function AcpRegistrations({ registrations, openApp, toast }: Pick<PageProps, "op
       <Button onClick={() => setAdding(false)} disabled={action.busy}>Cancel</Button>
       <Button kind="primary" onClick={add} disabled={action.busy || !name.trim() || !command.trim()}>Register</Button>
     </>}>
-      <Select label="Provider preset" value={runtimePresets.find((preset) => preset.command === command)?.label ?? ""} options={[{ value: "", label: "Choose a preset or enter a command" },
-        ...runtimePresets.map((preset) => ({ value: preset.label, label: preset.label }))]} onChange={(value) => {
-        const preset = runtimePresets.find((item) => item.label === value);
-        if (!preset) return;
-        setCommand(preset.command);
-        setArgs(preset.args);
-        setProfileKey(preset.profile);
-        setProfilePath("");
+      <Select label="Provider preset" value={RUNTIME_PRESETS.find((preset) => preset.command === command)?.label ?? ""} options={[{ value: "", label: "Choose a preset or enter a command" },
+        ...RUNTIME_PRESETS.map((preset) => ({ value: preset.label, label: preset.label }))]} onChange={(value) => {
+        const chosen = RUNTIME_PRESETS.find((item) => item.label === value);
+        if (chosen) applyPreset(chosen);
       }} />
+      {command.trim() && <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{HARNESS_LINES[protocolOf(command.trim(), args)]}</p>}
       {profileKey && <Field label="Account profile directory" value={profilePath} onInput={setProfilePath} mono
         hint="Optional absolute path. Use a different profile directory for each account." />}
       <Field label="Account name" value={name} onInput={setName} placeholder="Hermes personal" />

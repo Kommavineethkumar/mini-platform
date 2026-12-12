@@ -1,5 +1,5 @@
 // Native page hosting against a fake host.webview: placement, visibility rules, events, iframe fallback.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, unknown>();
 let roleNow: string | null = null;
@@ -134,9 +134,49 @@ describe("native webview placement", () => {
     await vi.waitFor(() => expect(P.pages.value.b?.wvId).toBe("wv2"));
     await P.sleepTab("a");
     expect(wv.close).toHaveBeenCalledWith("wv1");
-    expect(S.tabs.value.tabs.find((t) => t.id === "a")!.sleeping).toBe(true);
+    expect(S.tabs.value.tabs.find((t) => t.id === "a")?.sleeping).toBe(true);
     await S.dispatch({ type: "activate", id: "a", now: Date.now() });
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv3"));
+  });
+
+  it("BRW-29: a tab that slept wakes where it was scrolled and says so once its page has loaded", async () => {
+    const L = await import("./live");
+    L.toasts.value = [];
+    wv.eval.mockImplementation(async (_id: string, script: string) => (script.includes("scrollY") ? [0, 640] : {}));
+    try {
+      await open("a", "https://a.example/");
+      await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+      await open("b", "https://b.example/");
+      await vi.waitFor(() => expect(P.pages.value.b?.wvId).toBe("wv2"));
+      await P.sleepTab("a");
+      expect(S.tabs.value.tabs.find((t) => t.id === "a")?.sleeping).toBe(true);
+      await S.dispatch({ type: "activate", id: "a", now: Date.now() });
+      await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv3"));
+      expect(wv.eval).not.toHaveBeenCalledWith("wv3", "window.scrollTo(0, 640)");
+      emit({ type: "webview.event", id: "wv3", event: "loaded", url: "https://a.example/" });
+      await vi.waitFor(() => expect(wv.eval).toHaveBeenCalledWith("wv3", "window.scrollTo(0, 640)"));
+      expect(L.toasts.value.map((t) => t.text)).toContain("Woke up · back where you left it");
+      // Said once: a later load of the same page is an ordinary load.
+      L.toasts.value = [];
+      emit({ type: "webview.event", id: "wv3", event: "loaded", url: "https://a.example/" });
+      await flush();
+      expect(L.toasts.value).toEqual([]);
+    } finally { wv.eval.mockImplementation(async () => ({})); }
+  });
+
+  it("BRW-29: a tab woken from the top of its page restores nothing and says only that it woke", async () => {
+    const L = await import("./live");
+    L.toasts.value = [];
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    await open("b", "https://b.example/");
+    await vi.waitFor(() => expect(P.pages.value.b?.wvId).toBe("wv2"));
+    await P.sleepTab("a");
+    await S.dispatch({ type: "activate", id: "a", now: Date.now() });
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv3"));
+    emit({ type: "webview.event", id: "wv3", event: "loaded", url: "https://a.example/" });
+    await vi.waitFor(() => expect(L.toasts.value.map((t) => t.text)).toContain("Woke up · the page loaded again"));
+    expect(wv.eval.mock.calls.some(([, script]) => String(script).startsWith("window.scrollTo"))).toBe(false);
   });
 });
 
@@ -651,6 +691,56 @@ describe("pop-ups, downloads, prompts", () => {
     expect(live.toasts.value.at(-1)!.text).toMatch(/in the background/);
   });
 
+  it("Ask from where it asked on: the pop-up opens as before, and its note names what was just used on the opener", async () => {
+    const live = await L();
+    const W = await import("./askWhere");
+    live.toasts.value = [];
+    S.settings.value = { ...S.settings.value, labsAskWhere: true };
+    const anchor = vi.fn(async (..._a: unknown[]) => ({ kind: "element", box: { x: 4, y: 4, w: 90, h: 24 }, name: "Directions", vw: 800, vh: 600 }));
+    const withAnchor = wv as typeof wv & { anchor?: typeof anchor };
+    withAnchor.anchor = anchor;
+    try {
+      await open("a", "https://a.example/");
+      await vi.waitFor(() => expect(handler).toBeTruthy());
+      emit({ type: "webview.event", id: "wv1", event: "newWindow", url: "https://maps.example/route" });
+      await vi.waitFor(() => expect(S.tabs.value.tabs.some((t) => t.url === "https://maps.example/route")).toBe(true));
+      const pop = S.tabs.value.tabs.find((t) => t.url === "https://maps.example/route");
+      if (!pop) throw new Error("missing pop-up tab");
+      expect(S.tabs.value.activeId).toBe(pop.id);
+      await vi.waitFor(() => expect(live.toasts.value.map((t) => t.text)).toContain("Opened maps.example in a new tab, from “Directions” on a.example."));
+      expect(anchor).toHaveBeenCalledWith("wv1", expect.objectContaining({ origin: "https://a.example", draw: false }));
+      expect(live.toasts.value.at(-1)?.action?.label).toBe("Back");
+      expect(W.popupFromOf(pop.id)).toMatchObject({ opener: "a.example", from: { kind: "control", name: "Directions" } });
+    } finally {
+      delete withAnchor.anchor;
+      S.settings.value = { ...S.settings.value, labsAskWhere: false };
+    }
+  });
+
+  it("Ask from where it asked on: a download goes on as before, and its note names what was just used on the page", async () => {
+    const live = await L();
+    const W = await import("./askWhere");
+    live.toasts.value = []; live.downloads.value = []; W.downloadFroms.value = [];
+    S.settings.value = { ...S.settings.value, labsAskWhere: true };
+    const anchor = vi.fn(async (..._a: unknown[]) => ({ kind: "element", box: { x: 4, y: 4, w: 90, h: 24 }, name: "Download report", vw: 800, vh: 600 }));
+    const withAnchor = wv as typeof wv & { anchor?: typeof anchor };
+    withAnchor.anchor = anchor;
+    try {
+      await open("a", "https://a.example/");
+      await vi.waitFor(() => expect(handler).toBeTruthy());
+      emit({ type: "webview.event", id: "wv1", event: "download", state: "started", url: "https://a.example/r.pdf", filename: "r.pdf", path: "/dl/r.pdf" });
+      // The row is there at once, exactly as before; only the note waits for the look.
+      expect(live.downloads.value[0]).toMatchObject({ name: "r.pdf", state: "started" });
+      await vi.waitFor(() => expect(live.toasts.value.map((t) => t.text)).toContain("Downloading r.pdf, from “Download report” on a.example."));
+      expect(anchor).toHaveBeenCalledWith("wv1", expect.objectContaining({ origin: "https://a.example", draw: false }));
+      expect(live.toasts.value.map((t) => t.text)).not.toContain("Downloading r.pdf");
+      expect(W.downloadFroms.value).toEqual([expect.objectContaining({ name: "r.pdf", pageUrl: "https://a.example/", from: { kind: "control", name: "Download report" } })]);
+    } finally {
+      delete withAnchor.anchor;
+      S.settings.value = { ...S.settings.value, labsAskWhere: false };
+    }
+  });
+
   it("download events fill the downloads list; private downloads are not stored", async () => {
     const live = await L();
     live.downloads.value = [];
@@ -957,5 +1047,60 @@ describe("host events do not replace pages when nothing shows (perf plan #3)", (
     expect(Sel.activeShellPage.value).toBe(page);
     expect(Sel.activeLoad.value).not.toBe(load);
     expect(Sel.activeLoad.value.progress).toBe(0.6);
+  });
+});
+
+describe("capturePageRect", () => {
+  // happy-dom draws nothing: stand in for the decoded capture and the canvas, and record what was drawn.
+  const drawn: number[][] = [];
+  let canvas: { width: number; height: number } | undefined;
+  const fakes = (imgW: number, imgH: number) => {
+    drawn.length = 0; canvas = undefined;
+    vi.stubGlobal("Image", class { src = ""; naturalWidth = imgW; naturalHeight = imgH; async decode() {} });
+    const real = document.createElement.bind(document);
+    vi.spyOn(document, "createElement").mockImplementation(((tag: string) => {
+      if (tag !== "canvas") return real(tag);
+      canvas = { width: 0, height: 0 };
+      return Object.assign(canvas, {
+        getContext: () => ({ drawImage: (_i: unknown, ...a: number[]) => drawn.push(a) }),
+        toDataURL: () => "data:image/png;base64,Q1JPUA==",
+      });
+    }) as typeof document.createElement);
+  };
+  const shown = async () => { await open("a", "https://a.example/"); await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1")); };
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it("crops the area out of the capture at the capture's own scale", async () => {
+    await shown();
+    fakes(1600, 1200); // a 2x capture of the 800 x 600 page area at (10, 40)
+    wv.capture.mockResolvedValue({ png: "RlVMTA==" });
+    expect(await P.capturePageRect("a", { x: 110, y: 140, w: 200, h: 50 })).toEqual({ mediaType: "image/png", data: "Q1JPUA==" });
+    expect(wv.capture).toHaveBeenCalledWith("wv1");
+    expect(drawn).toEqual([[200, 200, 400, 100, 0, 0, 400, 100]]);
+    expect(canvas).toMatchObject({ width: 400, height: 100 });
+  });
+
+  it("with maxSide, draws the crop scaled down so its longest side fits", async () => {
+    await shown();
+    fakes(1600, 1200);
+    wv.capture.mockResolvedValue({ dataUrl: "data:image/png;base64,RlVMTA==" });
+    expect(await P.capturePageRect("a", { x: 10, y: 40, w: 800, h: 600 }, 1024)).toEqual({ mediaType: "image/png", data: "Q1JPUA==" });
+    expect(drawn).toEqual([[0, 0, 1600, 1200, 0, 0, 1024, 768]]);
+    expect(canvas).toMatchObject({ width: 1024, height: 768 });
+    // a crop already within the limit is not scaled up
+    expect(await P.capturePageRect("a", { x: 10, y: 40, w: 100, h: 50 }, 1024)).not.toBeNull();
+    expect(canvas).toMatchObject({ width: 200, height: 100 });
+  });
+
+  it("answers null for a tab with no page, a failed capture and an area off the page", async () => {
+    fakes(1600, 1200);
+    expect(await P.capturePageRect("nope", { x: 10, y: 40, w: 10, h: 10 })).toBeNull();
+    expect(wv.capture).not.toHaveBeenCalled();
+    await shown();
+    wv.capture.mockRejectedValue(new Error("no"));
+    expect(await P.capturePageRect("a", { x: 10, y: 40, w: 10, h: 10 })).toBeNull();
+    wv.capture.mockResolvedValue({ png: "RlVMTA==" });
+    expect(await P.capturePageRect("a", { x: 5000, y: 5000, w: 10, h: 10 })).toBeNull();
+    expect(drawn).toEqual([]);
   });
 });

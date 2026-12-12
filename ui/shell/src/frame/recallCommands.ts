@@ -23,11 +23,25 @@
 // the thing, the neighbour or the time. A sure one leaves out things that miss it, and the row says "Sure: left of Notes.
 // Maybe, fits: Tuesday." When the sure clues leave nothing, one row names the clue to loosen ("Nothing fits “left of
 // Notes” for sure"); it only opens the sketch, seeded with the same levels, where one press loosens it with Put it back.
+// A sure name of several words ("definitely the budget pricing table next to notes") that leaves nothing gets a row naming
+// the one word the sketch will offer to take out ("Without “pricing”, 2 things come back"), the same word, the same count.
+// Nothing fits what was typed as sure ("definitely Terminal, definitely today"): one row names the clue the clue form will
+// offer to loosen and how many layouts come back (state/recallTypedLoosen.ts); it only opens the form, where the press
+// loosens it with Put it back.
+// Not it (frame/recallPaletteNotIt.tsx): a "Bring back this layout" row's detail has Not it (also Delete with the caret at
+// the end of the field), which hides it for this search and ranks it lower next time; a line then names the clue the
+// clue form will offer to loosen, and only opens the form.
+// Forget (frame/recallPaletteForget.tsx): each "Bring back this layout" row, and each "Open again" row whose pane kept a
+// file, site, note or title, carries what Forget takes off this device (`recallRowForget`); the palette's detail has
+// Forget and Shift+Delete does the same, only on the person's press, with Undo while the palette stays open.
 import type { PaletteItem } from "../state/rank";
 import { labRecall } from "../state/labs";
 import { RECALL_DWELL_MS, clueLine, recallApps } from "../state/layoutRecall";
 import { besideLoosening, besideRecall } from "../state/recallBeside";
 import { clueWords, fuzzyRecall } from "../state/recallMatch";
+import { keepsThing } from "../state/recallForgetThing";
+import { typedWordLoosening } from "../state/recallSketch";
+import { typedClueLoosening, typedLoosenLine, typedLoosenTitle } from "../state/recallTypedLoosen";
 import { shapeLabel } from "../state/savedLayouts";
 import { notItMarks, openRecalledThing, recallAppName, recallRecord, restoreRecalled, withRecallPresence } from "../state/layoutRecallStore";
 import { openOnStage } from "../state/stageMode";
@@ -46,20 +60,60 @@ export const RECALL_SKETCH_THING = "thing:";
 export const RECALL_HERE = "@here";
 /** The row that names a sure clue to loosen when a "beside" search finds nothing for sure; it opens the clue form (the sketch). */
 export const RECALL_LOOSEN_ROW = "command:recallLoosen";
+/** The row that names a sure clue to loosen when a typed "Layouts I had" search finds nothing; it opens the clue form. */
+export const RECALL_LOOSEN_LAYOUT_ROW = "command:recallLoosenLayout";
 /** Is this palette row one of Half-remembered's (a layout, a thing, or the "Layouts I had…" row)? Tab opens the clue form. */
-export const isRecallRow = (it: { id: string } | undefined): boolean => !!it && (it.id.startsWith(`command:${RECALL_PREFIX}`) || it.id.startsWith(`command:${RECALL_THING_PREFIX}`) || it.id === `command:${RECALL_CLUE}` || it.id === RECALL_LOOSEN_ROW);
+export const isRecallRow = (it: { id: string } | undefined): boolean => !!it && (it.id.startsWith(`command:${RECALL_PREFIX}`) || it.id.startsWith(`command:${RECALL_THING_PREFIX}`) || it.id === `command:${RECALL_CLUE}` || it.id === RECALL_LOOSEN_ROW || it.id === RECALL_LOOSEN_LAYOUT_ROW);
 /** At most this many rows, one per distinct layout. */
 export const RECALL_ROWS = 5;
 
-/** The palette's "Layouts I had" rows for `query` (none for an empty query or with the lab off). */
-export function recallPaletteItems(query: string, now = Date.now()): PaletteItem[] {
+/**
+ * What Forget on a typed row takes off this device (frame/recallPaletteForget.tsx): every kept time of a layout (by
+ * signature), or one thing (view `index` of entry `id`) out of every layout that kept it. `name` is what the row calls it.
+ */
+export type RecallRowForget =
+  | { kind: "layout"; sig: string; name: string }
+  | { kind: "thing"; id: string; index: number; name: string; app: string };
+/** The Forget a palette row carries, if any (only Half-remembered's typed rows, and a thing only when it kept more than its app). */
+export function recallRowForget(it: { id: string; data?: unknown } | undefined): RecallRowForget | null {
+  if (!it || !(it.id.startsWith(`command:${RECALL_PREFIX}`) || it.id.startsWith(`command:${RECALL_THING_PREFIX}`))) return null;
+  const f = (it.data as { forget?: RecallRowForget } | undefined)?.forget;
+  return f && (f.kind === "layout" || f.kind === "thing") ? f : null;
+}
+
+/**
+ * The palette's "Layouts I had" rows for `query` (none for an empty query or with the lab off). `hidden`: layouts said
+ * Not it on a typed row in this palette (frame/recallPaletteNotIt.tsx), left out for the rest of this search.
+ */
+export function recallPaletteItems(query: string, now = Date.now(), o: { hidden?: ReadonlySet<string> } = {}): PaletteItem[] {
   if (!labRecall.value || !query.trim()) return [];
   const record = recallRecord(now);
   if (!record.entries.length) return [];
-  const hits = fuzzyRecall(record, query, now, { limit: RECALL_ROWS, appName: recallAppName, notIt: notItMarks(now) });
+  const notIt = notItMarks(now);
+  const hide = o.hidden ?? new Set<string>();
+  const found = fuzzyRecall(record, query, now, { limit: RECALL_ROWS + hide.size, appName: recallAppName, notIt });
+  const hits = found.filter((x) => !hide.has(x.entry.sig)).slice(0, RECALL_ROWS);
+  // Every row said Not it: the palette's Not it line names what to loosen (state/recallTypedNotIt.ts), not this list.
+  if (!hits.length && found.length) return [];
   // The typed words ride along as keywords: the fuzzy match decided the row fits, so the palette's own ranking keeps it
   // even for a misspelled word ("nots" is in no title).
   const typed = clueWords(query);
+  if (!hits.length) {
+    // Nothing fits what was typed as sure: name the clue the clue form will offer to loosen, worked out from the same
+    // clues the form reads from these words. Nothing is loosened here; the row opens the form, where the press does it.
+    const loose = typedClueLoosening(record, query, now, { appName: recallAppName, notIt });
+    if (!loose) return [];
+    return [{
+      id: RECALL_LOOSEN_LAYOUT_ROW,
+      kind: "view" as const,
+      title: typedLoosenTitle(loose),
+      sub: `Layouts I had · ${typedLoosenLine(loose)}`,
+      // The words as typed too, punctuation and all ("terminal,"), so the palette's own ranking keeps this row.
+      keywords: ["layouts i had", "layout", "loosen", ...typed, ...query.toLowerCase().split(/\s+/).filter(Boolean)],
+      icon: "search",
+      data: { command: RECALL_CLUE },
+    }];
+  }
   return hits.map((hit) => {
     const { entry: e, reason, misses } = hit;
     // How sure, typed ("definitely Browser, maybe yesterday"): the row says it the way a pressed chip does.
@@ -71,7 +125,8 @@ export function recallPaletteItems(query: string, now = Date.now()): PaletteItem
       sub: ["Layouts I had", why, shapeLabel(e), e.room ? `Room ${e.room}` : "", e.workspaceName ?? ""].filter(Boolean).join(" · "),
       keywords: ["layouts i had", "layout", "bring back", ...typed],
       icon: "refresh",
-      data: { command: `${RECALL_PREFIX}${e.id}` },
+      // Forget (Shift+Delete, frame/recallPaletteForget.tsx) takes every kept time of this layout off this device.
+      data: { command: `${RECALL_PREFIX}${e.id}`, forget: { kind: "layout", sig: e.sig, name: recallApps(e, recallAppName) } satisfies RecallRowForget },
     };
   });
 }
@@ -133,6 +188,20 @@ export function recallThingItems(query: string, now = Date.now()): PaletteItem[]
   if (!hits.length) {
     // Nothing fits what was typed as sure: name the one clue whose loosening brings something back. Nothing is loosened
     // here; the row opens the sketch, seeded with the same levels, where the person's press loosens it.
+    // A sure name of several words that leaves nothing: name the one word the sketch will offer to take out, as it will
+    // offer it there ("Take “pricing” out of the name?"), the rest kept as sure. Only a press in the sketch takes it out.
+    const word = typedWordLoosening(record, query, now, { appName: recallAppName });
+    if (word) {
+      return [{
+        id: RECALL_LOOSEN_ROW,
+        kind: "view" as const,
+        title: `Nothing has every word of “${word.name.join(" ")}” in its name`,
+        sub: `Things I had · Without “${word.word}”, ${word.back === 1 ? "1 thing comes" : `${word.back} things come`} back. Open the sketch to take that word out`,
+        keywords: ["things i had", "beside", "loosen", ...typed],
+        icon: "history",
+        data: { command: RECALL_CLUE },
+      }];
+    }
     const loose = besideLoosening(record, query, now, { appName: recallAppName });
     if (!loose) return [];
     return [{
@@ -153,7 +222,11 @@ export function recallThingItems(query: string, now = Date.now()): PaletteItem[]
     sub: ["Things I had", hit.howSure ? `${hit.reason}. ${clueLine(hit)}` : hit.misses.length ? `${hit.reason}, ${hit.misses.join(", ")}` : hit.reason, hit.entry.room ? `Room ${hit.entry.room}` : "", hit.entry.workspaceName ?? ""].filter(Boolean).join(" · "),
     keywords: ["things i had", "beside", "open again", ...typed],
     icon: "history",
-    data: { command: `${RECALL_THING_PREFIX}${hit.entry.id}/${hit.index}` },
+    data: {
+      command: `${RECALL_THING_PREFIX}${hit.entry.id}/${hit.index}`,
+      // Forget takes this one file, site, note or title out of every layout that kept it; a view that kept only its app has none.
+      ...(keepsThing(hit.view) ? { forget: { kind: "thing", id: hit.entry.id, index: hit.index, name: hit.label, app: recallAppName(hit.view.appId, hit.view.app) } satisfies RecallRowForget } : {}),
+    },
   }));
 }
 

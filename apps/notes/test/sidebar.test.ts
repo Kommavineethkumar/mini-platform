@@ -95,10 +95,17 @@ describe("the worker publishes cites", () => {
 });
 
 describe("Kin: a note saved from a Browser tab cites that tab (CONTRACT § 3.4 `cites`, `create.note` `kinFrom`)", () => {
-  it("keeps the source only when the host delivered it from another app, ids only", async () => {
-    const { captureSource } = await import("../src/worker");
+  it("keeps the source only when the host delivered it from the Browser, ids only", async () => {
+    const { captureSource, CAPTURE_SOURCE_APP } = await import("../src/worker");
     const browser = { kind: "app", appId: "dev.mini.browser" };
+    expect(CAPTURE_SOURCE_APP).toBe("dev.mini.browser");
     expect(captureSource(" t7 ", browser)).toEqual({ appId: "dev.mini.browser", id: "t7" });
+    // Another app's capture (the Reader's "Save to Notes", a Terminal) names no row Notes can cite: saved with no link.
+    expect(captureSource("t7", { kind: "app", appId: "dev.mini.reader" })).toBeUndefined();
+    expect(captureSource("s1", { kind: "app", appId: "dev.mini.terminal" })).toBeUndefined();
+    expect(captureSource("t7", { kind: "app" })).toBeUndefined();
+    // An agent run that names the Browser as its app is still an agent run, never a capture.
+    expect(captureSource("t7", { kind: "agent", runId: "r", appId: "dev.mini.browser" })).toBeUndefined();
     expect(captureSource("t7", { kind: "user" })).toBeUndefined();
     expect(captureSource("t7", { kind: "agent", runId: "r", appId: "dev.mini.agent" })).toBeUndefined();
     expect(captureSource("t7", { kind: "app", appId: "dev.mini.notes" })).toBeUndefined();
@@ -144,6 +151,114 @@ describe("Kin: a note saved from a Browser tab cites that tab (CONTRACT § 3.4 `
     await w["notes.update.v1"]({ id, text: "Ring buffers, rewritten" }, f.ctx);
     expect(published.at(-1)?.find((x) => x.id === id)?.from).toEqual([{ rel: "cites", id: "t7", appId: "dev.mini.browser" }]);
     const own = await w["notes.create.v1"]({ text: "Mine", kinFrom: "t7", pinned: true }, f.ctx);
+    expect(own.note).not.toHaveProperty("source");
+    // Another app's capture is saved, with no link.
+    f.ctx.actor = { kind: "app", appId: "dev.mini.reader" };
+    const read = await w["notes.create.v1"]({ text: "Reader: Queues", kinFrom: "pdf1", pinned: true }, f.ctx);
+    expect(read.note).not.toHaveProperty("source");
+    expect(published.at(-1)?.find((x) => x.id === read.id)).not.toHaveProperty("from");
+  });
+
+  it("keeps the tab through unpin and pin, Trash and restore, and a version put back; a Copy of the note does not inherit it", async () => {
+    const f = fakeCtx();
+    const published: SidebarEntry[][] = [];
+    const base = f.ctx.cap.bind(f.ctx);
+    f.ctx.cap = (async (capability: string, op: string, args?: unknown) => {
+      if (capability === "shell.sidebar") { const { entries } = args as { entries: SidebarEntry[] }; published.push(entries); return { count: entries.length }; }
+      return base(capability, op, args);
+    }) as WorkerCtx["cap"];
+    const w = worker;
+    const link = [{ rel: "cites", id: "t7", appId: "dev.mini.browser" }];
+    f.ctx.actor = { kind: "app", appId: "dev.mini.browser" };
+    const { id } = await w["notes.create.v1"]({ text: "Ring buffers\n\nquote", kinFrom: "t7", pinned: true }, f.ctx);
+    f.ctx.actor = { kind: "user" };
+    const rowOf = (x = id) => published.at(-1)?.find((e) => e.id === x);
+    expect(rowOf()?.from).toEqual(link);
+    // Unpinned it has no row that could cite; pinned again, the link is back.
+    await w["notes.update.v1"]({ id, pinned: false }, f.ctx);
+    expect(rowOf()).not.toHaveProperty("from");
+    await w["notes.update.v1"]({ id, pinned: true }, f.ctx);
+    expect(rowOf()?.from).toEqual(link);
+    // In Trash it has no row; restored, it cites the tab again.
+    await w["notes.delete.v1"]({ id }, f.ctx);
+    expect(rowOf()).toBeUndefined();
+    await w["notes.restore.v1"]({ id }, f.ctx);
+    expect(rowOf()?.from).toEqual(link);
+    // A version put back is the note's text, not where it came from.
+    await w["notes.update.v1"]({ id, text: "Ring buffers\n\nrewritten" }, f.ctx);
+    const [rev] = (await w["notes.revisions.list.v1"]({ id }, f.ctx)).revisions;
+    if (!rev) throw new Error("no version was kept");
+    await w["notes.revisions.restore.v1"]({ id, revisionId: rev.id }, f.ctx);
+    expect(rowOf()?.from).toEqual(link);
+    // A Copy Notes makes for Passing paper names its original, never the tab (only the Browser's own capture does).
+    f.ctx.actor = { kind: "app", appId: "dev.mini.notes" } as never;
+    const copy = await w["notes.create.v1"]({ text: "Copy of Ring buffers", forkOf: id, kinFrom: "t7", pinned: true }, f.ctx);
+    expect(copy.note).not.toHaveProperty("source");
+    expect(rowOf(copy.id)?.from).toEqual([{ rel: "forked", id }]);
+  });
+
+  it("keeps citing the tab after the tab is closed: Notes cannot see tabs, and the shell draws a gone tab as closed", () => {
+    // ROOMS-SPEC 3.8: "A link to an entry that is gone stays, drawn as closed". The Browser reopens a closed tab with the same id
+    // (kin:reopen), so the link finds it again.
+    const e = sidebarEntries([n("cap", "Ring buffers", { pinned: true, source: { appId: "dev.mini.browser", id: "t_gone" } })]);
+    expect(e[0]?.from).toEqual([{ rel: "cites", id: "t_gone", appId: "dev.mini.browser" }]);
+  });
+
+  it("the create.note intent hands Notes the tab id unchanged, beside the capture's text", async () => {
+    const { readFileSync } = await import("node:fs");
+    const m = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { intents: { intent: string; action?: string; map?: Record<string, string> }[] };
+    const i = m.intents.find((x) => x.intent === "create.note");
+    expect(i?.action).toBe("notes.create.v1");
+    expect(i?.map?.kinFrom).toBe("$.kinFrom");
+    expect(i?.map?.kinPage).toBe("$.kinPage");
+  });
+});
+
+describe("Kin: a note saved from a Browser tab keeps the page it cited (`create.note` `kinPage`)", () => {
+  const browser = { kind: "app" as const, appId: "dev.mini.browser" };
+  it("keeps the page only beside a source from the Browser, as origin and path, and drops a bad one", async () => {
+    const { captureSource } = await import("../src/worker");
+    expect(captureSource("t7", browser, "https://example.com/a/b")).toEqual({ appId: "dev.mini.browser", id: "t7", page: "https://example.com/a/b" });
+    expect(captureSource("t7", browser, "https://example.com/a?q=secret#top")).toEqual({ appId: "dev.mini.browser", id: "t7", page: "https://example.com/a" });
+    // No source, no page: another app, an agent run, a person, or no tab id.
+    expect(captureSource("t7", { kind: "app", appId: "dev.mini.reader" }, "https://example.com/a")).toBeUndefined();
+    expect(captureSource("t7", { kind: "agent", runId: "r", appId: "dev.mini.browser" }, "https://example.com/a")).toBeUndefined();
+    expect(captureSource("t7", { kind: "user" }, "https://example.com/a")).toBeUndefined();
+    expect(captureSource(undefined, browser, "https://example.com/a")).toBeUndefined();
+    // A bad page is dropped; the source stays.
+    for (const bad of ["javascript:alert(1)", "file:///etc/passwd", "https://user:pw@example.com/a", "https://example.com/a b", `https://example.com/${"a".repeat(3000)}`, 7, null, {}]) {
+      expect(captureSource("t7", browser, bad)).toEqual({ appId: "dev.mini.browser", id: "t7" });
+    }
+  });
+
+  it("publishes the page on the tab's cites link, and the host keeps it unchanged", async () => {
+    const { checkEntryKin } = await import("@mini/types");
+    const e = sidebarEntries([n("cap", "Ring buffers", { pinned: true, source: { appId: "dev.mini.browser", id: "t7", page: "https://example.com/rb" } })]);
+    expect(e[0]?.from).toEqual([{ rel: "cites", id: "t7", appId: "dev.mini.browser", page: "https://example.com/rb" }]);
+    expect(checkEntryKin(e[0])).toEqual({ ok: true, from: e[0]?.from });
+    // A source kept with no page (an older capture) publishes the tab alone.
+    expect(sidebarEntries([n("old", "Old", { pinned: true, source: { appId: "dev.mini.browser", id: "t7" } })])[0]?.from).toEqual([{ rel: "cites", id: "t7", appId: "dev.mini.browser" }]);
+  });
+
+  it("stores the page through create.note and keeps it through an edit", async () => {
+    const f = fakeCtx();
+    const published: SidebarEntry[][] = [];
+    const base = f.ctx.cap.bind(f.ctx);
+    f.ctx.cap = (async (capability: string, op: string, args?: unknown) => {
+      if (capability === "shell.sidebar") { const { entries } = args as { entries: SidebarEntry[] }; published.push(entries); return { count: entries.length }; }
+      return base(capability, op, args);
+    }) as WorkerCtx["cap"];
+    const w = worker;
+    f.ctx.actor = browser;
+    const { id, note } = await w["notes.create.v1"]({ text: "Ring buffers\n\nquote", kinFrom: "t7", kinPage: "https://example.com/rb?utm=x", pinned: true }, f.ctx);
+    expect(note.source).toEqual({ appId: "dev.mini.browser", id: "t7", page: "https://example.com/rb" });
+    const link = [{ rel: "cites", id: "t7", appId: "dev.mini.browser", page: "https://example.com/rb" }];
+    expect(published.at(-1)?.find((x) => x.id === id)?.from).toEqual(link);
+    f.ctx.actor = { kind: "user" };
+    await w["notes.update.v1"]({ id, text: "Ring buffers, rewritten" }, f.ctx);
+    expect(published.at(-1)?.find((x) => x.id === id)?.from).toEqual(link);
+    // A person's note keeps no page even when one is sent.
+    const own = await w["notes.create.v1"]({ text: "Mine", kinFrom: "t7", kinPage: "https://example.com/rb", pinned: true }, f.ctx);
     expect(own.note).not.toHaveProperty("source");
   });
 });

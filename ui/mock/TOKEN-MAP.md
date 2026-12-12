@@ -41,6 +41,11 @@ The kit separates `--ground`, `--raised`, `--raised2`, `--desk`, `--side`, `--wa
 Rule: a theme must give `ground` and `raised`. The other surfaces are optional and are
 derived when left out: `side` and `wash` are the ground mixed 4% towards the ink, `desk`
 8%, `raised2` is `raised` mixed 3% towards the ink, and `field` equals `raised`.
+The translucent tints (`--sel`, `--hover`, `--press`, `--fill`, `--fill2`, `--sel-strong`,
+`--sel-strong-line`, `--focus-line`, `--hair2`, `--hair3`) are the kit's own strengths drawn in the
+theme's ink rather than black or white, and `--pop`, `--pill` and `--sheet` sit on `raised`
+(`raised2` for the popover and pill in dark). A theme gives none of them; Increase contrast
+keeps the kit's stronger hairlines.
 
 ### 2.2 Fills, hairlines, hover and press
 

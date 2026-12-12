@@ -14,7 +14,7 @@
   --sb-fill: var(--hover, rgba(0, 0, 0, .045));
   --sb-fill2: color-mix(in srgb, var(--ink, #000) 7.5%, transparent);
   --sb-fill3: color-mix(in srgb, var(--ink, #000) 11%, transparent);
-  --sb-sep: var(--hair, rgba(0, 0, 0, .09));
+  --sb-sep: var(--hair-0, rgba(0, 0, 0, .05));
   /* Translucent frosted-glass selection pill: lifts gently above the sidebar plane instead of painting pitch black. */
   --sb-sel: var(--sel-strong, rgba(0, 0, 0, .08));
   --sb-selshadow: inset 0 0 0 1px var(--sel-strong-line, rgba(0, 0, 0, .11)), 0 1px 2px color-mix(in srgb, var(--ink, #000) 5%, transparent);
@@ -49,7 +49,7 @@
   --sb-fill: var(--hover, rgba(255, 255, 255, .055));
   --sb-fill2: color-mix(in srgb, var(--ink, #fff) 9%, transparent);
   --sb-fill3: color-mix(in srgb, var(--ink, #fff) 14%, transparent);
-  --sb-sep: var(--hair, rgba(255, 255, 255, .095));
+  --sb-sep: var(--hair-0, rgba(255, 255, 255, .06));
   --sb-ring: var(--side, #2a2a2f);
   --sb-bg: color-mix(in srgb, var(--side, #202025) 78%, transparent);
   --sb-sel: var(--sel-strong, rgba(255, 255, 255, .115));
@@ -88,7 +88,7 @@
 .sb-ib:hover { background: var(--sb-fill2); color: var(--sb-label); }
 
 .sb-top { padding: 0 var(--sp-25); display: flex; flex-direction: column; gap: var(--sp-2); flex: none; }
-.search-pill { min-height: max(32px, var(--row, 28px)); border-radius: 9px; background: var(--sb-fill2); border: 0; box-shadow: inset 0 0 0 1px var(--sb-sep); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) 0 var(--sp-25); color: var(--sb-label3); width: 100%; text-align: left; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.search-pill { min-height: max(32px, var(--row, 28px)); border-radius: min(var(--c-field-r, var(--r-md)), 16px); background: var(--sb-fill2); border: 0; box-shadow: inset 0 0 0 1px var(--sb-sep); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) 0 var(--sp-25); color: var(--sb-label3); width: 100%; text-align: left; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .search-pill:hover { background: var(--sb-fill3); box-shadow: inset 0 0 0 1px var(--ns-glass-border, rgba(255, 255, 255, .12)); }
 .search-pill .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--sb-label2); font-size: calc(13px * var(--text-scale, 1)); font-weight: 450; }
 .search-pill .kbd { font-size: calc(11px * var(--text-scale, 1)); color: var(--sb-label3); box-shadow: inset 0 0 0 1px var(--sb-sep); border-radius: var(--r-xs); padding: 0 var(--sp-1); line-height: calc(16px * var(--text-scale, 1)); }
@@ -97,9 +97,9 @@
 .sb-pins { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-1); padding-bottom: var(--sp-15); }
 .sb-pin { position: relative; min-height: max(40px, var(--hit, 28px)); border: 0; padding: 0; border-radius: var(--r-lg); background: var(--sb-fill); display: grid; place-items: center; color: var(--sb-label); width: auto; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 .sb-pin:hover { background: var(--sb-fill2); }
-.sb-pin:active { transform: scale(.97); }
+.sb-pin:active { transform: scale(var(--press-scale)); }
 .sb-pin.sel, .sb-pin[aria-pressed="true"], .sb-pin[aria-current="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
-.sb-badge { position: absolute; top: -2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4.5px; box-sizing: border-box; border-radius: var(--r-md); background: var(--sb-red); color: var(--on-badge, #fff); font-size: 10px; font-weight: var(--fw-semibold); display: grid; place-items: center; box-shadow: 0 0 0 1.5px var(--sb-ring); line-height: 1; }
+.sb-badge { position: absolute; top: -2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4.5px; box-sizing: border-box; border-radius: var(--c-badge-r, var(--r-md)); background: var(--sb-red); color: var(--on-badge, #fff); font-size: 10px; font-weight: var(--fw-semibold); display: grid; place-items: center; box-shadow: 0 0 0 1.5px var(--sb-ring); line-height: 1; }
 
 /* small app buttons (rail, Day and Stacks) */
 .app-row { display: flex; gap: 3px; justify-content: space-between; }
@@ -114,9 +114,9 @@
 
 /* the list */
 .sb-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: var(--sp-05) 0 var(--sp-2); }
-.sb-item { --l: 0; position: relative; display: flex; align-items: center; min-height: max(32px, var(--row, 28px)); margin: 0 var(--sp-2) 1px; border-radius: 7px; color: var(--sb-label); white-space: nowrap; flex: none; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.sb-item:hover { background: var(--sb-fill); }
-.sb-item.sel { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
+.sb-item { --l: 0; position: relative; display: flex; align-items: center; min-height: max(32px, var(--row, 28px)); margin: 0 var(--sp-2) 1px; border-radius: var(--c-row-r, var(--r-md)); color: var(--sb-label); white-space: nowrap; flex: none; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.sb-item:hover { background: var(--c-row-hov-c, var(--sb-fill)); }
+.sb-item.sel { background: var(--c-row-sel-c, var(--sb-sel)); box-shadow: var(--sb-selshadow); }
 .sb-item:has(.sb-r:active):not([data-drop]) { background: var(--sb-fill3); }
 /* Pressed, for the sidebar's buttons with no pressed state of their own: one more wash over whatever fill hover gave. Under the
    wash the search pill's quiet label would fall just short of 4.5:1, so it takes the full label colour; Tidy's tint is already as
@@ -124,9 +124,21 @@
 .sidebar :is(.ctx-btn, .sb-ib, .search-pill, .sb-allapps, .sw-add, .acct-btn, .th-card, .th-cell, .th-lens [role="radio"], .sb-loose button.t):active:not(:disabled) { background-image: linear-gradient(var(--sb-fill2), var(--sb-fill2)); }
 .sidebar .search-pill:active :is(.t, .kbd) { color: var(--sb-label); }
 .sidebar .sb-tidy:active { box-shadow: inset 0 0 0 var(--bw) var(--agent-line); }
-.sb-r { flex: 1; min-width: 0; align-self: stretch; border: 0; background: transparent; padding: 0 var(--sp-1) 0 calc(8px + var(--l) * 16px); display: flex; align-items: center; gap: var(--sp-2); text-align: left; border-radius: 7px; color: inherit; }
+.sb-r { flex: 1; min-width: 0; align-self: stretch; border: 0; background: transparent; padding: 0 var(--sp-1) 0 calc(8px + var(--l) * 16px); display: flex; align-items: center; gap: var(--sp-2); text-align: left; border-radius: var(--r-md); color: inherit; }
 .sb-r .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 450; }
+.sb-r .sb-sub { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sb-label2); font-size: var(--fs-sm); }
 .sb-item.sel .sb-r .t { font-weight: 550; }
+/* Agent presence (TAB-22, state/agentRow.ts): a live line under the title with the step the run is on, and a "Needs you" ring
+   while the run waits on the person. Kit tokens only; the ring's ping stops under reduced motion. */
+.sb-item.sb-live-row { min-height: max(40px, var(--row, 28px)); }
+.sb-two { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sb-two > .sb-head { flex: none; }
+.sb-live { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--agent-ink); font-size: var(--fs-meta); }
+.sb-item.needs { background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); /* style-ok: the "Needs you" ring, the same inset ring a lifted row wears */ }
+.sb-item.needs .sb-fw::after { content: ""; position: absolute; inset: -3px; border-radius: var(--r-round); box-shadow: 0 0 0 1.5px var(--agent); animation: sb-needs-ping var(--dur-loop-slow) var(--ease) infinite; pointer-events: none; /* style-ok: a ring around the icon, not an elevation shadow */ }
+@keyframes sb-needs-ping { 0% { opacity: .9; transform: scale(.85); } 70%, 100% { opacity: 0; transform: scale(1.25); } }
+:root[data-motion="reduced"] .sb-item.needs .sb-fw::after { animation: none; opacity: .6; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-item.needs .sb-fw::after { animation: none; opacity: .6; } }
 .sb-item.dim .t, .sb-r.dim .t { color: var(--sb-label2); }
 .sb-item.dim .sb-fw { opacity: .8; }
 .sb-right { display: flex; align-items: center; gap: var(--sp-15); flex: none; }
@@ -186,8 +198,8 @@
 .sb-stackh .nm { font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-semibold); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-onscreen { animation: sb-rise var(--dur-enter) var(--ease); }
 @keyframes sb-rise { from { opacity: 0; transform: translateY(8px) } }
-.sb-pilerow { display: flex; align-items: center; gap: var(--sp-3); min-height: 54px; width: calc(100% - 16px); margin: 0 var(--sp-2) var(--sp-05); padding: 0 var(--sp-2); border: 0; border-radius: 9px; background: transparent; flex: none; text-align: left; transition: background-color var(--dur-fast) var(--ease); }
-.sb-pilerow:hover { background: var(--sb-fill); }
+.sb-pilerow { display: flex; align-items: center; gap: var(--sp-3); min-height: 54px; width: calc(100% - 16px); margin: 0 var(--sp-2) var(--sp-05); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; flex: none; text-align: left; transition: background-color var(--dur-fast) var(--ease); }
+.sb-pilerow:hover { background: var(--c-row-hov-c, var(--sb-fill)); }
 .sb-pilerow .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .sb-pilerow .nm { font-size: calc(13px * var(--text-scale, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--sb-label); }
 .sb-pilerow .sub { font-size: calc(11px * var(--text-scale, 1)); color: var(--sb-label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -222,7 +234,7 @@
 .sb-foot { min-height: 44px; flex: none; display: flex; align-items: center; gap: var(--sp-05); padding: 0 9px; }
 .sb-foot .ib { color: var(--sb-label2) !important; border-radius: var(--r-sm); }
 .sb-foot .ib:hover { background: var(--sb-fill2); color: var(--sb-label) !important; }
-.acct-btn { display: flex; align-items: center; gap: var(--sp-15); border: 0; background: transparent; min-height: var(--hit-sm, 24px); padding: 3px 5px; border-radius: 7px; min-width: 0; }
+.acct-btn { display: flex; align-items: center; gap: var(--sp-15); border: 0; background: transparent; min-height: var(--hit-sm, 24px); padding: 3px 5px; border-radius: var(--r-md); min-width: 0; }
 .acct-btn:hover { background: var(--sb-fill2); }
 .acct-btn .t { font-size: calc(12px * var(--text-scale, 1)); color: var(--sb-label2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 110px; }
 
@@ -263,14 +275,14 @@
 /* Full-skin, sidebar: the sidebar is the window, capped at 420 px and centred above that. */
 .shell[data-stage="full-skin"][data-skin="sidebar"] .sidebar:not(.sheet) { width: min(100%, 420px); left: max(0px, calc(50% - 210px)); }
 .shell[data-stage="full-skin"][data-skin="sidebar"] .sb-grip { display: none; }
-.sidebar.sheet { position: fixed; left: 8px; top: 8px; bottom: 8px; width: 252px; border-radius: var(--r-2xl); background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) 70%, var(--pop)); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); box-shadow: var(--pop-shadow); z-index: 45; animation: sb-in var(--dur-layout) var(--ease); }
+.sidebar.sheet { position: fixed; left: 8px; top: 8px; bottom: 8px; width: 252px; border-radius: var(--c-dlg-r, var(--r-2xl)); background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) 70%, var(--pop)); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); box-shadow: var(--c-pop-sh, var(--pop-shadow)); z-index: 45; animation: sb-in var(--dur-layout) var(--ease); }
 /* The slide-over sheet hides what is beneath it: the collapsed rail's icons and status ("This Mac / connecting…") must
    not read through it as a faded second column, so the rail's contents step out while a sheet is shown. */
 .shell:has(> .sidebar.sheet) > .sidebar.rail > * { visibility: hidden; }
 @keyframes sb-in { from { opacity: 0; transform: translateX(-16px) } to { opacity: 1; transform: none } }
 .sidebar.sheet[data-edge="right"] { left: auto; right: calc(8px + var(--safe-right, 0px)); animation-name: sb-in-end; }
 @keyframes sb-in-end { from { opacity: 0; transform: translateX(16px) } to { opacity: 1; transform: none } }
-.sb-scrim { position: fixed; inset: 0; background: var(--scrim-dark); z-index: 44; animation: mini-fade var(--t-quick) var(--e-quick); }
+.sb-scrim { position: fixed; inset: 0; background: var(--scrim-modal); z-index: var(--z-sheet-scrim); animation: mini-fade var(--t-quick) var(--e-quick); }
 
 /* rail (narrow window or collapsed) */
 /* The rail's pinned apps give up height before the footer does: in a short window they scroll, and Library, the spark and the
@@ -282,7 +294,7 @@
   mask-image: linear-gradient(to bottom, #000 calc(100% - var(--sp-4)), transparent); /* style-ok: mask alpha stops, not colours */
 }
 .sidebar.rail .app-row { flex-direction: column; align-items: center; gap: var(--sp-05); }
-.sidebar.rail .app-btn { width: max(44px, var(--hit-lg, 34px)); height: max(36px, var(--hit, 28px)); border-radius: 9px; }
+.sidebar.rail .app-btn { width: max(44px, var(--hit-lg, 34px)); height: max(36px, var(--hit, 28px)); border-radius: var(--r-lg); }
 .sidebar.rail .app-btn[aria-pressed="true"], .sidebar.rail .app-btn[aria-current="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
 /* The app in front still answers the pointer. After the rules above, which set the whole background. */
 .app-btn[aria-pressed="true"]:hover, .sidebar .app-btn[aria-pressed="true"]:hover { background-image: linear-gradient(var(--sb-fill), var(--sb-fill)); }
@@ -356,7 +368,7 @@
 .sidebar .sb-inbox-dot { margin: 0 1px 0 var(--sp-05); }
 .sidebar .sb-inbox-dot.unread { background: var(--sb-accent); }
 .sidebar .sb-inbox-dot.unread + .sb-inbox-open .sb-inbox-text > span { font-weight: var(--fw-semibold); }
-.sidebar .sb-inbox-open { gap: 9px; height: 100%; border-radius: 9px; }
+.sidebar .sb-inbox-open { gap: 9px; height: 100%; border-radius: var(--r-md); }
 .sidebar .sb-inbox-text small { font-size: calc(11.5px * var(--text-scale, 1)); margin-top: 1px; }
 .sidebar .sb-inbox-later { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); padding: 0; border-radius: var(--r-sm); display: grid; place-items: center; opacity: 0; }
 .sidebar .sb-inbox-row:hover .sb-inbox-later, .sidebar .sb-inbox-row:focus-within .sb-inbox-later { opacity: 1; }
@@ -393,6 +405,8 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 /* ---- direct manipulation (B2): lifted row, insertion hairline, folder and pile drop targets ---- */
 .sb-item[draggable="true"] { -webkit-user-drag: element; }
 .sb-item.lifting { opacity: .45; transition: opacity var(--dur-fast) var(--ease); }
+/* A row lifted from the keyboard (Space, flow TAB-31): it stays in place, raised and ringed, while the hairline shows where it would land. */
+.sb-item.kb-lifted { background: var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--sys-accent), var(--sb-selshadow); /* style-ok: the same accent ring a drop target wears ([data-drop="into"] below) */ }
 .sb-item[data-drop="before"]::before, .sb-item[data-drop="after"]::after {
   content: ""; position: absolute; left: calc(6px + var(--l) * 16px); right: 6px; height: 2px; border-radius: 1px;
   background: var(--sys-accent); pointer-events: none; transform-origin: left center; animation: sb-hairline var(--dur-fast) var(--ease);
@@ -400,7 +414,7 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 .sb-item[data-drop="before"]::before { top: -2px; }
 .sb-item[data-drop="after"]::after { bottom: -2px; }
 /* A folder or tab a row would go into, and (Pair lab) the app icon a drag would split with. */
-.sb-item[data-drop="into"], .sb-pilerow[data-drop="into"], .app-btn[data-pair-target] { background: var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--sys-accent); }
+.sb-item[data-drop="into"], .sb-pilerow[data-drop="into"], .app-btn[data-pair-target] { background: linear-gradient(var(--a-drop), var(--a-drop)), var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--a-drop-edge); }
 @keyframes sb-hairline { from { opacity: 0; transform: scaleX(.85); } to { opacity: 1; transform: scaleX(1); } }
 :root[data-motion="reduced"] .sb-item[data-drop]::before, :root[data-motion="reduced"] .sb-item[data-drop]::after { animation: none; }
 :root[data-motion="reduced"] .sb-item.lifting { transition: none; }
@@ -428,8 +442,8 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 .shell:has(> .sidebar[data-tint]) > .sidebar:not(.sheet)::before { display: none; }
 .sidebar:not(.sheet) { border-right: none; }
 /* A detached window's sidebar: which apps it lists (Sidebar.tsx `detachedAppIds`). */
-.sb-scope { flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: var(--sp-15); margin: var(--sp-1) var(--sp-3); padding: 3px 9px; min-height: 24px; border: 0; border-radius: var(--r-pill); background: var(--sb-fill); color: var(--sb-label2); font-size: calc(11.5px * var(--text-scale, 1)); }
-.sb-scope:hover { background: var(--sb-fill2); color: var(--sb-label); }
+.sb-scope { flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: var(--sp-15); margin: var(--sp-1) var(--sp-3); padding: 3px 9px; min-height: 24px; border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: var(--c-chip-c, var(--sb-fill)); box-shadow: var(--c-chip-sh, none); color: var(--sb-label2); font-size: calc(11.5px * var(--text-scale, 1)); }
+.sb-scope:hover { background: var(--c-row-hov-c, var(--sb-fill2)); color: var(--sb-label); }
 .sb-scope .t { font-weight: var(--fw-semibold); color: var(--sb-label); }
 .sb-scope .alt::before { content: "·"; margin-right: var(--sp-15); color: var(--sb-label3); }
 @media (forced-colors: active) { .sb-scope { background: Canvas; color: CanvasText; border: 1px solid ButtonBorder; } }
@@ -439,10 +453,10 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 .sb-lays { flex: none; padding: var(--sp-05) 0 var(--sp-15); }
 .sb-lays-h { padding: var(--sp-1) 18px var(--sp-05); font-size: calc(11px * var(--text-scale, 1)); font-weight: var(--fw-semibold); color: var(--sb-label3); letter-spacing: .02em; }
 .sb-lays-list { list-style: none; margin: 0; padding: 0; }
-.sb-lay { position: relative; display: flex; align-items: center; min-height: max(30px, var(--row, 28px)); margin: 0 var(--sp-2) 1px; border-radius: 7px; color: var(--sb-label); transition: background-color var(--dur-fast) var(--ease); }
+.sb-lay { position: relative; display: flex; align-items: center; min-height: max(30px, var(--row, 28px)); margin: 0 var(--sp-2) 1px; border-radius: var(--r-md); color: var(--sb-label); transition: background-color var(--dur-fast) var(--ease); }
 .sb-lay:hover { background: var(--sb-fill); }
 .sb-lay.sel { background: var(--sb-sel); box-shadow: inset 0 0 0 1px var(--ns-glass-border, transparent); }
-.sb-lay-go { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-1) 0 var(--sp-2); border: 0; background: transparent; color: inherit; text-align: left; border-radius: 7px; }
+.sb-lay-go { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-1) 0 var(--sp-2); border: 0; background: transparent; color: inherit; text-align: left; border-radius: var(--r-md); }
 .sb-lay-go .lp-glyph { color: var(--sb-label2); }
 .sb-lay.sel .sb-lay-go .lp-glyph { color: var(--sb-accent); }
 .sb-lay-go .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -546,8 +560,19 @@ html:root[data-motion="reduced"][data-pack-narrow="sheet"] .sidebar.sheet { anim
    weight, as in a native sidebar. Tokens (kit tokens.css --inactive-*), so every theme gets it. */
 /* Only the selection's accent goes grey: unread dots, badges and focus rings keep theirs. */
 html.mini-inactive .sidebar :is(.sb-gly.acc, .sb-lay.sel .sb-lay-go .lp-glyph, .sb-lay-ic.sel, .sb-lay-ic[aria-current="true"]) { color: var(--sb-label3); }
-html.mini-inactive .sidebar :is(.sb-item.sel, .sb-pin.sel, .sb-pin[aria-pressed="true"], .sb-pin[aria-current="true"], .app-btn[aria-pressed="true"], .sb-lay.sel, .sb-lay-ic.sel, .sb-lay-ic[aria-current="true"], .app-btn[aria-current="true"]) {
+html.mini-inactive .sidebar :is(.sb-pin.sel, .sb-pin[aria-pressed="true"], .sb-pin[aria-current="true"], .app-btn[aria-pressed="true"], .sb-lay.sel, .sb-lay-ic.sel, .sb-lay-ic[aria-current="true"], .app-btn[aria-current="true"]) {
   background: color-mix(in srgb, var(--sb-sel) var(--inactive-sel, 55%), transparent);
+}
+/* The selected row reads the look's fill; the shared rule above keeps the pins and layout buttons on --sb-sel. Same specificity (0,4,1). */
+html.mini-inactive .sidebar .sb-item.sel { background: var(--c-row-sel-c, color-mix(in srgb, var(--sb-sel) var(--inactive-sel, 55%), transparent)) }
+/* White on the dark theme's red is 3.4:1 at 10px; under a look the badge fill deepens to 5:1 (no look: the shared red). */
+@media not (forced-colors: active) {
+  :root[data-look].dark .sb-badge { background: color-mix(in srgb, var(--sb-red) 78%, #000); } /* style-ok: the shared red, deepened toward black for 4.5:1 text */
 }
 html.mini-inactive .sidebar :is(.sb-ib, .acct-btn, .sb-gly) { opacity: var(--inactive-chrome-text, .7); }
 @media (forced-colors: active) { html.mini-inactive .sidebar :is(.sb-ib, .acct-btn, .sb-gly) { opacity: 1; } }
+/* Picked with Cmd- or Ctrl-click for "Make a stack…" (flow TAB-05): an outline, so it never reads as the open row. */
+.sb-item.picked { box-shadow: inset 0 0 0 1px var(--accent); }
+/* The "Make a stack" dialog (frame/sidebar/MakeStack.tsx): the tabs to tick, scrolled when there are many. */
+.mk-stack-tabs { border: 0; padding: 0; margin-inline: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-3); max-height: min(320px, calc(50 * var(--dvh))); overflow: auto; }
+.mk-stack-note { margin-top: var(--sp-2); font-size: var(--fs-meta); color: var(--muted); }

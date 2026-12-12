@@ -61,6 +61,14 @@ export function ReviewPanel(p: ReviewPanelProps) {
   const drafts = useMemo(() => new Map<string, CommentDraft>(), [p.comments.room, p.me.id]);
   const [, redrawDrafts] = useState(0);
   const draftKey = JSON.stringify([p.frame, oneId]);
+  const open = useRef(true);
+  useLayoutEffect(() => () => { open.current = false; }, []);
+  const close = () => {
+    if (!open.current) return;
+    open.current = false;
+    p.onClose();
+  };
+  const canCommit = () => open.current && !p.readOnly;
   useEffect(() => setProblem(null), [p.selection.join(",")]);
   const boxes = shapes.filter(isBox);
   const write = (patch: ShapePatch) => { setProblem(null); p.onWrite(patchOps(p.doc, editable, patch)); };
@@ -71,7 +79,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
     <aside class="chat review" aria-label="Inspect" data-mini-region="inspect" data-mini-region-label="Inspect">
       <header class="chat-head">
         <span class="chat-title">{title}</span>
-        <IconButton icon="x" label="Close Inspect" onClick={p.onClose} />
+        <IconButton icon="x" label="Close Inspect" onClick={close} />
       </header>
       <ErrorNote error={problem} />
       <div class="chat-log review-body">
@@ -87,7 +95,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
         {known && known.kind !== "frame" && (
           <Section title={known.kind === "text" ? "Text" : "Label"}>
             <TextEdit key={`${oneId}:${known.text ?? ""}`} value={known.text ?? ""} disabled={p.readOnly}
-              onCommit={(t) => { const r = textPatch(t); if ("problem" in r) setProblem(r.problem); else write(r.patch); }} />
+              onCommit={(t) => { if (!canCommit()) return; const r = textPatch(t); if ("problem" in r) setProblem(r.problem); else write(r.patch); }} />
           </Section>
         )}
         {lines.length > 0 && <LineEdit lines={lines} disabled={p.readOnly} onWrite={write} />}
@@ -96,7 +104,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
             <div class="review-grid">
               {NUMBER_FIELDS.map(({ field, label, unit }) => (
                 <NumberEdit key={`${oneId}:${field}:${fieldValue(known, field)}`} field={field} label={label} unit={unit} value={fieldValue(known, field)} disabled={p.readOnly}
-                  onCommit={(raw) => { const r = numberPatch(field, raw); if ("problem" in r) { setProblem(`${label}: ${r.problem}`); return false; } write(r.patch); return true; }} />
+                  onCommit={(raw) => { if (!canCommit()) return false; const r = numberPatch(field, raw); if ("problem" in r) { setProblem(`${label}: ${r.problem}`); return false; } write(r.patch); return true; }} />
               ))}
             </div>
             {known.kind !== "frame" && <p class="review-hint">X and Y are measured from the top-left corner of {p.frame ? p.frameName(p.frame) : "the canvas"}.</p>}
@@ -115,7 +123,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
             <FillPick label="Outline" value={shared(shapes, "stroke")} disabled={p.readOnly} onPick={(stroke) => write({ stroke })} />
           </Section>
         )}
-        {one && oneId && <PinnedComments key={draftKey} {...p} shape={oneId} kind={kindName(one.kind)} drafts={drafts} draftKey={draftKey} onDraft={() => redrawDrafts(n => n + 1)} />}
+        {one && oneId && <PinnedComments key={draftKey} {...p} shape={oneId} kind={kindName(one.kind)} drafts={drafts} draftKey={draftKey} isOpen={() => open.current} onDraft={() => redrawDrafts(n => n + 1)} />}
         {p.children}
       </div>
     </aside>
@@ -220,7 +228,7 @@ function FillPick(p: { label: string; value: Fill | "mixed" | undefined; disable
 
 /** The threads pinned to the one selected shape, and a composer that pins a new one to it. */
 function PinnedComments(p: ReviewPanelProps & {
-  shape: ShapeId; kind: string; drafts: Map<string, CommentDraft>; draftKey: string; onDraft(): void;
+  shape: ShapeId; kind: string; drafts: Map<string, CommentDraft>; draftKey: string; isOpen(): boolean; onDraft(): void;
 }) {
   const box = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
@@ -237,7 +245,7 @@ function PinnedComments(p: ReviewPanelProps & {
   };
   const open = p.threads.filter((v) => !v.value.resolved).length;
   const submit = async () => {
-    if (!canWrite || !room || !frame || read().pending || composing.current || !box.current) return;
+    if (!p.isOpen() || !canWrite || !room || !frame || read().pending || composing.current || !box.current) return;
     const draft = box.current.value;
     const why = textProblem(draft);
     if (why) { edit({ ...read(), problem: why }); return; }
@@ -268,7 +276,7 @@ function PinnedComments(p: ReviewPanelProps & {
           ))}
         </ol>
       )}
-      {frame && p.threads.length > 0 && <Button size="sm" kind="ghost" onClick={() => p.onOpenComments(frame)}>Reply in Comments</Button>}
+      {frame && p.threads.length > 0 && <Button size="sm" kind="ghost" onClick={() => { if (p.isOpen()) p.onOpenComments(frame); }}>Reply in Comments</Button>}
       {!p.frame && <p class="chat-note" role="note">Put this shape in a frame to comment on it.</p>}
       {room && p.frame && p.comments.full && <p class="chat-note" role="note">This canvas holds the most comments it can. Nothing new can be added.</p>}
       {canWrite && (

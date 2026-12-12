@@ -123,7 +123,7 @@ function focusLine(s: AppSource): BriefSection {
 
 function dueLine(s: AppSource): BriefSection {
   const base: Base = { id: "due", label: "Due soon", icon: "kanban", open: { app: TEAMBOARD_APP, view: "main" } };
-  const off = unavailable(base, "Team board", s); if (off) return off;
+  const off = unavailable(base, "Board", s); if (off) return off;
   const all = listOf(s.data);
   if (!all.length) return line(base, "idle", s.data?.empty?.text ?? "Nothing is due soon", "Clear");
   const overdue = all.filter((i) => i.tint === "danger").length;

@@ -81,8 +81,11 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const [members, setMembers] = useState<BotMember[]>([]);
   // a personal board's report that waits for my yes, as it will be posted (I may edit it)
   const [heldText, setHeldText] = useState<string | undefined>(undefined);
+  const heldInput = useRef<HTMLTextAreaElement>(null);
+  const composingHeld = useRef(false);
   useEffect(() => {
     let live = true;
+    composingHeld.current = false;
     setHeldText(undefined);
     if (heldReport && task.work?.state === "waiting_owner" && task.work.wait === "result") void heldReport(task).then((h) => { if (live) setHeldText(h); }).catch(() => {});
     return () => { live = false; };
@@ -125,8 +128,11 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const [comments, setComments] = useState<Comment[] | null>(null);
   const [commentLoadError, setCommentLoadError] = useState<string | null>(null);
   const [commentRefresh, setCommentRefresh] = useState(0);
-  const [replyTo,setReplyTo] = useState<string | null>(null);
-  const [text, setText] = useState("");
+  const [replyTo, renderReplyTo] = useState<string | null>(null);
+  const [text, renderText] = useState("");
+  const commentDraft = useRef<{ text: string; parent: string | null }>({ text: "", parent: null });
+  const setText = (value: string) => { commentDraft.current.text = value; renderText(value); };
+  const setReplyTo = (value: string | null) => { commentDraft.current.parent = value; renderReplyTo(value); };
   const [posting, setPosting] = useState(false);
   const postingComment = useRef(false);
   const commentWrites = useRef(0);
@@ -289,12 +295,13 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     }
   };
   const post = async () => {
+    const { text, parent } = commentDraft.current;
     const body = text.trim();
     if (!body || postingComment.current) return;
     postingComment.current = true;
     setPosting(true);
     try {
-      const c = await api.addComment(task.id, body, undefined, replyTo ?? undefined);
+      const c = await api.addComment(task.id, body, undefined, parent ?? undefined);
       commentWrites.current++;
       // A Portal refresh may already show this comment, with newer thread details.
       setComments((cur) => cur?.some(row => row.id === c.id) ? cur : [...(cur ?? []), c]);
@@ -434,9 +441,14 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   <>
                     <label class="k" for="ts-held">Report</label>
                     <div class="stack">
-                      <textarea id="ts-held" class="inp notes" rows={5} maxLength={4000} value={heldText} onInput={(e) => setHeldText((e.target as HTMLTextAreaElement).value)} aria-describedby="ts-held-hint" />
+                      <textarea id="ts-held" ref={heldInput} class="inp notes" rows={5} maxLength={4000} value={heldText} onInput={(e) => setHeldText(e.currentTarget.value)}
+                        onCompositionStart={() => { composingHeld.current = true; }}
+                        onCompositionEnd={e => { composingHeld.current = false; setHeldText(e.currentTarget.value); }} aria-describedby="ts-held-hint" />
                       <span id="ts-held-hint" class="muted">As it will be posted on the task as the bot; you can edit it.</span>
-                      {onPostReport && <Button size="sm" kind="primary" disabled={!heldText.trim()} onClick={() => onPostReport(task, heldText)}>Post report</Button>}
+                      {onPostReport && <Button size="sm" kind="primary" disabled={!heldText.trim()} onClick={() => {
+                        const text = heldInput.current?.value;
+                        if (!composingHeld.current && text?.trim()) onPostReport(task, text);
+                      }}>Post report</Button>}
                     </div>
                   </>
                 )}
@@ -533,7 +545,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                     if (!e.repeat) void post();
                   }} />
                 <Button size="sm" icon="send" label="Post comment" onClick={() => void post()} disabled={!text.trim() || posting} />
-              </div>{replyTo&&<p role="status">Replying to a comment <button class="btn ghost sm" disabled={posting} onClick={() => { if (!postingComment.current) setReplyTo(null); }}>Cancel reply</button></p>}{!personal&&<label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value="" disabled={posting} onChange={e => { const id = e.currentTarget.value; if (!postingComment.current && id) setText(value => `${value} @{${id}} `); }}><option value="">Choose a person…</option>{data.people.map(person=><option value={person.id}>{person.name}</option>)}</select></label>}</div>
+              </div>{replyTo&&<p role="status">Replying to a comment <button class="btn ghost sm" disabled={posting} onClick={() => { if (!postingComment.current) setReplyTo(null); }}>Cancel reply</button></p>}{!personal&&<label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value="" disabled={posting} onChange={e => { const id = e.currentTarget.value; if (!postingComment.current && id) setText(`${commentDraft.current.text} @{${id}} `); }}><option value="">Choose a person…</option>{data.people.map(person=><option value={person.id}>{person.name}</option>)}</select></label>}</div>
             )}
           </div>
         </div>

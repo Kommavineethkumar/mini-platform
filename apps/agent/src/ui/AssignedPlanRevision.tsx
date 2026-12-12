@@ -47,14 +47,24 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
   mini: Pick<Mini,"portal"|"kv">; source: RevisionSource; current: () => boolean; parent?: ParentRevision;
 }) {
   const [editing,setEditing] = useState(false);
-  const [text,setText] = useState("");
-  const [preview,setPreview] = useState<Preview>();
+  const [text,paintText] = useState("");
+  const inputText = useRef("");
+  const composing = useRef(false);
+  const setText = (value: string) => { inputText.current = value; paintText(value); };
+  const [preview,paintPreview] = useState<Preview>();
+  const exactPreview = useRef<Preview>();
+  const setPreview = (value?: Preview) => { exactPreview.current = value; paintPreview(value); };
   const [saved,setSaved] = useState<Saved>();
   const [pending,setPending] = useState<PendingSave>();
   const [saveMissing,setSaveMissing] = useState(false);
   const [publication,setPublication] = useState<PendingPublication>();
   const [publicationMissing,setPublicationMissing] = useState(false);
-  const [publishReviewer,setPublishReviewer] = useState<string>();
+  const [publicationReview,setPublicationReview] = useState<{reviewer: string}>();
+  const exactPublicationReview = useRef<typeof publicationReview>();
+  const clearPublicationReview = () => {
+    exactPublicationReview.current = undefined;
+    setPublicationReview(undefined);
+  };
   const [published,setPublished] = useState<PendingPublication>();
   const [decision,setDecision] = useState<Decision>();
   const [ready,setReady] = useState(false);
@@ -120,8 +130,9 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
     return { previewDigest:reply.previewDigest, reviewerName:p.reviewer.name };
   };
   const run = async (action: "preview" | "save" | "check") => {
-    if (!here() || !ready || lock.current || (action !== "check" && ((pending && !saveMissing) || saved || !plainPlan(text))) ||
-        (action === "save" && (!preview || text !== preview.output || (pending && !sameSave(pending,preview))))) return;
+    const candidateText = inputText.current;
+    if (!here() || !ready || lock.current || (action !== "check" && (composing.current || (pending && !saveMissing) || saved || !plainPlan(candidateText))) ||
+        (action === "save" && (!preview || exactPreview.current !== preview || candidateText !== preview.output || (pending && !sameSave(pending,preview))))) return;
     lock.current = true;
     setBusy(true); setStatus("");
     if (action === "check" || action === "save") { setSaveMissing(false); setPreview(undefined); }
@@ -129,7 +140,7 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
       await checkIdentity();
       if (!here()) return;
       if (action === "preview") {
-        const candidate = await digest(text);
+        const candidate = await digest(candidateText);
         if (!here()) return;
         if (pending && candidate !== pending.digest) {
           setStatus("Enter the exact text of the original private save to retry.");
@@ -137,7 +148,7 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
         }
         const exact = await checkPreview(candidate);
         if (pending && exact.previewDigest !== pending.previewDigest) throw new Error("The pending review changed.");
-        if (here()) setPreview({output:text, digest:candidate, ...exact});
+        if (here() && !composing.current && inputText.current === candidateText) setPreview({output:candidateText, digest:candidate, ...exact});
         return;
       }
       const key = await address();
@@ -195,22 +206,26 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
     } finally { lock.current = false; if (here()) setBusy(false); }
   };
 
-  const runPublication = async (action: "review" | "publish" | "check") => {
+  const runPublication = async (action: "review" | "publish" | "check", review?: typeof publicationReview) => {
     const draft = saved;
     const confirmed = publication ?? draft;
     if (!here() || !ready || lock.current || !confirmed || published ||
       (action !== "check" && (!draft || (publication && (!publicationMissing || !samePublication(publication,draft))))) ||
-      (action === "publish" && !publishReviewer)) return;
+      (action === "publish" && (!review || review !== exactPublicationReview.current))) return;
     lock.current = true;
     setBusy(true); setStatus("");
-    if (action !== "review") { setPublicationMissing(false); setPublishReviewer(undefined); }
+    if (action !== "review") { setPublicationMissing(false); clearPublicationReview(); }
     try {
       await checkIdentity();
       if (!here()) return;
       if (action === "review" && draft) {
         const exact = await checkPreview(draft.digest);
         if (exact.previewDigest !== draft.previewDigest) throw new Error("The review changed.");
-        if (here()) setPublishReviewer(exact.reviewerName);
+        if (here()) {
+          const review = {reviewer: exact.reviewerName};
+          exactPublicationReview.current = review;
+          setPublicationReview(review);
+        }
         return;
       }
       const key = await publicationAddress();
@@ -227,12 +242,11 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
         witness = {id:draft.id,digest:draft.digest,previewDigest:draft.previewDigest};
         if (await mini.kv.compareExchange?.(key,undefined,witness,source.hostWorkspace) !== true) {
           const existing = await loadPublication(key);
-          if (here()) { setPublication(existing); setPublishReviewer(undefined); setStatus("Mini could not start a new publication check."); }
+          if (here()) { setPublication(existing); setStatus("Mini could not start a new publication check."); }
           return;
         }
         if (!here()) return;
         setPublication(witness);
-        setPublishReviewer(undefined);
       }
       let reply: PublicationReply;
       try {
@@ -260,7 +274,7 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
         throw new Error("Unexpected publication receipt.");
       if (witness && await mini.kv.compareExchange?.(key,witness,undefined,source.hostWorkspace) !== true)
         throw new Error("Mini could not clear the exact publication check.");
-      if (here()) { setPublication(undefined); setPublished({id:confirmed.id,digest:confirmed.digest,previewDigest:confirmed.previewDigest}); setPublishReviewer(undefined); }
+      if (here()) { setPublication(undefined); setPublished({id:confirmed.id,digest:confirmed.digest,previewDigest:confirmed.previewDigest}); }
     } catch {
       if (here()) setStatus(action === "review" ? "Mini could not confirm where this revision would be shared." :
         "Mini could not verify publication. Checking will not send the revision again.");
@@ -320,10 +334,10 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
       {!published && <p role="status">{parent ? "Version 3 saved privately. It has not been shared for review." :
         "Revised plan saved privately. Saving does not send it for review."}</p>}
       <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{saved.output}</p>
-      {!published && (!publication || (publicationMissing && samePublication(publication,saved))) && (publishReviewer ? <>
-        <p>Publish {parent ? "this exact version 3 plan" : "this exact revised plan"} to {publishReviewer} for fresh review. Earlier feedback will stay with its own version.</p>
-        <Button disabled={busy} onClick={() => setPublishReviewer(undefined)}>Cancel publication</Button>
-        <Button kind="primary" disabled={busy} onClick={() => void runPublication("publish")}>{parent ? (publication ? "Confirm version 3 publication retry" : "Confirm publish version 3") :
+      {!published && (!publication || (publicationMissing && samePublication(publication,saved))) && (publicationReview ? <>
+        <p>Publish {parent ? "this exact version 3 plan" : "this exact revised plan"} to {publicationReview.reviewer} for fresh review. Earlier feedback will stay with its own version.</p>
+        <Button disabled={busy} onClick={clearPublicationReview}>Cancel publication</Button>
+        <Button kind="primary" disabled={busy} onClick={() => void runPublication("publish",publicationReview)}>{parent ? (publication ? "Confirm version 3 publication retry" : "Confirm publish version 3") :
           (publication ? "Confirm publication retry" : "Confirm publish revised plan")}</Button>
       </> : <>
         {!publication && <Button disabled={busy} onClick={() => void runPublication("check")}>{parent ? "Check version 3 publication" : "Check revision publication"}</Button>}
@@ -335,7 +349,13 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
       {pending && !saveMissing ? <p>A private revision save needs checking before another can be made.</p> :
         editing ? <>
           {pending && <p>Enter the exact text again to review a retry of the private save.</p>}
-          <TextArea label={parent ? "Version 3 plan text" : "Revised plan text"} value={text} rows={4} disabled={busy} onInput={value => { setText(value); setPreview(undefined); }} />
+          <div onCompositionStart={() => { composing.current = true; setPreview(undefined); }}
+            onCompositionEnd={e => {
+              composing.current = false;
+              if (!lock.current && e.target instanceof HTMLTextAreaElement) { setText(e.target.value); setPreview(undefined); }
+            }}>
+            <TextArea label={parent ? "Version 3 plan text" : "Revised plan text"} value={text} rows={4} disabled={busy} onInput={value => { if (!lock.current) { setText(value); setPreview(undefined); } }} />
+          </div>
           {!preview ? <Button disabled={!ready || busy || !plainPlan(text)} onClick={() => void run("preview")}>{parent ? (pending ? "Review version 3 save retry" : "Preview private version 3") :
             (pending ? "Review private save retry" : "Preview private revision")}</Button> : <>
             <p>This revision is intended for {preview.reviewerName}. Saving keeps it private and does not send it for review.</p>

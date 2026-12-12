@@ -158,6 +158,30 @@ describe("the create flow", () => {
     expect(cancelled()).toBe(1);
   });
 
+  it("submits only one bot creation before repaint and retries after refusal", async () => {
+    const { c, made } = await flow();
+    let decline!: (error: Error) => void;
+    const create = vi.spyOn(c, "createBot").mockImplementationOnce(
+      () => new Promise((_resolve, reject) => { decline = reject; }),
+    );
+    await step("Identity");
+    await type("Bot name", "Scout");
+    const submit = button("Create bot") as HTMLButtonElement;
+    const form = submit.closest("form") as HTMLFormElement;
+    await act(() => {
+      submit.click();
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+    await act(async () => { decline(new Error("Fixture write refused")); });
+    await until(() => expect(one('[role="alert"]')?.textContent ?? "").toContain("Fixture write refused"));
+    expect(bots(c)).toHaveLength(0);
+    await click(button("Create bot"));
+    await until(() => expect(made).toHaveLength(1));
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(bots(c).map(b => b.title)).toEqual(["Scout"]);
+  });
+
   it("needs a name and nothing else", async () => {
     const { c, made } = await flow();
     await step("Identity");
@@ -399,7 +423,7 @@ describe("a ready-made bot", () => {
     expect(c.state.conv?.id).toBe(made[0]);
   });
 
-  it("asks before it replaces a bot with the same name, and Cancel changes nothing", async () => {
+  it.each(["Replace it", "Keep both"])("rejects an old %s action after Cancel in a bot name conflict", async (action) => {
     const { c, made } = await flow();
     await act(async () => { await c.createBot(first.title, "Mine", "My own instructions"); });
     const mine = bots(c)[0].id;
@@ -410,7 +434,11 @@ describe("a ready-made bot", () => {
     const ask = one('[role="alertdialog"]');
     expect(ask?.textContent).toContain(first.title);
     expect([...(ask?.querySelectorAll("button") ?? [])].map((b) => b.textContent?.trim()).filter(Boolean)).toEqual(["Replace it", "Keep both", "Cancel"]);
-    await click(button("Cancel"));
+    const stale = button(action);
+    const cancel = button("Cancel");
+    if (!stale || !cancel) throw new Error("Missing bot conflict controls");
+    await act(() => { cancel.click(); stale.click(); });
+    await settle(60);
     expect(one('[role="alertdialog"]')).toBeNull();
     expect(made).toEqual([]);
     expect(await c.store.getConversation(mine)).toMatchObject({ botRole: "Mine", botInstructions: "My own instructions" });
@@ -513,7 +541,7 @@ describe("where a bot is made", () => {
     await settle(60);
     expect(bots(c).map((b) => b.title)).toEqual(["Code Reviewer"]);
     expect(c.state.studioBotId).toBe(bots(c)[0]?.id);
-    expect(all('.bs-tabs [role="tab"]')).toHaveLength(5);
+    expect(all('.bs-tabs [role="tab"]')).toHaveLength(6);
   });
 
   it("goes back to the fleet when a Studio draft is cancelled", async () => {

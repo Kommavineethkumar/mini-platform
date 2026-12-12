@@ -72,7 +72,7 @@ beforeEach(async () => {
   S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
   S.history.value = [];
   S.settings.value = { ...S.settings.value, askBeforeEngineSwitch: true };
-  R.engines.value = []; R.currentEngine.value = undefined; R.siteRules.value = {};
+  R.engines.value = []; R.currentEngine.value = undefined; R.siteRules.value = {}; R.alwaysRules.value = {};
   P.mode.value = "unknown"; P.visible.value = true; P.cover.value = false;
   const el = document.createElement("div");
   (el as any).getBoundingClientRect = () => ({ left: 10, top: 40, width: 800, height: 600, right: 810, bottom: 640 });
@@ -416,13 +416,59 @@ describe("always open this site in …", () => {
     expect(P.pages.value.a!.askEngine).toBeUndefined();
   });
 
-  it("stays in the usual engine when the person says Open here, and does not ask again for that site in that tab", async () => {
+  it("stays in the usual engine when the person says Stay here, and does not ask again for that site in that tab", async () => {
     useEngines("system", { "meet.example": chr.id });
     await open("a", "https://meet.example/room");
     await vi.waitFor(() => expect(P.pages.value.a?.askEngine).toBeDefined());
     await P.declineEngine("a");
     expect(created()[0]).toMatchObject({ engine: "system" });
     expect(P.pages.value.a!.askEngine).toBeUndefined();
+  });
+
+  it("Always open this site in …: opens there now, saves the rule and the answer, and does not ask again in another tab (ENG-06)", async () => {
+    useEngines("system", { "meet.example": chr.id });
+    R.alwaysRules.value = {};
+    await open("a", "https://meet.example/room");
+    await vi.waitFor(() => expect(P.pages.value.a?.askEngine).toBeDefined());
+    await P.alwaysEngine("a");
+    expect(created()[0]).toMatchObject({ engine: chr.id, url: "https://meet.example/room" });
+    expect(P.pages.value.a?.askEngine).toBeUndefined();
+    expect(store.get("browser.siteEngines")).toEqual({ "meet.example": chr.id });
+    expect(store.get("browser.siteEnginesAlways")).toEqual({ "meet.example": chr.id });
+    const { toasts } = await import("./live");
+    expect(toasts.value.some((t) => t.text.includes("meet.example now always opens in Chromium, without asking"))).toBe(true);
+    await open("b", "https://app.meet.example/other");
+    await vi.waitFor(() => expect(created().some((c) => c.url === "https://app.meet.example/other")).toBe(true));
+    expect(P.pages.value.b?.askEngine).toBeUndefined();
+    expect(created().find((c) => c.url === "https://app.meet.example/other")).toMatchObject({ engine: chr.id });
+    // Removing the rule's answer (rule changed elsewhere) brings the question back.
+    R.alwaysRules.value = {};
+    await open("c", "https://meet.example/again");
+    await vi.waitFor(() => expect(P.pages.value.c?.askEngine).toEqual({ engine: chr.id, host: "meet.example" }));
+  });
+
+  it("Always answers the same question waiting in another tab (ENG-06)", async () => {
+    useEngines("system", { "meet.example": chr.id });
+    await open("a", "https://meet.example/one");
+    await open("b", "https://meet.example/two");
+    await P.ensurePage(tab("a")); await P.ensurePage(tab("b"));
+    await vi.waitFor(() => { expect(P.pages.value.a?.askEngine).toBeDefined(); expect(P.pages.value.b?.askEngine).toBeDefined(); });
+    await P.alwaysEngine("b");
+    expect(P.pages.value.a?.askEngine).toBeUndefined();
+    expect(P.pages.value.b?.askEngine).toBeUndefined();
+    expect(created().map((c) => c.url).sort()).toEqual(["https://meet.example/one", "https://meet.example/two"]);
+    expect(created().every((c) => c.engine === chr.id)).toBe(true);
+  });
+
+  it("Always in a private tab keeps nothing: it opens there once (ENG-06)", async () => {
+    useEngines("system", { "meet.example": chr.id });
+    R.alwaysRules.value = {};
+    await open("a", "https://meet.example/room", { private: true });
+    await vi.waitFor(() => expect(P.pages.value.a?.askEngine).toBeDefined());
+    await P.alwaysEngine("a");
+    expect(created()[0]).toMatchObject({ engine: chr.id });
+    expect(store.has("browser.siteEnginesAlways")).toBe(false);
+    expect(R.alwaysRules.value).toEqual({});
   });
 
   it("opens straight away when the person turned the question off", async () => {

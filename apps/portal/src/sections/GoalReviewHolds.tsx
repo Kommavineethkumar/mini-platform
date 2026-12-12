@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote } from "@mini/kit";
 import { mini, toPortalError } from "../host";
 import { getAccount } from "../portal";
@@ -10,8 +10,11 @@ type HoldReview = { workOrderId: string; proposalRevision: number; holdBinding: 
 export function GoalReviewHolds({ account, workspace, share, revision, row, refresh }: {
   account: string; workspace: string; share: string; revision: number; row: GoalAcceptanceControl; refresh: () => Promise<void>;
 }) {
-  const [review, setReview] = useState<HoldReview>();
-  const [release, setRelease] = useState<Hold>();
+  const [review, paintReview] = useState<HoldReview>();
+  const [release, paintRelease] = useState<Hold>();
+  const confirmation = useRef<HoldReview | Hold>();
+  const setReview = (next?: HoldReview) => { confirmation.current = next; paintReview(next); };
+  const setRelease = (next?: Hold) => { confirmation.current = next; paintRelease(next); };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [status, setStatus] = useState<string>();
@@ -22,7 +25,10 @@ export function GoalReviewHolds({ account, workspace, share, revision, row, refr
   const order = row.workOrderId;
   const path = `/workspaces/${encodeURIComponent(workspace)}/goal-reviews/${encodeURIComponent(share)}/acceptance-holds/${encodeURIComponent(order)}`;
   const releasePath = (id: string) => `/work-orders/${encodeURIComponent(order)}/goal-acceptance-holds/${encodeURIComponent(id)}`;
-  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; confirmation.current = undefined; };
+  }, []);
   const perform = async (work: () => Promise<void>) => {
     if (lock.current || !current()) return;
     lock.current = true; setBusy(true); setError(undefined); setStatus(undefined);
@@ -32,6 +38,7 @@ export function GoalReviewHolds({ account, workspace, share, revision, row, refr
   };
   const verified = (h: Hold | undefined) => h?.workOrderId === order && !!h.holdId && h.scope === "new_acceptance_only" && h.runningWorkStopped === false;
   const place = (expected: HoldReview) => perform(async () => {
+    if (confirmation.current !== expected || !row.canReviewHold || row.activeHold) return;
     setReview(undefined);
     let found: Hold;
     try {
@@ -46,6 +53,7 @@ export function GoalReviewHolds({ account, workspace, share, revision, row, refr
     if (current()) setStatus(found.releasedAt === null ? "Acceptance held." : "This hold was already released.");
   });
   const lift = (expected: Hold) => perform(async () => {
+    if (confirmation.current !== expected || row.activeHold?.holdId !== expected.holdId) return;
     setRelease(undefined);
     let found: Hold;
     try {
@@ -67,13 +75,13 @@ export function GoalReviewHolds({ account, workspace, share, revision, row, refr
     {row.activeHold && <p>Acceptance held for goal review. Running work is not affected.</p>}
     {release ? <>
       <p>Release only this hold. This does not accept the request or start work.</p>
-      <Button size="sm" disabled={busy} onClick={() => setRelease(undefined)}>Cancel release</Button>
+      <Button size="sm" disabled={busy} onClick={() => { if (!lock.current && confirmation.current === release) setRelease(undefined); }}>Cancel release</Button>
       <Button size="sm" disabled={busy} onClick={() => void lift(release)}>Confirm hold release</Button>
     </> : review ? <>
       <p>Hold new acceptance for work order {order.slice(-8)} only. Running work is not affected.</p>
-      <Button size="sm" disabled={busy} onClick={() => setReview(undefined)}>Cancel hold</Button>
+      <Button size="sm" disabled={busy} onClick={() => { if (!lock.current && confirmation.current === review) setReview(undefined); }}>Cancel hold</Button>
       <Button size="sm" disabled={busy} onClick={() => void place(review)}>Confirm acceptance hold</Button>
-    </> : row.activeHold ? <Button size="sm" disabled={busy} onClick={() => { if (row.activeHold) setRelease(row.activeHold); }}>Review hold release</Button>
+    </> : row.activeHold ? <Button size="sm" disabled={busy} onClick={() => { if (row.activeHold && !lock.current) setRelease({ ...row.activeHold }); }}>Review hold release</Button>
       : row.canReviewHold && <Button size="sm" disabled={busy} onClick={() => void perform(async () => {
         const exact = await mini.portal.request<HoldReview>(account, "GET", path);
         if (!current()) return;

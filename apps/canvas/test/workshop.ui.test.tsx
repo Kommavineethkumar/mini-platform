@@ -501,6 +501,57 @@ it("discards only the confirmed earlier local idea and leaves the shared worksho
   expect(net.room(WORKSHOP_ROOM).log).toHaveLength(ops);
 });
 
+it("keeps current workshop ideas private and intact when the panel closes before an edit", async () => {
+  const net = relay();
+  const { a, b } = await startWorkshop(net);
+  const idea = "Keep this private idea";
+  await b.addIdea(idea);
+  await b.type('section[aria-labelledby="wk-drafts"] textarea', "Do not save from a closed form");
+  const key = draftKey(must(sessionIn(net), "session").id, b.room.scope.key, ben.id);
+  const original = await b.kv.get(key);
+  const swap = vi.spyOn(b.kv, "compareExchange");
+  const remove = must(b.button(`Remove draft: ${idea}`), "old Remove");
+  const add = must(b.button("Add idea"), "old Add");
+  await act(async () => { must(b.button("Close workshop"), "close").click(); remove.click(); add.click(); });
+  await tick();
+  expect(await b.kv.get(key)).toEqual(original);
+  expect(swap).not.toHaveBeenCalled();
+
+  await act(() => render(null, b.host));
+  const reopened = await mountWorkshop(b.room, b.kv, ben);
+  await reopened.click(`Remove draft: ${idea}`);
+  expect((await b.kv.get(key)) ?? []).toEqual([]);
+  expect(swap).toHaveBeenCalledTimes(1);
+  expect(ideasIn(net)).toEqual([]);
+  expect(a.text()).not.toContain(idea);
+});
+
+it("keeps an earlier private idea when the workshop closes before discard", async () => {
+  const net = relay();
+  const { b } = await startWorkshop(net);
+  const key = draftKey("000000000000", b.room.scope.key, ben.id);
+  const idea = { id: "first", text: "Keep my private workshop idea", at: 1 };
+  await b.kv.set(key, [idea]);
+  const ops = net.room(WORKSHOP_ROOM).log.length;
+  await b.click("View earlier drafts");
+  await b.click("Discard saved idea 1");
+  const swap = vi.spyOn(b.kv, "compareExchange");
+  const confirm = must(b.button("Discard local copy"), "old discard confirmation");
+  await act(async () => { must(b.button("Close workshop"), "close").click(); confirm.click(); });
+  await tick();
+  expect(await b.kv.get(key)).toEqual([idea]);
+  expect(swap).not.toHaveBeenCalled();
+
+  await act(() => render(null, b.host));
+  const reopened = await mountWorkshop(b.room, b.kv, ben);
+  await reopened.click("View earlier drafts");
+  await reopened.click("Discard saved idea 1");
+  await reopened.click("Discard local copy");
+  expect((await b.kv.get(key)) ?? []).toEqual([]);
+  expect(swap).toHaveBeenCalledTimes(1);
+  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(ops);
+});
+
 it("does not discard a newer copy saved by another pane after review", async () => {
   const net = relay();
   const { b } = await startWorkshop(net);
@@ -1955,6 +2006,32 @@ it("refuses a stale facilitator pane reopening voting after a newer stage", asyn
     expect(workshop.log).toHaveLength(writes);
     expect(member.button("Vote for: Keep release notes")).toBeFalsy();
   } finally { workshop.release(asha.id); }
+});
+
+it("starts a workshop with the title just typed rather than its earlier draft", async () => {
+  const net = relay();
+  const a = await join(net, "admin", asha);
+  const b = await join(net, "member", ben);
+  await a.type(".wk-form input", "Earlier private draft");
+  const form = must(a.host.querySelector(".wk-form"), "workshop start form");
+  const title = must(form.querySelector("input"), "workshop title");
+  await act(async () => {
+    title.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    title.value = "Decide the onboarding";
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(0);
+  await act(async () => {
+    title.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    title.value = "Decide the onboarding checklist";
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(sessionIn(net)?.title).toBe("Decide the onboarding checklist");
+  await vi.waitFor(() => expect(b.text()).toContain("Decide the onboarding checklist"));
+  expect(b.text()).not.toContain("Earlier private draft");
+  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(1);
 });
 
 it("does not share the workshop title from a form submitted after Close", async () => {

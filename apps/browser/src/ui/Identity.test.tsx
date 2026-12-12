@@ -11,13 +11,14 @@ const projectChoices = vi.fn(async (): Promise<ProjectChoice[]> => []);
 const ensureProfile = vi.fn(async (p: { id: string; name: string }) => ({ key: "prj-new", projectId: p.id, name: p.name, createdAt: 1 }));
 const clearProfile = vi.fn(async (_key: string, _opts: { remove: boolean }) => ({ closed: 0, engines: [] as string[] }));
 const openIn = vi.fn(async () => "t9");
-vi.mock("../profiles", () => ({ chooseNewTabIdentity: vi.fn(), clearProfile, ensureProfile, openIn }));
+const chooseNewTabIdentity = vi.fn(async (_choice: unknown) => ({ others: 0, label: "Acme launch" }));
+vi.mock("../profiles", () => ({ chooseNewTabIdentity, clearProfile, ensureProfile, openIn }));
 vi.mock("../live", () => ({ quietToast: vi.fn() }));
 vi.mock("../tabActions", () => ({ useOcclusion: () => {} }));
 vi.mock("../mini", () => ({ standalone: false, mini: { context, portal: { request: vi.fn() } } }));
 vi.mock("../portalShare", () => ({ projectChoices }));
 const PS = await import("../profileState");
-const { AddProfileDialog, ClearProfileDialog, IdentityChip, LinkAskDialog, ProfilePicker } = await import("./Identity");
+const { AddProfileDialog, ClearProfileDialog, IdentityChip, IdentityPanel, LinkAskDialog, ProfilePicker } = await import("./Identity");
 
 let root: HTMLDivElement;
 beforeEach(() => {
@@ -30,8 +31,8 @@ afterEach(() => { render(null, root); root.remove(); });
 const show = async (v: any) => { await act(async () => render(v, root)); };
 const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })); }); };
 
-const listbox = (): HTMLElement => {
-  const el = root.querySelector<HTMLElement>('[role="listbox"]');
+const listbox = (scope: ParentNode = root): HTMLElement => {
+  const el = scope.querySelector<HTMLElement>('[role="listbox"]');
   if (!el) throw new Error("no listbox");
   return el;
 };
@@ -102,6 +103,24 @@ describe("picking the profile for new tabs with the keyboard", () => {
     await key(listbox(), "3");
     expect(chose).toHaveBeenCalledWith({ kind: "project", key: "prj-beta" });
   });
+});
+
+it("does not change the default profile from a dismissed profile panel", async () => {
+  chooseNewTabIdentity.mockClear();
+  const onClose = vi.fn();
+  const mount = () => show(h(IdentityPanel, { tab: undefined, x: 0, y: 0, onClose, onAdd: vi.fn(), onClear: vi.fn() }));
+  await mount();
+  const oldList = listbox(document);
+  await act(() => {
+    oldList.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    oldList.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true, cancelable: true }));
+  });
+  expect(chooseNewTabIdentity).not.toHaveBeenCalled();
+  await show(null);
+  await mount();
+  await key(listbox(document), "2");
+  expect(chooseNewTabIdentity).toHaveBeenCalledExactlyOnceWith({ kind: "project", key: "prj-acme" });
 });
 
 describe("a project link with no profile here", () => {

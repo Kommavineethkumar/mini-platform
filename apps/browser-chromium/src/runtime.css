@@ -8,7 +8,7 @@ body { margin: 0; font-family: var(--font); }
 .runtime h2 { font-size: var(--fs-lead); margin: 0; }
 .runtime h3 { font-size: var(--fs-sm); color: var(--muted); margin: 0 0 var(--sp-25); font-weight: var(--fw-medium); }
 .runtime p { color: var(--muted); font-size: var(--fs-sm); line-height: 1.6; margin: 5px 0; }
-.runtime-card { padding: var(--sp-5); border-radius: var(--r-xl); display: grid; gap: var(--sp-35); background: var(--raised); box-shadow: 0 0 0 1px var(--hair); }
+.runtime-card { padding: var(--sp-5); border-radius: var(--c-card-r, var(--r-xl)); display: grid; gap: var(--sp-35); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
 .runtime-heading, .runtime-progress-copy { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
 .runtime-pills { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .runtime-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
@@ -17,7 +17,7 @@ body { margin: 0; font-family: var(--font); }
 .runtime-facts { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-25) var(--sp-6); margin: 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .runtime-facts dt { color: var(--muted); }.runtime-facts dd { margin: 0; overflow-wrap: anywhere; }
 .runtime-profiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--sp-3); }
-.runtime-profile { background: var(--fill); box-shadow: 0 0 0 1px var(--hair); border-radius: var(--r-lg); padding: var(--sp-35); }.runtime-profile strong { font-size: var(--fs-lead); font-weight: var(--fw-medium); }
-.runtime-remove { background: transparent; box-shadow: 0 0 0 1px var(--hair); }
-@media (prefers-contrast: more) { .runtime-card, .runtime-profile, .runtime-remove { box-shadow: 0 0 0 1px var(--hair3); } }
+.runtime-profile { background: var(--fill); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); border-radius: var(--c-card-r, var(--r-lg)); padding: var(--sp-35); }.runtime-profile strong { font-size: var(--fs-lead); font-weight: var(--fw-medium); }
+.runtime-remove { background: transparent; box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
+@media (prefers-contrast: more) { .runtime-card, .runtime-profile, .runtime-remove { box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair3)); } }
 @media (forced-colors: active) { .runtime-card, .runtime-profile { border: 1px solid CanvasText; } }

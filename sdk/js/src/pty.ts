@@ -42,6 +42,8 @@ export interface PtySession {
   /** Shell integration (OSC 133): the last command's exit code and whether one is running now. */
   lastExitCode?: number | null; commandRunning?: boolean;
   bells?: number; lastOutputAt?: number | null;
+  /** The program in the foreground when it is not the shell (a shell at its prompt: null): its name and folder, never its arguments. */
+  foreground?: { name: string; cwd?: string | null } | null;
   /** The command running now, when shell integration named it; else null. Terminal text: do not store it unsealed. */
   command?: string | null;
   /** The coding agent that command started, if any. Changes arrive as the `pty.agent` event. */
@@ -58,6 +60,12 @@ export interface PtyConnection {
   onData(cb: (data: Uint8Array) => void): () => void;
   onExit(cb: (code: number | null) => void): () => void;
   onClose(cb: () => void): () => void;
+  /**
+   * This connection fell too far behind and the host starts it over: the output that follows is the session's recent
+   * scrollback again, not a continuation. Clear what was drawn when this fires. Without a listener the connection puts a
+   * terminal reset (`ESC c`) in front of that output instead, so a terminal emulator fed by `onData` clears itself.
+   */
+  onReset(cb: () => void): () => void;
   resize(cols: number, rows: number): void;
   close(): void;
   /** Resolves when the socket is open, rejects if it could not be opened. */
@@ -109,6 +117,9 @@ export function makePty(d: PtyDeps): PtyApi {
   };
 }
 
+/** RIS (`ESC c`): a terminal emulator clears its screen, scrollback and modes. */
+const RESET = new Uint8Array([0x1b, 0x63]);
+
 /** Exposed for tests: open the PTY socket at an explicit URL. */
 export function connectPty(url: string, open: (url: string) => WebSocket): PtyConnection {
   const ws = open(url);
@@ -116,6 +127,7 @@ export function connectPty(url: string, open: (url: string) => WebSocket): PtyCo
   const dataCbs = new Set<(d: Uint8Array) => void>();
   const exitCbs = new Set<(c: number | null) => void>();
   const closeCbs = new Set<() => void>();
+  const resetCbs = new Set<() => void>();
   let backlog: Uint8Array[] = [];
   let exited: { code: number | null } | null = null;
   const enc = new TextEncoder();
@@ -134,11 +146,19 @@ export function connectPty(url: string, open: (url: string) => WebSocket): PtyCo
   ws.onmessage = (m) => {
     const d = m.data as unknown;
     if (typeof d === "string") {
-      // JSON control frames: {type:"exit", code}. Anything else is treated as text output.
+      // JSON control frames: {type:"exit", code} and {type:"reset"}. Anything else is treated as text output.
       if (d.startsWith("{")) {
         try {
           const j = JSON.parse(d);
           if (j && j.type === "exit") { exited = { code: typeof j.code === "number" ? j.code : null }; exitCbs.forEach((cb) => cb(exited!.code)); return; }
+          if (j && j.type === "reset") {
+            // What follows repeats output this connection already delivered. Drop what nobody read yet, and have the
+            // reader start clean: its own handler if it has one, else the terminal's own "reset everything".
+            backlog = [];
+            if (!resetCbs.size) emitData(RESET.slice());
+            for (const cb of resetCbs) cb();
+            return;
+          }
           if (j && typeof j.type === "string") return; // unknown control frame
         } catch { /* plain text that starts with "{" */ }
       }
@@ -158,6 +178,7 @@ export function connectPty(url: string, open: (url: string) => WebSocket): PtyCo
     },
     onExit(cb) { exitCbs.add(cb); if (exited) cb(exited.code); return () => { exitCbs.delete(cb); }; },
     onClose(cb) { closeCbs.add(cb); return () => { closeCbs.delete(cb); }; },
+    onReset(cb) { resetCbs.add(cb); return () => { resetCbs.delete(cb); }; },
     resize: (cols, rows) => sendRaw(JSON.stringify({ type: "resize", cols, rows })),
     close() { ws.onclose = () => closeCbs.forEach((cb) => cb()); try { ws.close(); } catch { /* ignore */ } },
   };

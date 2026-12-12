@@ -1,0 +1,20 @@
+/* Settings opened from a part (PartFilterList.tsx): the part's name, its rows in the search results' look, and Show all settings. */
+.set-part { display: flex; flex-direction: column; gap: 1px; margin-top: var(--sp-15); }
+.set-part-h { display: flex; flex-direction: column; padding: var(--sp-1) var(--sp-2) var(--sp-15); min-width: 0; }
+.set-part-n { font-weight: var(--fw-semibold); font-size: var(--fs-body); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-part-c { font-size: var(--fs-meta); color: var(--muted); }
+.set-part-rows { display: flex; flex-direction: column; gap: 1px; }
+.set-part .set-hit[aria-current="true"] { background: var(--sel); }
+.set-part .set-hit:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: -2px; }
+.set-part-all { align-self: flex-start; gap: var(--sp-15); margin-top: var(--sp-15); }
+
+/* The part's rows on the section page (partMarks.ts): a small accent dot before each marked row's title, and the same dot in the
+   line above the section that names them. Only a mark: the row and its control are as before. */
+.set-part-dot, .set-row[data-part-mark] .ti::before, .set-group[data-part-mark] > .set-group-head .t::before {
+  content: ""; display: inline-block; flex: none; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--sys-accent); vertical-align: middle;
+}
+.set-group[data-part-mark] > .set-group-head .t::before { margin-inline-end: var(--sp-15); }
+.set-part-note { display: flex; align-items: center; gap: var(--sp-15); margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+@media (forced-colors: active) {
+  .set-part-dot, .set-row[data-part-mark] .ti::before, .set-group[data-part-mark] > .set-group-head .t::before { forced-color-adjust: none; background: Highlight; }
+}

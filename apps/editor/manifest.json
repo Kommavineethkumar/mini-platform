@@ -47,7 +47,7 @@
           },
           "review": {
             "type": "object",
-            "description": "A proposed change to show read-only (nothing is applied). Refused for another workspace or project; the same id twice shows once.",
+            "description": "A proposed change to show read-only (nothing is applied), or with kind rewind what an Agent Replay rewind would do to the file. Refused for another workspace or project; the same id twice shows once.",
             "properties": {
               "id": { "type": "string" },
               "stepId": { "type": "string", "description": "Optional Agent step identifier" },
@@ -57,7 +57,9 @@
               "sourceUrl": { "type": "string" },
               "excerpt": { "type": "string" },
               "project": { "type": "string" },
-              "workspace": { "type": "string" }
+              "workspace": { "type": "string" },
+              "kind": { "type": "string", "enum": ["rewind"], "description": "rewind: what a Replay rewind in Agent would do to the file, not a change waiting for approval" },
+              "where": { "type": "string", "description": "For a rewind, the point it goes back to (after turn 2)" }
             },
             "required": ["id", "runId", "path", "diff"]
           }
@@ -84,6 +86,7 @@
           "opened"
         ]
       },
+      "preview": { "kind": "text", "template": "Shows {path} in the Editor, in its own tab" },
       "sideEffect": "none",
       "handler": "ui"
     },
@@ -170,6 +173,55 @@
         "required": [
           "path",
           "bytes"
+        ]
+      },
+      "preview": { "kind": "text", "template": "Writes {path} straight to disk; no checkpoint is kept, but Undo in the bar can put back a file you wrote over for 10 minutes" },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "editor.write.undo.v1",
+      "title": "Put a file back as it was before a write",
+      "description": "Puts back the text a file held before you wrote over it, from the copy the Editor keeps on this device for 10 minutes. Only while the file still holds what was written; otherwise it is left as it is. Bar Undo fills this in.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The kept copy, as the write's answer named it"
+          },
+          "path": {
+            "type": "string",
+            "description": "Path relative to the workspace folder"
+          },
+          "writtenHash": {
+            "type": "string",
+            "description": "A hash of the text the write left in the file"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "writtenHash"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "restored": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "bytes",
+          "restored"
         ]
       },
       "sideEffect": "local",
@@ -367,7 +419,7 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember the files you had open in each workspace, and where you were in them"
+      "reason": "Remember the files you had open in each workspace, and where you were in them, and for 10 minutes the text of a file you wrote over, so Undo can put it back"
     },
     {
       "id": "shell.sidebar",

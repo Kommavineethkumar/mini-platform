@@ -67,7 +67,7 @@ describe("the ledger's rows", () => {
     for (let i = 0; i < 6; i++) recordSeam({ from: { app: B, item: "a" }, to: { app: N, item: "n" }, kind: "drop", content: "file" }, Date.now() - 6000 + i * 1000);
     draw();
     expect(gos()).toHaveLength(4);
-    expect(must(root.querySelector(".lg-more"), ".lg-more").textContent).toBe("2 earlier crossings");
+    expect(must(root.querySelector(".lg-more"), ".lg-more").textContent).toBe("Show 2 earlier crossings");
   });
 
   it("Escape from a row closes the ledger and puts the keyboard back on the count", () => {

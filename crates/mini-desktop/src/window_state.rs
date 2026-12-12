@@ -349,6 +349,23 @@ impl WindowState {
 /// (a page that failed to load or a script that threw never says it).
 pub const FIRST_PAINT_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
 
+/// What made the main window appear, so the startup trace can tell a measured first paint from a safety timeout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RevealCause {
+    FirstPaint,
+    Timeout,
+}
+
+impl RevealCause {
+    /// The startup milestone this cause is logged as.
+    pub fn milestone(self) -> &'static str {
+        match self {
+            RevealCause::FirstPaint => "window shown (first paint)",
+            RevealCause::Timeout => "window shown (first-paint timeout)",
+        }
+    }
+}
+
 /// The first appearance of the main window: it shows when the page's first frame is painted (the shell's `firstPaint`
 /// message) or, failing that, when [`FIRST_PAINT_TIMEOUT`] has run out; and if the last session ended in full screen it then
 /// enters full screen (macOS: a hidden window does not take native full screen well, so only after it is shown).
@@ -368,9 +385,15 @@ impl Reveal {
         self.deadline
     }
 
-    /// Whether the window should show now, given the page said so (`painted`) or time has passed.
-    pub fn due(&self, painted: bool, now: std::time::Instant) -> bool {
-        painted || now >= self.deadline
+    /// Why the window should show now, if it should: the page said so (`painted`) or time has passed.
+    pub fn cause(&self, painted: bool, now: std::time::Instant) -> Option<RevealCause> {
+        if painted {
+            Some(RevealCause::FirstPaint)
+        } else if now >= self.deadline {
+            Some(RevealCause::Timeout)
+        } else {
+            None
+        }
     }
 
     /// Whether to enter full screen once the window is shown.
@@ -1116,10 +1139,12 @@ mod tests {
         use std::time::{Duration, Instant};
         let t0 = Instant::now();
         let r = Reveal::new(t0, &WindowState::default());
-        assert!(!r.due(false, t0));
-        assert!(!r.due(false, t0 + FIRST_PAINT_TIMEOUT - Duration::from_millis(1)));
-        assert!(r.due(true, t0));
-        assert!(r.due(false, t0 + FIRST_PAINT_TIMEOUT));
+        assert_eq!(r.cause(false, t0), None);
+        assert_eq!(r.cause(false, t0 + FIRST_PAINT_TIMEOUT - Duration::from_millis(1)), None);
+        assert_eq!(r.cause(true, t0), Some(RevealCause::FirstPaint));
+        assert_eq!(r.cause(false, t0 + FIRST_PAINT_TIMEOUT), Some(RevealCause::Timeout));
+        assert_eq!(r.cause(true, t0 + FIRST_PAINT_TIMEOUT), Some(RevealCause::FirstPaint));
+        assert_ne!(RevealCause::FirstPaint.milestone(), RevealCause::Timeout.milestone());
         assert_eq!(r.deadline(), t0 + FIRST_PAINT_TIMEOUT);
         assert!(!r.fullscreen());
     }

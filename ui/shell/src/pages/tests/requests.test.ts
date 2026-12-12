@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import type { ApprovalRequest } from "@mini/types";
-import { buildLimits, chain, decidable, decidedGroups, decisionLabel, decisionsFor, detailView, pendingCountLabel, rowTitle, routeRequestId, siteOf, statusPill, waiting } from "../requests/logic";
+import { answerInPlace, buildLimits, chain, DASHBOARD_APP, decidable, decidedGroups, decisionLabel, decisionsFor, detailView, filterRequests, pendingCountLabel, requestAgent, requestApp, requestChips, requestStatus, routeDecision, rowLead, rowTitle, routeRequestId, siteOf, statusPill, toggleFacet, waiting } from "../requests/logic";
 
 const req = (o: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
   id: "req_1", kind: "action", actor: { kind: "agent", runId: "run_42", appId: "dev.mini.agent" }, summary: "Type a comment", detail: {}, risk: "medium", status: "pending", limits: {},
@@ -21,6 +21,10 @@ describe("decisions", () => {
     expect(decisionsFor("action").map((d) => d.decision)).toEqual(["deny", "allow_once", "allow_task", "allow_always"]);
     expect(decisionsFor("credential")[1]!.label).toBe("Fill once");
     expect(decisionsFor("agent_connect").map((d) => [d.decision, d.label])).toEqual([["deny", "Don't connect"], ["allow_once", "Connect"]]);
+  });
+  it("words the refusal Don't allow, as the approval card does (LIB-04)", () => {
+    for (const k of ["action", "capability", "credential", "install", "update"] as const) expect(decisionsFor(k)[0]?.label).toBe("Don't allow");
+    expect(decisionsFor("action").map((d) => d.label)).toEqual(["Don't allow", "Allow once", "Allow for this task", "Always allow"]);
   });
   it("builds limits only from what was chosen", () => {
     expect(buildLimits({ for: "default", where: "default" })).toBeUndefined();
@@ -127,5 +131,81 @@ describe("the count beside the Requests heading", () => {
     const page = readFileSync(new URL("../requests/index.tsx", import.meta.url), "utf8");
     expect(page).toContain("<Badge>{pendingCountLabel(pending.length)}</Badge>");
     expect(page).not.toContain("padStart");
+  });
+});
+
+describe("filters by app, agent and status (NTF-03)", () => {
+  const names = { "dev.mini.agent": "Agent", "dev.mini.terminal": "Terminal", "dev.mini.files": "Files" };
+  const rs = [
+    req({ id: "a", appId: "dev.mini.terminal" }),
+    req({ id: "b", appId: "dev.mini.files" }),
+    req({ id: "c", actor: { kind: "app", appId: "dev.mini.files" } }),
+    req({ id: "d", actor: { kind: "external", agentId: "ag_1", name: "Orla" }, routedTo: "org:acme" }),
+  ];
+  const at = (i: number): ApprovalRequest => rs[i] ?? req();
+  it("reads the app a request is about, the agent that asked and where it stands", () => {
+    expect(requestApp(at(0), names)).toEqual({ key: "dev.mini.terminal", label: "Terminal" });
+    expect(requestApp(at(2), names)).toEqual({ key: "dev.mini.files", label: "Files" });
+    expect(requestApp(at(3), names)).toBeUndefined();
+    expect(requestAgent(at(0), names)).toEqual({ key: "agent:dev.mini.agent", label: "Agent" });
+    expect(requestAgent(at(3), names)).toEqual({ key: "ext:ag_1", label: "Orla" });
+    expect(requestAgent(at(2), names)).toBeUndefined();
+    expect(requestStatus(at(0)).label).toBe("Waiting");
+    expect(requestStatus(at(3)).label).toBe("With admins");
+    expect(requestStatus(req({ status: "allowed", decision: "answer" })).key).toBe("answered");
+    expect(requestStatus(req({ status: "expired" })).label).toBe("Expired");
+  });
+  it("offers a chip per value with counts that add up to what pressing shows, only where it can narrow", () => {
+    const chips = requestChips(rs, {}, names);
+    expect(chips.map((c) => `${c.kind}:${c.label}:${c.count}`)).toEqual(["app:Files:2", "app:Terminal:1", "agent:Agent:2", "agent:Orla:1", "status:Waiting:3", "status:With admins:1"]);
+    // Only one status among these: no Status chips.
+    expect(requestChips(rs.slice(0, 3), {}, names).some((c) => c.kind === "status")).toBe(false);
+  });
+  it("combines the facets chosen, and counts each facet against the others", () => {
+    const f = toggleFacet({}, { kind: "app", key: "dev.mini.files" });
+    expect(filterRequests(rs, f, names).map((r) => r.id)).toEqual(["b", "c"]);
+    const both = toggleFacet(f, { kind: "agent", key: "agent:dev.mini.agent" });
+    expect(filterRequests(rs, both, names).map((r) => r.id)).toEqual(["b"]);
+    const chips = requestChips(rs, both, names);
+    expect(chips.find((c) => c.key === "dev.mini.terminal")?.count).toBe(1); // Agent asked once about Terminal
+    expect(chips.find((c) => c.key === "ext:ag_1")).toBeUndefined(); // Orla asked nothing about Files: no chip that shows nothing
+    expect(toggleFacet(both, { kind: "app", key: "dev.mini.files" })).toEqual({ agent: "agent:dev.mini.agent" });
+  });
+  it("keeps a chosen value as a chip even when nothing left has it", () => {
+    const chips = requestChips(rs.slice(0, 1), { status: "expired" }, names);
+    expect(chips).toEqual([{ kind: "status", key: "waiting", label: "Waiting", count: 1 }, { kind: "status", key: "expired", label: "Expired", count: 0 }]);
+  });
+  it("leads a row with the app's icon or the agent's avatar, the kind only for Mini or you", () => {
+    expect(rowLead(at(2), names)).toEqual({ kind: "app", appId: "dev.mini.files", name: "Files" });
+    expect(rowLead(at(0), names)).toEqual({ kind: "agent", seed: "dev.mini.agent", name: "Agent" });
+    expect(rowLead(at(3), names)).toEqual({ kind: "agent", seed: "ext:ag_1", name: "Orla" });
+    expect(rowLead(req({ actor: { kind: "system" }, kind: "update" }), names)).toEqual({ kind: "kind", icon: "refresh" });
+  });
+});
+
+describe("answering from the Dashboard (NTF-05)", () => {
+  it("reads the decision the Needs you widget sends, and nothing else", () => {
+    expect(routeDecision({ request: "r", decision: "approve" })).toBe("approve");
+    expect(routeDecision({ request: "r", decision: "deny" })).toBe("deny");
+    expect(routeDecision({ request: "r", decision: "allow_always" })).toBeUndefined();
+    expect(routeDecision(undefined)).toBeUndefined();
+  });
+  it("raises Mini's own card only for the Dashboard, with a decision, on a request waiting for the person", () => {
+    const pending = [req({ id: "r1" }), req({ id: "q1", kind: "question" }), req({ id: "o1", routedTo: "org:acme" })];
+    const p = (o: Record<string, unknown>) => ({ request: "r1", decision: "approve", ...o });
+    expect(answerInPlace(DASHBOARD_APP, "requests", p({}), pending, 0)).toBe("r1");
+    expect(answerInPlace(DASHBOARD_APP, "requests", p({ decision: "deny" }), pending, 0)).toBe("r1");
+    expect(answerInPlace("dev.someone.else", "requests", p({}), pending, 0)).toBeUndefined();
+    expect(answerInPlace(DASHBOARD_APP, "settings", p({}), pending, 0)).toBeUndefined();
+    expect(answerInPlace(DASHBOARD_APP, "requests", p({ decision: undefined }), pending, 0)).toBeUndefined();
+    expect(answerInPlace(DASHBOARD_APP, "requests", p({ request: "q1" }), pending, 0)).toBeUndefined();
+    expect(answerInPlace(DASHBOARD_APP, "requests", p({ request: "o1" }), pending, 0)).toBeUndefined();
+    expect(answerInPlace(DASHBOARD_APP, "requests", p({ request: "gone" }), pending, 0)).toBeUndefined();
+    expect(answerInPlace(DASHBOARD_APP, "requests", p({}), pending, 11 * 60_000)).toBeUndefined();
+  });
+  it("the shell's openView from an app goes through it before opening the Requests page", () => {
+    const src = readFileSync(new URL("../../frame/AppFrame.tsx", import.meta.url), "utf8");
+    expect(src).toMatch(/answerInPlace\(a\.id, msg\.view/);
+    expect(src).toMatch(/if \(inPlace\) reviewRequestId\.value = inPlace;/);
   });
 });

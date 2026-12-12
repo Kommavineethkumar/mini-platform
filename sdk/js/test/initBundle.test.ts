@@ -66,6 +66,17 @@ describe("a 1-shot init", () => {
     expect(styleCss()).toContain(`html [data-mini-region="header"]{padding-top:4px!important}`);
   });
 
+  it("hands packLook to applyPack, and a bundle without it sets no look", async () => {
+    const a = start({ packTokens: { ground: "#07080c" }, packLook: { c: { "btn-r": "12px" }, m: ["soft"] } });
+    await a.mini.ready();
+    expect(a.root.props.get("--c-btn-r")).toBe("12px");
+    expect(a.root.attrs.get("data-look")).toBe("soft");
+    const b = start({ packTokens: { ground: "#07080c" } });
+    await b.mini.ready();
+    expect([...b.root.props.keys()]).toEqual(["--ground"]);
+    expect(b.root.attrs.has("data-look")).toBe(false);
+  });
+
   it("raises the matching events one task later, for a listener added before ready() or right after it", async () => {
     const { mini } = start(BUNDLE);
     const got: string[] = [];

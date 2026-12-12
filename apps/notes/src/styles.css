@@ -9,9 +9,9 @@ body { overflow: hidden; background: var(--ground); }
 }
 .notes .notes-main { flex: 1; display: flex; min-width: 0; min-height: 0; }
 .notes .notes-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: 5px var(--sp-25); border-bottom: 1px solid var(--hair); background: var(--side); }
-.notes .notes-head .collab-pill { border-radius: var(--r-sm); min-height: 26px; padding: 0 var(--sp-2); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); }
+.notes .notes-head .collab-pill { border-radius: var(--c-chip-r, var(--r-sm)); min-height: 26px; padding: 0 var(--sp-2); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair)); font-size: var(--fs-sm); }
 .notes .view-only { flex: none; }
-.notes .peer-editing { flex: none; margin-right: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--r-sm); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.notes .peer-editing { flex: none; margin-right: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--c-chip-r, var(--r-sm)); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair)); color: var(--muted); font-size: 11.5px; white-space: nowrap; }
 .notes textarea.body[aria-readonly="true"] { color: var(--ink2); }
 
 /* ---------------------------------------------------------------- Left sidebar (240px, --side, 1px --hair) */
@@ -19,16 +19,16 @@ body { overflow: hidden; background: var(--ground); }
 .notes.compact .list { width: 100%; border-right: 0; }
 .notes .list-head { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); flex: none; }
 .notes .list-head .grow { flex: 1; min-width: 0; }
-.notes .list-head .inp { height: 30px; border-radius: 7px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); padding-right: var(--sp-25); font-size: 12.5px; }
+.notes .list-head .inp { height: 30px; border-radius: var(--c-field-r, 7px); background: var(--fill); box-shadow: var(--c-field-sh, inset 0 0 0 1px var(--hair)); padding-right: var(--sp-25); font-size: 12.5px; }
 .notes .list-head .inp:focus { background: var(--ground); box-shadow: 0 0 0 1px var(--hair3), 0 0 0 3px var(--hover); outline: none; }
-.notes .list-head .ib { width: 28px; height: 28px; border-radius: 7px; }
+.notes .list-head .ib { width: 28px; height: 28px; border-radius: var(--c-btn-r, 7px); }
 .notes .list-head .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .notes .scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-05) 0 var(--sp-25); }
 .notes .sec { padding: var(--sp-25) var(--sp-3) var(--sp-1); font-size: 12.5px; font-weight: var(--fw-semibold); letter-spacing: -0.005em; text-transform: none; color: var(--muted); }
 
-.notes .item { position: relative; display: block; width: calc(100% - 12px); margin: 0 var(--sp-15) 1px; padding: var(--sp-2) var(--sp-25); border-radius: 7px; border: 0; background: transparent; box-shadow: none; text-align: left; color: var(--ink); transition: background-color var(--dur-fast) var(--ease); }
-.notes .item:hover { background: var(--hover); }
-.notes .item[aria-current="true"] { background: var(--sel); }
+.notes .item { position: relative; display: block; width: calc(100% - 12px); margin: 0 var(--sp-15) 1px; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-row-r, 7px); border: 0; background: transparent; box-shadow: none; text-align: left; color: var(--ink); transition: background-color var(--dur-fast) var(--ease); }
+.notes .item:hover { background: var(--c-row-hov-c, var(--hover)); }
+.notes .item[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
 /* On the selection fill --faint drops to 4.27:1 and --muted to 4.2:1 in Dial, Pearl and Shapes light (measured); --ink2 clears AA. */
 .notes .item[aria-current="true"] .when { color: var(--ink2); }
 .notes .item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -44,7 +44,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .editor { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--ground); }
 .notes .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05); min-height: 38px; padding: var(--sp-05) var(--sp-2) var(--sp-05) var(--sp-35); border-bottom: 1px solid var(--hair); background: var(--ground); font-size: 12.5px; }
 .notes .bar .grow { flex: 1; min-width: 0; color: var(--ink); font-weight: var(--fw-semibold); font-size: var(--fs-body); letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.notes .bar .ib, .notes .bar .mk-swap-ib { width: var(--hit); min-width: var(--hit); height: var(--hit); border-radius: var(--r-sm); }
+.notes .bar .ib, .notes .bar .mk-swap-ib { width: var(--hit); min-width: var(--hit); height: var(--hit); border-radius: var(--c-btn-r, var(--r-sm)); }
 .notes .bar .ib:hover:not(:disabled), .notes .bar .mk-swap-ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 /* History sits in the same row as the icon actions: same height and corner, so every hover plate matches. */
 .notes .bar .hist-toggle { height: var(--hit); min-height: var(--hit); }
@@ -63,7 +63,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .skel { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); }
 
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
-.notes .hist-toggle { gap: 5px; margin-right: var(--sp-05); color: var(--ink2); border-radius: var(--r-sm); }
+.notes .hist-toggle { gap: 5px; margin-right: var(--sp-05); color: var(--ink2); border-radius: var(--c-btn-r, var(--r-sm)); }
 .notes.compact .hist-toggle { width: 28px; min-width: 28px; padding: 0; justify-content: center; }
 .notes.compact .hist-label { display: none; }
 .notes .hist-toggle.on { background: var(--sel); color: var(--ink); box-shadow: none; }
@@ -146,7 +146,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .backlink { max-width: 220px; }
 
 /* Edit conflict banner: tokens only, so it follows the light and dark themes. */
-.notes .conflict { margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--danger-ink, var(--hair)); border-radius: var(--r-md); background: var(--wash); color: var(--ink); display: flex; flex-direction: column; gap: var(--sp-15); }
+.notes .conflict { margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--danger-ink, var(--hair)); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); color: var(--ink); display: flex; flex-direction: column; gap: var(--sp-15); }
 .notes .conflict-title { margin: 0; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .notes .conflict-help, .notes .conflict-error { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .notes .conflict-error { color: var(--danger-ink, var(--ink)); }
@@ -160,15 +160,20 @@ body { overflow: hidden; background: var(--ground); }
 .notes .brief-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); flex: 1; }
 .notes .brief-note { margin: 0; padding: var(--sp-15) var(--sp-25); border-left: 3px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
 .notes .brief-sections { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
-.notes .brief-section { border: 1px solid var(--hair); border-radius: var(--r-sm); }
+.notes .brief-section { border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-sm)); }
 .notes .brief-section.sel { border-color: var(--accent); }
+/* Under a look the card edge is a hairline a few percent dark, so the resting section takes the stronger hairline and the selected one also takes the selection fill: it reads by more than its 1px border colour. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :root[data-look]:not([data-contrast="more"]) .notes .brief-section:not(.sel) { border-color: var(--hair2); }
+  :root[data-look]:not([data-contrast="more"]) .notes .brief-section.sel { background: var(--sel); }
+}
 .notes .brief-read, .notes .brief-editor { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); }
 .notes .brief-read:focus-visible, .notes .brief-editor :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .notes .brief-read h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .notes .brief-body { margin: 0; white-space: pre-wrap; font-size: var(--fs-body); }
 .notes .brief-editing { margin: 0; font-size: var(--fs-sm); color: var(--accent); }
 .notes .brief-editor label { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); color: var(--muted); }
-.notes .brief-editor input, .notes .brief-editor textarea { font: inherit; color: var(--ink); background: var(--wash); border: 1px solid var(--hair); border-radius: var(--r-xs); padding: var(--sp-1) var(--sp-15); }
+.notes .brief-editor input, .notes .brief-editor textarea { font: inherit; color: var(--ink); background: var(--wash); border: 1px solid var(--hair); border-radius: min(var(--c-field-r, var(--r-xs)), 16px); padding: var(--sp-1) var(--sp-15); }
 .notes .brief-actions { display: flex; gap: var(--sp-15); flex-wrap: wrap; }
 .notes .brief-drafts ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .notes .brief-drafts li { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
@@ -184,7 +189,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .baton-holder { color: var(--ink2); }
 .notes .baton-marker { color: var(--agent-ink); box-shadow: inset 0 0 0 1px var(--agent-line); background: var(--agent-wash); }
 .notes .baton-marker.on { background: var(--agent-wash); color: var(--ink); }
-.notes .baton-review { margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--agent-line); border-radius: var(--r-md); background: var(--wash); color: var(--ink); display: flex; flex-direction: column; gap: var(--sp-15); max-height: 45%; overflow: auto; }
+.notes .baton-review { margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--agent-line); border-radius: min(var(--c-card-r, var(--r-md)), 10px); background: var(--wash); color: var(--ink); display: flex; flex-direction: column; gap: var(--sp-15); max-height: 45%; overflow: auto; } /* style-ok: the clamp limit of the card hook is a px literal (tools/check-look-adoption.mjs) */
 .notes .baton-title { margin: 0; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .notes .baton-help, .notes .baton-note { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .notes .baton-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -201,7 +206,7 @@ body { overflow: hidden; background: var(--ground); }
 
 /* The bar knows the pane: a dry run drawn along the bottom of Notes' pane while the command bar is open over it (the bar
    covers the top). Only drawn: nothing in it takes a press, so the pointer goes through to what is under it. */
-.notes .bar-dry { position: fixed; left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3); z-index: 5; /* style-ok: above the list and editor, below kit dialogs */ max-height: 45%; overflow: hidden; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-15); border: 2px dashed var(--accent); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); pointer-events: none; }
+.notes .bar-dry { position: fixed; left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3); z-index: 5; /* style-ok: above the list and editor, below kit dialogs */ max-height: 45%; overflow: hidden; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-15); border: 2px dashed var(--accent); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); color: var(--ink); pointer-events: none; }
 .notes .bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-1); font-size: var(--fs-sm); color: var(--ink2); min-width: 0; }
 .notes .bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .notes .bar-dry-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -212,4 +217,18 @@ body { overflow: hidden; background: var(--ground); }
 }
 @media (forced-colors: active) {
   .notes .bar-dry { border-color: Highlight; background: Canvas; color: CanvasText; }
+}
+
+/* Pre-mended (labs, STA-17): a failed save's three-part card above the status bar (saveFailure.ts). */
+.notes .notes-save-fail { padding: var(--sp-2) var(--sp-3) 0; flex-shrink: 0; max-height: 50%; overflow: auto; }
+
+/* Gravity, Pins as places (labs; placeLight.ts): going back to a note's place lights the paragraph for a moment, then fades it.
+   In Preview the block itself; in the text box a box over its lines that the pointer passes through. It only shows. */
+.notes .preview [data-place-lit] { background: var(--warn-wash); box-shadow: inset 0 0 0 1px var(--warn); border-radius: var(--r-xs); }
+.notes .preview [data-place-lit="out"] { background: transparent; box-shadow: none; }
+.notes-place-lit { position: fixed; pointer-events: none; box-sizing: border-box; border-radius: var(--r-xs); background: var(--warn-wash); box-shadow: inset 0 0 0 1px var(--warn); }
+.notes-place-lit[data-place-lit="out"] { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .notes .preview [data-place-lit] { transition: background var(--dur-slow) var(--ease), box-shadow var(--dur-slow) var(--ease); }
+  :root:not([data-motion="reduced"]) .notes-place-lit { transition: opacity var(--dur-slow) var(--ease); }
 }

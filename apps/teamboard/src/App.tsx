@@ -24,11 +24,14 @@ function lazyView<P extends object>(load: () => Promise<ComponentType<P>>): Comp
 
 const MyTasks = lazyView(() => import("./MyTasks").then((m) => m.MyTasks));
 const Portfolio = lazyView(() => import("./Portfolio").then((m) => m.Portfolio));
+const Inbox = lazyView(() => import("./Inbox").then((m) => m.Inbox));
 
 export function App() {
   const [ctx, setCtx] = useState<Ctx>(mini.context as Ctx);
   useEffect(() => mini.on("context", (c) => setCtx(c as Ctx)), []);
   const key = `${ctx.account ?? ""}|${ctx.workspace}|${ctx.project ?? ""}`;
+  // the inbox is messages, which a personal workspace has too (with its own bots), so it never falls to the personal pointer
+  if (mini.view.id === "inbox") return <Inbox key={key} ctx={ctx} />;
   // a local workspace gets the personal board (kept on this device); "My tasks" lists organisation tasks, so it points there
   // portfolios belong to an organisation, so a local workspace gets the same pointer as "My tasks"
   if (mini.view.id === "portfolio") return inOrganisation(ctx) ? <Portfolio key={key} ctx={ctx} /> : <PersonalPointer />;

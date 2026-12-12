@@ -4,7 +4,7 @@ use mini_contract::{
     ActionDef, ActionGateway, ActionInfo, ActivityEvent, Actor, BoxFuture, ErrorCode, InvokeRequest, InvokeResponse,
     MiniError, MiniResult,
 };
-use mini_mcp::{http_router, McpServer, RequestWaiter, WaitOutcome};
+use mini_mcp::{http_router, McpServer, RequestWaiter, WaitOutcome, INVALID_PARAMS};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -375,6 +375,8 @@ async fn http_router_flow() {
 #[derive(Default)]
 struct HoldGateway {
     invokes: Mutex<HashMap<String, usize>>,
+    /// The retry key each invoke carried, in order.
+    keys: Mutex<Vec<Option<String>>>,
 }
 
 impl HoldGateway {
@@ -390,6 +392,7 @@ impl ActionGateway for HoldGateway {
     fn invoke(&self, _actor: Actor, request: InvokeRequest) -> BoxFuture<'static, MiniResult<InvokeResponse>> {
         let req = request.input["req"].as_str().unwrap_or_default().to_string();
         let expires_at = request.input["exp"].as_i64().unwrap_or_default();
+        self.keys.lock().unwrap().push(request.idempotency_key.clone());
         let n = {
             let mut m = self.invokes.lock().unwrap();
             let n = m.entry(req.clone()).or_default();
@@ -543,6 +546,28 @@ async fn call_without_expiry_is_kept_until_decided() {
     assert_rerun(&r, &gw, "req_legacy");
 }
 
+/// `_meta.idempotencyKey` goes to the host as the call's retry key, and the call kept for `mini_wait_request` reruns
+/// with the same key. A key the host would refuse is left out, so the call runs as it would without one.
+#[tokio::test]
+async fn idempotency_key_reaches_the_host_and_survives_the_wait() {
+    let (gw, _w, s) = hold_server();
+    let held = |key: Value| json!({"name": "notes__hold__v1", "arguments": {"req": "req_key", "exp": FAR}, "_meta": {"idempotencyKey": key}});
+    let r = rpc(&s, "tools/call", held(json!("  retry-1  "))).await["result"].clone();
+    assert_eq!(r["structuredContent"]["status"], "pending", "{r}");
+    let r = wait(&s, "req_key").await;
+    assert_rerun(&r, &gw, "req_key");
+    assert_eq!(*gw.keys.lock().unwrap(), vec![Some("retry-1".to_string()), Some("retry-1".to_string())]);
+
+    for bad in [json!(""), json!("   "), json!("k".repeat(mini_mcp::MAX_KEY_BYTES + 1)), json!("\u{e9}".repeat(101)), json!("a\u{7}b"), json!(7)] {
+        rpc(&s, "tools/call", held(bad)).await;
+        assert_eq!(gw.keys.lock().unwrap().last().unwrap(), &None);
+    }
+    rpc(&s, "tools/call", held(json!("k".repeat(mini_mcp::MAX_KEY_BYTES)))).await;
+    assert_eq!(gw.keys.lock().unwrap().last().unwrap().as_deref().map(str::len), Some(mini_mcp::MAX_KEY_BYTES));
+    hold(&s, "req_plain", FAR).await;
+    assert_eq!(gw.keys.lock().unwrap().last().unwrap(), &None);
+}
+
 /// Answers `Allowed` only once two waits are in flight, so both waiters pass the lookup before either reruns.
 struct BarrierWaiter(Arc<tokio::sync::Barrier>);
 
@@ -567,4 +592,117 @@ async fn concurrent_allowed_waits_rerun_the_call_once() {
     let ran = [&a, &b].iter().filter(|r| r["structuredContent"]["status"] != "allowed").count();
     assert_eq!(ran, 1, "{a}\n{b}");
     assert_eq!(gw.invokes("req_twice"), 2, "the original call ran once more, not twice");
+}
+
+fn compact_server() -> (Arc<FakeGateway>, McpServer) {
+    let gw = Arc::new(FakeGateway::default());
+    let s = McpServer::new(gw.clone()).with_waiter(Arc::new(FakeWaiter)).with_compact(true);
+    (gw, s)
+}
+
+fn tool_names(list: &Value) -> Vec<String> {
+    list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect()
+}
+
+#[tokio::test]
+async fn compact_instructions_describe_search_and_call() {
+    let (_, s) = compact_server();
+    let r = rpc(&s, "initialize", json!({})).await;
+    let text = r["result"]["instructions"].as_str().unwrap();
+    assert!(text.contains("mini_call") && text.contains("mini_list_actions"));
+    assert!(!text.contains("Tools are the actions"));
+    let full = McpServer::new(Arc::new(FakeGateway::default()));
+    let r = rpc(&full, "initialize", json!({})).await;
+    assert!(r["result"]["instructions"].as_str().unwrap().contains("Tools are the actions"));
+}
+
+#[tokio::test]
+async fn compact_lists_core_tools_and_mini_call_only() {
+    let (_, s) = compact_server();
+    let names = tool_names(&rpc(&s, "tools/list", json!({})).await);
+    assert_eq!(names, ["mini_list_apps", "mini_list_actions", "mini_recent_activity", "mini_wait_request", "mini_call"]);
+    // The default server still lists every action.
+    let (_, full) = server();
+    assert!(tool_names(&rpc(&full, "tools/list", json!({})).await).contains(&"notes__create__v1".to_string()));
+}
+
+#[tokio::test]
+async fn compact_search_returns_ranked_matches_with_schemas() {
+    let (_, s) = compact_server();
+    let r = call(&s, "mini_list_actions", json!({"query": "create"})).await;
+    let found = r["structuredContent"]["actions"].as_array().unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0]["action"], "notes.create.v1");
+    assert_eq!(found[0]["inputSchema"]["required"], json!(["text"]));
+    assert_eq!(found[0]["wrapped"], false);
+    assert_eq!(r["structuredContent"]["of"], 4);
+    // A sentence with filler words still finds the action, and a word that matches nothing does not hide it.
+    let sentence = call(&s, "mini_list_actions", json!({"query": "please create a note"})).await;
+    assert_eq!(sentence["structuredContent"]["actions"][0]["action"], "notes.create.v1");
+    let stray = call(&s, "mini_list_actions", json!({"query": "create zebra"})).await;
+    assert_eq!(stray["structuredContent"]["actions"][0]["action"], "notes.create.v1");
+    let nothing = call(&s, "mini_list_actions", json!({"query": "zebra"})).await;
+    assert_eq!(nothing["structuredContent"]["actions"].as_array().unwrap().len(), 0);
+    // The limit caps the answer; a string input schema is reported as wrapped.
+    let capped = call(&s, "mini_list_actions", json!({"query": "notes", "limit": 2})).await;
+    assert_eq!(capped["structuredContent"]["actions"].as_array().unwrap().len(), 2);
+    let echo = call(&s, "mini_list_actions", json!({"query": "ECHO"})).await;
+    assert_eq!(echo["structuredContent"]["actions"][0]["wrapped"], true);
+    // Without a query the list is unchanged: every action, no schemas.
+    let all = call(&s, "mini_list_actions", json!({})).await;
+    let all = all["structuredContent"]["actions"].as_array().unwrap();
+    assert_eq!(all.len(), 4);
+    assert!(all[0].get("inputSchema").is_none());
+}
+
+#[tokio::test]
+async fn compact_mini_call_runs_the_action_through_the_gateway() {
+    let (gw, s) = compact_server();
+    let r = call(&s, "mini_call", json!({"action": "notes.create.v1", "arguments": {"text": "hi"}})).await;
+    assert_eq!(r["isError"], false);
+    assert_eq!(r["structuredContent"]["text"], "hi");
+    // A wrapped (non-object) schema takes {"input": ...}.
+    let r = call(&s, "mini_call", json!({"action": "notes.echo.v1", "arguments": {"input": "yo"}})).await;
+    assert_eq!(r["content"][0]["text"], "\"yo\"");
+    // Approval and denial come back as they do for a direct call.
+    let r = call(&s, "mini_call", json!({"action": "notes.purge.v1"})).await;
+    assert_eq!(r["structuredContent"]["status"], "pending");
+    assert_eq!(r["structuredContent"]["requestId"], "req_9");
+    let r = call(&s, "mini_call", json!({"action": "notes.secret.v1"})).await;
+    assert_eq!(r["isError"], true);
+    let calls = gw.calls.lock().unwrap();
+    assert_eq!(calls.iter().map(|(_, c)| c.action.as_str()).collect::<Vec<_>>(), ["notes.create.v1", "notes.echo.v1", "notes.purge.v1", "notes.secret.v1"]);
+    assert_eq!(calls[0].1.task.as_deref(), Some("mcp_s1"));
+}
+
+#[tokio::test]
+async fn compact_mini_call_rejects_bad_input_and_unknown_actions() {
+    let (gw, s) = compact_server();
+    let r = rpc(&s, "tools/call", json!({"name": "mini_call", "arguments": {}})).await;
+    assert_eq!(r["error"]["code"], INVALID_PARAMS);
+    let r = rpc(&s, "tools/call", json!({"name": "mini_call", "arguments": {"action": "notes.create.v1", "arguments": "x"}})).await;
+    assert_eq!(r["error"]["code"], INVALID_PARAMS);
+    let r = rpc(&s, "tools/call", json!({"name": "mini_call", "arguments": {"action": "nope.v1"}})).await;
+    assert_eq!(r["error"]["code"], INVALID_PARAMS);
+    assert!(r["error"]["message"].as_str().unwrap().contains("mini_list_actions"));
+    // The error names the id the caller passed, not the mangled tool name.
+    assert!(r["error"]["message"].as_str().unwrap().contains("nope.v1"));
+    assert_eq!(r["error"]["data"]["name"], "nope.v1");
+    // The core tools are not actions.
+    let r = rpc(&s, "tools/call", json!({"name": "mini_call", "arguments": {"action": "mini_list_apps"}})).await;
+    assert_eq!(r["error"]["code"], INVALID_PARAMS);
+    assert!(gw.calls.lock().unwrap().is_empty());
+    // Without compact mode there is no mini_call.
+    let (_, full) = server();
+    let r = rpc(&full, "tools/call", json!({"name": "mini_call", "arguments": {"action": "notes.create.v1"}})).await;
+    assert_eq!(r["error"]["code"], INVALID_PARAMS);
+}
+
+#[tokio::test]
+async fn compact_keeps_direct_tool_names_callable_and_the_list_stable() {
+    let (_, s) = compact_server();
+    let r = call(&s, "notes__create__v1", json!({"text": "direct"})).await;
+    assert_eq!(r["structuredContent"]["text"], "direct");
+    let (_, names) = s.tool_names_if_changed(&agent(), None).await.unwrap();
+    assert_eq!(names.unwrap().len(), 5);
 }

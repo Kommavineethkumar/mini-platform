@@ -9,11 +9,13 @@ import { glanceRow } from "./glanceSafe";
 import { glanceAudience } from "./glanceSafeStore";
 import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, readSetting, sessions } from "./store";
 import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
+import { DEFAULT_ROW_SHOW, parseRowShow, sameRowShow, type RowProp, type RowShow } from "./rowFacts";
 import { visibleInterval } from "./visibleInterval";
-import { labKin } from "./labSignals";
+import { labClosedTabs, labKin } from "./labSignals";
 import { defaultLens, isLens, type Lens } from "./threadModel";
 import { PREVIEW } from "./packPreview";
 import { startAskPulse } from "./askPulse";
+import { isClosedRow } from "./sidebarHistory";
 
 const store = {
   get<T>(s: Storage | undefined, k: string, d: T): T { try { const v = s?.getItem(k); return v == null ? d : (JSON.parse(v) as T); } catch { return d; } },
@@ -69,10 +71,33 @@ export function setDetachedSidebarScope(v: DetachedSidebarScope) {
   store.set(local, DETACHED_KEY, v);
   void api.saveCoreSettings({ "sidebar.detachedScope": v }).catch((e) => console.warn("[mini] could not save sidebar.detachedScope", e));
 }
+
+// ---------------------------------------------------------------- what a row shows
+
+const ROW_SHOW_KEY = "mini.sidebar.rowShow";
+/** Which properties rows draw (Settings › Appearance › Sidebar › Row details). One choice for every window and layout. */
+export const rowShow = signal<RowShow>(parseRowShow(store.get<unknown>(local, ROW_SHOW_KEY, null)));
+function saveRowShow(next: RowShow) {
+  if (sameRowShow(next, rowShow.value)) return;
+  rowShow.value = next;
+  store.set(local, ROW_SHOW_KEY, next);
+  void api.saveCoreSettings({ "sidebar.rowShow": next }).catch((e) => console.warn("[mini] could not save sidebar.rowShow", e));
+}
+/** Show or hide one row property. Nothing happens when it already is that way. */
+export function setRowShow(prop: RowProp, on: boolean) { saveRowShow({ ...rowShow.value, [prop]: on }); }
+/** Back to what rows show out of the box. */
+export function resetRowShow() { saveRowShow(DEFAULT_ROW_SHOW); }
+
 /** Take the sidebar preferences from the core settings (boot, and when they change in another window). */
 export function hydrateSidebarPrefs(core?: Record<string, unknown> | null) {
   const v = readSetting<unknown>(core, "sidebar.detachedScope", null);
   if (isScope(v) && v !== detachedSidebarScope.value) { detachedSidebarScope.value = v; store.set(local, DETACHED_KEY, v); }
+  // A missing or malformed value leaves the current choice alone; a stored object is completed with the defaults.
+  const stored = readSetting<unknown>(core, "sidebar.rowShow", null);
+  if (typeof stored === "object" && stored !== null && !Array.isArray(stored)) {
+    const next = parseRowShow(stored);
+    if (!sameRowShow(next, rowShow.value)) { rowShow.value = next; store.set(local, ROW_SHOW_KEY, next); }
+  }
 }
 /** Is the sidebar open in this detached window. Closed at first: a detached window looks like a standalone app. */
 export const runtimeSidebarOpen = signal(false);
@@ -137,13 +162,13 @@ const ptySessions = computed<SbEntry[]>(() => {
 });
 
 /**
- * What the layouts draw: published entries (minus optimistic changes) of enabled apps, plus PTY sessions, **after** the privacy step:
+ * What the layouts draw (`entries`, below, and `closedRows`): published entries (minus optimistic changes) of enabled apps, plus PTY sessions, **after** the privacy step:
  * while Mini is locked or Presenting (and under the org's ceilings) a private row becomes a neutral placeholder ("Private item") and
  * a hidden one is dropped. A row is private when it says `private: true`, or says nothing and its app declared
  * `shell.sidebar` `privacy: "private"`. The one function is `redactSidebarEntry` (`@mini/types`), shared with the Rust contract.
  * With Glance-safe on, `glanceRow` (state/glanceSafe.ts) then takes details off every row for the audience of the moment.
  */
-export const entries = computed<SbEntry[]>(() => {
+const published = computed<SbEntry[]>(() => {
   const on = appById.value;
   const h = hidden.value, z = snoozed.value;
   const ctx = audienceContext.value;
@@ -168,6 +193,17 @@ export const entries = computed<SbEntry[]>(() => {
   }
   return out;
 });
+/**
+ * The live list every layout draws. Today's closed tabs (`closed:` rows, flows TAB-33 and TAB-11) are not on it: they are
+ * in `closedRows`, for the Earlier fold and the time ribbon, so no lens, count, Tidy or other reader takes one for an open tab.
+ */
+export const entries = computed<SbEntry[]>(() => published.value.filter((e) => !isClosedRow(e)));
+/**
+ * Today's closed tabs as the Browser published them, after the same privacy step as the live list. Empty while the
+ * "Closed tabs in the sidebar" lab is off (labs.closedtabs, the default): then no layout lists them, the ribbon counts none
+ * and a past hour offers no Restore or Reopen this hour, even if a Browser that has not heard the switch yet still sends some.
+ */
+export const closedRows = computed<SbEntry[]>(() => (labClosedTabs.value ? published.value.filter(isClosedRow) : []));
 
 /** A row that exists only as a kin link: an Agent run's item (id `found:…`) whose links are all `found` or `made`. */
 export function kinOnlyRow(e: SbEntry): boolean {
@@ -250,7 +286,7 @@ export function wireSidebar() {
       if (!ws || ws === activeWorkspaceId.value) soon(80);
     } else if (ev.type === "settings.changed") {
       const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
-      if (!keys.length || keys.includes("sidebar.layout") || keys.includes("sidebar.detachedScope")) void readDefault();
+      if (!keys.length || keys.includes("sidebar.layout") || keys.includes("sidebar.detachedScope") || keys.includes("sidebar.rowShow")) void readDefault();
     } else if (ev.type === "events.lagged") soon(0);
   });
   // Refetch when the workspace or the set of apps changes (and once the shell is ready).

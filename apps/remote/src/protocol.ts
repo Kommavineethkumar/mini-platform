@@ -165,6 +165,11 @@ export interface RemotePendingRequest {
   allowText?: boolean;
   /** The host's approval card for an action (`detail.card`), cells only: no preview on a phone (TRUST-SPEC.md 5.11). */
   card?: RemoteRequestCard;
+  /**
+   * Labs Stain: the host's "Carries a value from shop.example" for a send that carries a value a page showed, only while the
+   * lab is on. The site only, never the value. Unchecked as it arrives: `phoneForm` reads it defensively. Display only.
+   */
+  stainHint?: unknown;
 }
 
 /** One of the four cells as the host states it. `state` is the Undo cell's (`undoable`, `partly`, `no`, `readonly`). */

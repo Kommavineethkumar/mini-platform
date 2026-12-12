@@ -32,7 +32,7 @@
 /* Over a pane, only the other panes dim: the scrim stays clear (it still takes the click that closes the bar) and each
    other pane on screen gets the scrim's shade, from its box (Palette.tsx, palette/barPanes.ts). */
 .pal-scrim.lens { background: transparent; }
-.pal-dim { position: absolute; background: var(--scrim-dark); pointer-events: none; }
+.pal-dim { position: absolute; background: var(--scrim-picker); pointer-events: none; }
 
 /* The pane the bar belongs to (Panes.tsx sets data-bar-anchor while the bar is open over it). */
 .pane[data-bar-anchor] {

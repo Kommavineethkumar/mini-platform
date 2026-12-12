@@ -1,7 +1,7 @@
 {
   "$comment": "Visual gate matrix. A surface is one line: steps run after a soft reset (Escape, back to the start layout). 'expand' opens every popup trigger / expander found on that surface as extra states. 'tier' picks which passes include it (full: default grid; core: option, stress, Chromium and 2x passes). See README.md.",
-  "packs": ["classic", "night", "shapes", "spine", "pearl", "dial", "pencil", "poster", "matte", "tint"],
-  "frames": { "classic": "classic", "night": "lamp", "shapes": "wall", "spine": "ruler", "pearl": "island", "dial": "dial", "pencil": "leaf", "poster": "poster", "matte": "sheet", "tint": "tint" },
+  "packs": ["classic", "night", "shapes", "spine", "pearl", "dial", "pencil", "poster", "matte", "tint", "mist"],
+  "frames": { "classic": "classic", "night": "lamp", "shapes": "wall", "spine": "ruler", "pearl": "island", "dial": "dial", "pencil": "leaf", "poster": "poster", "matte": "sheet", "tint": "tint", "mist": "classic" },
   "schemes": ["light", "dark"],
   "sizes": [[1440, 900], [1000, 700], [700, 800], [390, 800]],
   "baseLs": { "mini.onboarded": "1", "mini.firstRunSeen": "true", "mini.resumeStrip": null },

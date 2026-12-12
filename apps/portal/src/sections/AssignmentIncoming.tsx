@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { mini } from "../host";
 import { checkAssignmentOffer, getAccount, type AssignmentOfferDecision, type AssignmentOfferReceipt } from "../portal";
@@ -12,21 +12,30 @@ export function AssignmentIncoming({ account, offer, outgoing = false, allowDism
   const generation = useRef(0);
   const writing = useRef(false);
   const [hidden, hide] = useState(false);
-  const [reviewing, setReviewing] = useState<AssignmentOfferDecision>();
+  const retired = useRef(false);
+  const [reviewing, paintReview] = useState<{ decision: AssignmentOfferDecision }>();
+  const review = useRef<typeof reviewing>();
+  const setReviewing = (decision?: AssignmentOfferDecision) => {
+    const next = decision ? { decision } : undefined;
+    review.current = next;
+    paintReview(next);
+  };
   const [busy, setBusy] = useState(false);
   const [verified, setVerified] = useState<AssignmentOfferReceipt>();
   const [uncertain, setUncertain] = useState<AssignmentOfferDecision>();
-  const active = () => getAccount() === account && mini.context?.workspace === workspace;
-  useEffect(() => {
-    const stop = mini.on?.("context", () => { generation.current++; hide(true); });
-    return () => { generation.current++; stop?.(); };
+  const active = () => !retired.current && getAccount() === account && mini.context?.workspace === workspace;
+  useLayoutEffect(() => {
+    const retire = () => { retired.current = true; generation.current++; review.current = undefined; };
+    const stop = mini.on?.("context", () => { retire(); hide(true); });
+    return () => { retire(); stop?.(); };
   }, []);
   const value = offer.state === "offered" ? verified ?? offer : offer;
-  const act = async (decision?: AssignmentOfferDecision) => {
+  const act = async (request?: typeof reviewing) => {
+    const decision = request?.decision;
     const allowed = decision === "accept" && !outgoing ||
       allowDismiss && (decision === "withdraw" && outgoing || decision === "decline" && !outgoing);
     if (!active() || hidden || writing.current || (decision
-      ? !allowed || reviewing !== decision || value.state !== "offered" || !!uncertain : !uncertain)) return;
+      ? !allowed || review.current !== request || value.state !== "offered" || !!uncertain : !uncertain)) return;
     writing.current = true;
     const turn = ++generation.current;
     setBusy(true);
@@ -57,9 +66,9 @@ export function AssignmentIncoming({ account, offer, outgoing = false, allowDism
         {allowDismiss && <Button size="sm" onClick={() => setReviewing(outgoing ? "withdraw" : "decline")}>
           {outgoing ? "Review withdrawal" : "Review decline"}
         </Button>}</>
-      : <><p>{reviewing === "accept" ? "Accept responsibility for this exact order?" : "Close this exact offer without changing the order?"}</p>
-        <Button kind="primary" size="sm" disabled={busy} onClick={() => void act(reviewing)}>Confirm handoff {LABEL[reviewing]}</Button>
-        <Button size="sm" disabled={busy} onClick={() => setReviewing(undefined)}>Cancel review</Button></>)}
+      : <><p>{reviewing.decision === "accept" ? "Accept responsibility for this exact order?" : "Close this exact offer without changing the order?"}</p>
+        <Button kind="primary" size="sm" disabled={busy} onClick={() => void act(reviewing)}>Confirm handoff {LABEL[reviewing.decision]}</Button>
+        <Button size="sm" disabled={busy} onClick={() => { if (!writing.current && review.current === reviewing) setReviewing(undefined); }}>Cancel review</Button></>)}
     {uncertain && <>
       <p role="status">Mini couldn’t confirm {LABEL[uncertain]}. Check Portal for this exact offer before trying again.</p>
       <Button size="sm" disabled={busy} onClick={() => void act()}>Check handoff {LABEL[uncertain]}</Button>

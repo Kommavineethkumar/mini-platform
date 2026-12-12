@@ -197,7 +197,7 @@ if [ -n "$notarize" ]; then
   notarize_file "$stage/notarize-app.zip"
   xcrun stapler staple "$app"
   xcrun stapler validate "$app"
-  spctl --assess --type execute --verbose=2 "$app" || warn "spctl did not accept the app"
+  spctl --assess --type execute --verbose=2 "$app" || die "Gatekeeper (spctl --assess) rejected the notarized app"
 fi
 
 # ---------------------------------------------------------------- 5. zip of the (stapled) app

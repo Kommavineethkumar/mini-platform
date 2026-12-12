@@ -101,7 +101,7 @@ describe("action items", () => {
   it("builds a reviewable prompt for local notes", () => {
     const prompt = buildAgentActionPrompt("Meeting", ["Call Sam", "Write summary"]);
     expect(prompt).toContain('note "Meeting"');
-    expect(prompt).toContain("review or create Team board tasks");
+    expect(prompt).toContain("review or create Board tasks");
     expect(prompt).toContain("current workspace and project");
     expect(prompt).toContain("- Call Sam\n- Write summary");
     expect(prompt).not.toContain("Organisation:");

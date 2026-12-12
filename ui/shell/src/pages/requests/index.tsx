@@ -1,7 +1,7 @@
 // Requests (A3): one inbox for everything that needs a decision, with the who -> agent -> resource chain.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ApprovalRequest } from "@mini/types";
-import { Badge, Banner, Button, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile, textPx } from "@mini/kit";
+import { Badge, Banner, BotAvatar, Button, Chip, ChipGroup, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile, textPx } from "@mini/kit";
 import { api, decideShown } from "../../api/client";
 import { actorLabel } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
@@ -14,11 +14,13 @@ import { hostLedgerLines } from "../settings/trustLogic";
 import { connection } from "../../state/store";
 import { visibleInterval } from "../../state/visibleInterval";
 import { orgName } from "../common/scopes";
-import { decideRefusal, type DecideRefusal } from "../../state/trustModel";
+import { decideRefusal, requestStainHint, type DecideRefusal } from "../../state/trustModel";
+import { stainLabOn } from "../../state/stainLab";
+import { StainHint } from "../common/StainHint";
 import { narrowDecisions } from "../../state/refusalWords";
-import { ErrorState, Loading, Page } from "../common/ui";
+import { AppIcon, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, decidedGroups, decisionsFor, routeRequestId, detailView, looksSecret, questionOf, rowTitle, siteOf, statusPill, taskSite, waiting, type LimitChoice } from "./logic";
+import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, decidedGroups, decisionsFor, routeRequestId, detailView, FACET_LABEL, filterRequests, requestChips, rowLead, toggleFacet, type RequestFilter, looksSecret, questionOf, rowTitle, siteOf, statusPill, taskSite, waiting, type LimitChoice } from "./logic";
 
 export function RequestsPage(props: PageProps) {
   const list = useLoad(() => api.requests("all"), [pendingRequests.value]);
@@ -27,6 +29,8 @@ export function RequestsPage(props: PageProps) {
   const [tab, setTab] = useState<"waiting" | "decided">("waiting");
   const routeId = routeRequestId(props.params);
   const [sel, setSel] = useState<string | undefined>(routeId);
+  // NTF-03: chips by app, agent and status, combined; they start empty with each tab.
+  const [filter, setFilter] = useState<RequestFilter>({});
 
   // Live: the shell store refreshes `pendingRequests` on request.created / request.decided events, which
   // re-runs the load above. Poll every 3 s while the events socket is down, and slowly as a safety net. Neither runs while the
@@ -41,8 +45,13 @@ export function RequestsPage(props: PageProps) {
   const ticking = pending.length > 0 || tab === "waiting";
   const [now, setNow] = useState(Date.now());
   useEffect(() => (ticking ? visibleInterval(() => setNow(Date.now()), 1000) : undefined), [ticking]);
-  const groups = useMemo(() => decidedGroups(all, now), [all, Math.floor(now / 60_000)]);
-  const rows = tab === "waiting" ? pending : groups.flatMap((g) => g.items);
+  const allGroups = useMemo(() => decidedGroups(all, now), [all, Math.floor(now / 60_000)]);
+  const tabRows = tab === "waiting" ? pending : allGroups.flatMap((g) => g.items);
+  const chips = requestChips(tabRows, filter, names);
+  const shownPending = filterRequests(pending, filter, names);
+  const groups = allGroups.map((g) => ({ ...g, items: filterRequests(g.items, filter, names) })).filter((g) => g.items.length > 0);
+  const rows = tab === "waiting" ? shownPending : groups.flatMap((g) => g.items);
+  const filtered = Object.keys(filter).length > 0;
   const current = all.find((r) => r.id === sel) ?? rows[0];
   // Below NARROW_PX (a third or half pane, a phone) there is no room for two columns: the page shows the list, and a
   // picked request replaces it with a Back control (B13).
@@ -54,6 +63,7 @@ export function RequestsPage(props: PageProps) {
   useEffect(() => {
     if (routeId) {
       setSel(routeId);
+      setFilter({});
       const r = all.find((x) => x.id === routeId);
       if (r) setTab(r.status === "pending" ? "waiting" : "decided");
     }
@@ -67,16 +77,25 @@ export function RequestsPage(props: PageProps) {
             <h1 class="t-head" style={{ margin: 0 }}>Requests</h1>
             <Badge>{pendingCountLabel(pending.length)}</Badge>
             <span style={{ flex: 1 }} />
-            <Segmented label="Requests view" value={tab} onChange={(v) => { setTab(v); setSel(undefined); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />
+            <Segmented label="Requests view" value={tab} onChange={(v) => { setTab(v); setSel(undefined); setFilter({}); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />
           </div>
+          {chips.length > 0 && <div class="rq-filters" style={{ padding: "0 var(--sp-4) var(--sp-2)" }}>
+            <ChipGroup label="Filter requests">
+              <Chip pressed={!filtered} onClick={() => setFilter({})}>All</Chip>
+              {chips.map((c) => <Chip key={`${c.kind}:${c.key}`} pressed={filter[c.kind] === c.key} count={c.count}
+                label={`${FACET_LABEL[c.kind]}: ${c.label}, ${c.count}`} onClick={() => { setFilter(toggleFacet(filter, c)); setSel(undefined); }}>{FACET_LABEL[c.kind]}: {c.label}</Chip>)}
+            </ChipGroup>
+          </div>}
           <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "var(--sp-1) var(--sp-2) var(--sp-3)" }}>
             {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot load requests" safe="No request was answered or changed." />
               : list.loading && !list.data ? <div style={{ padding: "var(--sp-2)" }}><Loading /></div>
               : tab === "waiting" ? (
                 pending.length === 0
                   ? <Empty icon="check" title="Nothing waiting" sub="When an app or the agent needs you, it shows here and in the island." />
-                  : pending.map((r) => <Row r={r} names={names} now={now} selected={current?.id === r.id} onClick={() => setSel(r.id)} />)
-              ) : groups.length === 0 ? <Empty icon="clock" title="No decisions yet" sub="Requests you allow or deny are kept here." />
+                  : shownPending.length === 0 ? <NoMatch onClear={() => setFilter({})} />
+                  : shownPending.map((r) => <Row r={r} names={names} now={now} selected={current?.id === r.id} onClick={() => setSel(r.id)} />)
+              ) : allGroups.length === 0 ? <Empty icon="clock" title="No decisions yet" sub="Requests you allow or deny are kept here." />
+              : groups.length === 0 ? <NoMatch onClear={() => setFilter({})} />
               : groups.map((g) => (
                 <div>
                   <div class="cap" style={{ padding: "var(--sp-3) var(--sp-2) var(--sp-1)" }}>{g.heading}</div>
@@ -98,21 +117,40 @@ export function RequestsPage(props: PageProps) {
   );
 }
 
+function NoMatch({ onClear }: { onClear: () => void }) {
+  return <Empty icon="search" title="Nothing matches these filters" sub="Other requests are still here." action={<Button onClick={onClear}>Show all</Button>} />;
+}
+
+/** NTF-03: a row leads with who asked: the app's own icon, or the agent's avatar; the request's kind only when neither. */
+function RowLead({ r, names }: { r: ApprovalRequest; names: Record<string, string> }) {
+  const lead = rowLead(r, names);
+  if (lead.kind === "app") return <span class="rq-lead" style={{ display: "inline-flex", flex: "none" }}><AppIcon appId={lead.appId} name={lead.name} size={30} /></span>;
+  if (lead.kind === "agent") return <span class="rq-lead" style={{ display: "inline-flex", flex: "none" }}><BotAvatar seed={lead.seed} size={30} /></span>;
+  return <Tile icon={lead.icon} size={30} radius={9} color="var(--muted)" bg="var(--wash)" />;
+}
+
 function Row({ r, names, now, selected, onClick }: { r: ApprovalRequest; names: Record<string, string>; now: number; selected: boolean; onClick: () => void }) {
   const k = KIND_META[r.kind];
   const st = statusPill(r);
+  const risk = RISK_META[r.risk];
+  // Labs Stain: a waiting request that carries a value a page showed says so in the list, by site (never the value).
+  const stain = r.status === "pending" && r.kind !== "question" ? requestStainHint(r, stainLabOn.value) : undefined;
   return (
     <button type="button" class="row" onClick={onClick} aria-current={selected ? "true" : undefined}
       style={{ height: "auto", width: "100%", border: 0, textAlign: "left", alignItems: "flex-start", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-25)", margin: "var(--sp-05) 0", background: selected ? "var(--sel)" : "transparent", borderRadius: "var(--r-lg)" }}>
-      <Tile icon={k.icon} size={30} radius={9} color="var(--muted)" bg="var(--wash)" />
+      <RowLead r={r} names={names} />
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rowTitle(r, names)}</span>
         <span style={{ display: "block", fontSize: textPx(12.5), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.summary}</span>
+        {stain && <StainHint text={stain} class="req-row-stain" />}
         <span class="muted" style={{ display: "block", fontSize: textPx(11.5), marginTop: "var(--sp-05)" }}>
           {r.status === "pending" ? (r.routedTo === "user" ? expiresIn(r.expiresAt, now) : "Sent to your organisation's admins") : `${fullDay(r.decidedAt ?? r.createdAt)}`}
         </span>
       </span>
-      {r.status === "pending" ? (r.routedTo !== "user" ? <Pill kind="progress" icon="org">Admin</Pill> : <Pill kind={k.pill}>{k.label}</Pill>) : <Pill kind={st.kind}>{st.text}</Pill>}
+      <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "var(--sp-05)", flex: "none" }}>
+        {r.status === "pending" ? (r.routedTo !== "user" ? <Pill kind="progress" icon="org">Admin</Pill> : <Pill kind={k.pill}>{k.label}</Pill>) : <Pill kind={st.kind}>{st.text}</Pill>}
+        {risk && <Pill kind={risk.pill}>{risk.label} risk</Pill>}
+      </span>
     </button>
   );
 }
@@ -206,7 +244,7 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
               {site && <Select width={220} label="Where" value={limits.where} onChange={(v) => setLimits({ ...limits, where: v })}
                 options={[{ value: "default", label: "As asked" }, { value: "site", label: `Only ${site}` }, { value: "any", label: "Any site" }]} />}
             </div>
-            <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Limits narrow the grant. They do not apply to Deny.</div>
+            <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Limits narrow the grant. They do not apply to Don't allow.</div>
           </div>
         )}
         {routed && r.status === "pending" && (

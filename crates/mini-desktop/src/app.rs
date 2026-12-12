@@ -175,9 +175,9 @@ fn send_failed(native: &Native, from: &str, nonce: &str, reason: &str) {
 
 /// Show the main window (built hidden), and bring it back in full screen when the last session ended in it: macOS takes
 /// native full screen only from a window that is on screen.
-fn reveal_main(window: &Window, reveal: &crate::window_state::Reveal, since: &dyn Fn(&str)) {
+fn reveal_main(window: &Window, reveal: &crate::window_state::Reveal, cause: crate::window_state::RevealCause, since: &dyn Fn(&str)) {
     window.set_visible(true);
-    since("window shown");
+    since(cause.milestone());
     #[cfg(target_os = "macos")]
     if reveal.fullscreen() {
         crate::macos::enter_full_screen(window);
@@ -493,7 +493,7 @@ fn new_rehearsal_host() -> anyhow::Result<(tempfile::TempDir, HostBuilder)> {
 }
 
 fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(Ready), desktop_services: bool) -> anyhow::Result<()> {
-    // Startup milestones (debug log): window created, host up, shell URL loading, window shown.
+    // Startup milestones (debug log): window created, host up, shell URL loading, window shown (by first paint or the timeout).
     let started = Instant::now();
     let startup_links = StartupLinks::default();
     let since = |what: &str| tracing::debug!(ms = started.elapsed().as_millis() as u64, "startup: {what}");
@@ -555,6 +555,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     let core = Core::new(registry.clone(), Arc::new(LoopExecutor { proxy: Mutex::new(proxy.clone()) }), Timeouts::default());
     let cap = Arc::new(WebviewCap::new(core.clone()));
     let builder = builder.role("desktop").capability(cap.clone());
+    // Reading and pressing in other programs. The host keeps it off until its Labs switch is on, and asks before each use.
+    #[cfg(target_os = "macos")]
+    let builder = builder.capability(Arc::new(crate::desktop::DesktopCap::new(Arc::new(crate::desktop_mac::MacBackend::new()))));
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(4, 8);
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(threads).thread_name("mini-host").enable_all().build().context("starting the runtime")?;
     // What the OS can do for background Mini (the login item's status asks SMAppService / launchd, the tray host may ask
@@ -965,7 +968,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::Window(WindowOp::FirstPaint) => {
                             if win == crate::registry::MAIN_WINDOW {
                                 if let Some((window, r)) = reveal.take() {
-                                    reveal_main(&window, &r, &since);
+                                    reveal_main(&window, &r, crate::window_state::RevealCause::FirstPaint, &since);
                                 }
                             }
                         }
@@ -1584,10 +1587,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             *control_flow = ControlFlow::Exit;
             return;
         }
-        if reveal.as_ref().is_some_and(|(_, r)| r.due(false, Instant::now())) {
+        if let Some(cause) = reveal.as_ref().and_then(|(_, r)| r.cause(false, Instant::now())) {
             if let Some((window, r)) = reveal.take() {
-                tracing::debug!("the page never said its first frame was painted; showing the window");
-                reveal_main(&window, &r, &since);
+                reveal_main(&window, &r, cause, &since);
             }
         }
         bgrt.sync_dock(&native, target);

@@ -260,7 +260,7 @@ export interface IntentDataMap {
   "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string };
   "open.url": { url: string; /** Kin: the sender's own sidebar entry the link was followed from (`KIN_SOURCE_FIELD`); the Browser's tab reads "Opened from" it. */ kinFrom?: string };
   "open.file": { path: string; mime?: string; page?: Record<string, unknown>; /** Kin: the sender's own sidebar entry it came from (`KIN_SOURCE_FIELD`). */ kinFrom?: string };
-  "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`); Notes cites it. */ kinFrom?: string };
+  "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`), by id only; Notes cites it when the host-stamped sender is the Browser (a tab). */ kinFrom?: string };
   "create.task": { title: string; notes?: string; due?: string | number };
   "ask.agent": { prompt: string; attachments?: { kind: string; title: string; text?: string; url?: string }[] };
 }
@@ -329,7 +329,19 @@ export interface Context { account?: string; org?: string; workspace: string; pr
  * hallway (the lab on and the window in no Room) the shell sends `{ id: "", name: "", hallway: true }`: the Agent then
  * reads only what belongs to no Room. An SDK or app that does not know `hallway` sees an empty id, which is no Room.
  */
-export interface RoomContext { id: string; name: string; hallway?: true }
+export interface RoomContext {
+  id: string;
+  name: string;
+  hallway?: true;
+  /**
+   * Customs, walls on panes (CONTRACT § 5): what the person put in each Room of the workspace (its panes' tabs, its pile and
+   * its members), by app and entry id only, so the Agent can wall a run off from what sits in another Room. Absent when no
+   * Room holds anything. Never a title, an address or any content.
+   */
+  panes?: RoomPanes[];
+}
+/** One Room's items for Customs: the Room's id and name, and each item as `{app, id}` (an app id and its sidebar entry id). */
+export interface RoomPanes { id: string; name: string; items: { app: string; id: string }[] }
 /**
  * Customs, the crossing (`room.ask`, CONTRACT § 5): why the shell did not take a question to another Room. `declined`: the
  * person pressed Cancel on the shell's card. `refused`: the shell will not ask (not the Agent, the lab off, a hidden view,
@@ -361,6 +373,12 @@ export interface InvokeRequest {
   action: string; input?: unknown; context?: Context; task?: string; waitMs?: number;
   /** The input carries text from these sites that would reach `to` (TRUST-HOST.md Part 2): the call always asks, once only. */
   stain?: TrustStain;
+  /**
+   * Retry identity, 1 to 200 printable characters. The same caller repeating the same key never runs a side-effecting action
+   * twice: the repeat is `denied` with `error.code: "conflict"` and `error.detail.reason` (`already_ran`, `in_progress`,
+   * `outcome_unknown` or `idempotency_key_reused`). A host older than this field ignores it and runs the call.
+   */
+  idempotencyKey?: string;
 }
 /** `from`: 1 to 8 lower-case hosts the stained text came from; `to`: the site it would reach. Also on a request as `detail.stain`. */
 /**
@@ -639,6 +657,19 @@ export interface TrustExport { format: "mini-trust.v1"; exportedAt: number; devi
  * vouches and a median under 2 seconds.
  */
 export interface StainStats { days: number; stained: number; allowed: number; denied: number; vouched: number; vouchShare: number | null; medianVouchMs: number | null; theatre: boolean }
+/**
+ * One entry of `GET /api/v1/trust/stain-origins` (Labs "Stain", shell only): something the host's origin index keeps from a web
+ * page an agent run or a guest read, one entry per token and site whatever runs read it. `id` is opaque (made with a key the
+ * host keeps in memory only) and is what `POST /api/v1/trust/stain-origins/forget {id}` takes. `display` is the token as a
+ * stain lists it (an email address, a link, `EUR 22.00`, an IBAN, a phone number); a card number is `••••` and a routing
+ * number `••••••`, since the host keeps only their hash. `display` is null for a site's overflow: its content held more of
+ * `kind` than the index keeps (an overflow of addresses is `address` and covers links too), so any value of that kind the run
+ * sends is stained from it. `seenAt` is when a run last saw it there; `overflowed` says the site held more of its kind than is
+ * kept.
+ */
+export interface StainKept { id: string; kind: TrustStainValue["kind"]; display: string | null; site: string; seenAt: number; overflowed: boolean }
+/** `GET /api/v1/trust/stain-origins`: at most 2000 entries, sorted by site and then the latest seen first; `more` counts the rest. */
+export interface StainKeptList { entries: StainKept[]; more: number }
 
 export type RequestKind = "action" | "capability" | "credential" | "agent_connect" | "install" | "update" | "question";
 export type RequestStatus = "pending" | "allowed" | "denied" | "expired";
@@ -752,6 +783,10 @@ export interface Layout {
 export interface BridgeRect { x: number; y: number; w: number; h: number }
 
 // Bridge messages (app iframe <-> shell)
+/** The Lasso card's built-in text shortcuts the Browser's right-click menu offers too (flow BRW-21). */
+export const LASSO_RUN_ACTIONS = ["summarize", "translate", "explain"] as const;
+export type LassoRunAction = (typeof LASSO_RUN_ACTIONS)[number];
+
 export type BridgeMessage =
   // The layout editor (docs/design/layout-editor/DESIGN.md): `./layoutEdit` has the shapes, both directions.
   | ({ mini: 1 } & LayoutEditToApp)
@@ -797,6 +832,9 @@ export type BridgeMessage =
   // Copy as call (labs.copycall), the Agent → shell: "Open in the bar" pressed on a `mini call` line it shows. The shell puts the
   // line in ⌘K's bar as if pasted, only while that frame has the keyboard; its confirm step's own press is what runs it.
   | { mini: 1; type: "calls.open"; line: string }
+  // Copy as call (labs.copycall), the Dashboard → shell: where a pinned tile the shell marked for a pasted line is now, in the
+  // frame's viewport, or that it went (null), so the shell's note and Mini's hand follow it. Read only from the frame that named it.
+  | { mini: 1; type: "calls.tile"; tile: string; rect: { x: number; y: number; w: number; h: number } | null }
   // Shell → app: which lab keys (./shellKeys `LAB_KEYS`) the shell keeps in this frame right now: those whose lab is on, less any
   // this app uses for itself. Sent with `init` when there are any, and again whenever the list changes (an empty list: none).
   | { mini: 1; type: "shell.keys"; keys: LabKey[] }
@@ -845,7 +883,10 @@ export type BridgeMessage =
   // shell → app frames (never native pages): the tokens of the theme pack chosen in Mini, for the current theme, or null for
   // Mini's own colours. Sent after `init` when a pack is on and on every change; each message replaces the last. The SDK keeps
   // only kit surface, text and radius names and a pack's own `x-` names, with plain colours and px lengths. Older shells never send it.
-  | { mini: 1; type: "pack"; tokens: Record<string, string> | null; layout?: { field?: "top" | "bottom" | "island" } | null; frame?: string | null }
+  // `look` is there only for a theme file of format 2 that says something (and never under Increase contrast): the shell's
+  // compiled `--c-*` custom properties (`c`, names without the `--c-` prefix) and its marks (`m`). The SDK validates it and
+  // keeps only known names with safe values.
+  | { mini: 1; type: "pack"; tokens: Record<string, string> | null; layout?: { field?: "top" | "bottom" | "island" } | null; frame?: string | null; look?: { c: Record<string, string>; m: string[] } }
   | { mini: 1; type: "context"; context: Context }
   | { mini: 1; type: "visibility"; visible: boolean }
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }
@@ -869,6 +910,10 @@ export type BridgeMessage =
   // hands the question to the Agent there as an unsent draft (`view.params {prefill, source: "customs"}`). Any other app is refused.
   | { mini: 1; type: "room.ask"; id: string; room: string; text: string }
   | { mini: 1; type: "room.ask.result"; re: string; ok: boolean; reason?: RoomAskRefusal }
+  // Kin (labs, core setting `labs.kin`): a press on a "Found in" or "Cited in" line of the Browser's Highlights rail. The tab and a
+  // token the shell gave that Browser frame for it with `command labs.kin.page {tabId, rows}`, never a row id; the shell opens
+  // the row as pressing it in the sidebar does, only from that Browser frame, for its tab still in front, with the lab on.
+  | { mini: 1; type: "kin.open"; tabId: string; ref: string }
   // Widget suggestions (AK10, CONTRACT § 3.7): an app → shell `widgets.suggest` (answered with `widgets.suggest.result {re, accepted, reason?}`);
   // shell → the Dashboard `suggestions {cards}` (names and a reason, never data), and the Dashboard → shell `suggestion.act` and `suggestions.watch`.
   | { mini: 1; type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: "glance" }
@@ -894,6 +939,9 @@ export type BridgeMessage =
   | { mini: 1; type: "occlude"; on: boolean }
   // App → shell: the text selected in the app and where it is, in the app viewport's CSS pixels (`mini.ui.reportSelection`, CONTRACT § 5). Empty text: cleared; `private`: never carries text.
   | { mini: 1; type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean }
+  // App → shell, first-party Browser only (flow BRW-21): its right-click menu ran a Lasso shortcut on the selected text, as a press on the
+  // Lasso card's same row would. `rect` is where the menu was, in the app viewport's CSS pixels. Any other app's is ignored.
+  | { mini: 1; type: "lasso.run"; action: LassoRunAction; text: string; rect?: { x: number; y: number; w: number; h: number }; url?: string; title?: string }
   // App → shell: something was pasted or dropped into the app from outside it (`mini.seam.crossed`, `./seam`, CONTRACT § 5 "Seam crossings").
   // Kinds only, never the content; at most one a second per frame; ignored unless the Living seams lab is on. The shell answers nothing.
   // `landing` (a token, ids only) names where the app put it, when the app can take it back out on the shell's `seam.undo`.
@@ -928,6 +976,10 @@ export type BridgeMessage =
   // them (or null); shell → app `point.held` says the shell opened a panel for it, so the frame keeps the lifting fingers' click. Optional.
   | { mini: 1; type: "point.hold"; seq: number; part: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } } | null }
   | { mini: 1; type: "point.held"; seq: number }
+  // "Change this…" (the keyboard's way to a part's panel): shell → app `point.focus` asks which named part holds focus; app → shell
+  // `point.focused` names it (or null). Optional.
+  | { mini: 1; type: "point.focus"; seq: number }
+  | { mini: 1; type: "point.focused"; seq: number; part: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } } | null }
   // Phone as a remote hand (labs `remotehand`; `./remoteHand`, CONTRACT § 5 "The remote hand"): shell → app `hand.at` asks what a remote
   // click at (x, y) in the frame's viewport would reach, app → shell `hand.target` says (or `target: null`); the shell decides, then
   // `hand.press` (with the target's signature) presses there only if the same target is still there and may be pressed; `hand.done` says
@@ -1045,10 +1097,35 @@ export interface MetricsSnapshot {
 }
 export interface MetricsHistory { intervalMs: number; capacity: number; samples: { t: number; cpu: number; rssBytes: number; g: Record<string, [number, number]> }[] }
 
+// ---------------------------------------------------------------- host.desktop
+// Reading a window of another program and pressing a control in it, through the system's accessibility interface.
+// macOS only, off until the person turns on its Labs switch, only for the programs the app declared, asked before each use.
+export interface DesktopStatus { platform: string; accessibility: "granted" | "notGranted"; locked: boolean }
+export interface DesktopApp { name: string; bundleId: string; pid: number }
+export interface DesktopWindow { app: DesktopApp; index: number; title: string; minimized: boolean }
+export interface DesktopSnapshot {
+  /** Names this reading in `describe`, `press` and `setValue`. Good for two minutes, or until it is used to press or type. */
+  id: string;
+  app: DesktopApp;
+  window: { index: number; title: string; width: number; height: number };
+  /** One element per line: tabs for depth, then `<index> <role> "<label>"` and what applies of `value="…"`, `disabled`, `focused`, `[press]`, `[setValue]`. */
+  tree: string;
+  elementCount: number;
+  focusedElement: number | null;
+  /** True when the window had more than the snapshot holds. */
+  truncated: boolean;
+}
+export interface DesktopElement { app: { name: string; bundleId: string }; window: string; role: string; label: string; actions: ("press" | "setValue")[] }
+export interface DesktopActionResult {
+  ok: true; path: "accessibility";
+  /** `setValue` only: whether the element reported the new value when read back. */
+  verified?: boolean;
+}
+
 export type { SidebarEntry, SidebarEntryKind } from "./sidebar";
 import type { ActionPreview } from "./actionPreview";
 export { PREVIEW_MAX_KEYS, PREVIEW_TEMPLATE_MAX, PREVIEW_VALUE_MAX, actionPreviewOf, checkActionPreview, fillPreview, previewValue, type ActionPreview, type ActionPreviewCheck, type ActionPreviewText, type FilledPreview, type PreviewPart } from "./actionPreview"; // an action's preview hint (LABS-BUILT.md "The bar knows the pane")
-export { KIN_RELS, KIN_SOURCE_FIELD, MAX_KIN_LINKS, checkEntryKin, kinSourceOf, stampKinSource, type KinCheck, type KinLink, type KinRel } from "./sidebar"; // Kin: where an entry came from (ROOMS-SPEC.md 3.8)
+export { KIN_RELS, KIN_SOURCE_FIELD, MAX_KIN_LINKS, MAX_KIN_PAGE, checkEntryKin, kinCitedPage, kinSourceOf, stampKinSource, type KinCheck, type KinLink, type KinRel } from "./sidebar"; // Kin: where an entry came from (ROOMS-SPEC.md 3.8)
 export type { EngineActionRequest, EngineActionResult, BrowserTabDrag, TabDragState } from "./ui";
 
 /** host.process run/start: arguments are passed directly, without a shell. */

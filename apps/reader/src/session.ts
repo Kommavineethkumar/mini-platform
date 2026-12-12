@@ -109,21 +109,27 @@ export class ReaderSession {
     const generation = this.state.generation;
     try {
       const st = await mini.fs.stat(hostPath(path));
+      if (this.state.generation !== generation) return this.state;
       const size = st.size;
-      if (this.state.generation === generation) this.stamp = { size, mtime: Number.isFinite(st.mtime) ? Math.max(0, Math.floor(st.mtime)) : 0 };
+      this.stamp = { size, mtime: Number.isFinite(st.mtime) ? Math.max(0, Math.floor(st.mtime)) : 0 };
       const opened = await openWorkspaceBytes(hostPath(path), size);
       if (this.state.generation !== generation) return this.state; // another document was opened while this one was being read
       // The host resolves the path when it is read: after a change of workspace these bytes may be either one's, so no position is kept.
       if (!sameWorkspace(context, activeContext())) this.saveTo = null;
       if (opened.kind === "whole") this.whole = opened.bytes; else { this.source = opened.source; this.set({ transfer: "ranged" }); }
-    } catch (e) { return this.fail(e); }
+    } catch (e) { return this.state.generation === generation ? this.fail(e) : this.state; }
     return this.load(page);
   }
 
   /** Open a PDF the person picked from their computer (no size limit but memory). It has no path, so no saved position. */
   async openFile(file: File): Promise<DocState> {
     this.begin("", file.name);
-    try { this.whole = new Uint8Array(await file.arrayBuffer()); } catch (e) { return this.fail(e); }
+    const generation = this.state.generation;
+    try {
+      const bytes = await file.arrayBuffer();
+      if (this.state.generation !== generation) return this.state;
+      this.whole = new Uint8Array(bytes);
+    } catch (e) { return this.state.generation === generation ? this.fail(e) : this.state; }
     return this.load();
   }
 
@@ -257,19 +263,20 @@ export class ReaderSession {
 
   /** Loads run one after another, each after the documents before it have closed. */
   private load(page?: number, password?: string): Promise<DocState> {
+    const generation = this.state.generation;
     const before = this.lastLoad;
     const run = (async () => {
       await this.within(before, "finish loading");
+      if (this.state.generation !== generation) return this.state;
       // A destroy that never answers is given up on once: later opens must not wait for it again.
       if (await this.within(this.closing, "close")) this.closing = Promise.resolve();
-      return this.loadNow(page, password);
+      return this.loadNow(generation, page, password);
     })();
     this.lastLoad = run.then(() => undefined, () => undefined);
     return run;
   }
 
-  private async loadNow(page?: number, password?: string): Promise<DocState> {
-    const generation = this.state.generation;
+  private async loadNow(generation: number, page?: number, password?: string): Promise<DocState> {
     const stale = () => this.state.generation !== generation;
     if (stale()) return this.state;
     let doc: PdfDocument;

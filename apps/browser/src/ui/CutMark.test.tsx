@@ -8,7 +8,7 @@ import { DEFAULT_SETTINGS, type Settings, type Tab } from "../core/types";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 vi.mock("../state", () => ({ settings }));
-const { cuts, privateCuts, paused, privatePaused, everywhere, privateEverywhere } = await import("../xrayCutsState");
+const { cuts, privateCuts, paused, privatePaused, everywhere, privateEverywhere, letThrough, privateLetThrough, stopped } = await import("../xrayCutsState");
 const { CutMark, cutMarkLabel } = await import("./CutMark");
 
 const tab = (url: string, isPrivate = false): Tab => ({ id: "t1", url, title: "", pinned: false, private: isPrivate, agent: false, lastActive: 0 }) as Tab;
@@ -22,6 +22,9 @@ beforeEach(() => {
   privatePaused.value = [];
   everywhere.value = [];
   privateEverywhere.value = [];
+  letThrough.value = {};
+  privateLetThrough.value = {};
+  stopped.value = {};
 });
 afterEach(() => { render(null, root); root.remove(); });
 
@@ -82,5 +85,32 @@ describe("X-ray cut mark in the address field", () => {
     settings.value = { ...DEFAULT_SETTINGS, labsXray: false };
     await act(() => render(h(CutMark, { tab: tab("https://shop.test/"), onOpen: () => {} }), root));
     expect(mark()).toBeNull();
+  });
+
+  it("leaves out a site cut on every site where it is let through, a private one only in a private tab", async () => {
+    cuts.value = {};
+    privateCuts.value = {};
+    everywhere.value = ["doubleclick.net", "facebook.net"];
+    letThrough.value = { "news.test": ["doubleclick.net"] };
+    privateLetThrough.value = { "news.test": ["facebook.net"] };
+    await act(() => render(h(CutMark, { tab: tab("https://news.test/"), onOpen: () => {} }), root));
+    expect(mark()?.getAttribute("aria-label")).toBe("1 site cut on news.test, on every site. Site information");
+    await act(() => render(h(CutMark, { tab: tab("https://shop.test/"), onOpen: () => {} }), root));
+    expect(mark()?.textContent, "it stays cut on every other site").toBe("2");
+    await act(() => render(h(CutMark, { tab: tab("https://news.test/", true), onOpen: () => {} }), root));
+    expect(mark(), "a private tab adds its own, and nothing is left cut").toBeNull();
+  });
+  it("says how many of this page's requests to the cut sites didn't go through, only for the page they were counted on", async () => {
+    stopped.value = { t1: { page: "news.test", total: 14 } };
+    await act(() => render(h(CutMark, { tab: tab("https://news.test/a"), onOpen: () => {} }), root));
+    expect(mark()?.getAttribute("aria-label")).toBe("2 sites cut on news.test, 14 requests to them didn't go through on this page. Site information");
+    expect(mark()?.textContent, "the shield still counts sites").toBe("2");
+    paused.value = ["news.test"];
+    await act(() => render(h(CutMark, { tab: tab("https://news.test/a"), onOpen: () => {} }), root));
+    expect(mark()?.getAttribute("aria-label"), "paused: nothing is stopped").toBe("2 sites cut on news.test, paused. Site information");
+    paused.value = [];
+    cuts.value = { "news.test": ["ads.test"], "shop.test": ["ads.test"] };
+    await act(() => render(h(CutMark, { tab: tab("https://shop.test/"), onOpen: () => {} }), root));
+    expect(mark()?.getAttribute("aria-label"), "a count from another site's page is not shown").toBe("1 site cut on shop.test. Site information");
   });
 });

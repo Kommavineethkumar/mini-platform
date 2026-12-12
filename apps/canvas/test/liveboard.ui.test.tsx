@@ -107,7 +107,7 @@ const hers = async () => {
 
 describe("the live board in the app", () => {
   it("answers both actions while the app is up", () => {
-    expect([...mocks.handlers.keys()].sort()).toEqual([APPLY_ACTION, READ_ACTION].sort());
+    expect([...mocks.handlers.keys()].filter((key) => key.startsWith("canvas.liveboard.")).sort()).toEqual([APPLY_ACTION, READ_ACTION].sort());
   });
 
   it("draws the doc for everyone, tells the Agent of a person's edit once, and a decline puts the step back", { timeout: 30_000 }, async () => {

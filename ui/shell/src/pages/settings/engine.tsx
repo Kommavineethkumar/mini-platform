@@ -1,6 +1,7 @@
 // Settings › Browser engine: which engine the Browser uses, downloads, and a seamless switch (CONTRACT § 3.6).
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Dialog, ErrorNote, Icon, Pill, Tile, Toggle, textPx } from "@mini/kit";
+import { LeadTile } from "../../frame/LeadTile";
 import { api, type EngineInfo, type EngineProgress } from "../../api/client";
 import { bytes } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
@@ -11,7 +12,7 @@ import { useCoreSettings } from "./core";
 import { engineBus, switchWatcher } from "./engineLive";
 import {
   ASK_KEY, BROWSER_APP, SYSTEM, applyProgress, currentEngineId, engineStatus, engineTitle, featureRows, platformOf, previewNote, progressFraction, progressText, ramNote, shortName,
-  sizeText, staleAdvice, stalePill, stalenessOf, startProblem, switchCopy, switchToast, switchWarnings, type EngineStatus, type ProgressMap,
+  sizeText, staleAdvice, stalePill, stalenessOf, startProblem, switchCopy, switchResultLine, switchWarnings, type EngineStatus, type ProgressMap,
 } from "./engineLogic";
 import { EMPTY_SITE_RULES, browserRulesIo, loadSiteRules, removeSiteRule, siteRuleRows, siteRuleText, type SiteRules, type SiteRulesIo } from "./engineSites";
 import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
@@ -25,6 +26,8 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
   const [progress, setProgress] = useState<ProgressMap>({});
   const [confirm, setConfirm] = useState<EngineInfo | undefined>();
   const [remove, setRemove] = useState<EngineInfo | undefined>();
+  /** ENG-03: what the last switch on this page moved and skipped, from the host's counts. */
+  const [result, setResult] = useState<string | undefined>();
   const act = useAction();
   const sw = useAction();
   const cancel = useAction();
@@ -66,7 +69,8 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
     const r = await sw.run(() => api.switchEngine(to.id, true));
     if (!r) return;
     setConfirm(undefined);
-    props.toast(switchToast(r, to));
+    setResult(switchResultLine(r, to));
+    props.toast(`Default engine is now ${shortName(to)}. Open tabs keep their engine.`);
     for (const w of switchWarnings(r)) props.toast(w);
     switchWatcher.cancel();
     await Promise.all([list.reload(), cs.reload()]);
@@ -82,6 +86,7 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
   const useBuiltIn = async () => {
     const r = await act.run(() => api.switchEngine(SYSTEM, false));
     if (!r) return;
+    setResult(switchResultLine(r, engines.find((e) => e.id === SYSTEM) ?? { builtIn: true, family: "webkit", label: "Built-in" }, false));
     props.toast("Using Built-in");
     switchWatcher.cancel();
     await Promise.all([list.reload(), cs.reload()]);
@@ -103,6 +108,7 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
               <Setting id="default-engine" title="Default engine for new tabs" sub={now ? engineTitle(now, platform()) : "Built-in"}
                 help="One profile is shared by every engine: tabs, history, bookmarks and passwords stay in Mini, and cookies are carried across when you switch."
                 control={now && startProblem(now) ? <Pill kind="warn">Cannot start</Pill> : nowStale?.level === "refused" ? <Pill kind="warn">Refused</Pill> : now && !now.available ? <Pill kind="neutral">Not available</Pill> : nowStale ? <Pill kind="warn">Update soon</Pill> : <Pill kind="ok" dot>Active</Pill>} />
+              {result && <div role="status" data-testid="engine-switch-result" class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-3)" }}>{result}</div>}
             </SettingGroup>
             {now && startProblem(now) && (
               <div class="card" role="alert" data-testid="engine-current-problem" style={{ padding: "var(--sp-3) var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-2)", borderColor: "var(--warn-ink)" }}>
@@ -145,7 +151,7 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
             <SettingGroup id="engine-ask-group">
               <Setting id="engine-ask" title="Ask before opening a tab in another engine"
                 sub={browser.data?.ok === false ? "Install the Browser app to use this." : "Asks first when a site you set to another engine is visited."}
-                help="When a site you set to always open in another engine is visited, the Browser asks first."
+                help="When a site you set to always open in another engine is visited, the Browser asks first: open it there once, always open that site there without asking again, or stay here."
                 control={<Toggle on={ask} label="Ask before opening a tab in another engine" disabled={browser.data?.ok === false || act.busy} onChange={(v) => void saveAsk(v)} />} />
             </SettingGroup>
           </>
@@ -187,7 +193,7 @@ export function EngineRow(p: {
   return (
     <div class="card" data-engine={e.id} data-status={status} style={{ padding: "var(--sp-35) var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
-        <span style={{ display: "inline-flex", opacity: grey ? 0.62 : 1 }}><Tile icon={e.builtIn ? "globe" : e.family === "chromium" ? "puzzle" : "cpu"} size={34} radius={10} /></span>
+        <span style={{ display: "inline-flex", opacity: grey ? 0.62 : 1 }}><LeadTile><Tile icon={e.builtIn ? "globe" : e.family === "chromium" ? "puzzle" : "cpu"} size={34} radius={10} /></LeadTile></span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
             <span style={{ fontSize: textPx(13.5), fontWeight: "var(--fw-semibold)" }}>{engineTitle(e, platform())}</span>

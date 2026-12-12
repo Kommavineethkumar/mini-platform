@@ -45,7 +45,50 @@ export function summarize(stats: Stats | undefined, events: ActivityEvent[]): Su
 
 // ---------------------------------------------------------------- filters
 
-export type ActorFilter = "all" | ActorGroup;
+/**
+ * Who a row is from (AGT-56): a coarse group, Mini's own agent alone (`mini-agent`), or one external agent by id (`ext:<id>`).
+ * `agent` still means every agent, built-in and external, for links made before the split.
+ */
+export type ActorFilter = "all" | ActorGroup | "mini-agent" | `ext:${string}`;
+
+/** The external agents in the log and the connected list, by id, each named once (the newest name wins), sorted by name. */
+export function externalAgents(events: readonly ActivityEvent[], connected: readonly { id: string; name: string }[] = []): { id: string; name: string }[] {
+  const byId = new Map<string, { name: string; at: number }>();
+  for (const a of connected) byId.set(a.id, { name: a.name, at: Number.POSITIVE_INFINITY });
+  for (const e of events) {
+    if (e.actor.kind !== "external") continue;
+    const had = byId.get(e.actor.agentId);
+    if (!had || (had.at !== Number.POSITIVE_INFINITY && e.at > had.at)) byId.set(e.actor.agentId, { name: e.actor.name || "External agent", at: e.at });
+  }
+  return [...byId].map(([id, v]) => ({ id, name: v.name })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+}
+
+/** The Who choices: Anyone, You, Mini's agent, each external agent by name, Apps, Mini. Two agents with one name show their id. */
+export function whoOptions(agents: readonly { id: string; name: string }[]): { value: ActorFilter; label: string }[] {
+  const dup = (n: string) => agents.filter((a) => a.name === n).length > 1;
+  return [
+    { value: "all", label: "Anyone" },
+    { value: "you", label: "You" },
+    { value: "mini-agent", label: "Mini's agent" },
+    ...agents.map((a) => ({ value: `ext:${a.id}` as ActorFilter, label: dup(a.name) ? `${a.name} (${a.id})` : a.name })),
+    { value: "app", label: "Apps" },
+    { value: "system", label: "Mini" },
+  ];
+}
+
+/** A route's `who` param, when it is one this filter knows. */
+export function readWho(v: unknown): ActorFilter | undefined {
+  if (typeof v !== "string") return undefined;
+  if (v === "all" || v === "you" || v === "agent" || v === "app" || v === "system" || v === "mini-agent") return v;
+  return v.startsWith("ext:") && v.length > 4 ? (v as ActorFilter) : undefined;
+}
+
+export function actorMatches(actor: ActivityEvent["actor"], f: ActorFilter): boolean {
+  if (f === "all") return true;
+  if (f === "mini-agent") return actor.kind === "agent";
+  if (f.startsWith("ext:")) return actor.kind === "external" && actor.agentId === f.slice(4);
+  return actorGroup(actor) === f;
+}
 export type RangeKey = "today" | "7d" | "30d" | "90d";
 
 export function sinceFor(range: RangeKey, now = Date.now()): number {
@@ -60,7 +103,7 @@ export function applyFilter(events: ActivityEvent[], f: Filter, now = Date.now()
   const q = f.q.trim().toLowerCase();
   return events.filter((e) => {
     if (e.at < since) return false;
-    if (f.actor !== "all" && actorGroup(e.actor) !== f.actor) return false;
+    if (!actorMatches(e.actor, f.actor)) return false;
     if (f.app && e.appId !== f.app) return false;
     if (q) {
       const hay = [e.summary, e.action, e.kind, e.appId, e.task, JSON.stringify(redactSecrets(e.detail ?? {}))].join(" ").toLowerCase();

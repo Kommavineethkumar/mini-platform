@@ -49,6 +49,15 @@ describe("a bot's mail address", () => {
     expect(botMailAddress({ kind: "workspace", orgId: "o1", self: { id: "u1" } }, "x@other.test")).toEqual({ reason: "unavailable" });
   });
 
+  it("is owned by the person on Mini's own portal in a personal workspace, once that is known", () => {
+    expect(botMailAddress({ kind: "personal" }, "conv_1", "usr_me")).toEqual({ address: "bot:usr_me/conv_1" });
+    expect(botMailAddress(undefined, "conv_1", "usr_me")).toEqual({ address: "bot:usr_me/conv_1" });
+    expect(botMailAddress({ kind: "personal" }, "conv_1", "u 1")).toEqual({ reason: "personal" });
+    // A team workspace keeps the team's owner.
+    expect(botMailAddress({ kind: "workspace", orgId: "o1", self: { id: "u1" } }, "conv_1", "usr_me")).toEqual({ address: "bot:u1/conv_1" });
+    expect(botMailAddress({ kind: "workspace", orgId: "o1" }, "conv_1", "usr_me")).toEqual({ reason: "signed_out" });
+  });
+
   it("is never started by an address on another portal, even one naming the owner", () => {
     const bot = addr("triage");
     expect(mailStartsBot(parseAddress(`bot:${OWNER}/other`)!, bot)).toBe(true);

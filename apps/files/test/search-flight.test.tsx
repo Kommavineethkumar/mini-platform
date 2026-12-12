@@ -241,17 +241,17 @@ it("does not open an old folder's Files search result while navigating", async (
   await act(() => render(<App key="folder-search" />, host));
   await wait(0);
   apiMocks.list.mockResolvedValueOnce({ path: "docs", entries: [] });
-  await act(async () => host.querySelector<HTMLButtonElement>('[role="option"]')!.click());
+  await act(async () => must(host.querySelector<HTMLButtonElement>('[role="option"]'), "a search result").click());
   await type("target");
   await wait(300);
   await act(async () => { pending[0]?.ok(hit("docs/old.md")); });
-  const old = host.querySelector<HTMLButtonElement>('[role="option"]')!;
+  const old = must(host.querySelector<HTMLButtonElement>('[role="option"]'), "a search result");
   expect(old.textContent).toContain("old.md");
   let opened!: (value: { path: string; entries: typeof folder[] }) => void;
   const opening = new Promise<{ path: string; entries: typeof folder[] }>(resolve => { opened = resolve; });
   apiMocks.list.mockReturnValueOnce(opening);
   apiMocks.read.mockClear();
-  const root = host.querySelector<HTMLButtonElement>('nav[aria-label="Breadcrumbs"] button')!;
+  const root = must(host.querySelector<HTMLButtonElement>('nav[aria-label="Breadcrumbs"] button'), "the root breadcrumb");
   await act(() => { root.click(); old.click(); });
   expect(apiMocks.read).not.toHaveBeenCalled();
   expect(names()).not.toContain("old.md");
@@ -260,6 +260,6 @@ it("does not open an old folder's Files search result while navigating", async (
   await wait(300);
   expect(apiMocks.search.mock.calls).toEqual([["target", "docs"], ["target", ""]]);
   await act(async () => { pending[1]?.ok(hit("current.md")); });
-  await act(() => host.querySelector<HTMLButtonElement>('[role="option"]')!.click());
+  await act(() => must(host.querySelector<HTMLButtonElement>('[role="option"]'), "a search result").click());
   expect(apiMocks.read).toHaveBeenCalledExactlyOnceWith("current.md");
 });

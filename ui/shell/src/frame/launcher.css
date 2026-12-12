@@ -1,8 +1,8 @@
 /* The "All apps" launcher (frame/Launcher.tsx). Same family as the palette: a centred sheet over a scrim, the kit's tokens only. */
-.lc-scrim { position: fixed; inset: 0; background: var(--scrim-dark); z-index: 60; animation: mini-fade var(--dur-base) var(--ease); }
+.lc-scrim { position: fixed; inset: 0; background: var(--scrim-picker); z-index: var(--z-picker-scrim); animation: mini-fade var(--dur-base) var(--ease); }
 /* --lc-top: its top edge, clear of the notch and of macOS's window buttons (--traffic-clear, kit tokens.css); its height keeps 12 px clear of the home indicator or the keyboard (--bottom-inset). */
 .lc-panel { --lc-top: max(calc(12 * var(--dvh)), calc(var(--safe-top) + 12px), var(--traffic-clear)); position: fixed; left: 50%; top: var(--lc-top); width: min(760px, calc(100vw - 32px));
-  max-height: min(580px, calc(78 * var(--dvh)), calc(100 * var(--dvh) - var(--lc-top) - 12px - var(--bottom-inset))); transform: translateX(-50%); border-radius: var(--r-3xl); background: var(--sheet); box-shadow: var(--pop-shadow); display: flex; flex-direction: column; overflow: hidden; z-index: 61; animation: pal-in var(--dur-layout) var(--ease); transform-origin: top center; }
+  max-height: min(580px, calc(78 * var(--dvh)), calc(100 * var(--dvh) - var(--lc-top) - 12px - var(--bottom-inset))); transform: translateX(-50%); border-radius: var(--c-dlg-r, var(--r-3xl)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); display: flex; flex-direction: column; overflow: hidden; z-index: 61; animation: pal-in var(--dur-layout) var(--ease); transform-origin: top center; }
 :root[data-motion="reduced"] .lc-panel { animation-name: mini-fade-c; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .lc-panel { animation-name: mini-fade-c; } }
 
@@ -19,7 +19,7 @@
 /* Pinned is an icon grid (the order is the person's); the other groups stay lists, for their descriptions and badges. */
 .lc-grid[data-group="pinned"] { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: var(--sp-2); }
 .lc-grid[data-group="pinned"] .lc-open { flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-15) var(--sp-2); min-height: max(96px, var(--hit)); }
-.lc-grid[data-group="pinned"] .lc-ico { width: 48px; height: 48px; border-radius: 13px; }
+.lc-grid[data-group="pinned"] .lc-ico { width: 48px; height: 48px; border-radius: var(--c-tile-r, 13px); }
 .lc-grid[data-group="pinned"] .lc-t { flex: none; width: 100%; align-items: center; }
 .lc-grid[data-group="pinned"] .lc-n { max-width: 100%; font-size: var(--fs-sm); }
 .lc-grid[data-group="pinned"] .lc-s, .lc-grid[data-group="pinned"] .lc-badges { display: none; }
@@ -30,31 +30,32 @@
 .lc-grid[data-group="pinned"] .lc-pin[aria-pressed="true"] { opacity: 0; }
 .lc-grid[data-group="pinned"] .lc-row:hover .lc-pin, .lc-grid[data-group="pinned"] .lc-row:focus-within .lc-pin { opacity: 1; }
 
-.lc-row { position: relative; display: flex; align-items: center; border-radius: var(--r-md); transition: background-color var(--dur-fast) var(--ease), transform var(--dur-layout) var(--e-glide, var(--ease)); }
+.lc-row { position: relative; display: flex; align-items: center; border-radius: var(--c-row-r, var(--r-md)); transition: background-color var(--dur-fast) var(--ease), transform var(--dur-layout) var(--e-glide, var(--ease)); }
 .lc-row[data-lift] { box-shadow: var(--pop-shadow); background: var(--raised); z-index: 2; transition: none; pointer-events: none; }
 .lc-row[data-gap]::before { content: ""; position: absolute; left: -5px; top: 8px; bottom: 8px; width: 2px; border-radius: 1px; background: var(--sys-accent); }
 .lc-row[data-gap="after"]::before { left: auto; right: -5px; }
 .lc-open { touch-action: pan-y; }
-.lc-row:hover, .lc-row:focus-within { background: var(--hover); }
-.lc-open { flex: 1; min-width: 0; min-height: max(44px, var(--hit)); display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-1) var(--sp-15) var(--sp-2); border: 0; background: transparent; text-align: left; border-radius: var(--r-md); color: var(--ink); }
+.lc-row:hover { background: var(--c-row-hov-c, var(--hover)); }
+.lc-row:focus-within { background: var(--hover); }
+.lc-open { flex: 1; min-width: 0; min-height: max(44px, var(--hit)); display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-1) var(--sp-15) var(--sp-2); border: 0; background: transparent; text-align: left; border-radius: var(--c-row-r, var(--r-md)); color: var(--ink); }
 .lc-open:focus-visible, .lc-pin:focus-visible, .lc-arr:focus-visible, .lc-arrbar button:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: -2px; }
-.lc-ico { flex: none; width: 32px; height: 32px; border-radius: 9px; background: var(--raised); box-shadow: var(--card-shadow); display: grid; place-items: center; color: var(--ink); }
+.lc-ico { flex: none; width: 32px; height: 32px; border-radius: var(--c-tile-r, 9px); background: var(--c-tile-c, var(--raised)); box-shadow: var(--c-tile-sh, var(--card-shadow)); display: grid; place-items: center; color: var(--ink); }
 .lc-ico:has(.mini-app-icon) { background: transparent; box-shadow: none; }
 .lc-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .lc-n { font-size: var(--fs-body); line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lc-s { display: flex; align-items: center; gap: var(--sp-15); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); line-height: 1.3; white-space: nowrap; overflow: hidden; }
 .lc-s .d { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .lc-badge { flex: none; }
-.lc-pin { flex: none; width: var(--hit); height: var(--hit); margin-right: var(--sp-15); border: 0; padding: 0; border-radius: var(--r-sm); background: transparent; color: var(--faint); display: grid; place-items: center; opacity: 0; transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.lc-pin { flex: none; width: var(--hit); height: var(--hit); margin-right: var(--sp-15); border: 0; padding: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--faint); display: grid; place-items: center; opacity: 0; transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .lc-row:hover .lc-pin, .lc-row:focus-within .lc-pin, .lc-pin[aria-pressed="true"], .lc-pin:focus-visible { opacity: 1; }
 /* The arrange button: the same box as the pin, beside it. */
-.lc-arr { flex: none; width: var(--hit); height: var(--hit); margin-right: var(--sp-05); border: 0; padding: 0; border-radius: var(--r-sm); background: transparent; color: var(--faint); display: grid; place-items: center; opacity: 0; transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.lc-arr { flex: none; width: var(--hit); height: var(--hit); margin-right: var(--sp-05); border: 0; padding: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--faint); display: grid; place-items: center; opacity: 0; transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .lc-row:hover .lc-arr, .lc-row:focus-within .lc-arr, .lc-arr[aria-expanded="true"], .lc-arr:focus-visible { opacity: 1; }
 .lc-arr:hover, .lc-arr[aria-expanded="true"] { background: var(--fill2); color: var(--ink); }
 /* The arrange bar: the four places a tile can open, on its own line under the tile. */
 .lc-arrbar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-1) var(--sp-2) var(--sp-2) 50px; }
 .lc-grid[data-group="pinned"] .lc-arrbar { padding-left: var(--sp-2); }
-.lc-arrbar button { min-height: var(--hit); display: inline-flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-sm); background: var(--fill); color: var(--ink); font-size: var(--fs-sm); }
+.lc-arrbar button { min-height: var(--hit); display: inline-flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-25); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--fill); color: var(--ink); font-size: var(--fs-sm); }
 .lc-arrbar button:hover { background: var(--fill2); }
 .lc-arrbar button[aria-disabled="true"] { color: var(--faint); background: transparent; box-shadow: inset 0 0 0 1px var(--hair); }
 /* Dragging a tile: the panel steps back and the drop zones show at the window's edges. */
@@ -85,6 +86,9 @@
 .lc-badges .lc-badge { min-width: 0; }
 .lc-badge-off { opacity: var(--op-soft); }
 .lc-upd { margin-right: var(--sp-15); }
+/* Flow LIB-17: the number key that opens a tile (⌘1 to ⌘9), quiet beside the badges; on a pinned tile, in its top corner. */
+.lc-num { flex: none; font: inherit; font-size: var(--fs-micro); color: var(--muted); font-variant-numeric: tabular-nums; padding: 0 var(--sp-1); border-radius: var(--r-xs); border: 1px solid var(--hair); line-height: 1.5; }
+.lc-grid[data-group="pinned"] .lc-num { position: absolute; top: var(--sp-1); left: var(--sp-1); }
 /* Phones and narrow windows: the launcher fits the visible screen (notch, home indicator and keyboard included). */
 @media (max-width: 720px) {
   .lc-panel { --lc-top: max(calc(var(--safe-top) + 8px), var(--traffic-clear)); width: calc(100vw - 16px - var(--safe-left) - var(--safe-right)); max-height: calc(100 * var(--dvh) - var(--lc-top) - 8px - var(--bottom-inset)); }

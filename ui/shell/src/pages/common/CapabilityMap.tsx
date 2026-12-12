@@ -2,7 +2,9 @@
 // Every tile is also a sentence for screen readers (list semantics underneath), and the map is one Tab stop with the
 // arrows moving between tiles (kit useRovingGrid). In the install review a lit tile switches that permission on or
 // off; on an installed app's page a lit tile revokes it, and for a short while the tile it revoked says so, with an
-// Undo when the host can put that very grant back (touchMap.ts revokeFromMap / undoMapRevoke). Beside the map, "In plain
+// Undo when the host can put that very grant back (touchMap.ts revokeFromMap / undoMapRevoke). Round fifty-three, "tick it
+// again": such a tile stays pressable for 10 minutes (TILE_UNDO_MS), and pressing it again puts back exactly what that press
+// took, as its Undo does; the toast's Undo still lasts 10 seconds. Beside the map, "In plain
 // words" says in one sentence what the app could do with each lit tile, lit together with the tile in focus; in a narrow
 // pane or sheet the map takes its compact form (two columns of one-line tiles, the list under it). On an installed app's
 // page, "Used versus allowed" sets what agents used in the last 30 days (activity log) against what the app holds: each
@@ -14,10 +16,11 @@ import { Icon, useRovingGrid } from "@mini/kit";
 import type { Grant } from "@mini/types";
 import { useAction } from "./hooks";
 import {
-  TOUCH_UNDO_MS, USE_WINDOW_DAYS, andList, lastUsedText, opsText, plainWords, revokeFromMap, switchedOff, tileName, tileStatus, touchAreas, undoMapRevoke, undoRefusal,
+  TOUCH_UNDO_MS, USE_WINDOW_DAYS, andList, putBackText, lastUsedText, opsText, plainWords, revokeFromMap, switchedOff, tileName, tileStatus, touchAreas,
   holdersText, useStateOf, useSummary, useText,
   type AgentUse, type MapMode, type MapRevoke, type PlainLine, type RevokeApi, type TouchLine, type TouchTile, type UseState,
 } from "./touchMap";
+import { keepPutBack, putBack, putBacksFor } from "./touchPutBack";
 import "./touchMap.css";
 
 export interface CapabilityMapProps {
@@ -55,8 +58,11 @@ export interface CapabilityMapProps {
   holders?: Readonly<Record<string, readonly string[]>>;
 }
 
-/** A tile revoked a moment ago. `onUndo` absent: the host cannot put it back, and `note` says why. */
-export interface RecentRevoke { id: string; onUndo?: () => void; undoing?: boolean; note?: string }
+/**
+ * A tile revoked a moment ago. `onUndo` absent: the host cannot put it back, and `note` says why. `until`: when its
+ * put-back ends; until then a press on the tile itself puts it back ("tick it again").
+ */
+export interface RecentRevoke { id: string; onUndo?: () => void; undoing?: boolean; note?: string; until?: number }
 
 let seq = 0;
 
@@ -135,6 +141,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
           ? (anyLit ? "Nothing else is lit: no app can reach anything else. Press a lit area to see which apps can reach it." : "Nothing is lit: no app reaches anything outside itself.")
           : anyLit ? "Nothing else is lit: it cannot reach anything else." : "Nothing is lit: it reaches nothing outside itself."}
         {mode === "installed" && anyLit && " Press a lit area to revoke it."}
+        {mode === "installed" && props.recent?.some((r) => r.onUndo && !tiles.some((t) => t.id === r.id && t.state === "lit")) && " Press a revoked area again to put it back."}
       </div>
     </section>
   );
@@ -205,6 +212,26 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
   };
   const toggles = mode === "review" && onToggle && t.asked && !t.autoGranted;
   const revokes = mode === "installed" && onRevoke && t.state === "lit" && !t.autoGranted;
+  // "Tick it again": a tile revoked from the map that can still come back is a button whose press is its Undo.
+  const putsBack = mode === "installed" && t.state !== "lit" && recent?.onUndo;
+  if (putsBack && recent) {
+    const says = putBackText(recent.until);
+    return (
+      <li class="cmap-cell" data-grid-cell>
+        <button type="button" {...attrs} data-revoked="" data-grid-focus tabIndex={tabIndex} aria-disabled={busy || recent.undoing ? "true" : undefined}
+          title={`${t.name}: ${says}`} onClick={() => { if (!busy && !recent.undoing) recent.onUndo?.(); }}>
+          <span class="cmap-top">
+            <Icon name={t.icon} size={14} />
+            <span class="cmap-name">{t.name}</span>
+            <span class="cmap-tag" data-k="revoked" aria-hidden="true">{recent.undoing ? "Putting back…" : "Revoked"}</span>
+          </span>
+          <span class="cmap-sentence">{t.info.sentence}</span>
+          <span class="sr-only">. {says}</span>
+        </button>
+        {after}
+      </li>
+    );
+  }
   const picks = mode === "across" && onPick && t.state === "lit";
   if (picks) {
     return (
@@ -266,41 +293,36 @@ export type MapNotify = (text: string, o?: { action?: string; onAction?: () => v
  * every grant it took is one the host keeps a tombstone for, a toast with Undo and the tile's inline "Revoked · Undo"
  * put back exactly those grants (never a new or wider one: the host re-inserts the stored grant). Otherwise the tile
  * says there is no undo here. `notify` is the shell's toast; `reload` refetches the app.
+ * Round fifty-five: a revoke that can be put back is kept in the window's put-backs (touchPutBack.ts) for 10 minutes, keyed by
+ * `appId`, so it is still there after leaving the page and coming back, and a revoke made on Settings' across-apps map shows
+ * here as a revoked tile too. Every place shares one put-back per press.
  */
-export function useMapRevoke(o: { api: RevokeApi; grants: readonly MapGrant[]; appName: string; notify: MapNotify; reload: () => void }) {
+export function useMapRevoke(o: { api: RevokeApi; grants: readonly MapGrant[]; appId?: string; appName: string; notify: MapNotify; reload: () => void }) {
   const act = useAction();
-  const [recent, setRecent] = useState<Record<string, { r: MapRevoke; undoing?: boolean; note?: string }>>({});
+  // Only a revoke with no undo stays here, for its note's 10 seconds; one Mini can put back lives in the window's put-backs.
+  const [notes, setNotes] = useState<Record<string, { r: MapRevoke; note: string }>>({});
   const timers = useRef(new Map<string, { r: MapRevoke; t: ReturnType<typeof setTimeout> }>());
-  // A press is undone once: the toast's Undo and the tile's share it.
-  const spent = useRef(new WeakSet<MapRevoke>());
   const live = useRef(o);
   live.current = o;
+  const key = o.appId ?? o.appName;
   useEffect(() => () => { for (const x of timers.current.values()) clearTimeout(x.t); }, []);
-  /** Take the inline line off the tile, if it still belongs to this press (a newer press on the same tile keeps its own). */
-  const drop = (id: string, r: MapRevoke) => {
-    setRecent((cur) => {
-      if (cur[id]?.r !== r) return cur;
+  /** Take a note off its tile, if it still belongs to this press (a newer press on the same tile keeps its own). */
+  const dropNote = (id: string, r?: MapRevoke) => {
+    setNotes((cur) => {
+      if (!cur[id] || (r && cur[id]?.r !== r)) return cur;
       const { [id]: _gone, ...rest } = cur;
       return rest;
     });
     const x = timers.current.get(id);
-    if (x?.r === r) { clearTimeout(x.t); timers.current.delete(id); }
+    if (x && (!r || x.r === r)) { clearTimeout(x.t); timers.current.delete(id); }
   };
   const undo = async (r: MapRevoke) => {
-    if (!r.undoable || spent.current.has(r)) return;
-    spent.current.add(r);
-    const { api, appName, notify, reload } = live.current;
-    const id = r.capability;
-    setRecent((cur) => { const x = cur[id]; return x?.r === r ? { ...cur, [id]: { ...x, undoing: true } } : cur; });
+    const { api, appName, notify, reload, grants } = live.current;
     act.setError(undefined);
-    try {
-      await undoMapRevoke(api, r);
-      drop(id, r);
-      notify(`${appName} can reach ${tileName(id)} again`);
-    } catch (e) {
-      drop(id, r);
-      act.setError(undoRefusal(e));
-    }
+    const out = await putBack(api, { appName, r }, grants);
+    if (!out) return;
+    if ("said" in out) notify(out.said);
+    else act.setError(out.error);
     reload();
   };
   const revoke = async (id: string) => {
@@ -308,17 +330,24 @@ export function useMapRevoke(o: { api: RevokeApi; grants: readonly MapGrant[]; a
     const held = grants.filter((g) => g.capability === id && g.decision !== "deny");
     const r = await act.run(() => revokeFromMap(api, grants, id));
     if (!r) return;
-    const fromInstall = held.some((g) => r.deleted.includes(g.id) && g.grantedBy === "user");
-    const note = r.undoable ? undefined : fromInstall ? "Allowed when it was installed, so there is no undo here" : "There is no undo here";
-    const prev = timers.current.get(id);
-    if (prev) clearTimeout(prev.t);
-    setRecent((cur) => ({ ...cur, [id]: { r, note } }));
-    timers.current.set(id, { r, t: setTimeout(() => drop(id, r), TOUCH_UNDO_MS) });
     const said = `${appName} can no longer reach ${tileName(id)}`;
-    if (r.undoable) notify(said, { action: "Undo", onAction: () => { void undo(r); }, ttl: TOUCH_UNDO_MS });
-    else notify(`${said}. ${note}.`);
+    dropNote(id);
+    if (r.undoable) {
+      // A revoke Mini can put back stays on its tile for 10 minutes ("tick it again"), here and on Settings' map.
+      keepPutBack({ appId: key, appName, r });
+      notify(said, { action: "Undo", onAction: () => { void undo(r); }, ttl: TOUCH_UNDO_MS });
+    } else {
+      const fromInstall = held.some((g) => r.deleted.includes(g.id) && g.grantedBy === "user");
+      const note = fromInstall ? "Allowed when it was installed, so there is no undo here" : "There is no undo here";
+      setNotes((cur) => ({ ...cur, [id]: { r, note } }));
+      timers.current.set(id, { r, t: setTimeout(() => dropNote(id, r), TOUCH_UNDO_MS) });
+      notify(`${said}. ${note}.`);
+    }
     reload();
   };
-  const list: RecentRevoke[] = Object.entries(recent).map(([id, x]) => ({ id, undoing: x.undoing, note: x.note, onUndo: x.r.undoable ? () => { void undo(x.r); } : undefined }));
+  // A tile held again by a newer yes no longer offers its put-back (putBacksFor leaves it out; its timer ends it).
+  const kept: RecentRevoke[] = putBacksFor(key, o.grants)
+    .map((p) => ({ id: p.cap, undoing: p.undoing, until: p.until, onUndo: () => { void undo(p.r); } }));
+  const list: RecentRevoke[] = [...Object.entries(notes).filter(([id]) => !kept.some((k) => k.id === id)).map(([id, x]) => ({ id, note: x.note })), ...kept];
   return { revoke, recent: list, busy: act.busy, error: act.error };
 }

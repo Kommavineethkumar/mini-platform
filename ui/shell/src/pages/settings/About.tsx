@@ -1,15 +1,17 @@
-// About: version and Licences (docs/LICENSING.md "About > Licences", PL-36, PL-37).
+// About: this build (version, build, host, engine, Copy version: SET-31), updates (manual today: UPD-03) and Licences (docs/LICENSING.md "About > Licences", PL-36, PL-37).
 // The notices are embedded in the host binary and served at /licenses/*, so this works in the desktop window and in `mini serve`.
 import { useEffect, useState } from "preact/hooks";
 import { Button, EmptyPanel, ErrorNote, Field, Toggle, textPx } from "@mini/kit";
-import { hostUrl } from "../../api/client";
+import { api, hostUrl, normalizeEngines, type EngineInfo } from "../../api/client";
 import { status as statusSignal } from "../../state";
 import { useAction, useLoad } from "../common/hooks";
 import { Loading } from "../common/ui";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { useCoreSettings } from "./core";
 import { APP_UPDATE_SETTING, appUpdate, appUpdateLine, checkAppUpdate, refreshAppUpdate } from "../../state/appUpdate";
-import { DataLocation } from "./AboutData";
+import { DataLocation, realDeps as dataDeps } from "./AboutData";
+import { NO_RELEASE_PAGE, UPDATES_MANUAL, buildLine, engineLine, hostLine, releasePage, versionLine, versionText } from "./aboutModel";
+import type { ShellOs } from "./dataLocationModel";
 
 export interface LicenseComponent {
   kind: string; name: string; version: string; declaredLicense: string; licenseRelied?: string[]; repository?: string; homepage?: string;
@@ -108,6 +110,46 @@ export function Licences({ data }: { data: Licenses }) {
   );
 }
 
+export interface BuildDeps {
+  /** The rows of `GET /api/v1/engines`, or [] when the host has none to give. */
+  engines: () => Promise<EngineInfo[]>;
+  copy: (text: string) => Promise<void>;
+  shellOs: () => ShellOs;
+}
+export const realBuildDeps: BuildDeps = {
+  engines: async () => normalizeEngines(await api.enginesRaw()),
+  copy: (text) => navigator.clipboard.writeText(text),
+  shellOs: dataDeps.shellOs,
+};
+
+/** SET-31: Version (with Copy version), Build, Host and Engine, from what the shell already knows. Copy goes to the clipboard only. */
+export function BuildRows({ deps = realBuildDeps }: { deps?: BuildDeps }) {
+  const st = statusSignal.value;
+  const [engines, setEngines] = useState<EngineInfo[] | undefined>();
+  const [said, setSaid] = useState("");
+  useEffect(() => {
+    let live = true;
+    deps.engines().then((l) => { if (live) setEngines(l); }, () => { if (live) setEngines([]); });
+    return () => { live = false; };
+  }, [deps]);
+  const facts = { version: st?.version, api: st?.api, shellBuild: st?.shellBuild, role: st?.role, dev: st?.dev };
+  const os = deps.shellOs();
+  const engine = engineLine(engines);
+  const copy = async () => {
+    try { await deps.copy(versionText(facts, os, engine)); setSaid("Copied the version and build."); } catch { setSaid("Mini could not copy to the clipboard."); }
+  };
+  return (
+    <SettingGroup id="build-group" title="This build">
+      <Setting id="about-version" title="Version" sub={versionLine(facts)}
+        control={<Button icon="copy" onClick={() => void copy()}>Copy version</Button>} />
+      <Setting id="about-build" title="Build" sub={buildLine(facts, os)} />
+      <Setting id="about-host" title="Host" sub={hostLine(facts)} />
+      {engine && <Setting id="about-engine" title="Engine" sub={engine} />}
+      {said ? <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{said}</div> : null}
+    </SettingGroup>
+  );
+}
+
 /** Mini's own updates: the newer version if the host found one, a link to its release page, and the off switch. */
 function Updates() {
   const cs = useCoreSettings();
@@ -118,6 +160,7 @@ function Updates() {
   const check = async () => { setChecking(true); try { await checkAppUpdate(); } finally { setChecking(false); } };
   return (
     <SettingGroup id="updates-group" title="Updates">
+      <ManualUpdates available={s?.available} />
       <Setting id="app-update" title="Mini updates" sub={appUpdateLine(s) || "Looks at the release page for a newer Mini."}
         help="Mini only tells you about a new version and links to its release page. It does not download or install anything by itself."
         control={
@@ -135,6 +178,15 @@ function Updates() {
   );
 }
 
+/** UPD-03: updates are installed by hand; Open release page uses the link About already has (or the newer version's page). */
+export function ManualUpdates({ available, repo = releaseRepo }: { available?: { url: string } | null; repo?: string }) {
+  const page = releasePage(repo, available);
+  return (
+    <Setting id="app-update-manual" title="How updates install" sub={page ? UPDATES_MANUAL : NO_RELEASE_PAGE}
+      control={page ? <a class="btn" href={page} target="_blank" rel="noopener noreferrer">Open release page</a> : undefined} />
+  );
+}
+
 export function About() {
   const st = statusSignal.value;
   const notices = useLoad(async () => {
@@ -145,8 +197,8 @@ export function About() {
   const d = notices.data;
   return (
     <>
-      <SectionHead title="About" sub={st?.version ? `Mini ${st.version}` : "Mini"}
-        right={releaseRepo && <a href={`https://github.com/${releaseRepo}/releases`} target="_blank" rel="noopener noreferrer">View desktop releases</a>} />
+      <SectionHead title="About" sub={st?.version ? `Mini ${st.version}` : "Mini"} />
+      <BuildRows />
       <SettingGroup id="licence-group" title="Licence">
         <Setting id="licence" title="Mini licence" sub="Mini is open software under the Apache License 2.0."
           control={<Button onClick={() => setShow(show === "license" ? undefined : "license")}>{show === "license" ? "Hide licence" : "Show licence"}</Button>} />

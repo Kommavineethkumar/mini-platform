@@ -75,3 +75,55 @@ export function groupByDay(entries: HistoryEntry[], now = Date.now()): { label: 
   }
   return groups;
 }
+
+// ---------------------------------------------------------------- BRW-18: delete a range, ⌘Y
+
+export type HistoryRange = "hour" | "today" | "all";
+export const HISTORY_RANGES: { value: HistoryRange; label: string }[] = [
+  { value: "hour", label: "Last hour" },
+  { value: "today", label: "Today" },
+  { value: "all", label: "Everything" },
+];
+const PHRASE: Record<HistoryRange, string> = { hour: "from the last hour", today: "from today", all: "" };
+
+/** Where a range starts (visits at or after it go): an hour ago, local midnight, or the beginning. */
+export function rangeStart(range: HistoryRange, now = Date.now()): number {
+  if (range === "hour") return now - 3_600_000;
+  if (range === "today") { const d = new Date(now); d.setHours(0, 0, 0, 0); return d.getTime(); }
+  return Number.NEGATIVE_INFINITY;
+}
+
+export const countSince = (list: readonly HistoryEntry[], since: number): number => list.reduce((n, h) => n + (h.visitedAt >= since ? 1 : 0), 0);
+
+const pages = (n: number, more = false) => `${n.toLocaleString()}${more ? "+" : ""} ${n === 1 && !more ? "page" : "pages"}`;
+
+/** The confirm, naming the count: "Delete 12 pages from the last hour?", "Delete all history (340 pages)?". `more`: the list shown may not hold them all. */
+export function rangeConfirm(range: HistoryRange, count: number, more = false): string {
+  if (range === "all") return `Delete all history (${pages(count, more)})?`;
+  return `Delete ${pages(count, more)} ${PHRASE[range]}?`;
+}
+
+/** What is said once it is done: "Deleted 12 pages from the last hour." */
+export function rangeDone(range: HistoryRange, count: number): string {
+  if (range === "all") return "Deleted all history.";
+  return `Deleted ${pages(count)} ${PHRASE[range]}.`;
+}
+
+/** Undo: the entries put back among the ones there now, oldest first, none twice. */
+export function restoreEntries(list: readonly HistoryEntry[], back: readonly HistoryEntry[]): HistoryEntry[] {
+  const has = new Set(list.map((h) => `${h.visitedAt}\u0000${h.url}\u0000${h.by}\u0000${h.profile ?? ""}\u0000${h.run ?? ""}`));
+  const add = back.filter((h) => !has.has(`${h.visitedAt}\u0000${h.url}\u0000${h.by}\u0000${h.profile ?? ""}\u0000${h.run ?? ""}`));
+  return [...list, ...add].sort((a, b) => a.visitedAt - b.visitedAt);
+}
+
+/**
+ * The key that opens History: ⌘Y on a Mac (⌘H hides the app there), Ctrl+H elsewhere (Ctrl+Y is Redo in every text field).
+ * On a layout without Latin letters the physical key counts; on a Latin one the letter does, so ⌘Z on a German keyboard
+ * (where Z sits on the Y key) stays Undo.
+ */
+export function isHistoryShortcut(e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">, apple: boolean): boolean {
+  if (e.altKey || e.shiftKey) return false;
+  const k = e.key.toLowerCase();
+  const is = (letter: string) => k === letter || (!/^[a-z]$/.test(k) && e.code === `Key${letter.toUpperCase()}`);
+  return apple ? e.metaKey && !e.ctrlKey && is("y") : e.ctrlKey && !e.metaKey && is("h");
+}

@@ -5,6 +5,11 @@ import { act } from "preact/test-utils";
 vi.mock("../tabActions", () => ({ useOcclusion: vi.fn() }));
 
 const { BookmarkDialog, bookmarkedToast } = await import("./BookmarkDialog");
+/** `v`, or a failed test when it is missing. */
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
@@ -141,4 +146,46 @@ it("does not save from a retired bookmark dialog after Cancel", async () => {
   });
   expect(onSave).not.toHaveBeenCalled();
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it("cannot save from a removed bookmark dialog after a new dialog opens", async () => {
+  const oldSave = vi.fn(), newSave = vi.fn();
+  const oldClose = vi.fn();
+  const save = () => must([...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Save"), "Save");
+  await act(() => render(h(BookmarkDialog, { key: "old", title: "Old tab", folders, onSave: oldSave, onClose: oldClose }), root));
+  const retired = save();
+  await act(() => render(h(BookmarkDialog, { key: "new", title: "New tab", folders, onSave: newSave, onClose: vi.fn() }), root));
+  await act(() => retired.click());
+  expect(oldSave).not.toHaveBeenCalled();
+  expect(oldClose).not.toHaveBeenCalled();
+  await act(() => save().click());
+  expect(newSave).toHaveBeenCalledExactlyOnceWith({ title: "New tab", folder: null });
+});
+
+it("opens with the name selected, so typing replaces it (BRW-16)", async () => {
+  await act(async () => { render(h(BookmarkDialog, { title: "Ferry timetable", folders, onSave: vi.fn(), onClose: vi.fn() }), root); });
+  const input = root.ownerDocument.querySelector("input") as HTMLInputElement;
+  expect(root.ownerDocument.activeElement).toBe(input);
+  expect([input.selectionStart, input.selectionEnd]).toEqual([0, "Ferry timetable".length]);
+});
+
+it("edits a saved bookmark: its folder filled in, Save keeps the changes, Remove removes it (BRW-16)", async () => {
+  const onSave = vi.fn();
+  const onRemove = vi.fn();
+  await act(async () => { render(h(BookmarkDialog, { title: "Ferries", folders, onSave, onClose: vi.fn(), editing: { folder: "f1", onRemove } }), root); });
+  const doc = root.ownerDocument;
+  expect(doc.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("Edit bookmark");
+  expect((doc.querySelector("select") as HTMLSelectElement).value).toBe("f1");
+  const button = (text: string) => must([...doc.querySelectorAll("button")].find((b) => b.textContent === text), text);
+  const input = doc.querySelector("input") as HTMLInputElement;
+  await act(async () => { input.value = "Ferry times"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  expect(onSave).toHaveBeenCalledWith({ title: "Ferry times", folder: "f1" });
+  await act(async () => { button("Remove").click(); });
+  expect(onRemove).toHaveBeenCalledTimes(1);
+});
+
+it("a new bookmark offers no Remove", async () => {
+  await act(async () => { render(h(BookmarkDialog, { title: "Docs", folders, onSave: vi.fn(), onClose: vi.fn() }), root); });
+  expect([...root.ownerDocument.querySelectorAll("button")].some((b) => b.textContent === "Remove")).toBe(false);
 });

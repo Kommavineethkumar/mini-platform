@@ -72,6 +72,25 @@ describe("which panes are across a seam", () => {
     const above = [{ item: "x", app: N, side: "above" as const, column: 0 }, { item: "y", app: N, side: "above" as const, column: 1 }];
     expect(quoteLabel(must(above[1]), "Notes", above)).toBe("Quote into Notes above, column 2");
   });
+  it("offers the Agent's pane too, whose message box takes a quote as a draft", () => {
+    const A = "dev.mini.agent";
+    const l: SeamLayout = { slots: [p("b", B), p("a", A)], dock: p("n", N), above: [p("b", B), p("a", A)] };
+    expect(quoteTargets("b", l)).toEqual([{ item: "a", app: A, side: "right" }, { item: "n", app: N, side: "dock" }]);
+    expect(quoteLabel({ item: "a", app: A, side: "right" }, "Agent")).toBe("Quote into Agent on the right");
+  });
+  it("offers the Canvas's pane too, whose board takes a quote as a sticky note", () => {
+    const C = "dev.mini.canvas";
+    const l: SeamLayout = { slots: [p("c", C), p("b", B)], dock: null, above: [] };
+    expect(quoteTargets("b", l)).toEqual([{ item: "c", app: C, side: "left" }]);
+    expect(quoteLabel({ item: "c", app: C, side: "left" }, "Canvas")).toBe("Quote into Canvas on the left");
+  });
+  it("offers the Editor's pane too, which writes a quote into the file in front", () => {
+    const E = "dev.mini.editor";
+    const l: SeamLayout = { slots: [p("b", B), p("e", E)], dock: p("t", T), above: [p("b", B), p("e", E)] };
+    expect(quoteTargets("b", l)).toEqual([{ item: "e", app: E, side: "right" }]);
+    // From the Editor itself, Notes across its seam is offered, and the Terminal in the dock is not.
+    expect(quoteTargets("e", { slots: [p("n", N), p("e", E)], dock: p("t", T), above: [p("n", N), p("e", E)] })).toEqual([{ item: "n", app: N, side: "left" }]);
+  });
   it("forgets what is on screen when the lab goes off", () => {
     publishSeamLayout(twoCols);
     expect(seamLayout.value?.slots.map((s) => s?.id)).toEqual(["b", "n"]);

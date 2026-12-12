@@ -25,10 +25,14 @@ import {
   WidgetSkeleton, WidgetStateLine, WidgetSummary, Who,
   ApprovalCard, Banner, BecauseLine, ButtonLink, Chip, ChipGroup, EmptyPanel, FailureCard, LinkButton, ListRow, PaneMark,
   PermissionMark, Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator,
+  formatShortcut, setTooltipMode,
   type CollabPeerLike, type CollabScopeLike, type LiveSessionLike, type WgData,
 } from "@mini/kit";
 import { applyThemePack, parseThemePack } from "../../src/state/themePack";
 import "./gallery.css";
+
+// The gallery shows the kit's own tooltip (the kit's default is the OS title); the shell does the same at start-up.
+setTooltipMode("kit");
 
 const FIXED_NOW = Date.UTC(2026, 0, 15, 9, 30, 0);
 const MIN = 60_000;
@@ -172,6 +176,12 @@ function App() {
         <Cell id="kit-popover--anchor" cap="live Popover below"><div class="gal-anchor" data-popover-anchor="" /></Cell>
       </Sec>
       <PopoverAnchored />
+
+      {/* Near the top for the same reason as the popover: the overlay root is placed in page coordinates here. */}
+      <Sec id="tooltip" title="Tooltip (hover a button; Tab to one)">
+        <Cell id="kit-tooltip--buttons" cap="rest 500 ms, then at once along the row"><IconButton icon="plus" label="Add" shortcut="Mod+K" /><IconButton icon="gear" label="Settings" shortcut="Mod+," /><IconButton icon="x" label="Close" /><IconButton icon="plus" label="Disabled (keeps the OS title)" disabled /></Cell>
+        <Cell id="kit-tooltip--open" cap="open, drawn in place"><div class="mini-tooltip gal-static-tip" data-shown="1"><span>Add</span><kbd class="kbd">{formatShortcut("Mod+K")}</kbd></div></Cell>
+      </Sec>
 
       <Sec id="button" title="Button">
         {(["", "primary", "ghost", "danger"] as const).map((k) => (

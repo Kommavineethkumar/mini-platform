@@ -3,10 +3,25 @@
 // itself takes no paste or drop yet, so only what lands in a field is reported. The shell records it as a seam only when
 // another Mini pane copied it or dragged it; a paste from another program is not one.
 import { mini, type SeamPlace, type SeamUi } from "@mini/sdk";
-import type { ShapeId } from "./model";
+import type { SeamQuote } from "@mini/types/seam";
+import { MAX_TEXT, type Doc, type ShapeId } from "./model";
+import { boxed } from "./spatial";
+import { LINE, wrapLines } from "./textLayout";
+import { wordsLanding } from "./seamWords";
 
 export function watchSeams(seam: Partial<SeamUi> | undefined = (mini as { seam?: SeamUi }).seam): () => void {
-  return seam?.watch?.() ?? (() => {});
+  // A paste or drop into the words of the shape being edited gets a landing token (seamWords.ts), for the ledger's Undo.
+  return seam?.watch?.(undefined, { landing: wordsLanding }) ?? (() => {});
+}
+
+/** Name what a copy or drag lifts (`mini.seam.source`); returns a function that stops it. */
+export function sourceSeams(name: (how: "copy" | "cut" | "drag") => string | null, seam: Partial<SeamUi> | undefined = (mini as { seam?: SeamUi }).seam): () => void {
+  return seam?.source?.(name) ?? (() => {});
+}
+
+/** Say that the passage behind `token` changed here (`seam.changed`), the token only. */
+export function sourceChangedSeam(token: string, seam: Partial<SeamUi> | undefined = (mini as { seam?: SeamUi }).seam): void {
+  seam?.changed?.(token);
 }
 
 // ---------------------------------------------------------------- where a copy comes from (round sixteen)
@@ -58,4 +73,114 @@ export function seamShape(params: unknown, board: string | null): ShapeId | "els
   const shape = shapeOfToken(p.shape);
   if (!shape) return null;
   return (typeof p.board === "string" ? p.board : null) === board ? shape : "elsewhere";
+}
+
+// ---------------------------------------------------------------- Quote the selection onto the board (round forty-one)
+//
+// With Living seams on, the Lasso card beside text selected in a pane next to this one offers "Quote into Canvas on the
+// right" (on the left, in the dock, above), and only the person's press of it sends this pane `seam.quote { text, title?,
+// url?, from? }`. The Canvas puts it on the board open here as a sticky note: the words, a blank line and where they came
+// from (the page's title and address, or the app), in the middle of what the pane shows, selected, as one step of the
+// board's own Undo. It answers with a landing token, so the seam's ledger offers Undo too: that press takes the sticky back
+// off, only while it is on the same board with the words it landed with. Only on the person's own boards: a team board
+// would carry the words to the team without the press saying so. The words pass through the shell for that press only.
+
+export { parseSeamQuote, SEAM_QUOTE, SEAM_UNDO } from "@mini/types/seam";
+
+/** The lines that say where a quote came from: the page's title and its address, or the app's name; none when it has none. */
+export function quoteSourceLines(q: Pick<SeamQuote, "title" | "url" | "from">): string[] {
+  const lines = [q.title, q.url].filter((p): p is string => !!p && !!p.trim()).map((p) => p.trim());
+  if (lines.length) return lines;
+  return q.from?.trim() ? [`From ${q.from.trim()}`] : [];
+}
+
+/** What the sticky says: the quoted words, a blank line and the source; null when that is longer than a shape holds. */
+export function quoteStickyText(q: SeamQuote): string | null {
+  const body = q.text.split("\n").map((l) => l.trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  if (!body) return null;
+  const source = quoteSourceLines(q);
+  const text = source.length ? `${body}\n\n${source.join("\n")}` : body;
+  return text.length <= MAX_TEXT ? text : null;
+}
+
+/** What the board open here is doing, for telling whether it can take a quote now. */
+export interface QuoteBoardState {
+  /** No board is open, or it is still opening or closed. */
+  status: string;
+  team: boolean;
+  readOnly: boolean;
+  full: boolean;
+  /** The board's history is open (looking at an earlier version), or it is being presented. */
+  past: boolean;
+  presenting: boolean;
+}
+
+/** Why the Canvas cannot take a quote now, in words the Lasso card shows, or null when it can. */
+export function quoteRefusal(s: QuoteBoardState): string | null {
+  if (s.status === "loading" || s.status === "closed" || s.status === "none") return "Open a board in that pane, then quote onto it.";
+  if (s.team) return "That board is shared with a team. Canvas takes a quote only on your own boards.";
+  if (s.readOnly) return "That board is view only.";
+  if (s.past) return "Canvas is showing an earlier version of that board.";
+  if (s.presenting) return "Canvas is presenting that board.";
+  if (s.full) return "That canvas is full.";
+  return null;
+}
+
+/** How far a new quote steps from one already at the same spot, in board units. */
+export const QUOTE_STEP = 24;
+
+/**
+ * The top-left corner for a new sticky at `at` (its own top-left), moved down and right by QUOTE_STEP while a shape at the top
+ * level of the board already starts there, so quotes taken one after another do not hide each other. At most 12 steps.
+ */
+export function quoteCorner(doc: Doc, at: { x: number; y: number }): { x: number; y: number } {
+  const corners = new Set<string>();
+  for (const shape of doc.values()) {
+    const s = boxed(shape);
+    if (s?.parent.id === "root") corners.add(`${Math.round(s.x)},${Math.round(s.y)}`);
+  }
+  let { x, y } = at;
+  for (let i = 0; i < 12 && corners.has(`${Math.round(x)},${Math.round(y)}`); i++) { x += QUOTE_STEP; y += QUOTE_STEP; }
+  return { x, y };
+}
+
+/** Where a quote landed: the board (its room and copy, as one key), the sticky, and the words it landed with. */
+export interface QuoteLanding { board: string; id: ShapeId; text: string }
+
+/** The landings this pane remembers for the seam's Undo: a token each (ids only), the latest LIMIT kept. */
+export function createQuoteLandings(limit = 50) {
+  const by = new Map<string, QuoteLanding>();
+  let n = 0;
+  return {
+    add(l: QuoteLanding): string {
+      const token = `canvas.q${++n}`;
+      by.set(token, l);
+      while (by.size > limit) { const first = by.keys().next().value; if (first === undefined) break; by.delete(first); }
+      return token;
+    },
+    get: (token: unknown): QuoteLanding | undefined => (typeof token === "string" ? by.get(token) : undefined),
+    drop: (token: string): void => { by.delete(token); },
+  };
+}
+
+/**
+ * Why the sticky a quote made cannot be taken back off now, in words the seam's ledger shows, or null when it can: `board`
+ * is the board open here (its key, as the landing has it, or null), `text` what the sticky says now (undefined: not on it).
+ */
+export function quoteUndoRefusal(l: QuoteLanding, now: { board: string | null; readOnly: boolean; past: boolean; text: string | undefined }): string | null {
+  if (now.board !== l.board) return "Open the board it went onto in this pane, then try again.";
+  if (now.readOnly) return "That board is view only now.";
+  if (now.past) return "Canvas is showing an earlier version of that board. Close it, then try again.";
+  if (now.text === undefined) return "That sticky note is no longer on the board.";
+  if (now.text !== l.text) return "It was changed since, so Canvas left it as it is.";
+  return null;
+}
+
+/**
+ * How tall a quote's sticky of width `w` must be for `text` at font size `px`: its lines as the board wraps them (with an
+ * average letter width, since no font is measured here) and a little room, never shorter than `min`.
+ */
+export function quoteStickyHeight(text: string, w: number, min: number, px: number): number {
+  const lines = wrapLines(text, Math.max(40, w - 24), (s) => s.length * px * 0.55).length;
+  return Math.max(min, Math.ceil(lines * px * LINE) + 16);
 }

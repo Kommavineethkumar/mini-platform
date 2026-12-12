@@ -10,7 +10,7 @@
 // (the control with focus or under the pointer, only while the page has a recent gesture). Either way it runs in the page's own
 // world, so a page could mislead where the chip sits: it is a label only. It answers nothing, decides nothing and changes no answer;
 // the request was already settled by the person's own earlier answer (pages.ts `autoAnswer`).
-import { ASK_MARK_ATTR, HOST_CSS, MARK_CSS, markGlyph, normaliseOrigin } from "./askAnchor";
+import { ASK_MARK_ATTR, HOST_CSS, MARK_CSS, MARK_NO_CSS, MARK_STRIKE, markGlyph, normaliseOrigin } from "./askAnchor";
 
 /** The id a settled-as-before mark is kept under on the page (the same attribute as a yes's mark, so a clear of all takes it too). */
 export const beforeMarkId = (requestId: string): string => `before:${requestId}`;
@@ -22,10 +22,9 @@ const CONTROLS = "button,a[href],input,select,summary,label,[role=button],[role=
 export const BEFORE_BOX_SLACK = 3;
 
 // Drawn inside web pages, so no Mini token exists there: the yes mark's own chip, and for "not allowed as before" the same chip in a
-// quiet grey with each glyph struck through.
-// style-ok: colours drawn inside third-party pages, where Mini's tokens do not exist
-const NO_CSS = ";color:rgba(92,96,108,.95);box-shadow:0 0 0 1px rgba(92,96,108,.45),0 1px 3px rgba(0,0,0,.18)";
-const STRIKE = "M2.6 13.4L13.4 2.6";
+// quiet grey with each glyph struck through (askAnchor.ts MARK_NO_CSS, MARK_STRIKE, shared with round fifty's Don't allow chip).
+const NO_CSS = MARK_NO_CSS;
+const STRIKE = MARK_STRIKE;
 
 export interface BeforeMarkArgs {
   /** The request the lasting answer settled (beforeMarkId names the mark). */
@@ -38,6 +37,10 @@ export interface BeforeMarkArgs {
   decision: "allow" | "deny";
   /** The box (viewport CSS px) of the control the engine's page layer says was pressed; absent for the page-script guess. */
   at?: { x: number; y: number; w: number; h: number };
+  /** Round fifty-seven: glyph paths to draw in place of the permissions' (a pop-up's pop-out glyph on the control that opened it). */
+  glyphs?: readonly string[];
+  /** Round fifty-seven: the quiet grey chip without the strike, for a mark that says what happened rather than an answer. */
+  quiet?: boolean;
 }
 
 const lit = (v: unknown) => JSON.stringify(v);
@@ -51,10 +54,11 @@ const lit = (v: unknown) => JSON.stringify(v);
  * `{drawn: true}` or `{drawn: false}`.
  */
 export function beforeMarkScript(a: BeforeMarkArgs): string {
-  const paths = (a.perms.length ? a.perms : ["allowed"]).slice(0, 3).map(markGlyph);
+  const paths = a.glyphs?.length ? a.glyphs.slice(0, 3) : (a.perms.length ? a.perms : ["allowed"]).slice(0, 3).map(markGlyph);
+  const no = a.decision === "deny";
   const at = a.at && [a.at.x, a.at.y, a.at.w, a.at.h].every((n) => Number.isFinite(n)) && a.at.w > 0 && a.at.h > 0 ? a.at : null;
   return `(function(){
-var ID=${lit(beforeMarkId(a.requestId))},WANT=${lit(normaliseOrigin(a.origin))},MARK=${lit(ASK_MARK_ATTR)},PATHS=${lit(paths)},NO=${a.decision === "deny" ? "true" : "false"},AT=${lit(at)},SLACK=${BEFORE_BOX_SLACK},C=${lit(CONTROLS)};
+var ID=${lit(beforeMarkId(a.requestId))},WANT=${lit(normaliseOrigin(a.origin))},MARK=${lit(ASK_MARK_ATTR)},PATHS=${lit(paths)},NO=${no ? "true" : "false"},GREY=${no || a.quiet ? "true" : "false"},AT=${lit(at)},SLACK=${BEFORE_BOX_SLACK},C=${lit(CONTROLS)};
 var prev=document.querySelectorAll('['+MARK+']');for(var j=0;j<prev.length;j++)if(prev[j].getAttribute(MARK)===ID)prev[j].remove();
 if(!WANT||WANT!==location.origin)return{drawn:false};
 var pick=function(n){return n&&n.closest&&n!==document.body&&n!==document.documentElement?n.closest(C):null;};
@@ -75,7 +79,7 @@ var r0=box(el);if(!(r0.w>0&&r0.h>0))return{drawn:false};
 var NS='http://www.w3.org/2000/svg';
 var host=document.createElement('div');host.setAttribute(MARK,ID);host.setAttribute('aria-hidden','true');host.style.cssText=${lit(HOST_CSS)};
 var root=host.attachShadow?host.attachShadow({mode:'closed'}):host;
-var chip=document.createElement('div');chip.style.cssText=${lit(MARK_CSS)}+(NO?${lit(NO_CSS)}:'');if(NO)chip.setAttribute('data-no','');
+var chip=document.createElement('div');chip.style.cssText=${lit(MARK_CSS)}+(GREY?${lit(NO_CSS)}:'');if(NO)chip.setAttribute('data-no','');
 var draw=function(d){var s=document.createElementNS(NS,'svg');s.setAttribute('width','11');s.setAttribute('height','11');s.setAttribute('viewBox','0 0 16 16');s.setAttribute('fill','none');s.setAttribute('stroke','currentColor');s.setAttribute('stroke-width','1.7');s.setAttribute('stroke-linecap','round');s.setAttribute('stroke-linejoin','round');for(var i=0;i<d.length;i++){var p=document.createElementNS(NS,'path');p.setAttribute('d',d[i]);s.appendChild(p);}chip.appendChild(s);};
 for(var k=0;k<PATHS.length;k++)draw(NO?[PATHS[k],${lit(STRIKE)}]:[PATHS[k]]);
 root.appendChild(chip);document.documentElement.appendChild(host);

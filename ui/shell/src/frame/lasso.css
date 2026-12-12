@@ -1,7 +1,7 @@
 /* Lasso panel (Lasso.tsx): the card beside a selection. Kit tokens only, so light and dark follow the theme. */
 .ls {
   position: fixed; z-index: 71; width: min(320px, calc(100vw - 16px)); box-sizing: border-box; padding: var(--sp-15); display: flex; flex-direction: column; gap: var(--sp-15);
-  border-radius: var(--r-md); background: var(--menu-bg); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--menu-shadow);
+  border-radius: var(--c-pop-r, var(--r-md)); background: var(--c-pop-c, var(--menu-bg)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--menu-shadow);
   color: var(--ink); font-size: var(--fs-body); -webkit-app-region: no-drag; animation: ls-in var(--dur-fast) var(--ease);
 }
 .ls.measuring, .ls[data-ready="0"] { opacity: 0; pointer-events: none; animation: none; }

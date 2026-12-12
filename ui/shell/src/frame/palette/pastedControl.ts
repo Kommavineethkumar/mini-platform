@@ -5,11 +5,15 @@
 // Mini points at it (frame/PastedHand.tsx). Nothing here presses a control or runs anything.
 //
 // This part is pure: it matches a pasted call to the focused app's top-bar strip and words the sentence. Finding the control in
-// the page (a top-bar button, More, a sidebar widget's button) is PastedHand.tsx's job.
+// the page (a top-bar button, More, a sidebar widget's button) is PastedHand.tsx's job; a pinned tile on the Dashboard, drawn in
+// the Dashboard's own frame, is found by asking that frame (pastedDash.ts).
+import { sameInput } from "@mini/types/callLine";
 import type { TopbarAction } from "@mini/types/topbar";
 
+export { sameInput };
+
 /** Where on screen a control that runs the pasted action sits. */
-export type ControlWhere = "topbar" | "more" | "widget";
+export type ControlWhere = "topbar" | "more" | "widget" | "dashboard";
 
 export interface ControlMatch {
   where: ControlWhere;
@@ -17,7 +21,9 @@ export interface ControlMatch {
   actionId: string;
   /** The top-bar action's own id (`data-tbact`), for "topbar" and "more". */
   barId?: string;
-  /** The control's name as the person sees it: the top-bar action's title, or the action's title for a widget button. */
+  /** The pinned tile's id on the Dashboard (`data-call-tile`), for "dashboard". */
+  tile?: string;
+  /** The control's name as the person sees it: the top-bar action's title, a pinned tile's label, or the action's title for a widget button. */
   title: string;
   /** The control sends exactly the input the pasted line ran with. Never true for a widget button (its values are its own). */
   exact: boolean;
@@ -28,23 +34,6 @@ export interface StripLike {
   appId: string;
   preview?: boolean;
   model: { visible: readonly TopbarAction[]; more: readonly TopbarAction[] };
-}
-
-/** Two JSON values are the same call input: objects by their keys in any order, a missing key and `undefined` alike. */
-export function sameInput(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-    return a.every((x, i) => sameInput(x, b[i]));
-  }
-  if (a && b && typeof a === "object" && typeof b === "object") {
-    const ra = a as Record<string, unknown>;
-    const rb = b as Record<string, unknown>;
-    const keys = new Set([...Object.keys(ra), ...Object.keys(rb)].filter((k) => ra[k] !== undefined || rb[k] !== undefined));
-    for (const k of keys) if (!sameInput(ra[k], rb[k])) return false;
-    return true;
-  }
-  return false;
 }
 
 /**
@@ -69,5 +58,6 @@ export function controlSentence(m: ControlMatch): string {
   const does = m.exact ? "sends this same call" : "runs the same action with its own values";
   if (m.where === "topbar") return `The ${m.title} button in the top bar ${does}.`;
   if (m.where === "more") return `${m.title}, under More actions in the top bar, ${does}.`;
+  if (m.where === "dashboard") return `The ${m.title} tile on the Dashboard ${does}.`;
   return `The ${m.title} button in a sidebar widget ${does}.`;
 }

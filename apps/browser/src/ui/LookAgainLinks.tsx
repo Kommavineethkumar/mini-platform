@@ -12,6 +12,7 @@ import { barChipText } from "../core/lookAgainBar";
 import { linkName, linkOpenHow, linkRowLabel, linksChipText, linksChipTitle, type LinkChange, type LinkOpen } from "../core/lookAgainLinks";
 import { closeLinks, linkChangesFor, linkOpened, linksPanel, openLinks } from "../lookAgainLinks";
 import type { Tab } from "../core/types";
+import { tabs } from "../state";
 
 type LinksTab = Pick<Tab, "id" | "url" | "private" | "agent" | "profile"> | null | undefined;
 
@@ -46,6 +47,8 @@ export function LookAgainLinksPanel({ tab, onOpen, now = Date.now }: {
   const t = now();
   const close = () => { closeLinks(); setTimeout(() => chipOf()?.focus(), 0); };
   const go = (r: LinkChange, how: LinkOpen) => {
+    if (linksPanel.value !== tab.id || tabs.value.activeId !== tab.id ||
+        !linkChangesFor(tabs.value.tabs.find(current => current.id === tab.id))?.rows.includes(r)) return;
     closeLinks();
     if (how === "newTab") linkOpened(tab.id, r.url);
     onOpen(r.url, how);
@@ -61,7 +64,7 @@ export function LookAgainLinksPanel({ tab, onOpen, now = Date.now }: {
   return (
     <section ref={ref} class="la-panel lal-panel" aria-label="Linked pages that changed" tabIndex={-1}
       data-mini-region="look-again-links" data-mini-region-label="Linked pages that changed"
-      onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } }}>
+      onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) close(); } }}>
       <div class="la-head">
         <Icon name="link" size={14} />
         <span class="la-title">{linksChipText(l.rows.length)}</span>
@@ -74,11 +77,12 @@ export function LookAgainLinksPanel({ tab, onOpen, now = Date.now }: {
               aria-label={linkRowLabel(r, t)}
               onClick={(e) => go(r, linkOpenHow({ alt: e.altKey, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey }))}
               onKeyDown={(e) => {
+                if (e.isComposing || e.keyCode === 229) return;
                 if (e.key === "ArrowDown") { e.preventDefault(); move(e.currentTarget, 1); }
                 else if (e.key === "ArrowUp") { e.preventDefault(); move(e.currentTarget, -1); }
                 else if (e.key === "Home") { e.preventDefault(); move(e.currentTarget, "first"); }
                 else if (e.key === "End") { e.preventDefault(); move(e.currentTarget, "last"); }
-                else if (e.key === "Enter") { e.preventDefault(); go(r, linkOpenHow({ alt: e.altKey, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey })); }
+                else if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) go(r, linkOpenHow({ alt: e.altKey, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey })); }
               }}>
               <span class="lal-name">{linkName(r)}</span>
               <span class="lal-count">{barChipText(r.change, t)}</span>

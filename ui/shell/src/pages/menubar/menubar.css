@@ -57,7 +57,7 @@
   flex-direction: column;
   gap: var(--sp-05);
   padding: var(--sp-2) 9px;
-  border-radius: var(--r-md);
+  border-radius: var(--c-row-r, var(--r-md));
   background: var(--fill);
   border: 1px solid var(--hair);
   text-align: left;
@@ -69,7 +69,7 @@ button.mb-stat {
 }
 
 button.mb-stat:hover {
-  background: var(--hover);
+  background: var(--c-row-hov-c, var(--hover));
 }
 
 .mb-stat.attn {
@@ -106,7 +106,7 @@ button.mb-stat:hover {
   text-align: center;
   gap: var(--sp-2);
   padding: 18px var(--sp-35);
-  border-radius: var(--r-md);
+  border-radius: var(--c-card-r, var(--r-md));
   background: var(--fill);
   border: 1px solid var(--hair);
 }
@@ -174,7 +174,7 @@ button.mb-stat:hover {
   align-items: center;
   gap: var(--sp-15) var(--sp-2);
   padding: var(--sp-2) 9px;
-  border-radius: var(--r-md);
+  border-radius: var(--c-card-r, var(--r-md));
   background: var(--fill);
   border: 1px solid var(--hair);
 }
@@ -211,6 +211,12 @@ button.mb-stat:hover {
 .mb-req-text .sum,
 .mb-act-text .ttl {
   font-size: var(--fs-body);
+}
+
+/* Labs Stain: "Carries a value from …" under the request's text (pages/common/StainHint.tsx). */
+.mb-req-stain {
+  font-size: var(--fs-sm);
+  color: var(--muted);
 }
 
 .mb-req-acts {
@@ -298,7 +304,7 @@ button.mb-stat:hover {
 }
 
 .mb-req-acts .btn:disabled {
-  opacity: 0.5;
+  opacity: var(--op-disabled);
   cursor: default;
 }
 

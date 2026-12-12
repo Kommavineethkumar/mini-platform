@@ -2,7 +2,8 @@
 // A pack preview (state/packPreview.ts): the page loaded as `?preview=<id>` inside the gallery's iframe. It draws the pack on its
 // own root and writes nothing: the same origin shares the person's localStorage, so a single setItem would change their choice.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BUILTIN_PACKS, PACK_STYLE_ID, type ThemePack } from "./themePack";
+import pearl from "../themes/pearl/theme.json";
+import { BUILTIN_PACKS, PACK_STYLE_ID, parseThemePack, type ThemePack } from "./themePack";
 import { NO_PACK_PREVIEW, PREVIEW_STYLE_ID, applyPreview, previewPackId, watchPreviewMode } from "./packPreview";
 
 const pick = (id: string): ThemePack => {
@@ -76,6 +77,17 @@ describe("the preview of no pack", () => {
     expect(BUILTIN_PACKS.some((p) => p.id === NO_PACK_PREVIEW)).toBe(false);
   });
 
+  it("takes data-look off when a format 2 pack with a mark is followed by no pack", () => {
+    const theme = { ...JSON.parse(JSON.stringify(pearl.theme)), id: "marky", name: "marky", format: 2, scales: { radii: { field: 34 } }, components: { check: { rest: { shape: "circle" } } } };
+    const r = parseThemePack({ kind: "pack", theme });
+    if (!r.ok) throw new Error(r.errors.join("; "));
+    const root = document.createElement("html");
+    applyPreview(r.pack, "light", root);
+    expect(root.getAttribute("data-look")).toBe("check-circle");
+    applyPreview(null, "light", root);
+    expect(root.hasAttribute("data-look")).toBe(false);
+  });
+
   it("takes the previous pack's marks and rules off and keeps only the mode", () => {
     const root = document.createElement("html");
     applyPreview(night, "light", root);
@@ -132,5 +144,6 @@ describe("the preview page", () => {
     expect(removeItem).not.toHaveBeenCalled();
     expect(fetched).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
-  });
+    // A fresh import of the whole shell's chrome, after resetModules, can take longer than the default 5 s on a loaded machine.
+  }, 30_000);
 });

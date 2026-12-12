@@ -735,6 +735,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         }
         "host.metrics" => "See how much memory, processor and disk space Mini itself uses (never other programs)".into(),
         "system.read" => crate::sysread::review_label(&c.constraints),
+        "host.desktop" => crate::desktop_gate::review_label(&c.constraints),
         "vault" => "Ask you each time before it fills or lists your saved passwords and keys, or generates verification codes".into(),
         "model" => "Use your AI models".into(),
         "condense" => "Shorten text it shows you with your AI model, for display only (it cannot ask the model anything else)".into(),
@@ -744,6 +745,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "collab.messages" => "Read and send your team chats, mentions and mail as you".into(),
         "channels.read" => "See which chat channels are connected".into(),
         "channels.send" => "Send you messages through your connected chat channels".into(),
+        "skills.write" => "Save a skill to your skills folder after you approve it".into(),
         "shell.views" => "Open other apps and hand them what to do (for example, ask the Agent)".into(),
         "schedule" => "Run its own actions on a schedule while Mini is open".into(),
         "device.microphone" => "Use your microphone while you talk to it".into(),

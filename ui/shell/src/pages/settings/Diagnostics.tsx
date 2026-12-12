@@ -2,7 +2,8 @@
 // "Copy diagnostics" report. When the app has a Diagnostics page surface that is on (`settings-page`, `section: "diagnostics"`,
 // CONTRACT § 3.14), the page is drawn here, in the Settings layout. Otherwise: installed, open its Diagnostics page; not
 // installed, install it from here. The numbers live in the app, so there is one place to look and one place that asks for
-// permission to read them. The logs below are Mini's own and stay here either way.
+// permission to read them. Above it, a short Host and Shell summary from what the shell already reads, with an inline Copy
+// diagnostics (flow SET-29, DiagnosticsSummary.tsx). The logs below are Mini's own and stay here either way.
 import { useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { api } from "../../api/client";
@@ -19,6 +20,7 @@ import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { diagnosticsOffer, SYSMON_ID, SYSMON_VIEW } from "./diagnosticsModel";
 import { replacement, surfaces } from "../../state/surfaces";
 import { SurfacePage } from "./SurfacePage";
+import { HostShellSummary } from "./DiagnosticsSummary";
 
 export function Diagnostics(props: PageProps) {
   const tree = useContexts();
@@ -36,6 +38,7 @@ export function Diagnostics(props: PageProps) {
   return (
     <>
       <SectionHead title="Diagnostics" sub="Mini's own memory, processor and disk use, and its logs." />
+      <HostShellSummary toast={props.toast} />
       {page && (
         <SettingGroup id="system-monitor" title={page.appName} sub="Live charts, disk use by folder, and a report you can copy for support.">
           <SurfacePage page={page} />

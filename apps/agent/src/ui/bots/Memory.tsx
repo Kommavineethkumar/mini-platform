@@ -22,7 +22,7 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | undefined>();
   const [retry, setRetry] = useState(0);
-  const [asking, setAsking] = useState<string | undefined>();
+  const [asking, setAsking] = useState<{ botId: string; key: string; entry: string }>();
   const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>();
   useEffect(() => {
     let on = true;
@@ -69,7 +69,7 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
                 {e.kind && <Chip>{KINDS.find((x) => x.value === e.kind)?.label ?? e.kind}</Chip>}
                 <span class="muted bsx-mem-when">{when(e.updatedAt)}</span>
                 <IconButton icon="edit" label={named(`Edit memory key: ${k}`)} disabled={lock} onClick={() => { setEditing(k); setDraft(show(e.value)); setNote(undefined); }} />
-                <IconButton icon="trash" label={named(`Delete memory key: ${k}`)} disabled={lock} onClick={() => setAsking(k)} />
+                <IconButton icon="trash" label={named(`Delete memory key: ${k}`)} disabled={lock} onClick={() => setAsking({ botId: conv.id, key: k, entry: JSON.stringify(e) })} />
               </div>
               {editing === k ? (
                 <div class="bsx-mem-edit">
@@ -97,14 +97,21 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
       </fieldset>
       {asking !== undefined && (
         <Confirm
-          title={`Delete the key "${asking}"?`}
+          title={`Delete the key "${asking.key}"?`}
           body={`${conv.title} will forget it. This cannot be undone.`}
           confirmLabel="Delete key"
           onCancel={() => setAsking(undefined)}
           onConfirm={async () => {
-            const k = asking;
+            const k = asking.key;
             setAsking(undefined);
-            await act(() => deleteBotMemory(c, conv.id, k), `Deleted “${k}”.`, () => { if (editing === k) setEditing(undefined); });
+            if (lock || failed !== undefined || asking.botId !== conv.id || JSON.stringify(doc?.keys[k]) !== asking.entry) {
+              setNote({ ok: false, text: "This memory key changed or is no longer available. Review it before deleting." });
+              return;
+            }
+            await act(() => deleteBotMemory(c, conv.id, k, asking.entry).catch((error: unknown) => {
+              setRetry((n) => n + 1);
+              throw error;
+            }), `Deleted “${k}”.`, () => { if (editing === k) setEditing(undefined); });
           }}
         />
       )}

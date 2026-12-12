@@ -6,6 +6,8 @@
   "scripts": {
     "sync": "node scripts/sync-assets.mjs",
     "check": "node scripts/check.mjs",
+    "demo-clip": "node scripts/demo-clip.mjs",
+    "test": "node --test scripts/*.test.mjs",
     "serve": "node scripts/serve.mjs"
   }
 }

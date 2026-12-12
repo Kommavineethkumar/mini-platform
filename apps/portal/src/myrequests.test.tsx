@@ -6,12 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MyRequests } from "./sections/MyRequests";
 import { ConfirmHost, ToastHost } from "./kitx";
 import { SessionProvider, useBoot } from "./session";
-import { eitherOf, fromAccess, fromDevices, fromListings, listingState, newestFirst, normDevices } from "./myRequests";
+import { eitherOf, followUpNames, fromAccess, fromDevices, fromListings, listingState, newestFirst, normDevices } from "./myRequests";
 import type { Listing } from "./types";
 import { setAccount } from "./portal";
 
 const DAY = 86_400_000;
-const state = vi.hoisted(() => ({ mine: [] as any[], recentWithdrawals: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], postedAccounts: [] as string[], reads: 0, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
+const state = vi.hoisted(() => ({ mine: [] as any[], recentWithdrawals: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], postedAccounts: [] as string[], reads: 0, failAccess: false, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
 vi.mock("./host", async (orig) => ({
   ...(await orig<typeof import("./host")>()),
   hostStatus: async () => ({ portals: [] }),
@@ -21,7 +21,7 @@ vi.mock("./host", async (orig) => ({
     portal: {
       async request(account: string, method: string, path: string) {
         if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "member", workspaces: [] }] };
-        if (path === "/orgs/acme/workspace-access") { state.reads++; return { available: [{ workspaceId: "ws_p", name: "Platform", approvers: ["Priya Nair"] }], mine: state.mine, toDecide: [], recentWithdrawals: state.recentWithdrawals }; }
+        if (path === "/orgs/acme/workspace-access") { state.reads++; if (state.failAccess) throw { status: 503, message: "Fixture access unavailable" }; return { available: [{ workspaceId: "ws_p", name: "Platform", approvers: ["Priya Nair"] }], mine: state.mine, toDecide: [], recentWithdrawals: state.recentWithdrawals }; }
         if (method === "GET" && path === "/workspaces/ws_p/access-requests/war_1") {
           state.exactReads.push(path);
           if (state.exactReply === "legacy") throw { status: 404, message: "No such endpoint." };
@@ -47,6 +47,13 @@ describe("building the rows", () => {
     ], (id) => (id === "ws_p" ? ["Priya Nair", "Marcus Lee"] : ["Aiko Tanaka"]));
     expect(rows[0]).toMatchObject({ title: "Access to Platform", state: "pending", decider: "Priya Nair or Marcus Lee", note: "No reason needed", withdraw: { kind: "workspace", id: "a1" } });
     expect(rows[1]).toMatchObject({ state: "denied", decider: "", withdraw: undefined });
+    expect(rows[0]?.deciders).toEqual(["Priya Nair", "Marcus Lee"]);
+    expect(rows[1]?.deciders).toEqual([]);
+  });
+  it("offers a follow-up message only to the named deciders of a request that still waits (PTL-18)", () => {
+    expect(followUpNames({ state: "pending", deciders: ["Priya Nair", " Priya Nair ", "", "Marcus Lee", "Aiko Tanaka", "Dana Ruiz"] })).toEqual(["Priya Nair", "Marcus Lee", "Aiko Tanaka"]);
+    expect(followUpNames({ state: "approved", deciders: ["Priya Nair"] })).toEqual([]);
+    expect(followUpNames({ state: "pending", deciders: [] })).toEqual([]);
   });
   it("never says who blocked a version, nor any note on it", () => {
     expect(listingState("approved", true)).toBe("blocked");
@@ -70,8 +77,9 @@ describe("building the rows", () => {
 const root = document.createElement("div");
 const findText = (t: string) => vi.waitFor(() => expect(root.textContent).toContain(t));
 const press = (label: string) => act(() => { [...root.querySelectorAll<HTMLElement>("button")].filter((b) => b.textContent?.includes(label)).at(-1)?.click(); });
+const navs = vi.hoisted(() => [] as unknown[]);
 function Harness() {
-  const { boot } = useBoot("acct", "acme", { section: "requests", params: {} }, () => {});
+  const { boot } = useBoot("acct", "acme", { section: "requests", params: {} }, (n: unknown) => { navs.push(n); });
   if (boot.state !== "ready") return null;
   return h(SessionProvider, { session: boot.session }, h(MyRequests, {}), h(ConfirmHost, {}), h(ToastHost, {}));
 }
@@ -83,6 +91,7 @@ beforeEach(() => {
   state.posts.length = 0;
   state.postedAccounts.length = 0;
   state.reads = 0;
+  state.failAccess = false;
   state.exactReads.length = 0;
   state.exactReply = "legacy";
   state.loseWithdrawal = false;
@@ -119,6 +128,34 @@ it("dismisses a listing withdrawal review when My submissions is left", async ()
 });
 
 describe("All requests", () => {
+  it("does not call unreadable requests empty and retries without sending anything", async () => {
+    state.mine = [];
+    state.devices = [];
+    state.listings = [];
+    state.failAccess = true;
+    act(() => render(h(Harness, {}), root));
+    await findText("Retry request lists");
+    expect(root.textContent).toContain("workspace access requests");
+    expect(root.textContent).not.toContain("Nothing asked yet");
+    const reads = state.reads;
+    state.failAccess = false;
+    press("Retry request lists");
+    await findText("Nothing asked yet");
+    expect(state.reads).toBe(reads + 1);
+    expect(state.posts).toEqual([]);
+  });
+
+  it("follows up by opening a message to a named decider, and never says anyone was nudged", async () => {
+    navs.length = 0;
+    act(() => render(h(Harness, {}), root));
+    await findText("Access to Platform");
+    press("Access to Platform");
+    await findText("Message Priya Nair");
+    press("Message Priya Nair");
+    expect(navs.at(-1)).toEqual({ section: "messages", params: { to: "Priya Nair" } });
+    expect(root.textContent).not.toContain("nudged");
+    expect(state.posts).toEqual([]);
+  });
   it("mixes workspace access, listings and devices in one list", async () => {
     act(() => render(h(Harness, {}), root));
     await findText("Access to Platform");
@@ -243,7 +280,7 @@ it.each(["approved", "withdrawn", "absent", "mismatch"] as const)("uses the exac
   await findText("Portal did not confirm the withdrawal.");
   const from = state.reads;
   const id = state.mine[0].id;
-  state.mine = [{ ...state.mine[0], id: "newer-than-" + id, status: "denied" }];
+  state.mine = [{ ...state.mine[0], id: `newer-than-${id}`, status: "denied" }];
   press("Check request status");
   await findText(outcome === "approved" ? "This workspace request was approved." :
     outcome === "withdrawn" ? "Portal confirmed this request was withdrawn." :

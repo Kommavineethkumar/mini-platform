@@ -18,6 +18,7 @@
 // Mini's Undo can pin the PDF again with its spots (`undoPin`, CONTRACT § 3.4 "Giving a place back").
 import { basename } from "./policy";
 import { ZOOM_MAX, ZOOM_MIN, type Fit } from "./core";
+import { isPageRect, type PageRect } from "./placeLight";
 
 export const PLACES_PREFIX = "mini.reader.places.v1:";
 export const placesKey = (workspace: string): string => `${PLACES_PREFIX}${encodeURIComponent(workspace)}`;
@@ -56,6 +57,11 @@ export interface PdfSpot {
   doc: DocMark;
   /** When it was kept (ms). */
   at: number;
+  /**
+   * What the person pointed at as they kept it: the box round the words selected in the page view, on the page they start
+   * on, for the light on going back (placeLight.ts). Absent when nothing was selected: then the spot is only the view's top.
+   */
+  lit?: PageRect;
 }
 
 export interface PinnedPdf {
@@ -107,7 +113,9 @@ export function pinnable(path: string): boolean {
 export interface ViewAt { page: number; y: number; x?: number; view: "page" | "reflow" }
 
 /** The spot at `at`, with the page view's `fit` and `zoom`, the document's `doc` mark and its kept page's `pageText`. */
-export function spotAt(at: ViewAt, sizing: { fit: Fit; zoom: number }, doc: DocMark, pageText: string | null | undefined, now = Date.now()): PdfSpot {
+export function spotAt(
+  at: ViewAt, sizing: { fit: Fit; zoom: number }, doc: DocMark, pageText: string | null | undefined, now = Date.now(), lit?: PageRect | null,
+): PdfSpot {
   const pages = Math.max(1, Math.floor(doc.pages) || 1);
   const page = Math.min(pages, Math.max(1, Math.floor(at.page) || 1));
   const reflow = at.view === "reflow";
@@ -120,6 +128,8 @@ export function spotAt(at: ViewAt, sizing: { fit: Fit; zoom: number }, doc: DocM
     words: foldWords(pageText ?? "").slice(0, SPOT_WORDS),
     doc: { size: Math.max(0, Math.floor(doc.size) || 0), mtime: Math.max(0, Math.floor(doc.mtime) || 0), pages },
     at: now,
+    // Only a page view's selection, on a page this document has.
+    ...(!reflow && lit && isPageRect(lit) && lit.page <= pages ? { lit: { ...lit } } : {}),
   };
 }
 
@@ -133,6 +143,7 @@ function isMark(v: unknown): v is DocMark {
 export function isSpot(v: unknown): v is PdfSpot {
   if (!v || typeof v !== "object") return false;
   const s = v as Partial<PdfSpot>;
+  // `lit` is not checked here: a stray one never costs the spot, and the light reads it only through `isPageRect`.
   return s.v === 1 && whole(s.page) && unit(s.y) && (s.x === undefined || unit(s.x)) && (s.view === "page" || s.view === "reflow")
     && FITS.includes(s.fit as Fit) && finite(s.zoom) && s.zoom >= ZOOM_MIN && s.zoom <= ZOOM_MAX
     && typeof s.words === "string" && s.words.length <= SPOT_WORDS && isMark(s.doc) && s.page <= s.doc.pages && finite(s.at);

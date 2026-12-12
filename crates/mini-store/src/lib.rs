@@ -230,6 +230,9 @@ pub struct LocalWorkspace {
     pub created_at: i64,
 }
 
+/// The account on the portal the host runs for personal workspaces. The host creates it; the person never connects it.
+pub const PERSONAL_ACCOUNT_ID: &str = "acct_personal";
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountRow {
@@ -1005,7 +1008,13 @@ impl Store {
         Ok(())
     }
 
+    /// The accounts the person connected. The host's own [`PERSONAL_ACCOUNT_ID`] is left out, so nothing that lists or
+    /// counts accounts sees it; [`Self::account_list_with_personal`] includes it.
     pub fn account_list(&self) -> MiniResult<Vec<AccountRow>> {
+        Ok(self.account_list_with_personal()?.into_iter().filter(|a| a.id != PERSONAL_ACCOUNT_ID).collect())
+    }
+
+    pub fn account_list_with_personal(&self) -> MiniResult<Vec<AccountRow>> {
         let raw = {
             let conn = self.reader();
             let mut st = conn
@@ -4973,6 +4982,21 @@ mod tests {
         let got = s.account_list().unwrap();
         assert_eq!(got[0].me["orgs"][0]["id"], "o");
         assert_eq!(got[0].status, "online");
+
+        // The host's own personal account is in the full listing only.
+        s.account_upsert(&AccountRow {
+            id: PERSONAL_ACCOUNT_ID.into(),
+            portal_url: "http://127.0.0.1:7421".into(),
+            ..a.clone()
+        })
+        .unwrap();
+        assert_eq!(
+            s.account_list().unwrap().iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            ["acct_1"]
+        );
+        assert_eq!(s.account_list_with_personal().unwrap().len(), 2);
+        assert!(s.account_get(PERSONAL_ACCOUNT_ID).unwrap().is_some());
+        assert!(s.account_delete(PERSONAL_ACCOUNT_ID).unwrap());
 
         let previous = Context {
             account: Some(a.id.clone()),

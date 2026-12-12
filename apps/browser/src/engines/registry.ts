@@ -5,14 +5,16 @@ import type { Automation } from "../core/automation";
 import { KV } from "../core/types";
 import { engineAction, hostGet, mini } from "../mini";
 import {
-  chooseTarget, currentOf, parseEngines, readRules, ruleFor, siteOf, withRule, type EngineInfo, type EngineMenuCtx, type SiteRules, type Target,
+  alwaysFor, chooseTarget, currentOf, parseEngines, readRules, ruleFor, siteOf, staleAlways, withRule, type EngineInfo, type EngineMenuCtx, type SiteRules, type Target,
 } from "./model";
 
 export const engines = signal<EngineInfo[]>([]);
 /** The engine new pages open in. Undefined until the host has told (an older host never does: pages then use its default). */
 export const currentEngine = signal<string | undefined>(undefined);
 export const siteRules = signal<SiteRules>({});
-/** Tab id -> hosts whose rule the person declined for that tab ("Open here"). */
+/** ENG-06: rules the person answered "Always open … in …" on the question for (host -> engine). Those sites open without asking. */
+export const alwaysRules = signal<SiteRules>({});
+/** Tab id -> hosts whose rule the person declined for that tab ("Stay here"). */
 const declined = new Map<string, Set<string>>();
 
 export const declinedFor = (tabId: string): Set<string> => declined.get(tabId) ?? new Set();
@@ -79,7 +81,7 @@ export async function loadRules() {
   const revision = ruleRevision;
   try {
     const stored = readRules(await mini.kv.get(KV.siteEngines));
-    if (revision === ruleRevision) siteRules.value = stored;
+    if (revision === ruleRevision) { siteRules.value = stored; void forgetStaleAlways(); }
   } catch { /* Keep the last confirmed rules. */ }
 }
 
@@ -91,10 +93,53 @@ export function saveRule(host: string, engine: string | null): Promise<void> {
     await mini.kv.set(KV.siteEngines, next);
     ruleRevision++;
     siteRules.value = next;
+    // A rule removed or pointed at another engine from the site menu asks again (the "Always" answer was for the old rule).
+    if (staleAlways(next, alwaysRules.value).length) await writeAlways((a) => withoutStale(next, a));
   });
   ruleWrites = write.catch(() => {});
   return write;
 }
+
+// ---------------------------------------------------------------- ENG-06: "Always open this site in …" on the question
+
+const withoutStale = (rules: SiteRules, always: SiteRules): SiteRules => {
+  const gone = new Set(staleAlways(rules, always));
+  return Object.fromEntries(Object.entries(always).filter(([h]) => !gone.has(h)));
+};
+
+async function writeAlways(edit: (stored: SiteRules) => SiteRules) {
+  const stored = readRules(await mini.kv.get(KV.siteEnginesAlways));
+  const next = edit(stored);
+  if (JSON.stringify(next) !== JSON.stringify(stored)) await mini.kv.set(KV.siteEnginesAlways, next);
+  alwaysRules.value = next;
+}
+
+export async function loadAlways() {
+  try { alwaysRules.value = readRules(await mini.kv.get(KV.siteEnginesAlways)); } catch { /* Ask as before. */ }
+}
+
+/** Settings may remove a rule while this view runs (ENG-07): an "Always" answer for it goes with it. */
+function forgetStaleAlways(): Promise<void> {
+  if (!staleAlways(siteRules.value, alwaysRules.value).length) return Promise.resolve();
+  const write = ruleWrites.then(() => writeAlways((a) => withoutStale(siteRules.value, a)));
+  ruleWrites = write.catch(() => {});
+  return write.catch(() => {});
+}
+
+/**
+ * The person answered "Always open {host} in {engine}": the site rule is saved (the same rule the site menu writes and Settings
+ * lists, ENG-07), and that rule no longer asks. Rejects when storage refuses; nothing is claimed then.
+ */
+export async function alwaysOpen(host: string, engine: string): Promise<void> {
+  await saveRule(host, engine);
+  const h = host.toLowerCase().replace(/^www\./, "");
+  const write = ruleWrites.then(() => writeAlways((a) => withRule(a, h, engine)));
+  ruleWrites = write.catch(() => {});
+  return write;
+}
+
+/** No question for this address: the person said "Always" for the rule that sends it to `engine`, and that rule still stands. */
+export const alwaysSite = (url: string, engine: string | undefined): boolean => alwaysFor(siteRules.value, alwaysRules.value, url, engine);
 
 /** What menus and the sidebar need to offer "Reopen in …" and "Always open … in …". */
 export function menuCtx(effective: (tabId: string) => string | undefined): EngineMenuCtx {
@@ -105,8 +150,8 @@ export { engineAction };
 export const engineBusy = (engine?: EngineInfo) => !!engine?.download && ["downloading", "unpacking", "extracting", "warming", "starting", "verifying"].includes(engine.download.phase);
 
 /** A `storage.changed` event about this app's own site rules in this workspace (another view, or Settings, wrote them). */
-export function rulesChangedElsewhere(e: { appId?: string; workspace?: string; key?: string } | null | undefined, appId: string, workspace: string | undefined): boolean {
-  return !!e && e.key === KV.siteEngines && (e.appId === undefined || e.appId === appId) && (e.workspace === undefined || workspace === undefined || e.workspace === workspace);
+export function rulesChangedElsewhere(e: { appId?: string; workspace?: string; key?: string } | null | undefined, appId: string, workspace: string | undefined, key: string = KV.siteEngines): boolean {
+  return !!e && e.key === key && (e.appId === undefined || e.appId === appId) && (e.workspace === undefined || workspace === undefined || e.workspace === workspace);
 }
 
 let eventsStarted = false;
@@ -128,6 +173,7 @@ export function startEngineEvents() {
   mini.on("storage.changed", (raw) => {
     const e = raw as unknown as { appId?: string; workspace?: string; key?: string };
     if (rulesChangedElsewhere(e, mini.app.id, mini.context.workspace)) void loadRules();
+    else if (rulesChangedElsewhere(e, mini.app.id, mini.context.workspace, KV.siteEnginesAlways)) void loadAlways();
   });
   mini.on("engine.changed", (raw) => {
     const e = raw as unknown as { to?: string; engineId?: string; state?: { current?: string } };

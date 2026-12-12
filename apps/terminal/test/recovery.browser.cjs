@@ -21,7 +21,7 @@ const assert = require('node:assert/strict');
       await page.route('**/sdk/js/src/index.ts', r => r.fulfill({ contentType: 'text/javascript', body: `
         const handlers = {};
         window.mock = { calls: 0, spawns: 0, sessions: ${empty ? '[]' : "[{id:'one',cwd:'/tmp/one',shell:'/bin/zsh',status:'running'}, {id:'two',cwd:'/tmp/two',shell:'/bin/bash',status:'running'}]"} };
-        export const mini = { theme:'light', settings:{renderer:'dom'}, view:{slot:'pane',params:{sessionId:'two'}}, ready:async()=>{}, onActive:(fn)=>(fn(true),()=>{}), on:(name,fn)=>(handlers[name]=fn,()=>{}), handle:()=>()=>{}, updateSettings:async()=>{}, wsUrl:()=> 'ws://mock',
+        export const mini = { theme:'light', settings:{renderer:'dom'}, kv:{ get:async()=>undefined, set:async()=>{} }, view:{slot:'pane',params:{sessionId:'two'}}, ready:async()=>{}, onActive:(fn)=>(fn(true),()=>{}), on:(name,fn)=>(handlers[name]=fn,()=>{}), handle:()=>()=>{}, updateSettings:async()=>{}, wsUrl:()=> 'ws://mock',
           pty:{list:async()=>{ if (++window.mock.calls === 1) throw Error('list failed'); return [...window.mock.sessions]; }, kill:async()=>{}, spawn:async()=>{ window.mock.spawns++; const s={id:'new',cwd:'/tmp',shell:'/bin/zsh',status:'running'}; window.mock.sessions.push(s); return s; }},
           sidebar:{set:async()=>{},on:()=>()=>{}}, actions:{list:async()=>[]}, activities:{trigger:async()=>{}}, intents:{send:async()=>({ok:true})}, ui:{setTitle(){},toast(){}} };
       ` }));

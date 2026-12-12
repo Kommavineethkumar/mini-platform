@@ -16,11 +16,7 @@ export const LABS_SENTENCE_APP = "labsSentenceApp";
 export const sentenceAppOn = (settings: Record<string, unknown> | null | undefined): boolean => settings?.[LABS_SENTENCE_APP] === true;
 
 /** The examples under the sentence box (the hub's three). */
-export const EXAMPLES: readonly { label: string; text: string }[] = [
-  { label: "Timer", text: "A focus timer that logs my sessions and tells me when one ends" },
-  { label: "Snippets", text: "A snippet shelf my team can copy from" },
-  { label: "Standup bot", text: "A standup bot that asks everyone at 09:30 and posts one summary" },
-];
+export { EXAMPLES } from "./examples";
 
 // ---- forming the app: the same path as "Draft with Agent"
 

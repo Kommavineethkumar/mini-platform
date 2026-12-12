@@ -39,7 +39,7 @@ export interface ReviewPanelProps {
   onClose: () => void;
   draftKv?: DraftKv;
   draftWorkspace?: string;
-  isDraftScopeCurrent?: (account: string, workspace: string) => boolean;
+  isDraftScopeCurrent?: (account: string, workspace: string | undefined) => boolean;
 }
 
 type OpenDraft = Draft & { savedId?: string };
@@ -131,6 +131,8 @@ function ReviewPane(p: ReviewPanelProps) {
   }, [storage]);
   const visibleKey = useRef(key);
   visibleKey.current = key;
+  const visiblePage = useRef(p.page);
+  visiblePage.current = p.page;
   useLayoutEffect(() => () => { visibleKey.current = ""; }, []);
   const draft = drafts[key];
   const mayDraft = !!draft || Object.keys(drafts).length < MAX_OPEN_DRAFTS;
@@ -147,9 +149,23 @@ function ReviewPane(p: ReviewPanelProps) {
   const [busy, setBusy] = useState(false);
   const [receiptNote, setReceiptNote] = useState<{ key: string; message: string }>();
   const submitting = useRef(false);
+  const closed = useRef(false);
+  useLayoutEffect(() => {
+    closed.current = false;
+    return () => { closed.current = true; };
+  }, []);
+  const close = () => {
+    if (closed.current) return;
+    closed.current = true;
+    p.onClose();
+  };
+  const currentNavigation = () => !closed.current && visibleKey.current === key && visiblePage.current === p.page &&
+    (!p.isDraftScopeCurrent || !account || !workspace || scopeCurrent());
+  const openRef = (ref: ReviewRef) => { if (currentNavigation()) p.onOpen(ref); };
+  const goToNote = (note: Note) => { if (currentNavigation()) p.onGoto(note); };
   const run = async (fn: () => Promise<void>) => {
     // A second form submit can arrive before the disabled controls render.
-    if (submitting.current) return;
+    if (closed.current || submitting.current) return;
     submitting.current = true;
     setBusy(true);
     setError("");
@@ -301,13 +317,14 @@ function ReviewPane(p: ReviewPanelProps) {
     if (scopeCurrent() && visibleKey.current === key) setDraft({ ...saved.draft, savedId:saved.id });
   });
   const submitComment = (d: OpenDraft) => run(async () => {
-    if (!p.client || !meta || !key || visibleKey.current !== key || d.ref.page !== p.page) return;
+    const onDraftPage = () => !closed.current && visibleKey.current === key && visiblePage.current === d.ref.page;
+    if (!p.client || !meta || !key || !onDraftPage()) return;
     let requestId: string | undefined;
     if (d.savedId) {
       if (!storage || !scopeCurrent()) return;
       const { ref, body, passage } = d;
       const fresh = await p.client.view(ref.reviewId);
-      if (!scopeCurrent() || visibleKey.current !== key) return;
+      if (!scopeCurrent() || !onDraftPage()) return;
       if (fresh.review.id !== ref.reviewId || !fresh.revisions.some(r =>
           r.revision === ref.revision && r.sha256 === meta.sha256 && r.readable)) {
         throw new Error("Reader couldn't verify the draft's original revision. Nothing was sent.");
@@ -318,7 +335,7 @@ function ReviewPane(p: ReviewPanelProps) {
       setDraft();
       if (scopeCurrent() && saved) setStored(rows => rows.map(x => x.id === d.savedId
         ? { ...x, state:"pending", requestId, draft:{ ref, body, passage } } : x));
-      if (!scopeCurrent() || visibleKey.current !== key) return;
+      if (!scopeCurrent() || !onDraftPage()) return;
     }
     setReceiptNote(undefined);
     const result = await p.client.comment(d.ref.reviewId, meta, d.ref.page, d.body, d.passage, requestId);
@@ -370,15 +387,15 @@ function ReviewPane(p: ReviewPanelProps) {
           e.stopPropagation();
           return;
         }
-        if (!e.repeat) p.onClose();
+        if (!e.repeat) close();
       }}>
       <div class="side-head">
         <h2 class="review-title">{p.active ? p.active.view.review.title : "Review"}</h2>
-        <button type="button" class="tool plain" aria-label="Close review" onClick={p.onClose}><Icon name="x" size={14} /></button>
+        <button type="button" class="tool plain" aria-label="Close review" onClick={close}><Icon name="x" size={14} /></button>
       </div>
       <div class="side-body">
         {!p.client ? <EmptyPanel size="compact" icon={null} title={p.unavailable} attrs={{ role: "note" }} />
-          : active && meta ? <Thread key={key} {...p} active={active} meta={meta} draft={draft} mayDraft={mayDraft} setDraft={setDraft}
+          : active && meta ? <Thread key={key} {...p} onOpen={openRef} onGoto={goToNote} active={active} meta={meta} draft={draft} mayDraft={mayDraft} setDraft={setDraft}
             keep={storage && ready ? saveLocal : undefined} hasSaved={!!saved} submit={submitComment}
             getReply={getReply} mayEditReply={mayEditReply} editReply={editReply} pendingReply={pendingReply} replyBlock={replyBlock}
             checkReply={checkReply} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
@@ -392,16 +409,16 @@ function ReviewPane(p: ReviewPanelProps) {
               {saved.requestId && <LinkButton size="inline" disabled={busy} onClick={() => void checkReceipt()}>Check Portal</LinkButton>}
               {!busy && <details><summary>View private copy</summary><p class="note-body">{saved.draft.body}</p></details>}</>
             : saved.draft.ref.page !== p.page
-              ? <LinkButton size="inline" disabled={busy} onClick={() => p.onOpen(saved.draft.ref)}>Return to saved draft page {saved.draft.ref.page}</LinkButton>
+              ? <LinkButton size="inline" disabled={busy} onClick={() => openRef(saved.draft.ref)}>Return to saved draft page {saved.draft.ref.page}</LinkButton>
               : <LinkButton size="inline" disabled={busy || !!draft} onClick={() => void restore()}>Restore saved draft</LinkButton>}
         </section>}
         {storedElsewhere.map(x => <p key={x.id} class="note-status">
-          <LinkButton size="inline" disabled={busy} onClick={() => p.onOpen(x.draft.ref)}>
+          <LinkButton size="inline" disabled={busy} onClick={() => openRef(x.draft.ref)}>
             Return to saved draft on revision {x.draft.ref.revision}, page {x.draft.ref.page}
           </LinkButton>
         </p>)}
         {otherDrafts.map(([k, d]) => <p key={k} class="note-status">
-          <LinkButton size="inline" disabled={busy} onClick={() => p.onOpen(d.ref)}>
+          <LinkButton size="inline" disabled={busy} onClick={() => openRef(d.ref)}>
             Return to draft on revision {d.ref.revision}, page {d.ref.page}
           </LinkButton>
         </p>)}
@@ -537,6 +554,8 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
   const [target, setTarget] = useState("new");
   const [title, setTitle] = useState(p.local.title);
   const currentTitle = useRef(title);
+  const composingTitle = useRef(false);
+  const editTitle = (text: string) => { currentTitle.current = text; setTitle(text); };
   const destinationRevision = useRef(0);
   const reviewedDestination = destinationRevision.current;
   useEffect(() => {
@@ -572,12 +591,13 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
   const send = () => p.run(async () => {
     const reviewedTitle = currentTitle.current.trim();
     if (reviewedDestination !== destinationRevision.current || (!existing && !reviewedTitle)) return;
+    if (p.isDraftScopeCurrent?.(p.client.account, p.draftWorkspace) === false) return;
     const body = uploadBody(plan, bytes, p.local.texts);
     const view = existing ? await p.client.revise(existing.id, existing.latestRevision, body) : await p.client.share(project, reviewedTitle, body);
     p.onChanged(view);
   });
   return (
-    <form class="share" onSubmit={(e) => { e.preventDefault(); if (canShare) void send(); }}>
+    <form class="share" onSubmit={(e) => { e.preventDefault(); if (canShare && (existing || !composingTitle.current)) void send(); }}>
       <label for="share-project">Project</label>
       <select id="share-project" class="inp" value={project} onChange={(e) => changeProject((e.currentTarget as HTMLSelectElement).value)} disabled={p.busy || !projects?.length}>
         {(projects ?? []).map((c) => <option key={c.projectId} value={c.projectId}>{c.label}</option>)}
@@ -600,7 +620,10 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
         <p role="alert">Could not verify reviews in this project.</p>
         <LinkButton size="inline" disabled={p.busy} onClick={() => { setListing(null); setListAttempt(value => value + 1); }}>Retry reviews</LinkButton>
       </div>}
-      {target === "new" && <><label for="share-title">Title</label><input id="share-title" class="inp" value={title} maxLength={120} readOnly={p.busy} onInput={(e) => { currentTitle.current = e.currentTarget.value; setTitle(currentTitle.current); }} /></>}
+      {target === "new" && <><label for="share-title">Title</label><input id="share-title" class="inp" value={title} maxLength={120} readOnly={p.busy}
+        onCompositionStart={() => { composingTitle.current = true; }}
+        onCompositionEnd={e => { editTitle(e.currentTarget.value); composingTitle.current = false; }}
+        onInput={e => editTitle(e.currentTarget.value)} /></>}
       <section class="leaves" aria-label="What leaves this device">
         <h3 class="notes-h">What leaves this device</h3>
         <ul>

@@ -11,11 +11,16 @@
 // for each previewed turn, read only, and listed with a ticked box and the app's own words instead of under "Can't be
 // taken back". Rewind to here takes the ticked ones back through their apps after the files (checked again on the press,
 // newest first, stopping at the first refusal or OK request), and Undo rewind puts them back, also after a reload.
+//
+// Inside the world view, "Scrub the steps" lays every tool step of the chat on one timeline; a step picked there in
+// another turn moves this scrubber to that turn, so both always show the same point. It only moves the preview.
 import { Button, Checkbox, Icon, RewindScrubber, reducedMotion, type RewindItem } from "@mini/kit";
 import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { replayAt, replayScope, replayTurns } from "../core/replay";
 import type { AppTakeBackCheck } from "../core/replay-to-step-apps";
+import { LEASH_BEFORE } from "../core/replay-leash";
+import { worldSteps } from "../core/replay-world";
 import { turnInverseIds } from "../core/replay-turn-apps";
 import type { Conversation } from "../core/types";
 import type { Controller } from "./controller";
@@ -79,6 +84,7 @@ export interface ReplayScrubberProps {
 /** The scrubber over this chat's turns, with the side summary of the previewed turn and "Rewind to here". */
 export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }: ReplayScrubberProps) {
   const turns = useMemo(() => replayTurns(conv), [conv.items]);
+  const steps = useMemo(() => worldSteps(conv, s.runs, turns), [conv, s.runs, turns]);
   const total = turns.length;
   const turnNow = useRef(focus?.turn ?? total);
   const [turn, setTurn] = useState(turnNow.current);
@@ -265,6 +271,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
         <RewindScrubber items={items} value={cur!.itemId} label="Turns of this chat" restoreLabel={busy ? "Rewinding…" : "Rewind to here"}
           onChange={(id) => pick(turns.findIndex((t) => t.itemId === id))} onRestore={() => void rewind()} />
         <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{status}</div>
+        {point.rewindItemId && changing.length + takingBack > 0 && <div class="muted" data-leash-before style={{ fontSize: "var(--fs-sm)" }}>{LEASH_BEFORE}</div>}
         {error && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)" }}>{error}</div>}
         <div style={{ display: "flex", justifyContent: "flex-end" }}>
           <Button size="sm" kind="ghost" disabled={busy} onClick={close} title="Close the replay (Escape); nothing was changed">Close</Button>
@@ -317,7 +324,9 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
           </div>
         )}
       </aside>
-      <ReplayWorld c={c} conv={conv} runs={s.runs} turn={k} {...(focus?.step ? { focusStep: { turn: focus.turn, id: focus.step, n: focus.n } } : {})} />
+      <ReplayWorld c={c} conv={conv} runs={s.runs} turn={k} allSteps={steps}
+        onTurn={(t) => { if (action.current !== "ready") return; setError(""); selectTurn(Math.max(1, Math.min(total, t))); }}
+        {...(focus?.step ? { focusStep: { turn: focus.turn, id: focus.step, n: focus.n } } : {})} />
     </div>
   );
 }

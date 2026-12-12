@@ -1,4 +1,4 @@
-import { useEffect } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { Button, EmptyPanel, Icon, IconButton } from "@mini/kit";
 import { canOpenInReader, inProgress, statusLine } from "../core/downloads";
 import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload, reviewedDownload } from "../live";
@@ -8,16 +8,28 @@ import { downloadsLandOn, openShelf } from "../landing";
 
 export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onClose(): void }) {
   const list = downloads.value;
+  const finished = list.filter(d => d.state !== "started");
   const cancelling = cancellingDownloads.value;
   const opening = openingDownloads.value;
   useEffect(() => { downloadsUnseen.value = 0; void loadDownloads(); }, []);
+  const live = useRef(true);
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  const close = () => {
+    if (!live.current) return;
+    live.current = false;
+    onClose();
+  };
+  const actOnList = (action: () => void) => { if (live.current) action(); };
   const now = Date.now();
   return (
-    <Popup label="Downloads" x={x} y={y} width={340} onClose={onClose}>
+    <Popup label="Downloads" x={x} y={y} width={340} onClose={close}>
       <div class="dl-head">
         <span style={{ fontWeight: 650, flex: 1 }}>Downloads</span>
-        {downloadsLandOn.value && <Button size="sm" kind="ghost" icon="box" onClick={() => { onClose(); void openShelf(); }}>Shelf</Button>}
-        {list.some((d) => d.state !== "started") && <Button size="sm" kind="ghost" onClick={clearDownloads}>Clear</Button>}
+        {downloadsLandOn.value && <Button size="sm" kind="ghost" icon="box" onClick={() => actOnList(() => { close(); void openShelf(); })}>Shelf</Button>}
+        {finished.length > 0 && <Button size="sm" kind="ghost" onClick={() => actOnList(() => clearDownloads(finished))}>Clear</Button>}
       </div>
       {list.length === 0 && <EmptyPanel size="compact" icon="download" title="No downloads yet" body="Files you download show up here." />}
       {list.map((d) => (
@@ -26,15 +38,16 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           <div class="dl-main">
             <div class="dl-name" title={d.name}>{d.name}</div>
             <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{statusLine(d, now)}{d.private ? " · Private" : ""}</div>
-            {canOpenInReader(d) && <Button size="sm" kind="ghost" disabled={opening.includes(d.id)} onClick={() => void openDownloadInReader(d)}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
+            {canOpenInReader(d) && <Button size="sm" kind="ghost" disabled={opening.includes(d.id)} onClick={() => actOnList(() => void openDownloadInReader(d))}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
             {d.state === "started" && <div class="dl-bar" aria-hidden="true"><span /></div>}
           </div>
           {d.path && d.state === "completed" && <IconButton icon="copy" label={`Copy the location of ${d.name}`} size={14} onClick={() => {
+            if (!live.current) return;
             const path = reviewedDownload(d)?.path;
-            if (path) void copyAndToast(path, "Location copied", "Couldn't copy the location");
+            if (path) void copyAndToast(path, "Location copied", "Couldn't copy the location", () => live.current && reviewedDownload(d)?.path === path);
           }} />}
-          {d.state === "started" && <Button size="sm" kind="ghost" disabled={cancelling.includes(d.id)} onClick={() => void cancelDownload(d.id)}>{cancelling.includes(d.id) ? "Cancelling…" : "Cancel"}</Button>}
-          <IconButton icon="x" label={`Remove ${d.name} from the list`} size={13} onClick={() => removeDownload(d.id)} />
+          {d.state === "started" && <Button size="sm" kind="ghost" disabled={cancelling.includes(d.id)} onClick={() => actOnList(() => void cancelDownload(d.id))}>{cancelling.includes(d.id) ? "Cancelling…" : "Cancel"}</Button>}
+          <IconButton icon="x" label={`Remove ${d.name} from the list`} size={13} onClick={() => actOnList(() => removeDownload(d.id))} />
         </div>
       ))}
       <div class="dl-foot muted">{inProgress(list) ? `${inProgress(list)} in progress` : "Files are saved to your Downloads folder."}</div>

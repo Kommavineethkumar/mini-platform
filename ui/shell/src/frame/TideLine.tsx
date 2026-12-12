@@ -25,6 +25,10 @@
 // can be brought back from the tray until the tray closes or another is marked Done ("Bring back"). A swipe only sorts
 // the tray: it never runs a notice's action and never opens anything.
 //
+// Requests in the tide (frame/tideAsks.tsx): with Tide on, every request still waiting for the person sits first in the
+// tray, in its own group that is never swiped, marked Done or Kept, cleared or timed, and the line rises to its full height
+// while one waits. It is answered only on a press (Review, or Deny and Approve by the island card's rule).
+//
 // Native pages (drawn above the shell) and the line: the 2 px line itself never holds occlusion (a hold for as long as
 // anything is missed would keep the pages as pictures off macOS). The count slides along the bottom edge to the nearest
 // spot no native page covers. The open tray holds occlusion whenever it, or a count with nowhere clear to go, overlaps
@@ -33,7 +37,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { Button, Icon } from "@mini/kit";
-import { activeWorkspaceId, appById, clearTide, dropTideItems, endTideActions, focusView, focusedId, keepTideItems, layout, maxPanes, openView, restoreTideItems, runTideAction, tide, tideActionLeft, withPane, type NoticeSource, type TideItem } from "../state/store";
+import { activeWorkspaceId, appById, clearTide, dropTideItems, endTideActions, focusView, focusedId, keepTideItems, layout, livePending, maxPanes, openView, restoreTideItems, runTideAction, tide, tideActionLeft, withPane, type NoticeSource, type TideItem } from "../state/store";
+import { labTide } from "../state/labSignals";
+import { TideAsks, tideAsks, tideCountLabel, tideCountText } from "./tideAsks";
 import { columns, findItem, type ShellLayout } from "../state/layout";
 import { openOnStage } from "../state/stageMode";
 import { focusFrontView } from "./focusReturn";
@@ -45,6 +51,9 @@ import { noticeSourceMark } from "./tideSource";
 /** How high the line rises: one step per missed notice, up to this many (2 px, then 1 px more each). */
 export const TIDE_LEVELS = 5;
 export const tideLevel = (n: number) => Math.max(0, Math.min(n, TIDE_LEVELS));
+/** The line's height level: a request waiting for an answer raises it all the way (urgency is height); otherwise one step
+ *  per missed notice. */
+export const tideHeight = (missed: number, waiting: number) => (waiting > 0 ? TIDE_LEVELS : tideLevel(missed));
 /** The reason the line's hold gives `occlude`. */
 export const TIDE_HOLD_REASON = "tide";
 
@@ -117,8 +126,8 @@ export function tideBeside(src: NoticeSource | undefined, pane: ReturnType<typeo
   if (columns(l).length >= Math.min(3, room)) return { why: `To open ${app.name} beside, close a pane first.` };
   return { app: src.app };
 }
-/** The installed app behind a notice, as Open beside reads it. */
-function besideApp(appId: string): BesideApp | undefined {
+/** The installed app behind a notice, as Open beside reads it (here and on a live toast, frame/tideGoTo.ts). */
+export function besideApp(appId: string): BesideApp | undefined {
   const a = appById.value.get(appId);
   if (!a) return undefined;
   const view = a.manifest.views[0];
@@ -194,7 +203,6 @@ export function wheelFingerDx(e: Pick<WheelEvent, "deltaX" | "deltaMode">): numb
   return -e.deltaX * unit;
 }
 
-const countLabel = (n: number, needing = 0) => `${n} missed ${n === 1 ? "notice" : "notices"}${needing ? `, ${needing} ${needing === 1 ? "needs" : "need"} you` : ""}`;
 
 const boxOf = (el: Element | null | undefined): Box | null => {
   if (!el) return null;
@@ -252,6 +260,9 @@ function useTideHold(open: boolean, overPage: boolean): boolean {
 export function TideLine() {
   const items = tide.value;
   const n = items.length;
+  // Requests still waiting for an answer: in the tide too, never swiped or cleared away (frame/tideAsks.tsx).
+  const asks = tideAsks(livePending.value, labTide.value);
+  const w = asks.length;
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [ready, setReady] = useState(true);
@@ -260,7 +271,8 @@ export function TideLine() {
   const tray = useRef<HTMLElement>(null);
   const trayId = useId();
   const headId = useId();
-  const { x, overPage } = usePlacement(root, open, n);
+  const asksHeadId = useId();
+  const { x, overPage } = usePlacement(root, open, n + w);
   const held = useTideHold(open, overPage);
   /** The row being swiped and how far it has moved. */
   const [drag, setDrag] = useState<{ key: number; dx: number } | null>(null);
@@ -270,7 +282,7 @@ export function TideLine() {
   const [lastDone, setLastDone] = useState<TideItem[] | null>(null);
 
   if (!open && lastDone) setLastDone(null);
-  if (!n && open && !lastDone) setOpen(false);
+  if (!n && !w && open && !lastDone) setOpen(false);
   const toggle = () => { const t = Date.now(); endTideActions(t); setNow(t); setOpen(!open); };
   const close = (refocus: boolean) => { setOpen(false); if (refocus) count.current?.focus(); };
 
@@ -282,6 +294,14 @@ export function TideLine() {
     const h = setInterval(() => { const t = Date.now(); endTideActions(t); setNow(t); }, 1000);
     return () => clearInterval(h);
   }, [anyLive]);
+  // While a request waits in the open tray, its wait and expiry words are read again every 30 seconds.
+  const anyAsk = open && w > 0;
+  useEffect(() => {
+    if (!anyAsk) return;
+    setNow(Date.now());
+    const h = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(h);
+  }, [anyAsk]);
 
   // The open tray stays invisible until the native pages under it have made way (at once when nothing is held).
   useEffect(() => {
@@ -302,7 +322,7 @@ export function TideLine() {
     return () => document.removeEventListener("pointerdown", down, true);
   }, [open]);
 
-  if (!n && !(open && lastDone)) return null;
+  if (!n && !w && !(open && lastDone)) return null;
   const l = layout.value;
   const focusItem = focusedId.value;
   const focusApp = focusItem ? l.items.find((i) => i.id === focusItem)?.appId ?? null : null;
@@ -417,18 +437,19 @@ export function TideLine() {
     }
     setDrag({ key: w.key, dx: w.dx });
   };
-  const style = { "--tide-lv": tideLevel(n), ...(x != null ? { "--tide-x": `${Math.round(x)}px` } : {}) } as JSX.CSSProperties;
+  const style = { "--tide-lv": tideHeight(n, w), ...(x != null ? { "--tide-x": `${Math.round(x)}px` } : {}) } as JSX.CSSProperties;
   return (
     <div ref={root} class={`tide${open ? " open" : ""}`} style={style} data-over-pages={held ? "" : undefined} data-tone={tone ?? undefined}
-      onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); close(true); } }}>
+      data-asks={w ? "" : undefined} onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); close(true); } }}>
       <span class="tide-line" aria-hidden="true" />
       <button ref={count} type="button" class="tide-count" aria-expanded={open} aria-controls={open ? trayId : undefined}
-        aria-label={countLabel(n, needing)} title={open ? "Hide missed notices" : "Show missed notices"} onClick={toggle}>
-        {n} missed
+        aria-label={tideCountLabel(n, w, needing)} title={open ? "Hide the tide" : w ? "Show what waits for you" : "Show missed notices"} onClick={toggle}>
+        {tideCountText(n, w)}
       </button>
       {open && (
-        <section ref={tray} id={trayId} class="tide-tray" aria-labelledby={headId} tabIndex={-1} data-waiting={ready ? undefined : ""}>
-          <div class="tide-head">
+        <section ref={tray} id={trayId} class="tide-tray" aria-labelledby={w ? asksHeadId : headId} tabIndex={-1} data-waiting={ready ? undefined : ""}>
+          <TideAsks asks={asks} now={now} headId={asksHeadId} onLeave={() => close(false)} />
+          {(n > 0 || !!lastDone) && <><div class="tide-head">
             <h2 id={headId} class="tide-title">Missed while you were away</h2>
             {n > 0 && (kept
               ? groups.some((g) => !g.kept) && <Button size="sm" kind="ghost" onClick={() => { clearTide(false); after(0); }}>Clear the rest</Button>
@@ -444,7 +465,7 @@ export function TideLine() {
                 beside={beside} onBeside={beside && "app" in beside ? () => openBeside(g, beside.app) : undefined}
                 onRun={() => run(g, i)} onDone={() => done(g, i)} onKeep={() => keep(g)} dx={drag?.key === g.key ? drag.dx : 0} />;
             })}
-          </ul>
+          </ul></>}
           {lastDone?.[0] && (
             <p class="tide-back" role="status">
               <span>{lastDone.length === 1 ? `Done: ${lastDone[0].text}` : `Done: ${lastDone[0].text} (${lastDone.length} times)`}</span>

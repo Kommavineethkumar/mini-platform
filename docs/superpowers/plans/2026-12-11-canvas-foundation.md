@@ -897,4 +897,3 @@ Where the code disagrees with the spec; the plan follows the code.
 - B4 "How unknown things survive": `connector.ts` `boxesOf` (line 181-188) uses `isBox`, so a known connector attached to a placeholder box would lose that end; the spec does not list `connector.ts`. Task 6f adds it.
 - B4 read rule 5 ("never edited"): `onDblClick` (App.tsx:698-705) starts a text edit for any hit shape whose kind is not `frame`, and `ReviewPanel` offers field editors for the selected shape; both would edit an opaque element. Tasks 6h and 6d close them.
 - Minor: model.ts comments cite D76 where the spec cites D77 for connector unknown keys; behaviour is as the spec says.
-

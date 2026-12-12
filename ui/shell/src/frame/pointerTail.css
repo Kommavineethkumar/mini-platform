@@ -29,8 +29,8 @@
 /* The Steer box: a small dialog where the tail was. The menu itself is the kit's (Popover, z 70). */
 .ptail-steer-box { position: fixed; left: 0; top: 0; pointer-events: auto; outline: none; box-sizing: border-box;
   z-index: 66; /* style-ok: the Steer box sits just over the folded tail, still under menus (70) and toasts (80) */
-  width: min(320px, calc(100vw - 2 * var(--sp-2))); display: grid; gap: var(--sp-2); padding: var(--sp-25); border-radius: var(--r-xl);
-  background: var(--sheet); color: var(--ink); border: var(--bw) solid var(--hair2); box-shadow: var(--pop-shadow);
+  width: min(320px, calc(100vw - 2 * var(--sp-2))); display: grid; gap: var(--sp-2); padding: var(--sp-25); border-radius: var(--c-pop-r, var(--r-xl));
+  background: var(--c-pop-c, var(--sheet)); color: var(--ink); border: var(--bw) solid var(--hair2); box-shadow: var(--c-pop-sh, var(--pop-shadow));
   font-size: var(--fs-sm); animation: ptail-in var(--dur-enter) var(--ease) both; }
 .ptail-quiet { color: var(--ink2); }
 .ptail-row { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: var(--sp-1) 0 0; border: 0; border-top: var(--bw) solid var(--hair); }

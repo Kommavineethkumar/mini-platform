@@ -5,6 +5,9 @@ import {
   CollabStatusPill,
   Section,
   Button,
+  Chip,
+  ChipGroup,
+  Pill,
   useCollabRoom,
 } from "@mini/kit";
 import type { CollabRoom } from "@mini/sdk";
@@ -13,7 +16,8 @@ import { isAssignedPlanNotice, notifications, openAssignedPlanNotice, readNotifi
 import { externalReviewWords } from "../externalReview";
 import { useLive, useSession, type Session } from "../session";
 import { bare } from "../util";
-import { Async, useResource } from "../kitx";
+import { Async, toast, useResource } from "../kitx";
+import { FILTER_LABEL, KIND_PILL, applyFilter, filterCounts, inboxKind, mentionToast, newMentions, visibleFilters, type InboxFilter } from "../inboxFilter";
 import { openBoard } from "./Projects";
 import { BlockedEscalation } from "./BlockedEscalation";
 
@@ -32,6 +36,16 @@ function ScopedInbox({ s, org }: { s: Session; org: string }) {
   const active = useRef(false);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const refresh = () => { if (active.current) void rows.reload(); };
+  const [filter, setFilter] = useState<InboxFilter>("all");
+  // NTF-11: a mention that arrives while the inbox is open is announced once, with a way to open it. The rows waiting
+  // when the inbox first loads are not announced.
+  const seen = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const list = rows.data;
+    if (!list) return;
+    for (const item of newMentions(seen.current, list).slice(0, 3)) toast(mentionToast(item), "ok", { label: "Open", run: () => openRow(item) });
+    seen.current = new Set(list.map((r) => r.id));
+  }, [rows.data]);
   const marking = useRef(new Set<string>());
   const [reading, setReading] = useState<ReadonlySet<string>>(new Set());
   const mark = (id: string, failure: string) => {
@@ -51,6 +65,13 @@ function ScopedInbox({ s, org }: { s: Session; org: string }) {
     })();
     return true;
   };
+  function openRow(item: OrgNotification) {
+    if (!active.current || isAssignedPlanNotice(item) || (!item.readAt && !mark(item.id, "Could not mark this item as read. Open it again to retry."))) return;
+    setReadError("");
+    // A mention in a message opens its thread at that message, here in Portal's Messages.
+    if (item.kind === "message") s.go("messages", { conversation: item.conversationId, message: item.messageId });
+    else openBoard(s, { workspaceId: item.workspaceId ?? "", projectId: item.projectId, task: item.taskId });
+  }
   useEffect(() => {
     if (!mini.collab) return;
     let generation = 0;
@@ -107,8 +128,15 @@ function ScopedInbox({ s, org }: { s: Session; org: string }) {
       <BlockedEscalation org={org} routedToMe />
       {readError && <p role="alert">{readError}</p>}
       <Async res={rows} isEmpty={(items) => items.length === 0} empty={<p class="muted">You're all caught up. Mention a teammate with @ in a task comment.</p>}>
-        {(items) => items.map((item) => (
+        {(all) => { const chips = visibleFilters(all); const shown = chips.includes(filter) ? filter : "all"; const counts = filterCounts(all); return <>
+        {chips.length > 0 && (
+          <ChipGroup label="Show" class="pt-inbox-filters">
+            {chips.map((f) => <Chip key={f} pressed={shown === f} count={counts[f] || undefined} onClick={() => setFilter(f)}>{FILTER_LABEL[f]}</Chip>)}
+          </ChipGroup>
+        )}
+        {applyFilter(all, shown).map((item) => (
           <div key={item.id} class="portal-row">
+            <Pill kind={KIND_PILL[inboxKind(item)].tone}>{KIND_PILL[inboxKind(item)].label}</Pill>
             <div style={{ flex: 1 }}>
               <b>{notificationWords(item).who}</b> {notificationWords(item).action} <b>{item.title}</b>
               {(item.kind === "task" || item.kind === "message") && <p>{item.body}</p>}
@@ -125,11 +153,7 @@ function ScopedInbox({ s, org }: { s: Session; org: string }) {
               size="sm"
               disabled={reading.has(item.id)}
               onClick={() => {
-                if (!active.current || (!item.readAt && !mark(item.id, "Could not mark this item as read. Open it again to retry."))) return;
-                setReadError("");
-                // A mention in a message opens its thread at that message, here in Portal's Messages.
-                if (item.kind === "message") s.go("messages", { conversation: item.conversationId, message: item.messageId });
-                else openBoard(s, { workspaceId: item.workspaceId ?? "", projectId: item.projectId, task: item.taskId });
+                openRow(item);
               }}
             >
               {item.kind === "message" ? "Open message" : "Open thread"}
@@ -137,6 +161,7 @@ function ScopedInbox({ s, org }: { s: Session; org: string }) {
             {!item.readAt && <span role="img" aria-label="Unread">●</span>}
           </div>
         ))}
+        </>; }}
       </Async>
     </Section>
   );

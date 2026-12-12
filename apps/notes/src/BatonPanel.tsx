@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "preact/hooks";
 // Baton (labs; src/baton.ts): the strip that says who has the pen and how many of the Agent's edits wait, and the review
 // that lists them once the person stops typing. Nothing here changes the note: every press goes back to App.tsx, which
 // takes an edit through the same path as typing.
@@ -45,6 +46,17 @@ export function BatonReview({ items, canUndo, onTake, onDrop, onUseTheirs, onTak
   onTake: (item: Rebased) => void; onDrop: (id: string) => void; onUseTheirs: (item: Rebased) => void;
   onTakeAll: () => void; onDropAll: () => void; onUndo: () => void; onClose: () => void;
 }) {
+  const active = useRef(true);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  const actOnReview = (action: () => void) => { if (active.current) action(); };
+  const close = () => {
+    if (!active.current) return;
+    active.current = false;
+    onClose();
+  };
   const clean = items.filter((i) => i.kind === "clean").length;
   return (
     <section class="baton-review" id="baton-review" aria-labelledby="baton-review-title" data-testid="baton-review" data-mini-region="editor/baton-review" data-mini-region-label="The Agent's edits">
@@ -60,8 +72,8 @@ export function BatonReview({ items, canUndo, onTake, onDrop, onUseTheirs, onTak
                 <Lines lines={item.insert} label="Together" kind="theirs" />
                 <p class="baton-note">You and the Agent changed different words here, so both are kept.</p>
                 <div class="baton-acts">
-                  <button type="button" class="btn sm" onClick={() => onTake(item)}>Take</button>
-                  <button type="button" class="btn sm ghost" onClick={() => onDrop(item.id)}>Drop</button>
+                  <button type="button" class="btn sm" onClick={() => actOnReview(() => onTake(item))}>Take</button>
+                  <button type="button" class="btn sm ghost" onClick={() => actOnReview(() => onDrop(item.id))}>Drop</button>
                 </div>
               </>
             ) : item.kind === "clean" ? (
@@ -69,8 +81,8 @@ export function BatonReview({ items, canUndo, onTake, onDrop, onUseTheirs, onTak
                 {item.remove.length > 0 && <Lines lines={item.remove} label="Was" kind="was" />}
                 {item.insert.length > 0 && <Lines lines={item.insert} label="The Agent's" kind="theirs" />}
                 <div class="baton-acts">
-                  <button type="button" class="btn sm" onClick={() => onTake(item)}>Take</button>
-                  <button type="button" class="btn sm ghost" onClick={() => onDrop(item.id)}>Drop</button>
+                  <button type="button" class="btn sm" onClick={() => actOnReview(() => onTake(item))}>Take</button>
+                  <button type="button" class="btn sm ghost" onClick={() => actOnReview(() => onDrop(item.id))}>Drop</button>
                 </div>
               </>
             ) : (
@@ -78,8 +90,8 @@ export function BatonReview({ items, canUndo, onTake, onDrop, onUseTheirs, onTak
                 <Lines lines={item.mine} label="Yours" kind="mine" />
                 <Lines lines={item.theirs} label="The Agent's" kind="theirs" />
                 <div class="baton-acts">
-                  <button type="button" class="btn sm" onClick={() => onDrop(item.id)}>Keep mine</button>
-                  <button type="button" class="btn sm ghost" onClick={() => onUseTheirs(item)}>Use the Agent's</button>
+                  <button type="button" class="btn sm" onClick={() => actOnReview(() => onDrop(item.id))}>Keep mine</button>
+                  <button type="button" class="btn sm ghost" onClick={() => actOnReview(() => onUseTheirs(item))}>Use the Agent's</button>
                 </div>
               </>
             )}
@@ -87,11 +99,11 @@ export function BatonReview({ items, canUndo, onTake, onDrop, onUseTheirs, onTak
         ))}
       </ul>
       <div class="baton-acts">
-        {clean > 1 && <button type="button" class="btn sm" onClick={onTakeAll}>Take all {clean}</button>}
-        {items.length > 1 && <button type="button" class="btn sm ghost" onClick={onDropAll}>Drop all</button>}
-        {canUndo && <button type="button" class="btn sm ghost" onClick={onUndo}>Undo</button>}
+        {clean > 1 && <button type="button" class="btn sm" onClick={() => actOnReview(onTakeAll)}>Take all {clean}</button>}
+        {items.length > 1 && <button type="button" class="btn sm ghost" onClick={() => actOnReview(onDropAll)}>Drop all</button>}
+        {canUndo && <button type="button" class="btn sm ghost" onClick={() => actOnReview(onUndo)}>Undo</button>}
         <span class="grow" />
-        <button type="button" class="btn sm ghost" onClick={onClose}>Later</button>
+        <button type="button" class="btn sm ghost" onClick={close}>Later</button>
       </div>
     </section>
   );

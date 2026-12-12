@@ -2,7 +2,7 @@
 // Owner: shell-frame agent (pages agent may request additions in docs/CHANGE_REQUESTS.md).
 import type {
   AccountNode, ActionDef, ActionInfo, ActivityEvent, ApprovalRequest, CapabilityId, Manifest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
-  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody, LeashAnswerBody, LeashForgiveBody, TrustRenewBody, TrustRenewPreview, TrustKeepBody, TrustKeepResult, TrustExport, StainStats,
+  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody, LeashAnswerBody, LeashForgiveBody, TrustRenewBody, TrustRenewPreview, TrustKeepBody, TrustKeepResult, TrustExport, StainStats, StainKeptList,
 } from "@mini/types";
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
 import type { AgentIdsStatus } from "../pages/settings/agentIdsModel";
@@ -195,7 +195,7 @@ export interface AppUpdateStatus {
   available: { version: string; url: string; prerelease: boolean; published: string | null } | null;
   error: string | null;
 }
-export interface UpdatesPayload { updates: UpdateOfferWire[]; probation?: { appId: string; version: string }[]; checkedAt?: number }
+export interface UpdatesPayload { updates: UpdateOfferWire[]; probation?: { appId: string; version: string; scope?: { kind: string; id?: string | null }; at?: number }[]; checkedAt?: number }
 export interface VaultItemMeta { id: string; kind: "login" | "api_key" | "note" | "portal_token"; title: string; site?: string; username?: string; provider?: string; createdAt: number; updatedAt: number }
 export interface SessionInfo { appId: string; id: string; title: string; status: "running"; startedAt: number; kind?: string; cwd?: string }
 export interface ExternalAgent { id: string; name: string; kind: string; status: string; createdAt: number; lastSeenAt?: number }
@@ -204,6 +204,8 @@ export interface AcpStatus {
   authMethodsOffered: boolean;
   models: string[];
   usage: ProviderQuotaWindow[] | null;
+  /** When `usage` was read (ms). A check that got no quota answer keeps the last reading and this time. */
+  usageAt?: number;
   checkedAt: number;
 }
 export type AcpUsageSample =
@@ -216,6 +218,10 @@ export interface AcpRegistration {
   canSignIn: boolean;
   status: AcpStatus | null;
   history: AcpUsageSample[];
+  /** The last check failed: the agent is unreachable until one succeeds. */
+  checkError?: { reason: string; at: number } | null;
+  /** The detected agent this registration came from (`claude`, `codex`, …), if it came from one. */
+  detectedId?: string | null;
 }
 export interface ModelProvider { id: string; kind: "anthropic" | "openai" | "ollama" | "openai_compatible"; baseUrl?: string; apiKeyItem?: string; models: string[]; default?: string; speech?: { transcribe?: string; speak?: string; voice?: string } }
 
@@ -423,7 +429,11 @@ export type EnvironmentView = {
   link: LinkState;
 };
 
-export interface HostStatus { version: string; role: string; profile: string; uptimeMs: number; relaySession?: string | null; portals: { id: string; url: string; status: string }[] }
+export interface HostStatus {
+  version: string; role: string; profile: string; uptimeMs: number; relaySession?: string | null; portals: { id: string; url: string; status: string }[];
+  /** The host API version ("v1"), the embedded shell's SHA-256 and whether the host runs in development mode (Settings › About). */
+  api?: string; shellBuild?: string; dev?: boolean;
+}
 
 /** An account on a chat platform that reached a channel's bot. `since` is RFC 3339. */
 export interface ChannelAccount { id: string; handle?: string; name?: string; state: "pending" | "connected"; since: string }
@@ -552,6 +562,8 @@ export const api = {
   relayDevices: () => req<{ devices: RelayDevice[] }>("GET", "/api/v1/relay/devices"),
   forgetRelayDevice: (id: string) => req<{ forgotten: true }>("DELETE", `/api/v1/relay/devices/${encodeURIComponent(id)}`),
   relayLink: () => req<RelayLink>("GET", "/api/v1/relay/link"),
+  /** Follow host apps for this Relay session (the host fills in the caller's own session): the Remote app's existing command. */
+  setRelayFollow: (enabled: boolean) => req<{ ok: boolean; followHostApps: boolean; relaySession: string }>("POST", "/api/v1/remote/act", { op: "set_relay_follow", enabled }),
   setRelayLink: (body: { enabled: boolean; rotate?: boolean }) => req<RelayLink>("PUT", "/api/v1/relay/link", body),
 
   // Channels: trusted shell controls; the bot token goes in and never comes back.
@@ -691,6 +703,13 @@ export const api = {
     try { return await req<StainStats>("GET", "/api/v1/trust/stain-stats"); }
     catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
   },
+  /** What Stain's origin index keeps (Labs "Stain", Settings › Labs › Stain). The lab off, or an older host (404): `null`. */
+  stainKept: async (): Promise<StainKeptList | null> => {
+    try { return await req<StainKeptList>("GET", "/api/v1/trust/stain-origins"); }
+    catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
+  },
+  /** Forget one entry `stainKept` listed, in every run that kept it, or everything Stain kept (`"all"`). */
+  forgetStainKept: (which: { id: string } | "all") => req<{ forgotten: number }>("POST", "/api/v1/trust/stain-origins/forget", which === "all" ? { all: true } : { id: which.id }),
   /** Every line as `mini-trust.v1` JSON from the host (spec 6.10, TRUST-HOST.md Part 6). An older host without it (404): `null`. */
   trustExport: async (): Promise<TrustExport | null> => {
     try { return await req<TrustExport>("GET", "/api/v1/trust/export"); }
@@ -806,7 +825,8 @@ export const api = {
   notificationsTest: () => req("POST", "/api/v1/notifications/test"),
   acpRegistrations: () => req<AcpRegistration[]>("GET", "/api/v1/models/acp"),
   registerAcp: (body: { name: string; command: string; args: string[]; profile?: [string, string] }) => req<AcpRegistration>("POST", "/api/v1/models/acp", body),
-  checkAcp: (id: string) => req<AcpStatus>("POST", `/api/v1/models/acp/${encodeURIComponent(id)}/check`),
+  /** `quiet`: a refresh nobody asked for. If it fails the host records nothing, so the agent is not marked unreachable. */
+  checkAcp: (id: string, opts?: { quiet?: boolean }) => req<AcpStatus>("POST", `/api/v1/models/acp/${encodeURIComponent(id)}/check${opts?.quiet ? "?quiet=1" : ""}`),
   setAcpTurns: (id: string, allowTurns: boolean) => req<AcpRegistration>("PATCH", `/api/v1/models/acp/${encodeURIComponent(id)}`, { allowTurns }),
   signInAcp: (id: string) => req<{ sessionId: string; instruction: string | null }>("POST", `/api/v1/models/acp/${encodeURIComponent(id)}/login`),
   acpRegistry: () => req<import("../pages/settings/AcpRegistry").AcpRegistryRow[]>("GET", "/api/v1/models/acp/registry"),

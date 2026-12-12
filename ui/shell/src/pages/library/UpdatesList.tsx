@@ -1,0 +1,81 @@
+// The Updates tab as a list (LIB-07): each app with its versions, what it adds, its notes and Update (Review when it asks
+// for more), and Update all for the ones that add no access. Update all uses the same one-click update as the update icon,
+// one app at a time, and stops at the first review the host opens, so every permission review stays in the path.
+import { useState } from "preact/hooks";
+import type { ContextsTree } from "@mini/types";
+import { Button, Pill, textPx } from "@mini/kit";
+import { UpdateButton } from "../../frame/UpdateButton";
+import { startUpdate, updateFailures, updateReview, updatingApps } from "../../state/updates";
+import { offerFromEntry } from "../../state/updatesModel";
+import { AppIcon } from "../common/ui";
+import { catalogKey, entryByline, type RichEntry } from "./logic";
+import { UpdateStatus } from "./UpdateStatus";
+import { updateAllNote, updateAllPlan, updateAllSummary, updateRow, versionMove } from "./installSteps";
+
+export function UpdatesList(props: {
+  entries: RichEntry[]; tree: ContextsTree | undefined; onUpdate: (e: RichEntry) => void; onDetails: (e: RichEntry) => void;
+  onDone: () => void; toast: (text: string, action?: undefined, tone?: "error") => void;
+}) {
+  const plan = updateAllPlan(props.entries);
+  const note = updateAllNote(plan);
+  const [all, setAll] = useState(false);
+  const updateAll = async () => {
+    if (all) return;
+    setAll(true);
+    const updated: string[] = [], failed: string[] = [];
+    let stopped: string | undefined;
+    try {
+      for (const e of plan.now) {
+        const offer = offerFromEntry(e);
+        if (!offer) continue;
+        await startUpdate(e.packageId, offer);
+        if (updateReview.peek()?.appId === e.packageId) { stopped = e.name; break; }
+        if (updateFailures.peek()[e.packageId]) failed.push(e.name); else updated.push(e.name);
+      }
+    } finally {
+      setAll(false);
+    }
+    const s = updateAllSummary({ updated, failed, stoppedForReview: stopped });
+    if (s.error) props.toast(s.text, undefined, "error");
+    else props.toast(s.text);
+    props.onDone();
+  };
+  return (
+    <div class="lib-updates" data-testid="updates-list" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", flexWrap: "wrap" }}>
+        <span style={{ fontSize: "var(--fs-body)" }}><b style={{ fontWeight: "var(--fw-semibold)" }}>{props.entries.length} {props.entries.length === 1 ? "update" : "updates"}</b></span>
+        {note && <span class="muted" data-testid="update-all-note" style={{ fontSize: textPx(12.5), flex: "1 1 240px" }}>{note}</span>}
+        <span style={{ flex: note ? "none" : 1 }} />
+        {plan.now.length > 0 && <Button kind="primary" size="sm" onClick={() => void updateAll()} disabled={all}>{all ? "Updating..." : "Update all"}</Button>}
+      </div>
+      <ul aria-label="Updates" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", borderTop: "1px solid var(--hair)" }}>
+        {props.entries.map((e) => {
+          const r = updateRow(e);
+          const busy = updatingApps.value.has(e.packageId);
+          return (
+            <li key={catalogKey(e)} data-update-row={e.packageId} style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-start", padding: "var(--sp-25) 0", borderBottom: "1px solid var(--hair)" }}>
+              <AppIcon icon={e.icon} appId={e.packageId} name={e.name} category={e.category} size={32} />
+              <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+                <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "baseline", flexWrap: "wrap" }}>
+                  <button type="button" class="lib-upd-name" aria-haspopup="dialog" onClick={() => props.onDetails(e)}>{r.name}</button>
+                  <span class="num muted" data-testid="update-versions" style={{ fontSize: textPx(12.5) }}>{versionMove(r)}</span>
+                  <span class="muted" style={{ fontSize: textPx(11.5) }}>{entryByline(e, props.tree)}</span>
+                </div>
+                <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
+                  {r.added.map((a) => <Pill kind="warn" key={a}>+ {a}</Pill>)}
+                  {r.same && <Pill kind="ok">No new access</Pill>}
+                </div>
+                {r.notes && <div class="muted" data-testid="update-notes" style={{ fontSize: textPx(12.5), whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{r.notes}</div>}
+                <UpdateStatus appId={e.packageId} name={e.name} offer={offerFromEntry(e)} />
+              </div>
+              <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", flex: "none" }}>
+                <UpdateButton appId={e.packageId} offer={offerFromEntry(e)} />
+                <Button size="sm" kind={r.review ? "" : "primary"} label={`${r.review ? "Review" : "Update"} ${e.name}`} disabled={busy || all} onClick={() => props.onUpdate(e)}>{busy ? "Updating..." : r.review ? "Review" : "Update"}</Button>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}

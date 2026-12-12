@@ -11,6 +11,7 @@ import {
   type Echo, type HighlightColor, type HighlightPart, type PageSource,
 } from "../core/highlights";
 import type { Block } from "../core/reader";
+import { citedHighlightsOf } from "../core/kinCited";
 import { hostOf } from "../core/url";
 import {
   forgetHighlight, forgetPageHighlights, highlight, highlightStore, setHighlightColor, setHighlightNote, type HighlightPage,
@@ -18,6 +19,7 @@ import {
 import { copyText } from "../clipboard";
 import { quietToast } from "../live";
 import { mini } from "../mini";
+import { kinPageFor, openKin, type KinPageRow } from "../kinPage";
 
 const COLOR_NAMES: Record<HighlightColor, string> = { yellow: "Yellow", blue: "Blue", pink: "Pink", green: "Green" };
 
@@ -72,26 +74,35 @@ export type BarTarget =
  * `onNote` (Typeset Reader): the bar also offers a margin note. On a selection it marks the passage yellow first; either way the
  * note is then written in the margin beside the passage (it is the highlight's thought).
  */
-export function HighlightBar({ target, page, onDone, onNote }: { target: BarTarget; page: HighlightPage; onDone(): void; onNote?(id: string): void }) {
+export function HighlightBar({ target, page, onDone, onNote }: { target: BarTarget; page: HighlightPage; onDone(target: BarTarget): boolean; onNote?(id: string): void }) {
+  const handled = useRef<BarTarget>();
+  const claim = () => {
+    if (handled.current === target) return false;
+    handled.current = target;
+    return true;
+  };
+  const finishSelection = (id: string | null) => {
+    if (!onDone(target)) return false;
+    if (!id) quietToast("This page has as many highlights as it can keep. Remove one to add another.");
+    else document.getSelection()?.removeAllRanges();
+    return true;
+  };
+  const fail = (e: unknown) => { if (onDone(target)) quietToast((e as Error).message); };
   const note = async () => {
+    if (!claim()) return;
     try {
       if (target.kind === "selection") {
         const id = await highlight(page, target.parts, "yellow");
-        if (!id) quietToast("This page has as many highlights as it can keep. Remove one to add another.");
-        else { document.getSelection()?.removeAllRanges(); onNote?.(id); }
-      } else onNote?.(target.id);
-    } catch (e) { quietToast((e as Error).message); }
-    onDone();
+        if (finishSelection(id) && id) onNote?.(id);
+      } else if (onDone(target)) onNote?.(target.id);
+    } catch (e) { fail(e); }
   };
   const pick = async (color: HighlightColor) => {
+    if (!claim()) return;
     try {
-      if (target.kind === "selection") {
-        const id = await highlight(page, target.parts, color);
-        if (!id) quietToast("This page has as many highlights as it can keep. Remove one to add another.");
-        else document.getSelection()?.removeAllRanges();
-      } else await setHighlightColor(page, target.id, color);
-    } catch (e) { quietToast((e as Error).message); }
-    onDone();
+      if (target.kind === "selection") finishSelection(await highlight(page, target.parts, color));
+      else { await setHighlightColor(page, target.id, color); onDone(target); }
+    } catch (e) { fail(e); }
   };
   return (
     <div class="hl-bar" role="toolbar" aria-label={target.kind === "selection" ? "Highlight the selection" : "Change this highlight"}
@@ -101,7 +112,7 @@ export function HighlightBar({ target, page, onDone, onNote }: { target: BarTarg
           aria-pressed={target.kind === "mark" ? target.color === c : undefined} onClick={() => void pick(c)} />
       ))}
       {onNote && <IconButton icon="edit" label={target.kind === "selection" ? "Add a margin note" : "Margin note"} size={14} onClick={() => void note()} />}
-      {target.kind === "mark" && <IconButton icon="trash" label="Remove highlight" size={14} onClick={() => { void forgetHighlight(page, target.id).catch((e) => quietToast((e as Error).message)); onDone(); }} />}
+      {target.kind === "mark" && <IconButton icon="trash" label="Remove highlight" size={14} onClick={() => { if (!claim() || !onDone(target)) return; void forgetHighlight(page, target.id).catch((e) => quietToast((e as Error).message)); }} />}
     </div>
   );
 }
@@ -156,11 +167,22 @@ export function Thought({ note, editing, onSave, onCancel, label = "Your thought
   const [text, setText] = useState(note ?? "");
   const box = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
+  const retired = useRef(false);
   useEffect(() => {
     composing.current = false;
+    retired.current = !editing;
     if (editing) { setText(note ?? ""); box.current?.focus(); }
   }, [editing]);
-  const submit = () => { if (!composing.current && box.current) onSave(box.current.value); };
+  const submit = () => {
+    if (retired.current || composing.current || !box.current) return;
+    retired.current = true;
+    onSave(box.current.value);
+  };
+  const cancelEdit = () => {
+    if (retired.current) return;
+    retired.current = true;
+    onCancel();
+  };
   if (!editing) return note ? <p class="hl-note">{note}</p> : null;
   return (
     <div class="hl-note-edit">
@@ -179,10 +201,10 @@ export function Thought({ note, editing, onSave, onCancel, label = "Your thought
           }
           e.preventDefault();
           if (cancel) e.stopPropagation();
-          if (!e.repeat) { if (cancel) onCancel(); else submit(); }
+          if (!e.repeat) { if (cancel) cancelEdit(); else submit(); }
         }} />
       <div class="hl-note-acts">
-        <Button size="sm" onClick={onCancel}>Cancel</Button>
+        <Button size="sm" onClick={cancelEdit}>Cancel</Button>
         <Button size="sm" kind="primary" onClick={submit}>{save}</Button>
       </div>
     </div>
@@ -211,6 +233,25 @@ function Source({ from, onOpen }: { from: PageSource; onOpen?(url: string): void
   );
 }
 
+/**
+ * What else Kin knows about this page (Labs, `labs.kin`): "Found in Ring buffers chat" (an Agent chat whose newest run cited
+ * it) and "Cited in Queue notes" (a note saved from it), as the shell said them for the tab in front (../kinPage.ts). A press
+ * asks the shell to open that chat or note, as pressing its sidebar row does. Kept in memory only, never with the highlights.
+ */
+function KinLines({ tabId, rows }: { tabId: string; rows: readonly KinPageRow[] }) {
+  return (
+    <>
+      {rows.map((r) => (
+        <div key={r.ref} class="hl-from hl-kin">
+          <span>{r.rel === "found" ? "Found in " : "Cited in "}</span>
+          <button type="button" class="hl-from-link" aria-label={`Open ${r.title}, the ${r.rel === "found" ? "chat that found this page" : "note that cites this page"}`}
+            onClick={() => { openKin(tabId, r.ref); }}>{r.title}</button>
+        </div>
+      ))}
+    </>
+  );
+}
+
 export interface RailProps {
   items: RailItem[];
   page: HighlightPage;
@@ -224,9 +265,20 @@ export interface RailProps {
    * from), the page just opens. Absent: neither is offered.
    */
   onOpen?(url: string, id?: string): void;
+  /**
+   * The tab this rail is shown for (the one in front of the pane). With it, the rail also shows what Kin knows about the page
+   * ("Found in", "Cited in"), when the shell spoke of this very tab and it is neither private nor driven by an agent.
+   */
+  tab?: RailTab;
 }
 
-export function HighlightRail({ items, page, articleRoot, articleText, echoes = [], onOpen }: RailProps) {
+/**
+ * The tab a rail is shown for, as Main hands it over: its id, whether it is private or driven by an agent, and the address it
+ * shows now (so a note of this page's highlights cites the tab only while it still shows the page, core/kinCited.ts).
+ */
+export type RailTab = { id: string; private?: boolean; agent?: boolean; url?: string };
+
+export function HighlightRail({ items, page, articleRoot, articleText, echoes = [], onOpen, tab }: RailProps) {
   const [confirmClear, paintConfirmClear] = useState<readonly string[]>();
   const activeClear = useRef<readonly string[]>();
   const setConfirmClear = (review?: readonly string[]) => {
@@ -254,7 +306,26 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const elsewhere = Object.keys(store).some((k) => k !== here);
   const copy = async (text: string, what: string) => { quietToast((await copyText(text)) ? `${what} copied` : "Couldn't copy. Select the text and copy it instead."); };
   const share = (text: string) => send("share.text", { title: page.title, text, url: page.url, sourceTitle: page.title, app: "Browser" });
-  const toNotes = () => send("create.note", { title: `Highlights: ${page.title}`, text: forNotes(gatheredMarkdown(items, { marks: true })), url: page.url, sourceTitle: page.title, app: "Browser" });
+  const [sendingNote, setSendingNote] = useState(false);
+  const noteFlight = useRef(false);
+  const visible = useRef(true);
+  useLayoutEffect(() => () => { visible.current = false; }, []);
+  const sendNotes = async (submit: () => Promise<void>) => {
+    if (!visible.current || noteFlight.current || page.private || workspace !== mini.context?.workspace) return;
+    noteFlight.current = true;
+    setSendingNote(true);
+    try { await submit(); }
+    finally {
+      noteFlight.current = false;
+      if (visible.current) setSendingNote(false);
+    }
+  };
+  // Kin: a note of this page's highlights cites the tab in front (`kinFrom`) and its page (`kinPage`), the same fields "Save
+  // page to Notes" sends, only while that tab still shows this page; nothing is added to the stored highlights.
+  const toNotes = () => send("create.note", {
+    title: `Highlights: ${page.title}`, text: forNotes(gatheredMarkdown(items, { marks: true })), url: page.url, sourceTitle: page.title, app: "Browser",
+    ...citedHighlightsOf(tab?.url ? { ...tab, url: tab.url } : undefined, page.url, page.private),
+  });
   const fail = (e: unknown) => quietToast((e as Error).message);
   const saveNote = (id: string, text: string) => { setEditing(null); void setHighlightNote(page, id, text).catch(fail); };
   const say = (text: string) => setSaid((p) => ({ n: p.n + 1, text }));
@@ -269,6 +340,8 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
       .then((ok) => say(ok ? `${COLOR_NAMES[next]} highlight` : "Couldn't change the colour"), (err) => { say("Couldn't change the colour"); fail(err); });
   };
   const thisFrom = here ? store[here]?.from : undefined;
+  const kinTab = tab && !tab.private && !tab.agent && !page.private ? tab.id : null;
+  const kinRows = kinTab ? kinPageFor(kinTab) : [];
   const openFrom = onOpen ? (url: string) => onOpen(url) : undefined;
   /** A highlight from the gathered view or an echo: here, it glows; on another page, that page opens in Reader at it. */
   const open = (url: string, id: string) => {
@@ -298,12 +371,13 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         {view === "page" && items.length > 0 && <span class="hl-head-acts">
           <IconButton icon="agent" size={14} label="Ask the agent about your highlights" onClick={askPage} />
           <IconButton icon="copy" size={14} label="Copy all highlights" onClick={() => void copy(gatheredMarkdown(items), "Highlights")} />
-          <IconButton icon="note" size={14} label="Send all highlights to Notes" onClick={() => void toNotes()} />
+          <IconButton icon="note" size={14} label="Send all highlights to Notes" disabled={sendingNote} onClick={() => void sendNotes(toNotes)} />
         </span>}
         {view === "all" && shown.length > 0 && <span class="hl-head-acts">
           <IconButton icon="agent" size={14} label="Ask the agent about these highlights" onClick={askAll} />
           <IconButton icon="copy" size={14} label="Copy these highlights" onClick={() => void copy(readingMarkdown(shown).text, "Highlights")} />
-          <IconButton icon="note" size={14} label="Send these highlights to Notes" onClick={() => void send("create.note", { title: q.trim() ? `Highlights: ${q.trim()}` : "Highlights from my reading", text: forNotes(readingMarkdown(shown, Infinity, { marks: true }).text), app: "Browser" })} />
+          {/* No Kin link here: these are many pages' highlights, and no one tab shows them. */}
+          <IconButton icon="note" size={14} label="Send these highlights to Notes" disabled={sendingNote} onClick={() => void sendNotes(() => send("create.note", { title: q.trim() ? `Highlights: ${q.trim()}` : "Highlights from my reading", text: forNotes(readingMarkdown(shown, Infinity, { marks: true }).text), app: "Browser" }))} />
         </span>}
       </div>
       {(elsewhere || view === "all") && <div class="hl-views">
@@ -312,6 +386,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
       </div>}
       {view === "page" && <>
         {items.length > 0 && thisFrom && <Source from={thisFrom} onOpen={openFrom} />}
+        {kinTab && kinRows.length > 0 && <KinLines tabId={kinTab} rows={kinRows} />}
         {items.length === 0 && <p class="hl-empty">Select text in the article and pick a colour. Your highlights gather here.</p>}
         <ol class="hl-list">
           {items.map((h) => (
@@ -397,7 +472,9 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
  * on a mark puts the bar over that highlight. Positions are in the scrolling element's content box.
  */
 export function useHighlightBar(scroller: () => HTMLElement | null, blocks: readonly Pick<Block, "text">[], marks: Map<string, HighlightColor>, enabled: boolean) {
-  const [bar, setBar] = useState<BarTarget | null>(null);
+  const [bar, paintBar] = useState<BarTarget | null>(null);
+  const activeBar = useRef<BarTarget | null>(null);
+  const setBar = (target: BarTarget | null) => { activeBar.current = target; paintBar(target); };
   const blocksRef = useRef(blocks);
   blocksRef.current = blocks;
   const marksRef = useRef(marks);
@@ -425,7 +502,12 @@ export function useHighlightBar(scroller: () => HTMLElement | null, blocks: read
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setBar(null); else check(e); };
     el.addEventListener("mouseup", check);
     el.addEventListener("keyup", esc);
-    return () => { el.removeEventListener("mouseup", check); el.removeEventListener("keyup", esc); };
+    return () => { activeBar.current = null; el.removeEventListener("mouseup", check); el.removeEventListener("keyup", esc); };
   }, [enabled, scroller]);
-  return [bar, () => setBar(null)] as const;
+  const close = (target: BarTarget) => {
+    if (activeBar.current !== target) return false;
+    setBar(null);
+    return true;
+  };
+  return [bar, close] as const;
 }

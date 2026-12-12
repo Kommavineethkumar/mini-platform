@@ -69,7 +69,7 @@ function AppRow({ entry, onPick }: { entry: ChromeApp; onPick: () => void }) {
     <li class="leaf-row" data-st={working ? "working" : needs ? "new" : undefined}>
       <button type="button" class="leaf-hit" aria-label={label} title={label} aria-current={current ? "true" : undefined}
         data-open={open ? "" : undefined} {...props}
-        onClick={() => { click?.(); onPick(); }}
+        onClick={(e) => { click?.(e); onPick(); }}
         onKeyDown={(ev) => {
           // The menu a right click opens, from the keyboard too (the menu key, or Shift+F10), at the row's lower left.
           if (ev.key !== "ContextMenu" && !(ev.shiftKey && ev.key === "F10")) return;

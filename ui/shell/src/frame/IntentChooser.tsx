@@ -3,7 +3,8 @@
 // The shell lists the handlers installed in the context (GET /api/v1/intents, the sender's own left out and
 // handlers whose URL schemes do not fit dropped), shows them in a kit Dialog (so native pages are occluded like
 // for any overlay): icon, app name, handler title; ↑/↓ and ↵, ⌘1–9 picks, Esc cancels. "Always use this" is
-// remembered per intent in the core setting `intents.defaults`; a remembered handler is used without asking
+// remembered per intent in the core setting `intents.defaults` (a link sent with `open.url` per kind of link: web, mail, file; flow BRW-24,
+// changeable in Settings › General); a link only one app can open opens there without asking. A remembered handler is used without asking
 // (unless the sender passed `choose: true`), and the toast after it offers "Change". Delivery is the host's
 // (POST /api/v1/intents/deliver): an action runs as the sending app, so the receiver's rules apply; a view is
 // opened with `params: {intent, data}`. The sender only learns the chosen handler's id.
@@ -13,7 +14,7 @@ import { AppIcon, Button, Dialog, Kbd, Toggle } from "@mini/kit";
 import type { IntentHandler } from "@mini/types";
 import { api, explain, hostUrl, shellToken } from "../api/client";
 import { appById, readSetting, failToast, toast } from "../state/store";
-import { DEFAULTS_KEY, fitting, intentNoun, intentVerb, pickIndex, rememberedFor, summarize, withDefault } from "../state/intents";
+import { DEFAULTS_KEY, choiceNoun, defaultKey, fitting, intentVerb, opensDirectly, pickIndex, rememberedChoice, summarize, withDefault } from "../state/intents";
 import { recordIntentSeam } from "../state/seamsSession";
 import { handleCentrally, post, type FrameCtx } from "./bridge";
 import "./intents.css";
@@ -24,6 +25,8 @@ interface Ask {
   data: Record<string, unknown>;
   from: { appId: string; name: string };
   handlers: IntentHandler[];
+  /** What "Always use this for …" names (`choiceNoun`). */
+  noun: string;
   done: (choice: { handler: IntentHandler; always: boolean } | null) => void;
 }
 
@@ -57,8 +60,9 @@ const fail = (code: string, message: string, status = "error"): Result => ({ ok:
 async function readDefaults(): Promise<unknown> {
   try { return readSetting<unknown>(await api.coreSettings() as Record<string, unknown>, DEFAULTS_KEY, {}); } catch { return {}; }
 }
-async function saveDefault(intent: string, handlerId: string | null) {
-  try { await api.saveCoreSettings({ [DEFAULTS_KEY]: withDefault(await readDefaults(), intent, handlerId) }); }
+/** `key` is `defaultKey(intent, data)`: the intent, or `open.url:<kind>` for a link. */
+async function saveDefault(key: string, handlerId: string | null) {
+  try { await api.saveCoreSettings({ [DEFAULTS_KEY]: withDefault(await readDefaults(), key, handlerId) }); }
   catch (e) { failToast(e, { lead: "Could not remember that: " }); }
 }
 
@@ -69,7 +73,7 @@ async function deliver(from: string, intent: string, data: Record<string, unknow
       // Living seams (labs): the crossing's ends and kinds only, never `data`; a no-op with the lab off.
       recordIntentSeam(fromItem ? { app: from, item: fromItem } : { app: from }, h.appId, intent, data);
       const label = h.kind === "view" ? `Opened in ${h.appName}` : `Sent to ${h.appName}`;
-      if (remembered) toast(`${label}. You chose it for ${intentNoun(intent)}.`, { action: "Change", onAction: () => void saveDefault(intent, null).then(() => toast("Mini will ask next time.")) });
+      if (remembered) toast(`${label}. You chose it for ${choiceNoun(intent, data)}.`, { action: "Change", onAction: () => void saveDefault(defaultKey(intent, data), null).then(() => toast("Mini will ask next time.")) });
       else if (h.kind === "action") toast(`${label}.`, { icon: "check" });
     } else if (r.status === "pending") toast(`${h.appName} is waiting for your approval in Requests.`, { icon: "warn" });
     else toast(r.error?.message ?? `${h.appName} could not take it.`, { icon: "warn" });
@@ -93,17 +97,20 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
   } catch (e) { return fail("internal", explain(e)); }
   if (only) handlers = handlers.filter((h) => h.id === only);
   if (!handlers.length) {
-    toast(`No app here takes ${intentNoun(intent)} yet. Get one in the Library.`, { icon: "warn" });
+    toast(`No app here takes ${choiceNoun(intent, data)} yet. Get one in the Library.`, { icon: "warn" });
     return fail("not_found", "No installed app handles this.", "none");
   }
   if (!choose) {
-    const remembered = rememberedFor(await readDefaults(), intent, handlers);
+    // A link only one app can open: there, at once (flow BRW-24; the chooser is for a real choice).
+    const only = opensDirectly(intent, handlers) ? handlers[0] : undefined;
+    if (only) return deliver(appId, intent, data, only, false, fromItem);
+    const remembered = rememberedChoice(await readDefaults(), intent, data, handlers);
     if (remembered) return deliver(appId, intent, data, remembered, true, fromItem);
   }
   if (queue.length >= MAX_QUEUED) return fail("conflict", "Too many requests are waiting for a choice.");
-  const choice = await new Promise<{ handler: IntentHandler; always: boolean } | null>((done) => show({ intent, data, from: { appId, name }, handlers, done }));
+  const choice = await new Promise<{ handler: IntentHandler; always: boolean } | null>((done) => show({ intent, data, from: { appId, name }, handlers, noun: choiceNoun(intent, data), done }));
   if (!choice) return fail("not_found", "Nothing was chosen.", "cancelled");
-  if (choice.always) await saveDefault(intent, choice.handler.id);
+  if (choice.always) await saveDefault(defaultKey(intent, data), choice.handler.id);
   return deliver(appId, intent, data, choice.handler, false, fromItem);
 }
 
@@ -168,10 +175,10 @@ function ChooserDialog({ ask }: { ask: Ask }) {
           ))}
         </div>
         <div class="ic-foot">
-          <label class="ic-always"><Toggle on={always} onChange={setAlways} label={`Always use this for ${intentNoun(ask.intent)}`} />{`Always use this for ${intentNoun(ask.intent)}`}</label>
+          <label class="ic-always"><Toggle on={always} onChange={setAlways} label={`Always use this for ${ask.noun}`} />{`Always use this for ${ask.noun}`}</label>
           <span style={{ flex: 1 }} />
           <Button size="sm" onClick={() => finish(null)}>Cancel</Button>
-          <Button size="sm" kind="primary" onClick={() => finish(ask.handlers[sel] ?? null)}>Send</Button>
+          <Button size="sm" kind="primary" onClick={() => finish(ask.handlers[sel] ?? null)}>{ask.intent === "open.url" ? "Open" : "Send"}</Button>
         </div>
       </div>
     </Dialog>

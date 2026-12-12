@@ -68,7 +68,8 @@ export class ExecutionCheckpoint {
   }
 
   static initial(run: Run, conv: Conversation, options: RunOptions): ResumePoint {
-    const { control: _control, parent: _parent, hooks: _hooks, admission: _admission, ...savedOptions } = options;
+    // `typed` is not saved either: a restored run, or a handoff built from its options, was not typed by the person
+    const { control: _control, parent: _parent, hooks: _hooks, admission: _admission, typed: _typed, ...savedOptions } = options;
     return {
       runId: run.id, conversationId: conv.id, ownerId: OWNER_ID, generation: 0,
       heartbeatAt: Date.now(), historyLength: conv.history.length, stepIndex: run.steps.length, segmentIndex: run.segments.length,
@@ -122,6 +123,16 @@ export class ExecutionCheckpoint {
       this.run.resume.segmentIndex = this.run.segments.length;
       this.run.resume.guardState = this.guardState();
     }
+    await this.save();
+    await this.assertOwned();
+  }
+
+  /** The pending call goes out again under another retry key (or none): saved before it is sent. */
+  async rekey(id: string, idempotencyKey: string | undefined): Promise<void> {
+    const tool = this.run.resume?.pendingTools?.find((entry) => entry.toolUseId === id);
+    if (!tool || tool.result) return;
+    if (idempotencyKey) tool.idempotencyKey = idempotencyKey;
+    else delete tool.idempotencyKey;
     await this.save();
     await this.assertOwned();
   }

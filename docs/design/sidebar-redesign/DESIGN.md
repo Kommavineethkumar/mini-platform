@@ -1,6 +1,6 @@
 # Sidebar redesign: one sidebar from Day, Stacks and Arc tabs
 
-Status: exploration. Five directions are drawn in `mocks.html` (open it in a browser). Nothing in `ui/shell` has changed yet.
+Status: exploration (the five directions in `mocks.html` are drawings, not code). The sidebar that ships today, and which layout is the default, is published in `docs/design/default-surface.md`; that page, not this one, says what the default is.
 
 ## Where we start
 

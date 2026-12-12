@@ -32,7 +32,12 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
   const [history, setHistory] = useState<api.PartnerProposalPage>();
   const [historyUnavailable, setHistoryUnavailable] = useState(false);
   const [historyProblem, setHistoryProblem] = useState("");
-  const [sendPreview, setSendPreview] = useState<api.PartnerProposalPreview>();
+  const [sendPreview, showSendPreview] = useState<api.PartnerProposalPreview>();
+  const exactSendPreview = useRef<api.PartnerProposalPreview>();
+  const setSendPreview = (next: api.PartnerProposalPreview | undefined) => {
+    exactSendPreview.current = next;
+    showSendPreview(next);
+  };
   const [pendingSend, setPendingSend] = useState<string>();
   const [delivery, setDelivery] = useState<api.PartnerProposalReceipt>();
   const [counterReview, setCounterReview] = useState<api.PartnerCounterView>();
@@ -130,6 +135,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
     await Promise.all([refresh(), refreshHistory()]);
   }
   async function confirmSend(p: api.PartnerProposalPreview) {
+    if (exactSendPreview.current !== p) return;
     setPendingSend(p.requestId);
     setSendPreview(undefined);
     try {
@@ -326,7 +332,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
                 ["Message",<span style={{whiteSpace:"pre-wrap"}}>{sendPreview.body}</span>]]} />
               <Note icon="warn">A delivered message cannot be recalled. It is a proposal, not accepted work.</Note>
               {sendPreview.blockers.map(b => <Note key={b.code} icon="warn">{b.message}</Note>)}
-              <Button disabled={busy} onClick={() => setSendPreview(undefined)}>Cancel message preview</Button>{" "}
+              <Button disabled={busy} onClick={() => { if (!locked.current && exactSendPreview.current === sendPreview) setSendPreview(undefined); }}>Cancel message preview</Button>{" "}
               <Button kind="primary" disabled={busy || !!pending || !!pendingSend || sendPreview.blockers.length > 0} onClick={() => void act(() => confirmSend(sendPreview))}>Confirm and send proposal</Button>
             </Section>}
             <Button kind="danger" disabled={busy || !!pending || !!pendingSend} onClick={() => void act(async () => {

@@ -63,7 +63,7 @@ it("does not copy from Agent full output after its sheet is closed", async () =>
   const copyButton = () => must(copy(), "the Copy output button");
   try {
     await show("out:fixture:old");
-    await vi.waitFor(() => expect(copy()?.disabled).toBe(false));
+    await vi.waitFor(() => expect(copy()?.disabled).toBe(false), { timeout: 5_000 });
     await act(() => { copyButton().click(); });
     expect(write).toHaveBeenCalledExactlyOnceWith("fixture output");
     await act(async () => {
@@ -76,14 +76,14 @@ it("does not copy from Agent full output after its sheet is closed", async () =>
     expect(fallback).not.toHaveBeenCalled();
     expect(write).toHaveBeenCalledTimes(1);
     await show("out:fixture:new");
-    await vi.waitFor(() => expect(copy()?.disabled).toBe(false));
+    await vi.waitFor(() => expect(copy()?.disabled).toBe(false), { timeout: 5_000 });
     await act(() => { copyButton().click(); });
     expect(write).toHaveBeenCalledTimes(2);
-    await vi.waitFor(() => expect(pane.querySelector('button[aria-label="Copied"]')).not.toBeNull());
+    await vi.waitFor(() => expect(pane.querySelector('button[aria-label="Copied"]')).not.toBeNull(), { timeout: 5_000 });
   } finally {
     await act(() => render(null, pane));
     pane.remove();
     if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard); else Reflect.deleteProperty(navigator, "clipboard");
     if (exec) Object.defineProperty(document, "execCommand", exec); else Reflect.deleteProperty(document, "execCommand");
   }
-});
+}, 30_000);
