@@ -1,6 +1,6 @@
 // File drafts belong to the workspace, even when the Editor runs in an opaque-origin frame.
 // Each write starts with the exact version this view opened or last persisted.
-import { DraftStore, type Draft } from "./drafts";
+import type { DraftStore, Draft } from "./drafts";
 import type { SessionKv } from "./session";
 
 interface HostKv extends SessionKv {
@@ -14,7 +14,7 @@ export function baseRevision(text: string): string {
   const normalized = text.replace(/\r\n?/g, "\n");
   let hash = 2166136261;
   for (let i = 0; i < normalized.length; i++) hash = Math.imul(hash ^ normalized.charCodeAt(i), 16777619);
-  return normalized.length + "/" + (hash >>> 0).toString(16);
+  return `${normalized.length}/${(hash >>> 0).toString(16)}`;
 }
 export const fileDraftKey = (path: string) => `mini.editor.fileDraft.v2:${path}`;
 const entry = (ws: string, path: string) => JSON.stringify([ws, path]);

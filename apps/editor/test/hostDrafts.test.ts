@@ -9,7 +9,7 @@ function host() {
   let ws = "one";
   const key = (k: string, expected?: string) => {
     if (expected !== ws) throw new Error("workspace changed");
-    return ws + "/" + k;
+    return `${ws}/${k}`;
   };
   const kv = {
     get: async (k: string, expected?: string) => data.get(key(k, expected)),
@@ -64,7 +64,7 @@ it("serializes writes and clears and refuses an obsolete view's discard", async 
 
 it("never replaces an unreadable draft or writes across a workspace change", async () => {
   const h = host(), v = h.view();
-  h.data.set("one/" + fileDraftKey("x"), "unknown format");
+  h.data.set(`one/${fileDraftKey("x")}`, "unknown format");
   await v.load("one", "x");
   v.save("one", "x", "edited", 1);
   expect(await v.confirmed("one", "x", "edited")).toBe(false);
