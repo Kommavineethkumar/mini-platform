@@ -442,6 +442,45 @@ it("saves a rejected draft only to a deliberately named new file", async () => {
   }
 });
 
+it("does not offer to copy an older Files draft into a new workspace", async () => {
+  const { root, f, ctx, rootEl, press, cleanup } = await diskFixture();
+  try {
+    await writeFile(f, "Opened source");
+    wired.write.mockRejectedValue(new Error("The file changed since you opened it."));
+    wired.create.mockImplementation((path: string, content: string) =>
+      worker["files.create.v1"]({ path, content }, ctx));
+    await act(() => { render(<App />, rootEl); });
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("Opened source"));
+    await press("Edit");
+    const area = rootEl.querySelector<HTMLTextAreaElement>("textarea");
+    if (!area) throw new Error("Missing original draft editor");
+    await act(() => {
+      area.value = "Private to original workspace";
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Save file");
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("changed since you opened"));
+    wired.context.workspace = "different-workspace";
+    await press("Save a copy");
+    expect(rootEl.querySelector('[role="dialog"]')).toBeNull();
+    expect(wired.create).not.toHaveBeenCalled();
+    expect(rootEl.textContent).toContain("original workspace");
+    expect(area.value).toBe("Private to original workspace");
+    wired.context.workspace = "fixture-workspace";
+    await press("Save a copy");
+    const name = rootEl.querySelector<HTMLInputElement>('[aria-label="Name"]');
+    if (!name) throw new Error("Missing copy name");
+    await act(() => {
+      name.value = "copy.txt";
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Create copy");
+    await vi.waitFor(() => expect(wired.toast).toHaveBeenCalledWith("Saved a copy as copy.txt"));
+    expect(wired.create.mock.calls).toEqual([["copy.txt", "Private to original workspace"]]);
+    expect(await readFile(join(root, "copy.txt"), "utf8")).toBe("Private to original workspace");
+  } finally { await cleanup(); }
+});
+
 it("leaves the disk unchanged when an old Save fires during discard review", async () => {
   const { f, ctx, writes, rootEl, press, cleanup } = await diskFixture();
   try {

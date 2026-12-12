@@ -176,7 +176,7 @@ export function App() {
     currentPendingNav.current = review;
     paintPendingNav(() => review);
   }, []);
-  const [nameDialog, showNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string } | null>(null);
+  const [nameDialog, showNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string; sourcePreview?: number } | null>(null);
   const activeNameDialog = useRef<typeof nameDialog>(null);
   const composingName = useRef(false);
   const setNameDialog = (next: typeof nameDialog) => {
@@ -442,7 +442,20 @@ export function App() {
     dirtyRef.current = false;
     pendingNav();
   };
-  const openNameDialog = (mode: NameMode, target: string) => { setNameDialog({ mode, target, workspace: mini.context?.workspace }); setNameValue(mode === "rename" ? target.split("/").at(-1) ?? "" : ""); setNameError(""); };
+  const openNameDialog = (mode: NameMode, target: string) => {
+    const workspace = mini.context?.workspace;
+    if (mode === "copy") {
+      if (!mounted.current || !edit || selection !== target || renderedEditEpoch !== editActionEpoch.current) return;
+      if (openedWorkspace.current !== workspace) {
+        setSaveFail(null);
+        setSaveError("The workspace changed. Return to the original workspace to save a copy of this draft.");
+        return;
+      }
+    }
+    setNameDialog({ mode, target, workspace, ...(mode === "copy" ? { sourcePreview: previewRequest.current } : {}) });
+    setNameValue(mode === "rename" ? target.split("/").at(-1) ?? "" : "");
+    setNameError("");
+  };
   const restoreNow = async ({ checkpoint: target, review, workspace }: RestoreChoice) => {
     if (!mounted.current || restoreFlight.current || workspace !== mini.context?.workspace) return;
     restoreFlight.current = true;
@@ -509,7 +522,8 @@ export function App() {
       } else if (nameDialog.mode === "copy") {
         const original = nameDialog.target;
         const workspace = nameDialog.workspace, originalView = previewRequest.current;
-        if (workspace !== mini.context?.workspace || !edit || selection !== original) {
+        if (workspace !== mini.context?.workspace || workspace !== openedWorkspace.current ||
+            originalView !== nameDialog.sourcePreview || !edit || selection !== original) {
           throw new Error("The file or workspace changed. Reopen Save a copy from the file you are editing.");
         }
         const folder = parent(original);
