@@ -230,7 +230,7 @@ describe("with the switch on", () => {
     try {
       await show();
       await press("Forget what Mini saw");
-      const stale = button("Forget")!;
+      const stale = button("Forget") as HTMLButtonElement;
       workspace.workspace = "another-workspace";
       await act(() => { stale.click(); });
       await settle();
@@ -267,7 +267,7 @@ describe("with the switch on", () => {
     const batch = vi.fn(async (keys: string[]) => { for (const key of keys) await remove(key); });
     kv.deleteMany = batch;
     try {
-      await act(() => { button("Forget")!.click(); });
+      await act(() => { button("Forget")?.click(); });
       await listed;
       workspace.workspace = "another-workspace";
     } finally { finish(); kv.list = list; }
