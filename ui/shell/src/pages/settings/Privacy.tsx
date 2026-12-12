@@ -4,6 +4,7 @@
 import { useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Pill, ProgressLine, Segmented, textPx, Checkbox } from "@mini/kit";
 import { api, type DataProtectionStatus, type RecoveryDoc, type RetentionClass } from "../../api/client";
+import { clearBrowsingHistory } from "../../state/historyCleared";
 import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
@@ -239,7 +240,7 @@ export function ClearHistory() {
         control={<Button kind="danger" onClick={() => setOpen(true)}>Delete history</Button>} />
       {done !== undefined && <div role="status" data-cleared="" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{clearedLine(done)}</div>}
       {open && <ConfirmDialog title={clearQuestion(range, who)} sub={clearWarning(who)} confirm="Delete history" danger busy={act.busy} error={act.error}
-        onConfirm={async () => { const r = await act.run(() => api.clearBrowsingHistory(clearBody(range, who, Date.now()))); if (r) { setDone(r.cleared); setOpen(false); } }} onClose={() => setOpen(false)} />}
+        onConfirm={async () => { const r = await act.run(() => clearBrowsingHistory(clearBody(range, who, Date.now()))); if (r) { setDone(r.cleared); setOpen(false); } }} onClose={() => setOpen(false)} />}
     </>
   );
 }

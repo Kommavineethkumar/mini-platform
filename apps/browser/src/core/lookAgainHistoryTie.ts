@@ -88,3 +88,42 @@ export function tieVerdict(row: Pick<IndexRow, "k" | "seen" | "v">, book: VisitB
   if (now - row.seen < graceMs) return "wait";
   return "forget";
 }
+
+// ---------------------------------------------------------------- the shell's word that browsing data was deleted
+//
+// Settings › Privacy › Delete browsing data (and Forget on the data receipt's browsing line) run in the shell, and the host rewrites
+// the Browser's history list without telling it. The check above then waited for the Browser to come back to the front, at most
+// every 20 s, and a page read in the last minute waited a minute more; a Browser pane open beside Settings went on saying "Changed
+// since" for a page whose visits were gone. Now the shell tells each Browser frame what range it deleted, once the host answered
+// (ui/shell/src/state/historyCleared.ts), and the Browser runs the check at once. A page last read inside that range goes whatever
+// the list says: its kept text is from the time the person asked to delete, even when the visit is still on its way to the list.
+// An agent-only clear sends no word (Agent tabs are never kept). The word carries only times, never an address.
+
+/** The command the shell sends (the same name as `HISTORY_CLEARED_COMMAND` in the shell). */
+export const HISTORY_CLEARED_COMMAND = "lookAgain.historyCleared";
+
+/** The range a clear covered: from `since` (absent: from the start) up to `until`, when the shell asked the host to delete. */
+export interface HistoryCleared { since?: number; until: number }
+
+const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
+
+/** The word's args as a range, or null when they don't make one (then only the ordinary check runs). */
+export function readHistoryCleared(args: unknown): HistoryCleared | null {
+  if (!args || typeof args !== "object") return null;
+  const { since, until } = args as { since?: unknown; until?: unknown };
+  if (!finite(until)) return null;
+  if (since === undefined) return { until };
+  return finite(since) && since <= until ? { since, until } : null;
+}
+
+/** Whether a reading taken at `at` falls inside the cleared range. */
+export const clearCovers = (c: HistoryCleared, at: number): boolean => at <= c.until && (c.since === undefined || at >= c.since);
+
+/**
+ * The verdict for one index row right after a clear: a page last read inside the range is forgotten; any other page is judged as
+ * the ordinary check judges it, or kept when the history list could not be read.
+ */
+export function clearedVerdict(row: Pick<IndexRow, "k" | "seen" | "v">, book: VisitBook | null, now: number, cleared: HistoryCleared, graceMs = HISTORY_TIE_GRACE_MS): TieVerdict {
+  if (clearCovers(cleared, row.seen)) return "forget";
+  return book ? tieVerdict(row, book, now, graceMs) : "keep";
+}
