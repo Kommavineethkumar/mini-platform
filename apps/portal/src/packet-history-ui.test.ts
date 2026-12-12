@@ -3,6 +3,7 @@ import { h, render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { AccessReviews } from "./sections/AccessReviews";
 import { Shared, SnapshotSheet } from "./sections/Shared";
 import { ConfirmHost } from "./kitx";
 import { setAccount } from "./portal";
@@ -119,6 +120,33 @@ it("does not publish an organization skill from its canceled editor", async () =
   });
   expect(posts()).toHaveLength(1);
   expect(posts()[0]?.[3]).toMatchObject({ name: "fixture-skill", body: "Use only the approved changelog." });
+});
+
+it("does not record an access removal after canceling the member decision", async () => {
+  const member = { userId: "member-a", name: "Fixture member", email: "member@example.test", role: "member" };
+  const review = { id: "review-a", title: "Fixture access review", status: "open", scopeKind: "org", createdAt: 1, items: [member] };
+  fx.request.mockImplementation(async (_account, method, path) => {
+    if (method === "POST") return {};
+    return path === "/access-reviews/review-a" ? review : { reviews: [review] };
+  });
+  await act(async () => render(h(AccessReviews, { org: "org" }), root));
+  const row = () => [...root.querySelectorAll("button")].find(b => b.textContent?.includes(review.title));
+  await vi.waitFor(() => expect(row()).toBeDefined());
+  await act(async () => { row()?.click(); });
+  const openDecision = async () => {
+    await vi.waitFor(() => expect(button("Remove")).toBeDefined());
+    await click("Remove");
+    const reason = need(root.querySelector("textarea"), "reason");
+    await act(() => { reason.value = "Fixture moved to another team"; reason.dispatchEvent(new Event("input", { bubbles: true })); });
+  };
+  const posts = () => fx.request.mock.calls.filter(c => c[1] === "POST");
+  await openDecision();
+  await act(async () => { const old = need(button("Record removal"), "record"); need(button("Cancel"), "cancel").click(); old.click(); });
+  expect(posts()).toEqual([]);
+  await openDecision();
+  await act(async () => { const record = need(button("Record removal"), "record"); record.click(); record.click(); });
+  expect(posts()).toEqual([["reader-account", "POST", "/access-reviews/review-a/items/member-a/decide",
+    { decision: "remove", note: "Fixture moved to another team" }]]);
 });
 
 function fixtureRequest() {

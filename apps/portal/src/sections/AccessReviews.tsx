@@ -1,6 +1,6 @@
 // Access reviews (PO7): an admin starts a review of who can reach the organisation or one workspace, records keep or
 // remove for each person with a reason, and closes it. Removals are carried out by the portal when the review closes.
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useState } from "preact/hooks";
 import { Button, DateField, Dialog, Field, KV, Pill, SegBar, Select, Sheet, TextArea, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, ErrorState, LoadingRows, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
@@ -157,14 +157,23 @@ function DecideDialog({ review, item, decision, onClose, onDone }: { review: Acc
   const [busy, wrap] = useBusy();
   const err = decisionError(decision, note);
   const who = item.name || item.email;
-  const save = () => wrap(async () => {
+  const account = api.getAccount();
+  const life = useMemo(() => ({ abort: new AbortController(), sending: false }), [account, review.id, item.userId, decision]);
+  useLayoutEffect(() => () => life.abort.abort(), [life]);
+  const close = () => { life.abort.abort(); onClose(); };
+  const save = async () => {
+    if (life.abort.signal.aborted || life.sending || account !== api.getAccount()) return;
     setShow(true);
     if (err) return;
-    await run({ done: decision === "keep" ? `${who} keeps access` : `${who} marked for removal` }, () => api.decideAccessReview(review.id, item.userId, { decision, note: note.trim() }), onDone);
-  });
+    life.sending = true;
+    try {
+      await wrap(() => run({ signal: life.abort.signal, done: decision === "keep" ? `${who} keeps access` : `${who} marked for removal` },
+        () => api.decideAccessReview(review.id, item.userId, { decision, note: note.trim() }), onDone));
+    } finally { life.sending = false; }
+  };
   return (
-    <Dialog title={decision === "keep" ? `Keep ${who}?` : `Remove ${who}?`} sub={decision === "remove" ? "They lose access when the review is closed, not now." : undefined} width={440} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind={decision === "remove" ? "danger" : "primary"} disabled={busy} onClick={save}>{decision === "keep" ? "Record keep" : "Record removal"}</Button></>}>
+    <Dialog title={decision === "keep" ? `Keep ${who}?` : `Remove ${who}?`} sub={decision === "remove" ? "They lose access when the review is closed, not now." : undefined} width={440} onClose={close}
+      footer={<><Button onClick={close}>Cancel</Button><Button kind={decision === "remove" ? "danger" : "primary"} disabled={busy} onClick={save}>{decision === "keep" ? "Record keep" : "Record removal"}</Button></>}>
       <TextArea label="Reason" rows={3} value={note} onInput={setNote} placeholder={decision === "keep" ? "For example: on the support rota" : "For example: moved to another team"} />
       <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
         {show && err ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{err}</span> : <span>Kept in the audit log with your name.</span>}
