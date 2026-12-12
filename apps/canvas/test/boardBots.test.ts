@@ -179,14 +179,17 @@ describe("what the bot sees of the board", () => {
 });
 
 /** A comments room as a map, and an Agent that answers as each test says. */
-function harness(agent: (action: string, input: unknown) => unknown, o: { kv?: Map<string, unknown>; since?: number; sleep?: (ms: number) => Promise<void> } = {}) {
+function harness(agent: (action: string, input: unknown) => unknown, o: { kv?: Map<string, unknown>; since?: number; sleep?: (ms: number) => Promise<void>; queued?: boolean } = {}) {
   const notes = new Map<string, Note>();
   const calls: { action: string; input: unknown }[] = [];
   let now = 1000;
   const kvMap = o.kv ?? new Map<string, unknown>();
   const deps: BoardBotsDeps = {
     call: async (action, input) => { calls.push({ action, input }); return agent(action, input); },
-    write: async (id, note) => { notes.set(id, note); },
+    write: async (id, note) => {
+      notes.set(id, note);
+      return { id, value: note, seq: o.queued ? 1.5 : 1, ...(o.queued ? { pending: true } : {}) };
+    },
     get: (id) => notes.get(id),
     kv: { get: async <V,>(k: string) => (kvMap.get(k) as V | undefined) ?? null, set: async (k, v) => { kvMap.set(k, v); } },
     now: () => now,
@@ -235,6 +238,26 @@ describe("the engine", () => {
     const sent = h.calls.filter((c) => c.action === BOT_TRIGGER).map((c) => (c.input as { payload: Record<string, unknown> }).payload);
     expect(sent).toHaveLength(2);
     for (const p of sent) expect(p).toMatchObject({ about: 'Rectangle "Book now"', board: { size: { w: 600, h: 400 } } });
+  });
+
+  it("does not let an older reply's receipt overwrite a newer mention of the same bot", async () => {
+    let trigger = 0;
+    const h = harness(() => ++trigger === 1 ? { fired: true, status: "done", text: "First answer" } :
+      { fired: false, reason: "disabled" }, { queued: true });
+    await h.engine.load();
+    await h.engine.setBots([reviewer]);
+    h.notes.set(T, newThread(F, ME, "@Reviewer check the heading", 200));
+    h.engine.observe(h.entries(), () => "Frame 1");
+    await h.flush();
+    expect(h.engine.status.get(T)).toMatchObject([{ kind: "sharing" }]);
+    const first = must(h.entries().find(entry => entry.value.kind === "reply"));
+    h.notes.set("r:222222222222", newReply(T, ME, "@Reviewer now the copy", 300));
+    h.engine.observe(h.entries(), () => "Frame 1");
+    await h.flush();
+    expect(h.engine.status.get(T)).toMatchObject([{ kind: "failed", why: expect.stringContaining("turned off") }]);
+    h.engine.repliesChanged([{ ...first, seq: 3 }], []);
+    expect(h.engine.status.get(T)).toMatchObject([{ kind: "failed", why: expect.stringContaining("turned off") }]);
+    expect(h.calls).toHaveLength(2);
   });
 
   it("never fires for a teammate's comment, an old comment, a pending one, or a bot not on this board", async () => {
