@@ -571,7 +571,7 @@ async fn collab_room(
     collab_forward(&s, &c, method, (kind, scope, room, None), q, req).await
 }
 
-/// Room ops/presence and narrowly scoped first-party Browser and Canvas actions.
+/// Room ops/presence and narrowly scoped first-party Browser, Canvas and Notes actions.
 async fn collab_action(
     State(s): State<S>,
     c: Caller,
@@ -595,12 +595,21 @@ async fn collab_action(
         && room == "canvas-workshop";
     let canvas_action = canvas && ((method == Method::POST && action == "workshop-close")
         || (method == Method::GET && action == "workshop-ballot-receipt"));
+    let notes_initialize = c.kind == TokenKind::App
+        && c.app_id.as_deref() == Some("dev.mini.notes")
+        && matches!(kind.as_str(), "workspace" | "project")
+        && room == "notes.brief"
+        && method == Method::POST
+        && action == "notes-brief-initialize-v1";
     let generic = method == Method::POST && matches!(action.as_str(), "ops" | "presence");
-    if !generic && !browser_walkthrough && !walkthrough_receipt && !canvas_action {
+    if !generic && !browser_walkthrough && !walkthrough_receipt && !canvas_action && !notes_initialize {
         return Err(err(ErrorCode::NotFound, "No such endpoint."));
     }
     if canvas_action && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
         return Err(err(ErrorCode::InvalidInput, "The Canvas workspace and account must be explicit."));
+    }
+    if notes_initialize && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
+        return Err(err(ErrorCode::InvalidInput, "The Notes brief account and organization must be explicit."));
     }
     if walkthrough_receipt && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
         return Err(err(ErrorCode::InvalidInput, "The walkthrough receipt account and organization must be explicit."));
@@ -3402,6 +3411,22 @@ mod tests {
         assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/workspace/ws_1/dev.mini.canvas/canvas-workshop/workshop-close");
         assert_eq!(v["body"], fence);
         assert_eq!(call("GET", close, canvas, None).await.0, 404);
+
+        let (notes, _) = host.state.mint_token(TokenKind::App, Some("dev.mini.notes"), None, json!({}), None).unwrap();
+        let (notes_runner, _) = host.state.mint_token(TokenKind::AgentRun, Some("dev.mini.notes"), None, json!({}), None).unwrap();
+        let brief = "/collab/project/prj_1/notes.brief/notes-brief-initialize-v1";
+        let sections = json!({"sections":[{"id":"first","heading":"First","body":"Reviewed text"}]});
+        let (status, v) = call("POST", format!("{brief}?{identity}"), notes.clone(), Some(sections.clone())).await;
+        assert_eq!(status, 200, "{v}");
+        assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/project/prj_1/dev.mini.notes/notes.brief/notes-brief-initialize-v1");
+        assert_eq!(v["body"], sections);
+        assert_eq!(v["auth"], "Bearer ptok");
+        for wrong in [notes_runner, app.clone(), shell.clone()] {
+            assert_eq!(call("POST", format!("{brief}?{identity}&app_id=dev.mini.notes"), wrong, Some(sections.clone())).await.0, 404);
+        }
+        assert_eq!(call("POST", brief.into(), notes.clone(), Some(sections.clone())).await.0, 400);
+        assert_eq!(call("GET", format!("{brief}?{identity}"), notes.clone(), None).await.0, 404);
+        assert_eq!(call("POST", format!("{}?{identity}", brief.replace("notes.brief", "another-room")), notes, Some(sections)).await.0, 404);
 
         let (browser, _) = host.state.mint_token(TokenKind::App, Some("dev.mini.browser"), None, json!({}), None).unwrap();
         let action = "/collab/project/prj_1/walkthrough-review/walkthrough-end";
