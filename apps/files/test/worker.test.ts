@@ -46,6 +46,22 @@ describe("Files actions", () => {
     const text = await worker["files.search.v1"]({ query: "keyword" }, ctx);
     expect(text.results[0]).toMatchObject({ path: "src/app.ts", match: "text", snippet: expect.stringContaining("keyword") });
   });
+  it("finds Greek sigma in both forms in Files names and text", async () => {
+    const { ctx } = fakeCtx({
+      "docs/ΟΣ-plan.md": "File name only.",
+      "docs/other.txt": "An example: Ος-plan in the text.",
+      "docs/lower.txt": "An example: οσ-plan in the text.",
+    });
+    const found = await worker["files.search.v1"]({ query: "Σ-plan", path: "docs" }, ctx);
+    expect(found.results).toEqual(expect.arrayContaining([
+      expect.objectContaining({ path: "docs/ΟΣ-plan.md", match: "name" }),
+      expect.objectContaining({ path: "docs/other.txt", match: "text", snippet: expect.stringContaining("Ος-plan") }),
+      expect.objectContaining({ path: "docs/lower.txt", match: "text", snippet: expect.stringContaining("οσ-plan") }),
+    ]));
+    expect(found.results).toHaveLength(3);
+    expect(found.truncated).toBe(false);
+  });
+
   it("does not follow workspace symlinks for reads or writes", async () => {
     const { ctx, files } = fakeCtx();
     files.set("private-link", { content: "linked secret", kind: "symlink", mtime: 1 });
