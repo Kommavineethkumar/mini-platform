@@ -15,6 +15,6 @@ describe("Notes' worker", () => {
     const m = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
     const invoke = m.capabilities.find((c: { id: string }) => c.id === "actions.invoke");
     const ids = Object.values(RUN_ACTIONS).flatMap((a) => [a.run, a.stop, a.runs]);
-    expect(invoke.actions).toEqual(["*.kept.list.v1", "*.kept.about.v1", ...ids]);
+    expect(invoke.actions).toEqual(["*.kept.list.v1", "*.kept.about.v1", "*.kept.item.v1", ...ids]);
   });
 });

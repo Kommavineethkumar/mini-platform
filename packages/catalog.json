@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.18.0",
-    "sha256": "3468793e2b6174f82c8b7b06c9aef03bb1151de5b44d0454eca3e6ca0717643d",
-    "size": 1295800,
+    "sha256": "b6f5fffbb39fece7c86aae9b802c757ee98886d945fdfcadb9884217bd239a90",
+    "size": 1296509,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -4759,8 +4759,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.6.0",
-    "sha256": "ca2e9e13e65f27b1a4e5ac2f880feb8173c7ba9925144aeace37eb556dee2b02",
-    "size": 536095,
+    "sha256": "01a976da1fdb2902d3ed2abe5805cb2a6ab6e381e63efe80032ed87a153a7a3d",
+    "size": 536525,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -7374,8 +7374,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "d19702eec7b075187be49e936d56f7da22d6bcd0d49061adff377093849bd4ce",
-    "size": 316755,
+    "sha256": "c34157e383dafeff53e8cbec36f002b037bf4a95c378576116277dc197ee17b8",
+    "size": 316791,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -7677,8 +7677,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.3.0",
-    "sha256": "e6fb03f9a098b1d715b35df4fcd7e36806434ec12aed5fd1640d56a245c885c9",
-    "size": 310052,
+    "sha256": "4bd58b034bba818bf5b229ea5fbb30a7c7cf39a8b3397e0b7912d58baab5958d",
+    "size": 310074,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -8226,8 +8226,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
-    "sha256": "607f19dd79c1e8f33435ff83bcf9f265007557cfc1f0c87cf187ceb0a8c9785f",
-    "size": 139019,
+    "sha256": "8883d3550219c27c3dfde1958fd3f112b583a76e25ea929601e1e442aaa68169",
+    "size": 139057,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -9056,8 +9056,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "4b8a003740d74dced7479f81885881e19f31f4ffa5bb516e072353cad87f6b52",
-    "size": 144788,
+    "sha256": "b27cf5941a464d51ef61228c9195d69da68821550f86f11c41135febb3552e29",
+    "size": 144816,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -9432,8 +9432,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.1.0",
-    "sha256": "0606bb9bc9777dd1885f2a689fff65b35655093a45fa9fb1c095c7de7a3ed6e3",
-    "size": 148447,
+    "sha256": "96bf1c8127fe8a8b8d5415ac506a04784c7fa45167d6df26ca156963e07c5826",
+    "size": 148471,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -9486,8 +9486,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.3.0",
-    "sha256": "c5186ab8fe8153a53a22ece1dcb967921185c5e6c05312dfe682725c579659ed",
-    "size": 231515,
+    "sha256": "e3dcf5a77489cfb37372d2be30baa140b1f6db5dd86f8475ec75d4093a8bdbd6",
+    "size": 231557,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -9868,8 +9868,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.1.0",
-    "sha256": "31350251cbd897fb6dbfb46019e0d8183e643374a6024d4852abc7d8b95aa8be",
-    "size": 448138,
+    "sha256": "1c16352d56eb61ebf61aed1657ed0d59f047abeba70ed0da6d3da8008c8b07b8",
+    "size": 448171,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -10384,8 +10384,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "660369cafaefa888a2d79c63234330514fa186076a0deb9b40fcde103635f7b4",
-    "size": 118812,
+    "sha256": "ed35a392dbf2c102dd340ab06ae775bcf04e9fc2d64bdfd1f7c57fae8348a2d3",
+    "size": 118845,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -10477,8 +10477,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "e4878bedbe83d3886ecdbcfe0511b8598916fc005ea7a90fd49a1d2be5f6aafd",
-    "size": 162140,
+    "sha256": "85cc5b78953b6ea7ac9ea079e71713f77cc9e8db26f99cf8724c860012a2e9b2",
+    "size": 162162,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -11046,8 +11046,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "d51b90ae8572a5fc7af4219f9be593039e4b521a886d4cf21ec251cf232899b3",
-    "size": 127104,
+    "sha256": "161ac72826003ad50fc79469ed6dbf7664835f95dbb9ab25ebff73c2d7bd9b8a",
+    "size": 127136,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -11512,8 +11512,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "164c4e6185deb3d2649df29483d25c0775ad8b77d2b7a9a7247b986ea9174720",
-    "size": 138197,
+    "sha256": "15caac4b78c79eb7e8784e42fc5c2a2b242419bb7b2a342082ab33ffeabd0a57",
+    "size": 138230,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -11597,8 +11597,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.2.0",
-    "sha256": "54f1cd9745df257b0a0711ebb046f5143b6634da44225db50e53532ea7958ed9",
-    "size": 225650,
+    "sha256": "1f80c4550b894a7f556d37345730d05d2954f7624574273a9d85735186ab1aa0",
+    "size": 228200,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -11943,6 +11943,176 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "moldable.notebook.run.v1",
+          "title": "Run a notebook note",
+          "description": "Runs a notebook note's text as a page here, as Run page does: its ```moldscript scripts in order in one sandbox (read the workspace with fs, git history; no actions()), then the examples they define. Returns each cell's result, printed lines or error, and which examples pass. Nothing is kept but the run, under the note. Only for the person, from Notes or Moldable; an agent run is refused (it has moldable.eval.v1).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "The note's text"
+              },
+              "noteId": {
+                "type": "string",
+                "description": "The note's id; its runs are kept under it"
+              },
+              "runKey": {
+                "type": "string",
+                "description": "Made by the caller (8 to 64 letters, digits, _ or -) so it can stop the run with moldable.notebook.stop.v1"
+              }
+            },
+            "required": [
+              "text",
+              "noteId"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "cells": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "pass": {
+                "type": "integer"
+              },
+              "fail": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "cells",
+              "pass",
+              "fail"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "moldable.notebook.stop.v1",
+          "title": "Stop a notebook note's run",
+          "description": "Stops a notebook note's run that is going: the cell running now finishes, and no cell after it runs. Only for the person, from Notes or Moldable.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "runKey": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "runKey"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "stopping": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "stopping"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "moldable.notebook.runs.v1",
+          "title": "A notebook note's runs",
+          "description": "The last runs of a notebook note, newest first, as Moldable kept them. Only for the person, from Notes or Moldable.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "noteId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "noteId"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "runs": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "runs"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "moldable.kept.list.v1",
+          "title": "List what Moldable keeps",
+          "description": "Lists the notebook pages (title and how many scripts and examples, never a script), edited last first, as rows for Notes (kept.items v1). query narrows by words in the title. Read-only.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "query": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "cursor": {
+                "type": "string",
+                "maxLength": 16
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sources": {
+                "type": "array"
+              },
+              "items": {
+                "type": "array"
+              },
+              "total": {
+                "type": "integer"
+              },
+              "nextCursor": {
+                "type": "string"
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "provides": [
+        {
+          "id": "kept.items",
+          "version": "1.0.0",
+          "features": [
+            "list"
+          ]
         }
       ],
       "capabilities": [
@@ -12062,8 +12232,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.5.0",
-    "sha256": "ac2756bcc2455c370d68dce33d50c13178d0ae6892768339cbfb5e7a553c5bc9",
-    "size": 270799,
+    "sha256": "c690a9c639de6dcc1990ae8e367807db455d39dbb565f5b96cc33cbd19ab526c",
+    "size": 282542,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -12905,7 +13075,8 @@
             "sourceTitle": "$.sourceTitle",
             "app": "$.app",
             "kinFrom": "$.kinFrom",
-            "kinPage": "$.kinPage"
+            "kinPage": "$.kinPage",
+            "kind": "$.kind"
           }
         }
       ],
@@ -12929,11 +13100,17 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes",
+          "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes. Run a recipe or notebook note in Recipes or Moldable, only when you press Run",
           "actions": [
             "*.kept.list.v1",
             "*.kept.about.v1",
-            "*.kept.item.v1"
+            "*.kept.item.v1",
+            "recipes.note.run.v1",
+            "recipes.note.stop.v1",
+            "recipes.note.runs.v1",
+            "moldable.notebook.run.v1",
+            "moldable.notebook.stop.v1",
+            "moldable.notebook.runs.v1"
           ]
         }
       ],
@@ -12981,8 +13158,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.3.0",
-    "sha256": "030b6ddea5c2756f601e4593630149158256ce9112c13e0c0558a7cf7384ddcb",
-    "size": 567970,
+    "sha256": "55b837ddf623d31edf2ee9a11a0e341da37ae4bb1535667a9bea3d97ed17bf5f",
+    "size": 568071,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -13453,8 +13630,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.1.0",
-    "sha256": "86b72461b82f7c60f0eb5463e9ec9d31fbf1ce1a90953091cd9383c3582b76c9",
-    "size": 731894,
+    "sha256": "d04d5c879f3e600b31708aa4a4a1cf4193ee00849a40653abbb9b2be9250172a",
+    "size": 731943,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -14153,8 +14330,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.2",
-    "sha256": "2363b27eee61546116643daa02a729b091a2ab84fff6390140c614d80f3b0595",
-    "size": 184295,
+    "sha256": "0e075e123e6d94e1d73cecf83deb97314a0f213677f31d8331825e8611d1b379",
+    "size": 189193,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -15017,6 +15194,184 @@
           "sideEffect": "local",
           "handler": "worker",
           "timeoutMs": 600000
+        },
+        {
+          "id": "recipes.note.run.v1",
+          "title": "Run a recipe note",
+          "description": "Runs the recipe a recipe note's text defines (the form in @mini/sdk/runs): its steps in order under its mode, steps that ask first only with the person's yes, then its agent part, exactly as a recipe kept in Recipes. Only for the person, from Notes or Recipes; an agent run is refused (it has recipes.run.v1). The run is kept under the note.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "The note's text"
+              },
+              "noteId": {
+                "type": "string",
+                "description": "The note's id; its runs are kept under it"
+              },
+              "runKey": {
+                "type": "string",
+                "description": "Made by the caller (8 to 64 letters, digits, _ or -) so it can stop the run with recipes.note.stop.v1"
+              },
+              "inputs": {
+                "type": "object",
+                "description": "Input values by name"
+              },
+              "headless": {
+                "type": "boolean",
+                "description": "Run the agent part in the background instead of handing it to the Agent view"
+              },
+              "tzOffsetMinutes": {
+                "type": "integer",
+                "description": "Minutes east of UTC for dates in templates"
+              },
+              "confirmed": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "description": "Indexes of the steps that ask first which the person said yes to for this run"
+              }
+            },
+            "required": [
+              "text",
+              "noteId"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "stopped": {
+                "type": "boolean"
+              },
+              "steps": {
+                "type": "array"
+              },
+              "prompt": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 600000
+        },
+        {
+          "id": "recipes.note.stop.v1",
+          "title": "Stop a recipe note's run",
+          "description": "Stops a recipe note's run that is going: the steps after the one running now do not run. Only for the person, from Notes or Recipes.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "runKey": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "runKey"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "stopping": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "stopping"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "recipes.note.runs.v1",
+          "title": "A recipe note's runs",
+          "description": "The last runs of a recipe note, newest first, as Recipes kept them. Only for the person, from Notes or Recipes.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "noteId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "noteId"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "runs": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "runs"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "recipes.kept.list.v1",
+          "title": "List what Recipes keeps",
+          "description": "Lists the recipes Recipes keeps (built-in ones and your own: title and description, never a prompt, a step or a run), as rows for Notes (kept.items v1). query narrows by plain words. Read-only.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "query": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "cursor": {
+                "type": "string",
+                "maxLength": 16
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sources": {
+                "type": "array"
+              },
+              "items": {
+                "type": "array"
+              },
+              "total": {
+                "type": "integer"
+              },
+              "nextCursor": {
+                "type": "string"
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
       "topbar": {
@@ -15098,6 +15453,15 @@
           }
         }
       ],
+      "provides": [
+        {
+          "id": "kept.items",
+          "version": "1.0.0",
+          "features": [
+            "list"
+          ]
+        }
+      ],
       "capabilities": [
         {
           "id": "storage.kv",
@@ -15152,8 +15516,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "8897fc4dbdef7ae33abef6dbd41c3eeb59c8501cc4c46caaf0fbd741c414c691",
-    "size": 276809,
+    "sha256": "0bcdb276f6a33e803d271e4280f29aeedf4aace791104e93f06673727e02e09d",
+    "size": 276838,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -15483,8 +15847,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.1.0",
-    "sha256": "53815fc7be9f1d261056c63b8178ce46c1c073ed23e4bd4e3d1a254200e1ba08",
-    "size": 161367,
+    "sha256": "621be1d09f70a0f0599b07b2e135e64739e88bfcb674d227bd3ec3c33ba961ed",
+    "size": 161398,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -15633,8 +15997,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "5177d27149b45273818a4f495481adf9e70dc517e3d7caf67854525fa8d1eb5a",
-    "size": 185742,
+    "sha256": "d417fd2627256cc1e4447540e2b64f1aa290e6a558ebd8eb222a4d47c9c0bc53",
+    "size": 185770,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -16004,8 +16368,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.1",
-    "sha256": "1789422ecc225732fcee57a95ce26368909715ccfafd9b4e1be6364a8875f87b",
-    "size": 274637,
+    "sha256": "d2e19d8cbc6f72f142a511f62634e58674392d32ab375173252257df64a0a152",
+    "size": 274662,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -16763,8 +17127,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "067581df13dc735d974bb207f8b11d82292d74dbe3efe0e104568efb639d7841",
-    "size": 352212,
+    "sha256": "fd5d6fe28fbb6f2fc8001836b5424909ac7a3faaa503fc8c0d92abe098316ff2",
+    "size": 352238,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -17676,8 +18040,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.1.0",
-    "sha256": "d980077e8944603afae45668e9de55a7a058f7a4d6a6fcda02d666cadccfd890",
-    "size": 129446,
+    "sha256": "b9784e59d355e1d48d8c3086855812445692226183cc268267a40061c5258b92",
+    "size": 129472,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -17789,8 +18153,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "2ebe09f2d54969f7d2353140e7a9c63ebe36fadb7bf42505779d9bc7aa0a476a",
-    "size": 170945,
+    "sha256": "5fa1f405197c364ff25f7e64c18577b6484a431fc8280713306c60cb6e02d55c",
+    "size": 171204,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
