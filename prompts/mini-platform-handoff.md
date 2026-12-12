@@ -17352,3 +17352,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the view the user explicitly chose while saved preferences were loading. Restore other untouched preferences and save the resulting view once under the original workspace and project.
 
 **Verification:** 2fa19b947; reproduced late saved Timeline replacing the chosen Table, then eight focused tests and strict Team Board TypeScript passed. No live Portal.
+
+## Prompt 2021: Agent Questions waits for finished text and the latest choices
+
+**Status:** Verified on main (a496f3b12). Not deployed.
+
+**Prompt:** Do not send an inline or grouped answer while text composition is active. On a deliberate Send use the completed text and current choice, even if the screen has not repainted.
+
+**Verification:** a496f3b12; reproduced three stale answers, then 11 focused question tests, 35 child-request tests and full Agent TypeScript passed. No real requests.
