@@ -132,6 +132,11 @@ describe("linked pages that changed", () => {
     expect(rows().map((r) => r.textContent)).toEqual(["Harbour story2 changes since yesterday", "shop.example/fern1 change since yesterday"]);
     expect(document.activeElement).toBe(rows()[0]);
     expect((rows()[0] as HTMLElement).getAttribute("aria-label")).toBe("Harbour story, 2 changes since yesterday");
+    await key(must(rows()[0]), "Enter", { isComposing: true });
+    expect(onOpen).not.toHaveBeenCalled();
+    await key(must(rows()[0]), "Escape", { isComposing: true });
+    await key(must(rows()[0]), "Enter", { repeat: true });
+    expect(onOpen).not.toHaveBeenCalled();
     await key((rows()[0] as HTMLElement), "ArrowDown");
     expect(document.activeElement).toBe(rows()[1]);
     await key((rows()[1] as HTMLElement), "Enter");
