@@ -95,6 +95,26 @@ describe("Files actions", () => {
     await expect(worker["files.read.v1"]({ path: ".env.local" }, ctx)).rejects.toThrow(/blocked/);
     await expect(worker["files.write.v1"]({ path: "keys/id.key", content: "x" }, ctx)).rejects.toThrow(/blocked/);
   });
+  it("does not offer a literal backslash filename that would open a different file", async () => {
+    const literal = "reports\\annual.txt";
+    const nested = "reports/annual.txt";
+    const { ctx } = fakeCtx({ [literal]: "Top-level fixture", [nested]: "Different nested fixture" });
+    const listed = await worker["files.list.v1"]({}, ctx);
+    expect(listed.entries.find(e => e.path === literal)).toMatchObject({
+      blocked: true, blockReason: expect.stringMatching(/backslash/),
+    });
+    expect((await worker["files.list.v1"]({ path: "reports" }, ctx)).entries).toMatchObject([{ path: nested, blocked: false }]);
+    expect(await worker["files.read.v1"]({ path: nested }, ctx)).toMatchObject({ preview: { content: "Different nested fixture" } });
+  });
+
+  it("omits unopenable backslash filenames from name and content matches, without hiding normal nested matches", async () => {
+    const { ctx } = fakeCtx({ "reports\\annual.txt": "Top-level fixture", "reports/annual.txt": "Nested fixture" });
+    const byName = await worker["files.search.v1"]({ query: "annual.txt" }, ctx);
+    const byText = await worker["files.search.v1"]({ query: "Top-level fixture" }, ctx);
+    expect(byName).toMatchObject({ results: [{ path: "reports/annual.txt", match: "name" }], truncated: true });
+    expect(byText).toMatchObject({ results: [], truncated: true });
+  });
+
   it("searches file names and bounded text recursively", async () => {
     const { ctx } = fakeCtx({ "src/needle.ts": "text", "src/app.ts": "safe keyword appears", "other.txt": "unrelated" });
     const found = await worker["files.search.v1"]({ query: "needle" }, ctx);
