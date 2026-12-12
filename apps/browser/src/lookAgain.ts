@@ -664,7 +664,8 @@ export async function readOnLeave(tabId: string, now: () => number = Date.now): 
   if (!c || c.busy || !evaluate || !lookAgainOn.peek() || now() - c.last < LEAVE_EVERY_MS) return false;
   const same = (t: Tab | undefined): t is Tab =>
     !!t && leaveReads.get(tabId) === c && loadCounts.get(tabId) === c.load && normalisePageUrl(t.url) === c.url && (t.profile ?? "") === (c.profile ?? "");
-  if (!same(current(tabId)) || !mayKeep(current(tabId)!, true, await loadNeverList())) return false;
+  const leaving = current(tabId);
+  if (!same(leaving) || !mayKeep(leaving, true, await loadNeverList())) return false;
   c.busy = true;
   c.last = now();
   try {

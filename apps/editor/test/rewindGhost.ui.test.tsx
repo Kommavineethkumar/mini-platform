@@ -37,13 +37,13 @@ const rewind = (over: Record<string, unknown> = {}) => ({ id: "rewind:c1:abc", r
 let root: HTMLDivElement;
 let disk: Record<string, string>;
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
-const open = async (review: unknown) => { await act(async () => { await handlers.get("editor.open.v1")!({ review }); }); await flush(); };
+const open = async (review: unknown) => { await act(async () => { await handlers.get("editor.open.v1")?.({ review }); }); await flush(); };
 const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("section.review button")].find((b) => b.textContent?.trim() === label);
-const press = async (label: string) => { const b = button(label); expect(b, label).toBeTruthy(); await act(async () => { b!.click(); }); await flush(); };
+const press = async (label: string) => { const b = button(label); expect(b, label).toBeTruthy(); await act(async () => { b?.click(); }); await flush(); };
 const note = () => root.querySelector(".review-ghost-note")?.textContent ?? "";
 const gone = () => [...root.querySelectorAll(".cm-line.cm-rewind-gone")].map((l) => l.textContent);
 const back = () => [...root.querySelectorAll(".cm-rewind-back-line")].map((l) => l.textContent);
-const view = () => EditorView.findFromDOM(root.querySelector<HTMLElement>(".cm-editor")!)!;
+const view = () => EditorView.findFromDOM(root.querySelector(".cm-editor") as HTMLElement) as EditorView;
 
 beforeEach(async () => {
   localStorage.clear(); vi.clearAllMocks(); handlers.clear();

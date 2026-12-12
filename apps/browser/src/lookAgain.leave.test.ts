@@ -4,7 +4,7 @@
 // forgotten meanwhile, and at most once every LEAVE_EVERY_MS per tab.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
-import { type SnapshotKv } from "./core/lookAgain";
+import type { SnapshotKv } from "./core/lookAgain";
 import { DEFAULT_SETTINGS, type Settings, type Tab, type TabsState } from "./core/types";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });

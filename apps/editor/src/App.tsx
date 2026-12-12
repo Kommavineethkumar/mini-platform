@@ -835,7 +835,7 @@ export function App() {
    */
   const toggleGhost = async () => {
     const r = shownReview.current?.review;
-    if (!r || r.kind !== "rewind") return;
+    if (r?.kind !== "rewind") return;
     const g = ghostRef.current;
     if (g?.drawn && g.reviewId === r.id) { clearGhost(); setGhost({ reviewId: r.id, path: r.path, drawn: false }); return; }
     const seq = contextSeq.current;

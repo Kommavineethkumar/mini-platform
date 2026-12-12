@@ -50,7 +50,7 @@ describe("ghostDraw", () => {
 
   it("draws only whole hunks of a cut diff and says so", async () => {
     const pad = "x".repeat(40);
-    const big = Array.from({ length: 60 }, (_, i) => `line ${i} ${pad}`).join("\n") + "\n";
+    const big = `${Array.from({ length: 60 }, (_, i) => `line ${i} ${pad}`).join("\n")}\n`;
     const then = big.replace(`line 2 ${pad}\n`, "two\n").replace(`line 50 ${pad}\n`, "fifty\n");
     const full = (await agentDiff())("x.ts", big, then, { contextLines: 1 }).unified;
     const cut = (await agentDiff())("x.ts", big, then, { contextLines: 1, maxChars: full.length - 60 }).unified;

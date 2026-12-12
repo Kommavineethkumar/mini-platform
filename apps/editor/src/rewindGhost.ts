@@ -40,7 +40,7 @@ export function parseHunks(diff: string): { hunks: Hunk[]; complete: boolean; is
     cur = null;
   };
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
+    const line = lines[i] ?? "";
     if (i < 2 && line.startsWith("--- ")) { isNew = line.slice(4).trim() === "/dev/null"; continue; }
     if (i < 2 && line.startsWith("+++ ")) continue;
     const h = HEADER.exec(line);

@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
-import type { makeSeam } from "@mini/sdk/seam";
 import type { SeamQuote } from "@mini/types/seam";
 import { editorQuoteRefusal, placeQuote, quoteStyleOf, quoteText } from "../src/seams";
 
