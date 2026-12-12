@@ -97,6 +97,14 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
   const { when, custom } = draft;
   const { to, toName, at, bad, sooner } = selection(draft);
 
+  const previewIncomplete = sources.data && [sources.data.people, sources.data.devices, sources.data.listings].includes(undefined);
+  const checkingPreview = useRef(false);
+  const retryPreview = async () => {
+    if (!current() || confirming.current || checkingPreview.current || sources.loading) return;
+    checkingPreview.current = true;
+    try { await sources.reload(); } finally { checkingPreview.current = false; }
+  };
+
   const cards = sources.data ? offboardPreview(member, sources.data, { toName, when: sooner ? "as soon as you confirm" : `at ${fmtTime(at)}`, nameOf: s.nameOf }) : [];
 
   const submit = async () => {
@@ -135,6 +143,9 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
       </div>
       <section aria-label="What moves" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div class="cap">What moves</div>
+        {previewIncomplete && <Button size="sm" disabled={sources.loading || busy} onClick={() => void retryPreview()}>
+          {sources.loading ? "Checking preview…" : "Retry preview"}
+        </Button>}
         {sources.loading && !sources.data ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Counting what moves…</div> : (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-2)" }}>
             {cards.map((c) => <Card key={c.key} style={{ padding: "var(--sp-3)" }}><div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{c.title}</div><div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{c.line}</div></Card>)}

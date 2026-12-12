@@ -123,3 +123,28 @@ it("reviews and submits the latest recipient and deadline changed before repaint
   });
   await vi.waitFor(() => expect(world.offboardWrites).toEqual([{ transferTo: "priya", at: undefined }]));
 });
+
+it("rechecks an incomplete offboarding preview without losing the choices or sending changes", async () => {
+  world.peopleFails = true;
+  await openSheet();
+  await vi.waitFor(() => expect(preview()).toContain("Could not be read."));
+  const [when, recipient] = document.body.querySelectorAll<HTMLSelectElement>("select");
+  if (!when || !recipient) throw new Error("Missing offboarding choices");
+  await act(() => {
+    recipient.value = "priya";
+    recipient.dispatchEvent(new Event("change", { bubbles: true }));
+    when.value = "now";
+    when.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  world.peopleFails = false;
+  const retry = button("Retry preview");
+  expect(retry).toBeTruthy();
+  await act(() => retry.click());
+  await vi.waitFor(() => expect(preview()).toContain("1 workspace"));
+  expect(preview()).not.toContain("Could not be read.");
+  expect(recipient.value).toBe("priya");
+  expect(when.value).toBe("now");
+  expect(world.calls.filter(c => c === "GET /orgs/org/people")).toHaveLength(2);
+  expect(world.calls.every(c => c.startsWith("GET "))).toBe(true);
+  expect(world.offboardWrites).toEqual([]);
+});
