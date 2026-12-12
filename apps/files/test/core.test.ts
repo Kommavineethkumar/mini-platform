@@ -25,6 +25,14 @@ describe("checkpoint helpers", () => {
     expect(unifiedDiff("one\ntwo\n", "one\nthree\n")).toContain("-two");
     expect(unifiedDiff("one\ntwo\n", "one\nthree\n")).toContain("+three");
   });
+  it("does not present a checkpoint comparison as complete when either side exceeds the line limit", () => {
+    const checkpoint = "Shared first line";
+    const current = [checkpoint, ...Array.from({ length: 600 }, (_, i) => `Current-only line ${i + 1}`)].join("\n");
+    expect(unifiedDiff(checkpoint, current)).toBe("Diff too large to display safely.");
+    expect(unifiedDiff(current, checkpoint)).toBe("Diff too large to display safely.");
+    expect(unifiedDiff("same\na", "same\nb", 1)).toBe("Diff too large to display safely.");
+    expect(unifiedDiff("a", "b", 1)).toBe("--- checkpoint\n+++ current\n+b\n-a");
+  });
   it("bounds a large diff", () => expect(unifiedDiff(Array.from({ length: 601 }, (_, i) => `before ${i}`).join("\n"), Array.from({ length: 601 }, (_, i) => `after ${i}`).join("\n"))).toBe("Diff too large to display safely."));
 });
 
