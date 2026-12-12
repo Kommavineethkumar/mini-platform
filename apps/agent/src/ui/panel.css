@@ -65,7 +65,7 @@
 .ag-panel .pn-act-steps .steps { padding: 0; gap: 0; background: transparent; box-shadow: none; }
 .ag-panel .pn-act-steps .step { gap: var(--sp-15); min-height: var(--hit-sm); padding: 0 var(--sp-15) 0 0; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
 .ag-panel .pn-act-steps .step:hover { color: var(--ink); }
-.ag-panel .pn-act-steps .step.ok .sicon svg { color: var(--faint); }
+.ag-panel .pn-act-steps .step.ok .sicon > * { color: var(--faint); }
 .ag-panel .pn-act-steps .step .a { font-weight: var(--fw-regular); color: var(--faint); }
 .ag-panel .pn-act-steps .explore-head { padding: 0 var(--sp-15) 0 0; min-height: var(--hit-sm); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
 .ag-panel .pn-act-steps .explore-body { margin-left: var(--sp-4); padding-left: 0; border-left: 0; }

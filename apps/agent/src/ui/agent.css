@@ -920,7 +920,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .fan-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--sp-15); }
 .fan-child { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 7px 9px; border-radius: var(--c-card-r, 9px); background: var(--wash); box-shadow: var(--canvas-shadow); }
 .fan-child.error { box-shadow: var(--canvas-shadow), inset 2px 0 0 var(--danger); }
-.fan-head { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.fan-head { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; flex-wrap: wrap; }
 .fan-name { font-weight: var(--fw-medium); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fan-status { font-size: var(--fs-meta); color: var(--muted); flex: none; }
 .fan-task { color: var(--ink2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
