@@ -218,7 +218,11 @@ function FileThen({ f, id, readNow, ghost, where }: { f: WorldFile; id: string; 
 }
 
 /** The world at the previewed turn, or at one of its steps: files as they were, the change since, and the steps so far. */
-export function ReplayWorld({ c, conv, runs, turn, focusStep, allSteps, onTurn }: ReplayWorldProps) {
+export function ReplayWorld(props: ReplayWorldProps) {
+  return <ReplayWorldView key={props.conv.id} {...props} />;
+}
+
+function ReplayWorldView({ c, conv, runs, turn, focusStep, allSteps, onTurn }: ReplayWorldProps) {
   // A picked step belongs to the turn it was picked in; a new turn starts at its end.
   const [picked, setPicked] = useState<{ turn: number; id: string } | undefined>(focusStep ? { turn: focusStep.turn, id: focusStep.id } : undefined);
   useEffect(() => { if (focusStep) setPicked({ turn: focusStep.turn, id: focusStep.id }); }, [focusStep?.n]);
