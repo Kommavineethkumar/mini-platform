@@ -54,8 +54,9 @@ describe("reflow article", async () => {
     ["return a + b", "code", "pre code"],
     ["mc^2", "equation", "[role=math]"],
   ])("highlights a Reading view match for %s where Find lists it", async (query, blockType, selector) => {
-    expect(searchModel(model!, query).hits).toEqual(expect.arrayContaining([expect.objectContaining({ blockType })]));
-    await act(async () => { render(<Reflow model={model!} title="Doc Title" query={query} fontPx={22} lineHeight={2} />, host); });
+    if (!model) throw new Error("Expected a structured document");
+    expect(searchModel(model, query).hits).toEqual(expect.arrayContaining([expect.objectContaining({ blockType })]));
+    await act(async () => { render(<Reflow model={model} title="Doc Title" query={query} fontPx={22} lineHeight={2} />, host); });
     const block = host.querySelector(selector);
     expect(block?.querySelector("mark.hit")?.textContent).toBe(query);
     if (blockType === "equation") expect(block?.getAttribute("aria-label")).toBe("E = mc^2");

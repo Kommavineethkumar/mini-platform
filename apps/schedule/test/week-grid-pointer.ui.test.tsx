@@ -61,9 +61,12 @@ it.each(["moved remotely", "made read-only"] as const)("does not commit a drag a
   };
   try {
     await show(original);
-    root.querySelector(".cols")!.getBoundingClientRect = () => new DOMRect(0, 0, 400, 24 * HOUR_PX);
+    const columns = root.querySelector(".cols");
+    const event = root.querySelector(".ev-body");
+    if (!columns || !event) throw new Error("Expected a visible event in the week grid");
+    columns.getBoundingClientRect = () => new DOMRect(0, 0, 400, 24 * HOUR_PX);
     const grab = 9 * HOUR_PX;
-    await act(() => fire(root.querySelector(".ev-body")!, "pointerdown", grab));
+    await act(() => fire(event, "pointerdown", grab));
     await act(() => fire(window, "pointermove", grab + HOUR_PX / 2));
     expect(root.querySelector(".dragging")).not.toBeNull();
 

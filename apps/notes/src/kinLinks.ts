@@ -82,7 +82,7 @@ export function trimBareLinkTail(url: string): string {
   }
   let end = url.length;
   while (end > 0) {
-    const c = url[end - 1]!;
+    const c = url.charAt(end - 1);
     if (TAIL.test(c)) end--;
     else if (c === ")" && unpaired > 0) { end--; unpaired--; }
     else break;
