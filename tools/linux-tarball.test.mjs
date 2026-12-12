@@ -25,9 +25,9 @@ test("tarball launcher resolves Mini without a login shell and passes mini:// li
     const desktop = join(dir, entry);
     const lines = readFileSync(desktop, "utf8").split("\n");
     const exe = join(dir, "bin/mini");
-    const arg = exe.includes(" ") ? '"' + exe.replaceAll("%", "%%") + '"' : exe;
-    assert.ok(lines.includes("TryExec=" + exe), lines.join("\n"));
-    assert.ok(lines.includes("Exec=" + arg + " %u"), lines.join("\n"));
+    const arg = exe.includes(" ") ? `"${exe.replaceAll("%", "%%")}"` : exe;
+    assert.ok(lines.includes(`TryExec=${exe}`), lines.join("\n"));
+    assert.ok(lines.includes(`Exec=${arg} %u`), lines.join("\n"));
     if (process.platform === "linux" && existsSync("/usr/bin/gio") && !exe.includes("%")) {
       const link = "mini://open/example";
       rmSync(log, { force: true });
@@ -48,14 +48,14 @@ test("tarball launcher resolves Mini without a login shell and passes mini:// li
 test("Linux release rejects an unusable binary and AppRun works without ldconfig", { skip: process.platform === "win32" }, (t) => {
   const root = mkdtempSync(join(tmpdir(), "mini-package-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const script = (name, body) => writeFileSync(join(root, name), "#!/bin/sh\n" + body + "\n", { mode: 0o755 });
+  const script = (name, body) => writeFileSync(join(root, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   mkdirSync(join(root, "release"));
   script("uname", 'if [ "$1" = -m ]; then echo x86_64; else echo Linux; fi');
   script("cargo", "echo mini@1.0.0");
   script("bundle", 'cp -R "$3" "$APPDIR_COPY"; touch "$4"');
   const env = {
     HOME: root,
-    PATH: root + ":/usr/bin:/bin",
+    PATH: `${root}:/usr/bin:/bin`,
     CARGO_TARGET_DIR: root,
     MINI_APPIMAGETOOL: join(root, "bundle"),
     APPDIR_COPY: join(root, "copy"),
