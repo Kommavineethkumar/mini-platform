@@ -87,17 +87,19 @@ export const isInternal = (url: string) => internalPage(url) !== null;
  * Decide what the person meant by what they typed.
  * - "localhost:3000", "192.168.0.1:8080/x", "example.com", "https://x.dev" -> url
  * - "mini://history" -> internal
- * - anything with spaces, or no host shape -> search
+ * - explicit HTTP(S) URLs allow spaces after the authority. Other text with spaces is a search.
  * - javascript:, data:, file: ... -> search (never navigated to)
  */
 export function parseInput(raw: string, engine: SearchEngine = "duckduckgo"): Parsed {
-  const text = raw.trim();
-  if (!text) return { kind: "empty" };
-  const search = (): Parsed => ({ kind: "search", url: searchUrl(text, engine), query: text });
+  const query = raw.trim();
+  if (!query) return { kind: "empty" };
+  const search = (): Parsed => ({ kind: "search", url: searchUrl(query, engine), query });
+  let text = query;
 
   if (/\s/.test(text)) {
-    // "https://example.com/a b" -> still a URL if it has an http(s) scheme and no other prose
-    return search();
+    // An explicit HTTP(S) address can contain pasted spaces after the host. Keep it out of search.
+    if (!/^https?:\/\/[^\s/?#]+[/?#]/i.test(text) || /[^\S ]/.test(text)) return search();
+    text = text.replaceAll(" ", "%20");
   }
 
   const internal = internalPage(text.toLowerCase());
