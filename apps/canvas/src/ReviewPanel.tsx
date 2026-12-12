@@ -62,6 +62,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
     open.current = false;
     p.onClose();
   };
+  const canCommit = () => open.current && !p.readOnly;
   useEffect(() => setProblem(null), [p.selection.join(",")]);
   const boxes = shapes.filter(isBox);
   const write = (patch: ShapePatch) => { setProblem(null); p.onWrite(patchOps(p.doc, p.selection, patch)); };
@@ -81,7 +82,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
         {one && one.kind !== "frame" && (
           <Section title={one.kind === "text" ? "Text" : "Label"}>
             <TextEdit key={`${oneId}:${one.text ?? ""}`} value={one.text ?? ""} disabled={p.readOnly}
-              onCommit={(t) => { const r = textPatch(t); if ("problem" in r) setProblem(r.problem); else write(r.patch); }} />
+              onCommit={(t) => { if (!canCommit()) return; const r = textPatch(t); if ("problem" in r) setProblem(r.problem); else write(r.patch); }} />
           </Section>
         )}
         {lines.length > 0 && <LineEdit lines={lines} disabled={p.readOnly} onWrite={write} />}
@@ -90,7 +91,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
             <div class="review-grid">
               {NUMBER_FIELDS.map(({ field, label, unit }) => (
                 <NumberEdit key={`${oneId}:${field}:${fieldValue(one, field)}`} field={field} label={label} unit={unit} value={fieldValue(one, field)} disabled={p.readOnly}
-                  onCommit={(raw) => { const r = numberPatch(field, raw); if ("problem" in r) { setProblem(`${label}: ${r.problem}`); return false; } write(r.patch); return true; }} />
+                  onCommit={(raw) => { if (!canCommit()) return false; const r = numberPatch(field, raw); if ("problem" in r) { setProblem(`${label}: ${r.problem}`); return false; } write(r.patch); return true; }} />
               ))}
             </div>
             {one.kind !== "frame" && <p class="review-hint">X and Y are measured from the top-left corner of {p.frame ? p.frameName(p.frame) : "the canvas"}.</p>}
@@ -262,7 +263,7 @@ function PinnedComments(p: ReviewPanelProps & {
           ))}
         </ol>
       )}
-      {frame && p.threads.length > 0 && <Button size="sm" kind="ghost" onClick={() => p.onOpenComments(frame)}>Reply in Comments</Button>}
+      {frame && p.threads.length > 0 && <Button size="sm" kind="ghost" onClick={() => { if (p.isOpen()) p.onOpenComments(frame); }}>Reply in Comments</Button>}
       {!p.frame && <p class="chat-note" role="note">Put this shape in a frame to comment on it.</p>}
       {room && p.frame && p.comments.full && <p class="chat-note" role="note">This canvas holds the most comments it can. Nothing new can be added.</p>}
       {canWrite && (
