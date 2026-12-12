@@ -100,9 +100,15 @@ const windowOf = (list: readonly HistoryEntry[]) => list.length > HISTORY_SCAN_M
 function buildIndex(list: readonly HistoryEntry[]): PageIndex {
   const window = windowOf(list);
   const byKey = new Map<string, Page>();
+  // Deduplicate repeated visits only during this build. The finished index keeps one row per page.
+  const byUrl = new Map<string, Addr>();
   // Oldest first: a revisit moves its page to the end, so the map ends in order of each page's newest visit.
   for (const h of window) {
-    const a = addrOf(h.url);
+    let a = byUrl.get(h.url);
+    if (!a) {
+      a = addrOf(h.url);
+      byUrl.set(h.url, a);
+    }
     const p = byKey.get(a.key);
     if (p) byKey.delete(a.key);
     byKey.set(a.key, { h, n: (p?.n ?? 0) + 1, a, t: h.title.toLowerCase() });
