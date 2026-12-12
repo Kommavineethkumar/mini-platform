@@ -72,11 +72,18 @@ it("posts the latest held bot report text from the personal Task Sheet", async (
   const post = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post report");
   if (!textarea || !post) throw new Error("Missing held report controls");
   await act(() => {
-    textarea.value = "Reviewed bot report.";
+    textarea.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    textarea.value = "確認";
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
     post.click();
   });
-  expect(onPostReport).toHaveBeenCalledExactlyOnceWith(held, "Reviewed bot report.");
+  expect(onPostReport).not.toHaveBeenCalled();
+  await act(() => {
+    textarea.value = "確認しました。";
+    textarea.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    post.click();
+  });
+  expect(onPostReport).toHaveBeenCalledExactlyOnceWith(held, "確認しました。");
 });
 
 describe("onTaskChanges", () => {

@@ -82,8 +82,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   // a personal board's report that waits for my yes, as it will be posted (I may edit it)
   const [heldText, setHeldText] = useState<string | undefined>(undefined);
   const heldInput = useRef<HTMLTextAreaElement>(null);
+  const composingHeld = useRef(false);
   useEffect(() => {
     let live = true;
+    composingHeld.current = false;
     setHeldText(undefined);
     if (heldReport && task.work?.state === "waiting_owner" && task.work.wait === "result") void heldReport(task).then((h) => { if (live) setHeldText(h); }).catch(() => {});
     return () => { live = false; };
@@ -439,11 +441,13 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   <>
                     <label class="k" for="ts-held">Report</label>
                     <div class="stack">
-                      <textarea id="ts-held" ref={heldInput} class="inp notes" rows={5} maxLength={4000} value={heldText} onInput={(e) => setHeldText((e.target as HTMLTextAreaElement).value)} aria-describedby="ts-held-hint" />
+                      <textarea id="ts-held" ref={heldInput} class="inp notes" rows={5} maxLength={4000} value={heldText} onInput={(e) => setHeldText(e.currentTarget.value)}
+                        onCompositionStart={() => { composingHeld.current = true; }}
+                        onCompositionEnd={e => { composingHeld.current = false; setHeldText(e.currentTarget.value); }} aria-describedby="ts-held-hint" />
                       <span id="ts-held-hint" class="muted">As it will be posted on the task as the bot; you can edit it.</span>
                       {onPostReport && <Button size="sm" kind="primary" disabled={!heldText.trim()} onClick={() => {
                         const text = heldInput.current?.value;
-                        if (text?.trim()) onPostReport(task, text);
+                        if (!composingHeld.current && text?.trim()) onPostReport(task, text);
                       }}>Post report</Button>}
                     </div>
                   </>
