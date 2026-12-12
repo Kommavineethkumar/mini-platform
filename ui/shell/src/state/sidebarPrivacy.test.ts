@@ -67,6 +67,20 @@ describe("the sidebar's rows while Presenting", () => {
 });
 
 describe("sidebar transport", () => {
+  it("shows an immediate reopen even when the host skips the intermediate close snapshot", async () => {
+    const tab = row("dev.mini.browser", { kind: "tab", id: "t1", openedAt: 20 });
+    vi.spyOn(client, "req").mockResolvedValueOnce({ entries: [{ ...tab, lastActiveAt: 50 }] })
+      .mockResolvedValueOnce({ entries: [{ ...tab, openedAt: 10 }] })
+      .mockResolvedValueOnce({ entries: [{ ...tab, openedAt: 60 }] });
+    hideOptimistically(tab);
+    await refreshSidebar();
+    expect(entries.value).toHaveLength(0);
+    await refreshSidebar();
+    expect(entries.value).toHaveLength(0);
+    await refreshSidebar();
+    expect(entries.value.map(e => e.openedAt)).toEqual([60]);
+  });
+
   it("keeps a closing tab out of stale snapshots but allows a confirmed reopen", async () => {
     const tab = row("dev.mini.browser", { kind: "tab", id: "t1" });
     vi.spyOn(client, "req").mockResolvedValueOnce({ entries: [tab] })
