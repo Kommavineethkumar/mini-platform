@@ -1,0 +1,170 @@
+// @vitest-environment happy-dom
+// What Stain kept, opened by a press on a mark in a Notes or Editor Preview (round eighty): the sheet is focused on that
+// value's row (scrolled to, highlighted, the keyboard on the row and not its Forget), says so plainly when the value is not
+// in the list, and a Forget that went through is heard by the relay. The press itself forgets nothing.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { StainKept } from "@mini/types";
+import { api } from "../../api/client";
+import { askStainKept, closeStainKept, onStainForgot, stainKeptAsk } from "../../state/stainKeptAsk";
+import { StainKeptAskSheet, StainKeptSheet, keptRowFor, markForgotSaid, markValueOf, notKeptSaid } from "./StainKept";
+
+const now = Date.now();
+const entry = (over: Partial<StainKept>): StainKept => ({ id: "id", kind: "address", display: "tips@news.example", site: "news.example", seenAt: now - 60_000, overflowed: false, ...over });
+const ENTRIES: StainKept[] = [
+  entry({ id: "a1", kind: "card", display: "••••", site: "harbourferries.example" }),
+  entry({ id: "b1", kind: "amount", display: "EUR 22.00", site: "harbourferries.example" }),
+  entry({ id: "b2", kind: "address", display: "Pay@HarbourFerries.example", site: "harbourferries.example" }),
+  entry({ id: "b3", kind: "address", display: null, site: "harbourferries.example", overflowed: true }),
+  entry({ id: "c1", kind: "address", display: "pay@harbourferries.example", site: "elsewhere.example" }),
+];
+
+let root: HTMLElement;
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+afterEach(() => { act(() => { closeStainKept(); render(null, root); }); root.remove(); vi.restoreAllMocks(); });
+const flush = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const said = () => document.querySelector("[data-stain-kept-said]")?.textContent;
+
+it("finds a mark's row by its site and shown value, case-blind, never a masked card or an overflow", () => {
+  expect(keptRowFor(ENTRIES, { value: "pay@harbourferries.example", origin: "harbourferries.example" })?.id).toBe("b2");
+  expect(keptRowFor(ENTRIES, { value: "pay@harbourferries.example", origin: "elsewhere.example" })?.id).toBe("c1");
+  expect(keptRowFor(ENTRIES, { value: "EUR 22.00", origin: "harbourferries.example" })?.id).toBe("b1");
+  expect(keptRowFor(ENTRIES, { value: "••••", origin: "harbourferries.example" })).toBeUndefined();
+  expect(keptRowFor(ENTRIES, { value: "other@harbourferries.example", origin: "harbourferries.example" })).toBeUndefined();
+  expect(keptRowFor(ENTRIES, { value: "pay@harbourferries.example", origin: "third.example" })).toBeUndefined();
+});
+
+it("scrolls to the pressed value's row, highlights it and gives it the keyboard, not its Forget", async () => {
+  vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
+  const forget = vi.spyOn(api, "forgetStainKept").mockResolvedValue({ forgotten: 1 });
+  const scrolled = vi.fn();
+  const proto = HTMLElement.prototype as { scrollIntoView?: unknown };
+  const had = proto.scrollIntoView;
+  proto.scrollIntoView = scrolled;
+  try {
+    act(() => render(h(StainKeptSheet, { onClose: () => {}, focus: { value: "pay@harbourferries.example", origin: "harbourferries.example" } }), root));
+    await flush();
+  } finally {
+    proto.scrollIntoView = had;
+  }
+  const rows = [...document.querySelectorAll("[data-stain-row]")];
+  expect(rows.map((r) => r.getAttribute("data-stain-row"))).toEqual(["b2"]);
+  const row = rows[0] as HTMLElement;
+  expect(row.getAttribute("aria-current")).toBe("true");
+  expect(row.textContent).toContain("Pay@HarbourFerries.example");
+  expect((row.querySelector(".pg-row") as HTMLElement).style.background).toBe("var(--sel)");
+  expect(document.activeElement).toBe(row);
+  expect(scrolled).toHaveBeenCalledTimes(1);
+  // Opening and focusing forget nothing.
+  expect(forget).not.toHaveBeenCalled();
+  expect(said()).toBe("");
+});
+
+it("says plainly when the pressed value is not in the list, and highlights nothing", async () => {
+  vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
+  act(() => render(h(StainKeptSheet, { onClose: () => {}, focus: { value: "gone@harbourferries.example", origin: "harbourferries.example" } }), root));
+  await flush();
+  expect(document.querySelector("[data-stain-row]")).toBeNull();
+  expect(said()).toBe(notKeptSaid("harbourferries.example"));
+  expect(said()).toBe("This value from harbourferries.example is not in the list now. Stain keeps what the Agent read for a day.");
+  // A value that is in the list has no Forget this mark: its row has its Forget.
+  act(() => render(null, root));
+  act(() => render(h(StainKeptSheet, { onClose: () => {}, focus: { value: "EUR 22.00", origin: "harbourferries.example" } }), root));
+  await flush();
+  expect(document.querySelector("button.stain-forget-mark")).toBeNull();
+});
+
+it("a Forget that went through is heard (the relay asks again), a failed one is not", async () => {
+  vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
+  const invoke = vi.spyOn(api, "invoke").mockResolvedValue({ status: "ok", output: { forgot: 1 }, invocation: "i1" });
+  const forget = vi.spyOn(api, "forgetStainKept").mockRejectedValueOnce(new Error("down")).mockResolvedValue({ forgotten: 1 });
+  const heard = vi.fn();
+  const stop = onStainForgot(heard);
+  act(() => render(h(StainKeptSheet, { onClose: () => {}, focus: { value: "pay@harbourferries.example", origin: "harbourferries.example" } }), root));
+  await flush();
+  const forgetRow = () => document.querySelector<HTMLButtonElement>('[data-stain-row="b2"] button.stain-forget');
+  act(() => forgetRow()?.click());
+  await flush();
+  expect(heard).not.toHaveBeenCalled();
+  act(() => forgetRow()?.click());
+  await flush();
+  expect(forget).toHaveBeenLastCalledWith({ id: "b2" });
+  expect(heard).toHaveBeenCalledTimes(1);
+  // The Agent was asked to forget the pressed mark's own value for its site (once, after the sheet's forget went through).
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(invoke).toHaveBeenCalledWith({ action: "agent.stain.carried.forget.v1", input: { value: "pay@harbourferries.example", origin: "harbourferries.example" } });
+  stop();
+});
+
+it("a Forget whose Agent ask fails still stands, says nothing more, and is still heard", async () => {
+  vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
+  vi.spyOn(api, "forgetStainKept").mockResolvedValue({ forgotten: 1 });
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  for (const fail of [() => Promise.reject(new Error("down")), () => Promise.resolve({ status: "denied" as const, error: { code: "forbidden", message: "no" }, invocation: "i1" })]) {
+    const invoke = vi.spyOn(api, "invoke").mockImplementation(fail as never);
+    const heard = vi.fn();
+    const stop = onStainForgot(heard);
+    act(() => render(h(StainKeptSheet, { onClose: () => {}, focus: { value: "EUR 22.00", origin: "harbourferries.example" } }), root));
+    await flush();
+    act(() => document.querySelector<HTMLButtonElement>('[data-stain-row="b1"] button.stain-forget')?.click());
+    await flush();
+    expect(invoke).toHaveBeenCalledWith({ action: "agent.stain.carried.forget.v1", input: { value: "EUR 22.00", origin: "harbourferries.example" } });
+    expect(document.querySelector('[data-stain-row="b1"]')).toBeNull();
+    expect(said()).toMatch(/^Forgot /);
+    expect(document.querySelector(".mini-error, [role=alert]")).toBeNull();
+    expect(heard).toHaveBeenCalledTimes(1);
+    stop();
+    act(() => render(null, root));
+  }
+});
+
+it("asks the Agent with a row's shown value, never a masked card's or an overflow's", () => {
+  const [card, amount, addr, overflow] = ENTRIES;
+  if (!card || !amount || !addr || !overflow) throw new Error("entries");
+  expect(markValueOf(addr, { value: "pay@harbourferries.example", origin: "harbourferries.example" }, "b2")).toBe("pay@harbourferries.example");
+  expect(markValueOf(addr, undefined, undefined)).toBe("Pay@HarbourFerries.example");
+  expect(markValueOf(amount, { value: "pay@harbourferries.example", origin: "harbourferries.example" }, "b2")).toBe("EUR 22.00");
+  expect(markValueOf(card, undefined, undefined)).toBeUndefined();
+  expect(markValueOf(overflow, undefined, undefined)).toBeUndefined();
+});
+
+it("a marked value not in the list gets one Forget this mark, which asks only the Agent and is heard", async () => {
+  vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
+  const forgetKept = vi.spyOn(api, "forgetStainKept").mockResolvedValue({ forgotten: 1 });
+  const invoke = vi.spyOn(api, "invoke").mockResolvedValueOnce({ status: "denied", error: { code: "internal", message: "Storage is busy." }, invocation: "i0" } as never).mockResolvedValue({ status: "ok", output: { forgot: 2 }, invocation: "i1" });
+  const heard = vi.fn();
+  const stop = onStainForgot(heard);
+  act(() => render(h(StainKeptSheet, { onClose: () => {}, focus: { value: "gone@harbourferries.example", origin: "harbourferries.example" } }), root));
+  await flush();
+  const buttons = () => [...document.querySelectorAll<HTMLButtonElement>("button.stain-forget-mark")];
+  expect(buttons().map((b) => [b.textContent, b.getAttribute("aria-label")])).toEqual([["Forget this mark", "Forget this mark from harbourferries.example"]]);
+  // A failure says so, and the button stays.
+  act(() => buttons()[0]?.click());
+  await flush();
+  expect(document.body.textContent).toContain("It was not forgotten. Storage is busy.");
+  expect(buttons()).toHaveLength(1);
+  expect(heard).not.toHaveBeenCalled();
+  act(() => buttons()[0]?.click());
+  await flush();
+  expect(invoke).toHaveBeenLastCalledWith({ action: "agent.stain.carried.forget.v1", input: { value: "gone@harbourferries.example", origin: "harbourferries.example" } });
+  expect(forgetKept).not.toHaveBeenCalled();
+  expect(buttons()).toEqual([]);
+  expect(said()).toBe(markForgotSaid("harbourferries.example"));
+  expect(heard).toHaveBeenCalledTimes(1);
+  expect(document.activeElement?.classList.contains("stain-kept-close")).toBe(true);
+  stop();
+});
+
+it("the window shows the sheet for an ask, focused on its value, and Close ends the ask", async () => {
+  vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
+  act(() => render(h(StainKeptAskSheet, {}), root));
+  expect(document.querySelector("[data-stain-kept]")).toBeNull();
+  act(() => askStainKept("EUR 22.00", "harbourferries.example"));
+  act(() => render(h(StainKeptAskSheet, {}), root));
+  await flush();
+  expect(document.querySelector("[data-stain-row]")?.getAttribute("data-stain-row")).toBe("b1");
+  const close = document.querySelector<HTMLButtonElement>("button.stain-kept-close");
+  act(() => close?.click());
+  expect(stainKeptAsk.value).toBeNull();
+});

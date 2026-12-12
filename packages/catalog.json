@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.18.0",
-    "sha256": "990667f2c1cb750cf5491b5facf7fe04f810f6112feeb6eb71610fa75bc6870f",
-    "size": 1330197,
+    "sha256": "309200150cbaa470dbd1d9a95891f1679c6d2b32f1ccb4664fdadeb11d4b5d1a",
+    "size": 1330606,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -3264,6 +3264,45 @@
             ]
           },
           "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "agent.stain.carried.forget.v1",
+          "title": "Forget a value from a web page",
+          "description": "Labs (Stain): forgets one value from a web page's site among the values the agent wrote into Mini in this workspace, so Mini stops marking it in notes and files. Only Mini's own window may ask, when the person forgets it in What Stain kept. It only removes, with Stain on or off.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "origin": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 253
+              }
+            },
+            "required": [
+              "value",
+              "origin"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "forgot": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "forgot"
+            ]
+          },
+          "sideEffect": "local",
           "handler": "worker"
         },
         {

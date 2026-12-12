@@ -8,6 +8,7 @@ import { recipeLaunchId, recipeSaveOpen } from "../state/savedLayouts";
 import { menubarCustomizeOpen } from "../state/glanceBoot";
 import { switchSheet } from "../state/islandSwitch";
 import { launcherOpen } from "../state/launcher";
+import { stainKeptAsk } from "../state/stainKeptAsk";
 import { assertiveText, politeText } from "../state/announce";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
 import { ShareLayoutDialog } from "./ShareLayoutDialog";
@@ -32,6 +33,9 @@ import { WelcomeTourMount } from "./WelcomeTour"; // Replay tour (flow ONB-15)
 import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted line's action lives (labs.copycall)
 import { PastedPerformMount } from "./PastedPerform"; // Copy as call: the hand that performs a pasted line on its button (labs.copycall)
 import { MakeStackMount } from "./sidebar/MakeStack"; // "Make a stack…" (flow TAB-05)
+// Stain (labs): "What Stain kept" for a press on a mark in a Notes or Editor Preview (frame/stainNotes.ts checks the press).
+// Already in this chunk: the approval card opens the same sheet (frame/ApprovalCard.tsx).
+import { StainKeptAskSheet } from "../pages/settings/StainKept";
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
 const UpdateReview = lazyComponent(() => import("./UpdateReview").then((m) => m.UpdateReview));
@@ -68,6 +72,7 @@ export function Overlays() {
       {switchSheet.value && <SwitchSheet />}
       {launcherOpen.value && <Launcher />}
       {shortcutsOpen.value && <ShortcutsSheet />}
+      {stainKeptAsk.value && <StainKeptAskSheet />}
       {reviewRequestId.value && <RequestReview id={reviewRequestId.value} />}
       {incomingReviewId.value && <IncomingReview id={incomingReviewId.value} />}
       {updateReview.value && <UpdateReview />}

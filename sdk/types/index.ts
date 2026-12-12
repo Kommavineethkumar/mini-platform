@@ -946,6 +946,10 @@ export type BridgeMessage =
   // token the shell gave that Browser frame for it with `command labs.kin.page {tabId, rows}`, never a row id; the shell opens
   // the row as pressing it in the sidebar does, only from that Browser frame, for its tab still in front, with the lab on.
   | { mini: 1; type: "kin.open"; tabId: string; ref: string }
+  // Stain (labs, the Agent's `labsStain`): a press on a mark in a Notes or Editor Preview. The value and site exactly as the shell
+  // told that frame with `command labs.stain {on, values}`; the shell only opens its "What Stain kept" sheet focused on that value,
+  // only from Notes or the Editor, with the lab on, for a value it told that frame. The press itself forgets nothing.
+  | { mini: 1; type: "stain.show"; value: string; origin: string }
   // Widget suggestions (AK10, CONTRACT § 3.7): an app → shell `widgets.suggest` (answered with `widgets.suggest.result {re, accepted, reason?}`);
   // shell → the Dashboard `suggestions {cards}` (names and a reason, never data), and the Dashboard → shell `suggestion.act` and `suggestions.watch`.
   | { mini: 1; type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: "glance" }

@@ -11,11 +11,20 @@
 // another app still counts, round seventy-nine), only for the workspace the call runs in, only the value and its site (never
 // the apps, the time or another workspace's), and nothing while the lab is off. It refuses every caller but the person (an
 // agent run, another app, a guest). It reads only: nothing is written, nothing leaves Mini.
+//
+// Round eighty: a Forget in the shell's "What Stain kept" sheet also forgets the value for its site from this kept list, with
+// `agent.stain.carried.forget.v1`, so the mark leaves the open note or file. The same guard: only the person. It removes
+// every entry of that value and site in the workspace the call runs in (whatever app it went into, Memory and the Clipboard
+// too), and only removes, so it works with the lab on or off. Nothing leaves Mini.
+import { normalizeStain } from "./stain";
 import { STAIN_CARRY_KEY, cleanCarried, wentInto, type CarriedStain } from "./stain-carry";
+import { updateKv } from "./store";
 import type { KvStore } from "./types";
 
 /** The action Mini's window reads the values with. */
 export const STAIN_NOTES_ACTION = "agent.stain.notes.v1";
+/** The action Mini's window forgets a value for its site with (round eighty). */
+export const STAIN_FORGET_ACTION = "agent.stain.carried.forget.v1";
 /** The `via` of a value the Agent wrote into Notes (`appLabel("notes.create.v1")`). */
 export const NOTES_VIA = "Notes";
 /** The `via` of a value the Agent wrote into a file through the Editor (`appLabel("editor.write.v1")`). */
@@ -66,3 +75,33 @@ export async function readCarriedFor(kv: KvStore, workspace: string, now: number
 
 /** Read the kept values for Notes in `workspace`. A failed read answers none: a mark that is missing only shows less. */
 export const readNotesCarried = (kv: KvStore, workspace: string, now: number): Promise<NoteStain[]> => readCarriedFor(kv, workspace, now, "notes");
+
+const SITE = /^[a-z0-9.-]{1,253}$/;
+/** How a kept value and a value to forget are compared: normalised, case-blind, without spaces (as the sheet finds a row). */
+const forgetKey = (v: string): string => normalizeStain(v).toLowerCase().replace(/\s+/g, "");
+
+/** The input of `agent.stain.carried.forget.v1` (a value of 1 to 200 characters, a lower-case site), or undefined. */
+export function forgetInputOf(input: unknown): { value: string; origin: string } | undefined {
+  if (!input || typeof input !== "object") return undefined;
+  const { value, origin } = input as { value?: unknown; origin?: unknown };
+  if (typeof value !== "string" || typeof origin !== "string" || value.length > 200 || !SITE.test(origin)) return undefined;
+  return forgetKey(value) ? { value, origin } : undefined;
+}
+
+/** The kept list without every entry of `value` from `origin` in `workspace` (any app it went into), and how many left. Pure. */
+export function forgetCarried(list: readonly CarriedStain[], workspace: string, value: string, origin: string): { list: CarriedStain[]; forgot: number } {
+  const want = forgetKey(value);
+  const kept = list.filter((e) => !(e.workspace === workspace && e.origin === origin && forgetKey(e.value) === want));
+  return { list: kept, forgot: list.length - kept.length };
+}
+
+/** Forget `value` from `origin` in `workspace` in the stored list. Writes only when something matched. Answers how many. */
+export async function forgetCarriedIn(kv: KvStore, workspace: string, now: number, value: string, origin: string): Promise<number> {
+  let forgot = 0;
+  await updateKv<unknown>(kv, STAIN_CARRY_KEY, (cur) => {
+    const out = forgetCarried(cleanCarried(cur, now), workspace, value, origin);
+    forgot = out.forgot;
+    return out.forgot ? out.list : undefined;
+  });
+  return forgot;
+}

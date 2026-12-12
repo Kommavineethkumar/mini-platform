@@ -1,0 +1,65 @@
+// Stain (Labs, off by default; round eighty, a press on a mark opens what Stain kept). A press on a mark in a Notes or Editor
+// Preview asks Mini's window to show "What Stain kept" focused on that value (frame/stainNotes.ts checks the ask first). This
+// holds the one open ask, and lets the relay hear that a Forget in the sheet went through, so it asks the Agent again.
+// A press only shows: it forgets nothing.
+//
+// The marks come from the Agent's own kept list, not from Mini's origin index, so a Forget in the sheet also asks the Agent,
+// as the person, to forget that value for its site (`agent.stain.carried.forget.v1`, apps/agent/src/core/stain-notes.ts),
+// and only then tells the relay, so its new answer leaves the mark out. Nothing leaves Mini.
+import { signal } from "@preact/signals";
+import { api } from "../api/client";
+
+/** The Agent's action that forgets a value for its site from what it wrote into Mini (only the person may call it). */
+export const STAIN_FORGET_ACTION = "agent.stain.carried.forget.v1";
+
+/** The value a mark stands for and the site it came from, as the shell told the frame. `n` tells two asks apart. */
+export interface StainKeptAsk { value: string; origin: string; n: number }
+
+/** The sheet the window shows for a press on a mark; null while none is open. */
+export const stainKeptAsk = signal<StainKeptAsk | null>(null);
+
+let n = 0;
+/** Show "What Stain kept" focused on `value` from `origin` (a second press shows it again, focused on the new value). */
+export function askStainKept(value: string, origin: string): void {
+  stainKeptAsk.value = { value, origin, n: ++n };
+}
+
+/** Close the sheet a press opened. */
+export function closeStainKept(): void {
+  stainKeptAsk.value = null;
+}
+
+const forgotTaps = new Set<() => void>();
+/** Hear each Forget (one row or all) that went through in any "What Stain kept" sheet. Returns a function that stops it. */
+export function onStainForgot(fn: () => void): () => void {
+  forgotTaps.add(fn);
+  return () => { forgotTaps.delete(fn); };
+}
+/** A Forget in the sheet went through. */
+export function stainForgot(): void {
+  for (const fn of [...forgotTaps]) { try { fn(); } catch (e) { console.error("[mini] stain forgot tap failed", e); } }
+}
+
+/**
+ * Ask the Agent, as the person, to forget `value` from `origin` in this workspace. Answers how many entries it forgot; throws
+ * when the Agent did not do it. Tells no one: the caller calls `stainForgot` once it is done.
+ */
+export async function forgetStainMark(value: string, origin: string): Promise<number> {
+  const r = await api.invoke({ action: STAIN_FORGET_ACTION, input: { value, origin } });
+  if (r.status !== "ok") throw new Error(r.status === "denied" ? r.error?.message || "The Agent did not forget it." : "The Agent did not forget it.");
+  const forgot = (r.output as { forgot?: unknown } | null)?.forgot;
+  return typeof forgot === "number" ? forgot : 0;
+}
+
+/**
+ * After the sheet forgot a row: ask the Agent to forget the same value too, then tell the relay (whatever the Agent said, so
+ * a failure there never undoes or holds up what the sheet forgot).
+ */
+export async function forgetMarkThenTell(value: string | undefined, origin: string): Promise<void> {
+  try {
+    if (value) await forgetStainMark(value, origin);
+  } catch (e) {
+    console.warn("[mini] stain: the Agent did not forget the value", e);
+  }
+  stainForgot();
+}

@@ -305,6 +305,26 @@ describe("kin.open (a press on a Kin line in the Browser's Highlights rail)", ()
   });
 });
 
+describe("stain.show (a press on a Stain mark in a Notes or Editor Preview)", () => {
+  const m = (rest: Record<string, unknown>) => ok({ mini: 1, type: "stain.show", ...rest });
+  it("takes a value and a site, and nothing else", () => {
+    expect(m({ value: "tips@news.example", origin: "news.example" })).toEqual({ type: "stain.show", value: "tips@news.example", origin: "news.example" });
+    expect(m({ value: "€22", origin: "shop.example", label: "x", id: "e1" })).toEqual({ type: "stain.show", value: "€22", origin: "shop.example" });
+    expect(m({ value: "v".repeat(200), origin: "a.example" })).toEqual({ type: "stain.show", value: "v".repeat(200), origin: "a.example" });
+  });
+  it("refuses a missing, empty, long or control-character value, and a site that is not a lower-case host", () => {
+    expect(m({ origin: "a.example" })).toBeNull();
+    expect(m({ value: "x@a.example" })).toBeNull();
+    expect(m({ value: "", origin: "a.example" })).toBeNull();
+    expect(m({ value: "v".repeat(201), origin: "a.example" })).toBeNull();
+    expect(m({ value: "a\nb", origin: "a.example" })).toBeNull();
+    expect(m({ value: 22, origin: "a.example" })).toBeNull();
+    expect(m({ value: "x", origin: "A.example" })).toBeNull();
+    expect(m({ value: "x", origin: "https://a.example/" })).toBeNull();
+    expect(m({ value: "x", origin: "" })).toBeNull();
+  });
+});
+
 describe("app.error", () => {
   const m = (type: string, rest: Record<string, unknown> = {}) => ok({ mini: 1, type, ...rest });
   it("takes a kind, a blank flag and a short plain message", () => {

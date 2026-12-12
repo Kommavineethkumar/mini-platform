@@ -4,7 +4,7 @@ import { Component, type ComponentChildren } from "preact";
 import { Checkbox } from "@mini/kit";
 import { TAG_BODY, TASK_LINE, WIKI_LINK, safeUrl } from "./core";
 import { trimBareLinkTail } from "./kinLinks";
-import { stainParts, stainWords, type StainMark } from "./stainMarks";
+import { showStain, stainParts, stainPressWords, stainWords, type StainMark } from "./stainMarks";
 
 export interface MarkdownProps {
   text: string;
@@ -30,7 +30,8 @@ export interface MarkdownProps {
 }
 
 type Line = { text: string; n: number };
-type Ctx = Omit<MarkdownProps, "text">;
+/** `inLink`: the text sits inside a link, whose press opens the link (a mark there is not pressed on its own). */
+type Ctx = Omit<MarkdownProps, "text"> & { inLink?: boolean };
 
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
@@ -53,15 +54,27 @@ const INLINE_RE = new RegExp(INLINE, "g");
 const TAG_TRAIL = /[/-]+$/;
 const DIGIT_RE = /\d/;
 
-/** Plain text, with each whole copy of a Stain value marked (./stainMarks.ts); the text is shown exactly as it is. */
+/**
+ * Plain text, with each whole copy of a Stain value marked (./stainMarks.ts); the text is shown exactly as it is. Outside a
+ * link a mark is a button (round eighty): a press asks Mini's window to show what Stain kept, focused on that value.
+ */
 function marked(text: string, c: Ctx): ComponentChildren {
   if (!c.stain?.length || !text) return text;
   const parts = stainParts(text, c.stain);
   if (parts.length === 1 && typeof parts[0] === "string") return text;
   return parts.map((p) => {
     if (typeof p === "string") return p;
-    const words = stainWords(p.origin);
-    return <mark class="md-stain" title={words} aria-description={words} data-stain-origin={p.origin}>{p.text}</mark>;
+    if (c.inLink) {
+      const words = stainWords(p.origin);
+      return <mark class="md-stain" title={words} aria-description={words} data-stain-origin={p.origin}>{p.text}</mark>;
+    }
+    // A real button: the keyboard reaches it, and Enter or Space presses it. In a task line it sits in the box's label, so
+    // its press is kept from ticking the box.
+    const words = stainPressWords(p.origin);
+    return (
+      <button type="button" class="md-stain" title={words} aria-description={words} data-stain-origin={p.origin}
+        onClick={(e) => { e.preventDefault(); showStain(p.value, p.origin); }}>{p.text}</button>
+    );
   });
 }
 
@@ -86,7 +99,7 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
       );
     } else if (m[5] !== undefined) {
       const url = safeUrl(m[6]);
-      const label = inline(m[5] || m[6]!, { ...c, onWikiLink: undefined });
+      const label = inline(m[5] || m[6]!, { ...c, onWikiLink: undefined, inLink: !!url });
       // A link whose address is not http(s) or mailto is shown as its text, never as something to press.
       out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={follow(url, c)}>{label}</a> : <span>{label}</span>);
     } else if (m[7] !== undefined) out.push(<strong>{inline(m[7], c)}</strong>);
@@ -96,7 +109,7 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
       const raw = trimBareLinkTail(m[10]);
       const tail = m[10].slice(raw.length);
       const url = safeUrl(raw);
-      out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={follow(url, c)}>{marked(raw, c)}</a> : marked(raw, c));
+      out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={follow(url, c)}>{marked(raw, { ...c, inLink: true })}</a> : marked(raw, c));
       if (tail) out.push(marked(tail, c));
     } else if (m[12] !== undefined) {
       const tag = m[12].replace(TAG_TRAIL, "");

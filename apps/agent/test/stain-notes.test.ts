@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import worker from "../src/worker";
 import { STAIN_CARRY_KEY, rememberCarried, type CarriedStain } from "../src/core/stain-carry";
-import { STAIN_NOTES_ACTION, carriedInto, notesCarried, stainAppOf } from "../src/core/stain-notes";
+import { STAIN_FORGET_ACTION, STAIN_NOTES_ACTION, carriedInto, forgetCarried, forgetInputOf, notesCarried, stainAppOf } from "../src/core/stain-notes";
 
 const SITE = "harbourferries.example";
 const NOW = Date.now();
@@ -141,5 +141,104 @@ describe(STAIN_NOTES_ACTION, () => {
     const declared = manifest.actions.find((a) => a.id === STAIN_NOTES_ACTION);
     expect(declared).toMatchObject({ sideEffect: "none", handler: "worker", input: { properties: { app: { type: "string", enum: ["notes", "editor"] } }, additionalProperties: false } });
     expect(declared?.input.required).toBeUndefined();
+  });
+});
+
+// Round eighty: a Forget in the shell's "What Stain kept" also forgets the value for its site from the kept list, so its mark
+// leaves an open note or file. Only the person; this workspace only; every entry of the value and site, whatever app it
+// went into; with the lab on or off.
+describe(STAIN_FORGET_ACTION, () => {
+  function storeCtx(stored: unknown, over: { actor?: unknown; settings?: Record<string, unknown>; workspace?: string } = {}) {
+    const box = { value: structuredClone(stored) as unknown };
+    const calls: { cap: string; op: string }[] = [];
+    const ctx = {
+      actor: "actor" in over ? over.actor : { kind: "user" },
+      context: { workspace: over.workspace ?? "local:ws_1" },
+      settings: over.settings ?? { labsStain: true },
+      log() {},
+      async invoke() { throw new Error("no calls"); },
+      async cap(cap: string, op: string, args: { key?: string; value?: unknown } = {}) {
+        calls.push({ cap, op });
+        if (cap === "storage.kv" && op === "get") return { value: args.key === STAIN_CARRY_KEY ? structuredClone(box.value) : undefined };
+        if (cap === "storage.kv" && op === "set" && args.key === STAIN_CARRY_KEY) { box.value = structuredClone(args.value); return {}; }
+        throw Object.assign(new Error(`unexpected ${cap}/${op}`), { code: "not_found" });
+      },
+    };
+    return { ctx, calls, box };
+  }
+  const forget = (ctx: unknown, input: unknown) => {
+    const handler = (worker as unknown as Record<string, ((input: unknown, ctx: never) => Promise<{ forgot: number }>) | undefined>)[STAIN_FORGET_ACTION];
+    if (!handler) throw new Error("no handler");
+    return handler(input, ctx as never);
+  };
+  const notes = (ctx: unknown, input: unknown = {}) => (worker as unknown as Record<string, (i: unknown, c: never) => Promise<{ values: unknown[] }>>)[STAIN_NOTES_ACTION]?.(input, ctx as never);
+  const PAY = "pay@harbourferries.example";
+  const LIST = [
+    entry(PAY, { via: "Editor", earlier: ["Files", "Notes"] }),
+    entry(PAY, { via: "Memory" }),
+    entry(PAY, { via: "Clipboard" }),
+    entry(PAY, { origin: "elsewhere.example" }),
+    entry(PAY, { workspace: "local:ws_2" }),
+    entry("https://harbourferries.example/pay"),
+  ];
+
+  it("forgets every entry of the value and site in this workspace, whatever app it went into, and the mark is no longer answered", async () => {
+    const { ctx, box } = storeCtx(LIST);
+    expect(await notes(ctx)).toEqual({ values: [{ value: "https://harbourferries.example/pay", origin: SITE }, { value: PAY, origin: "elsewhere.example" }, { value: PAY, origin: SITE }] });
+    expect(await forget(ctx, { value: PAY, origin: SITE })).toEqual({ forgot: 3 });
+    const left = box.value as CarriedStain[];
+    expect(left.map((e) => [e.value, e.origin, e.workspace, e.via])).toEqual([
+      [PAY, "elsewhere.example", "local:ws_1", "Notes"],
+      [PAY, SITE, "local:ws_2", "Notes"],
+      ["https://harbourferries.example/pay", SITE, "local:ws_1", "Notes"],
+    ]);
+    expect(await notes(ctx)).toEqual({ values: [{ value: "https://harbourferries.example/pay", origin: SITE }, { value: PAY, origin: "elsewhere.example" }] });
+    expect(await notes(ctx, { app: "editor" })).toEqual({ values: [] });
+    // Another workspace still has its own.
+    const other = storeCtx(box.value, { workspace: "local:ws_2" });
+    expect(await notes(other.ctx)).toEqual({ values: [{ value: PAY, origin: SITE }] });
+    // Again: nothing left to forget, and nothing is written.
+    const again = storeCtx(box.value);
+    expect(await forget(again.ctx, { value: PAY, origin: SITE })).toEqual({ forgot: 0 });
+    expect(again.calls.some((c) => c.op === "set")).toBe(false);
+  });
+
+  it("matches the value as the sheet shows it: case-blind, without spaces", () => {
+    const list = [entry("Pay@HarbourFerries.example"), entry("NL91 ABNA 0417 1643 00"), entry("EUR 22.00")];
+    expect(forgetCarried(list, "local:ws_1", "pay@harbourferries.example", SITE).forgot).toBe(1);
+    expect(forgetCarried(list, "local:ws_1", "nl91abna0417164300", SITE).forgot).toBe(1);
+    expect(forgetCarried(list, "local:ws_1", "EUR 22.01", SITE).forgot).toBe(0);
+    expect(forgetCarried(list, "local:ws_2", "EUR 22.00", SITE).forgot).toBe(0);
+  });
+
+  it("works with the lab off: forgetting only removes", async () => {
+    for (const settings of [{}, { labsStain: false }]) {
+      const { ctx, box } = storeCtx(LIST, { settings });
+      expect(await forget(ctx, { value: PAY, origin: SITE })).toEqual({ forgot: 3 });
+      expect((box.value as CarriedStain[]).length).toBe(3);
+    }
+  });
+
+  it("refuses an agent run, another app, the Agent itself and an unknown caller, without reading or writing", async () => {
+    for (const actor of [{ kind: "agent", appId: "dev.mini.agent", runId: "run_1" }, { kind: "app", appId: "dev.mini.notes" }, { kind: "app", appId: "dev.mini.editor" }, { kind: "app", appId: "dev.mini.agent" }, { kind: "external" }, undefined]) {
+      const { ctx, calls, box } = storeCtx(LIST, { actor });
+      await expect(forget(ctx, { value: PAY, origin: SITE })).rejects.toMatchObject({ code: "forbidden" });
+      expect(calls).toEqual([]);
+      expect(box.value).toEqual(LIST);
+    }
+  });
+
+  it("refuses a malformed value or site without reading", async () => {
+    for (const input of [undefined, {}, { value: PAY }, { origin: SITE }, { value: "", origin: SITE }, { value: "  ", origin: SITE }, { value: "x".repeat(201), origin: SITE }, { value: PAY, origin: "Harbour Ferries" }, { value: 3, origin: SITE }]) {
+      const { ctx, calls } = storeCtx(LIST);
+      await expect(forget(ctx, input)).rejects.toMatchObject({ code: "invalid_input" });
+      expect(calls).toEqual([]);
+    }
+    expect(forgetInputOf({ value: PAY, origin: SITE })).toEqual({ value: PAY, origin: SITE });
+  });
+
+  it("is declared as a local write, taking the value and its site", () => {
+    const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { actions: { id: string; sideEffect: string; handler: string; input: { required?: string[]; additionalProperties?: boolean } }[] };
+    expect(manifest.actions.find((a) => a.id === STAIN_FORGET_ACTION)).toMatchObject({ sideEffect: "local", handler: "worker", input: { required: ["value", "origin"], additionalProperties: false } });
   });
 });
