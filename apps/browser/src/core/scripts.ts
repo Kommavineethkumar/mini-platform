@@ -172,7 +172,7 @@ var metas=document.querySelectorAll('meta[name="theme-color" i]');
 for(var i=0;i<metas.length;i++){
   var m=metas[i],q=m.getAttribute('media');
   if(q&&!(window.matchMedia&&matchMedia(q).matches))continue;
-  var c=rgb(m.getAttribute('content'));
+  var c=rgb(m.getAttribute('content')); /* style-ok: reads the page's theme colour, not a style */
   if(c)return c;
 }
 var els=[document.body,document.documentElement];
@@ -180,7 +180,7 @@ for(var j=0;j<els.length;j++){
   var el=els[j];if(!el)continue;
   var cs=getComputedStyle(el);
   if(cs.backgroundImage&&cs.backgroundImage!=='none')return null;
-  var b=rgb(cs.backgroundColor,true);
+  var b=rgb(cs.backgroundColor,true); /* style-ok: reads the page's background colour, not a style */
   if(b)return b;
 }
 return null;
