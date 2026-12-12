@@ -240,8 +240,8 @@ function AssignedPlanPreview({ account, person, org, row }: {
   return <section aria-label={outcome ? `Decision on ${plan}` : revision ? `Agent plan preview: ${plan}` : "Feedback on the agent plan"}>
     {!view || view.kind === "error" ? <Button size="sm" onClick={() => void open()}>{outcome ? `Read ${what}` : revision ? `Preview ${plan}` : "Read feedback"}</Button> : null}
     {view?.kind === "loading" && <p role="status">Opening the {what}…</p>}
-    {view?.kind === "error" && <p role="alert">Mini could not open the {what}. The review may have changed since this was sent. Try again, or open the task on the board.</p>}
-    {view?.kind === "feedback" && revision && <p>Version {version} · You can read this preview but not change it. To record a decision, open the review in Team Board.</p>}
+    {view?.kind === "error" && <p role="alert">Mini could not open the {what}. The review may have changed. Try again, or open the task on the board.</p>}
+    {view?.kind === "feedback" && revision && <p>Version {version} · Read-only preview. Open the review in Team Board to record a decision.</p>}
     {view?.kind === "feedback" && <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{view.text}</p>}
     {view && <Button size="sm" onClick={() => { request.current = undefined; setView(undefined); }}>{outcome ? "Close decision" : revision ? "Close preview" : "Close feedback"}</Button>}
   </section>;

@@ -80,7 +80,9 @@ export function searchSettings(sections: readonly SearchableSection[], q: string
   for (const s of sections) {
     // The hand-kept words for the section's rows, then the few everyday words the nav model lists for it.
     const kws = [...(s.keywords ?? SECTION_KEYWORDS[s.value] ?? []), ...(navTabOf(s.value)?.keywords ?? [])];
-    const byName = Math.max(0, ...searchNames(s).map(score));
+    // Its own name counts in full; the name of the item it sits under a little less, so "priv" opens Privacy and data before Vault.
+    const own = navTabOf(s.value)?.label;
+    const byName = Math.max(0, ...searchNames(s).map((n) => (n === s.label || n === own ? score(n) : Math.round(score(n) * 0.95))));
     let best = { score: byName, match: undefined as string | undefined };
     for (const k of kws) {
       const sc = Math.round(score(k) * 0.9);

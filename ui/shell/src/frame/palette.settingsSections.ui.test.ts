@@ -6,14 +6,15 @@ import { scoreItem } from "../state/rank";
 import { SECTIONS } from "../pages/settings/nav";
 import { settingsSectionItems } from "./Palette";
 
+const routeOf = (it: { data?: unknown }) => (it.data as { route?: string } | undefined)?.route;
 const items = settingsSectionItems({ cairn: true });
-const best = (q: string) => items.map((it) => ({ it, s: scoreItem(it, q) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s)[0]?.it.data?.route;
+const best = (q: string) => items.map((it) => ({ it, s: scoreItem(it, q) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).map((x) => routeOf(x.it))[0];
 
 describe("Settings sections in the command palette", () => {
   it("offers every section, routed by its id", () => {
-    expect(items.map((it) => it.data?.route)).toEqual(SECTIONS.map((s) => `settings/${s}`));
+    expect(items.map(routeOf)).toEqual(SECTIONS.map((s) => `settings/${s}`));
     expect(new Set(items.map((it) => it.id)).size).toBe(SECTIONS.length);
-    expect(settingsSectionItems({ cairn: false }).map((it) => it.data?.route)).not.toContain("settings/handoff");
+    expect(settingsSectionItems({ cairn: false }).map(routeOf)).not.toContain("settings/handoff");
   });
   it("titles a section by where it is", () => {
     expect(items.find((it) => it.id === "page:settings/models")?.title).toBe("Settings · Agent › Models");
