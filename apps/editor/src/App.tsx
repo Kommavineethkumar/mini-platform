@@ -28,7 +28,7 @@ import { useGravityFront } from "./gravityFront";
 import { type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
 import { type DirState, Tree } from "./Tree";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
-import { createSeamFollow, editorQuoteRefusal, editorSeamRefusal, FileRefs, landSeams, parseSeamQuote, placeQuote, placeSeams, quoteStyleOf, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
+import { createSeamFollow, editorCite, editorQuoteRefusal, editorSeamRefusal, FileRefs, landSeams, parseSeamQuote, placeQuote, placeSeams, quoteStyleOf, SEAM_CITE, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
 import { SEAM_TAKE_MAX } from "@mini/types/seam";
 import { INK_AT, INK_CUT, INK_PICK, INK_UNCUT, makeEditorInk } from "./ink";
 import { BarDryRunView, useBarDryRun, type KeptSource } from "./BarDryRun";
@@ -1368,7 +1368,10 @@ export function App() {
     const offUpdate = mini.handle(SEAM_UPDATE, (input: unknown) => seamActs.current.update(input));
     // Quote the selection (round fifty-six): only the person's press of "Quote into Editor" on the Lasso card sends this.
     const offQuote = mini.handle(SEAM_QUOTE, (input: unknown) => seamActs.current.quote(input));
-    return () => { offSource(); offLand(); offUndo(); offTake(); offUpdate(); offQuote(); };
+    // A quote's source (round seventy-four): only on the person's press of "Quote into ..." for a selection made here, the
+    // shell asks for the file and line it named; the Editor answers the file's name and line, never its folder.
+    const offCite = mini.handle(SEAM_CITE, (input: unknown) => editorCite(input, fileRefs.current));
+    return () => { offSource(); offLand(); offUndo(); offTake(); offUpdate(); offQuote(); offCite(); };
   }, []);
 
   // Circle it (labs; src/ink.ts): the shell reads a pen stroke over this pane and asks which paragraph of the file in front
