@@ -17110,3 +17110,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Hide a preview for the wrong project, disable Export, and offer a read-only retry for the selected project.
 
 **Verification:** 74b597b8e; reproduced the wrong-project preview, then 11 focused tests and strict scoped Portal TypeScript passed. No real export or download.
+
+## Prompt 1991: Reader Print waits for a finished page range
+
+**Status:** Verified on main (5740c482b). Not deployed.
+
+**Prompt:** Block Print while the page range is still being composed. Use the final page range only after completion and a deliberate Print action.
+
+**Verification:** 5740c482b; baseline synthetic click submitted the intermediate page, then 136 focused tests and full Reader TypeScript passed. No native printing test.
