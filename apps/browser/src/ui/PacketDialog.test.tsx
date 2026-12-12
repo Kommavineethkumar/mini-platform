@@ -1077,6 +1077,16 @@ it("P121 reviews closure, recovers a lost reply by reading, and keeps the newer 
   expect(posts()).toHaveLength(0);
   expect(await readPacketDraft(client.kv, scope)).toEqual(newer);
   await click("Review closing send");
+  const control = (name: string) => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name), name);
+  await act(async () => {
+    control("Close").click();
+    control("Confirm closing send").click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(posts()).toHaveLength(0);
+  expect(await readPacketDraft(client.kv, scope)).toEqual(newer);
+  await openCheck();
+  await click("Review closing send");
   failAction(new Error("Portal closed the send but its reply was lost."));
   await click("Confirm closing send");
   await vi.waitFor(() => expect(root.textContent).toContain("Check the saved send before trying to close it again."));

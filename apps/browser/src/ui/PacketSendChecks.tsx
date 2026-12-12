@@ -106,6 +106,12 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
     } finally { checking.current = false; if (current()) setBusy(false); }
   }
 
+  const dismiss = () => {
+    if (!live.current || checking.current) return;
+    live.current = false;
+    setReviewClosure(false);
+    onClose?.();
+  };
   const actions = preparation ? <Button kind="primary" disabled={busy} onClick={() => void checkPreparation()}>Check preparation</Button> : pending && <>
     <Button kind="primary" disabled={busy} onClick={e => void check(e.currentTarget, "check")}>Check packet send</Button>
     {pending.canClose && !mustCheck && (reviewClosure ? <>
@@ -128,8 +134,8 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
     <h1>Browser packet send checks</h1>
     {content}{actions}
   </section>;
-  return <Dialog title="Browser packet send checks" width={460} {...(busy ? {} : { onClose })}
-    footer={<><button ref={close} type="button" class="btn" disabled={busy} onClick={onClose}>Close</button>{actions}</>}>
+  return <Dialog title="Browser packet send checks" width={460} {...(busy ? {} : { onClose: dismiss })}
+    footer={<><button ref={close} type="button" class="btn" disabled={busy} onClick={dismiss}>Close</button>{actions}</>}>
     {content}
   </Dialog>;
 }
