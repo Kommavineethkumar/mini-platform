@@ -17102,3 +17102,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Refresh request counts and clear the old Reload action when the same tab and web view navigate to another address.
 
 **Verification:** 772aac86b; stale read reproduced, 19 focused rendered tests passed; full Browser TypeScript re-passed with the Agent Mail dependency update. No live browser or native test.
+
+## Prompt 1990: Portal Project Export refuses a mismatched preview
+
+**Status:** Verified on main (74b597b8e). Not deployed.
+
+**Prompt:** Hide a preview for the wrong project, disable Export, and offer a read-only retry for the selected project.
+
+**Verification:** 74b597b8e; reproduced the wrong-project preview, then 11 focused tests and strict scoped Portal TypeScript passed. No real export or download.
