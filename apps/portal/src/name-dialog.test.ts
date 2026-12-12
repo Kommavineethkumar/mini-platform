@@ -71,7 +71,8 @@ it.skipIf(!process.env.MINI_P196_URL)("creates one workspace on the disposable P
 it("uses the latest workspace name and short name before repaint", async () => {
   const submit = vi.fn(async () => false);
   const { name } = await mount(submit);
-  const slug = root.querySelectorAll<HTMLInputElement>("input")[1]!;
+  const slug = root.querySelectorAll<HTMLInputElement>("input")[1];
+  if (!slug) throw new Error("Missing workspace link field");
   await act(() => {
     slug.value = "MY-LINK";
     slug.dispatchEvent(new Event("input", { bubbles: true }));

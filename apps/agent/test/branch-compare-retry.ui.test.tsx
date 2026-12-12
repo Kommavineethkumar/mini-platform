@@ -23,8 +23,8 @@ it("can retry reading the same selected comparison after a transient failure", a
     await act(async () => { render(<BranchCompare c={c} conv={conv} choices={choices} initial="fork" onBack={() => {}} />, root); });
     await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).not.toBeNull());
     const retry = [...root.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Try again");
-    expect(retry).toBeDefined();
-    await act(async () => { retry!.click(); });
+    if (!retry) throw new Error("Missing branch comparison retry button");
+    await act(async () => { retry.click(); });
     await vi.waitFor(() => expect(root.querySelector('[aria-label="Selected fork"]')).not.toBeNull());
     expect(root.querySelector('[role="alert"]')).toBeNull();
     expect(loadBranchCompare.mock.calls).toEqual([["fork"], ["fork"]]);
