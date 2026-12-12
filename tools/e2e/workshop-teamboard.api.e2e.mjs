@@ -1,10 +1,12 @@
 // Opt-in, synthetic API-only. Never launches a browser or builds/downloads fixtures.
-// env -i PATH=/usr/bin:/bin TMPDIR=/tmp <absolute-node> tools/e2e/workshop-teamboard.api.e2e.mjs INPUT_JSON INPUT_SHA256 [--restart-teammate | --board-sdk-gap]
+// env -i PATH=/usr/bin:/bin TMPDIR=/tmp <absolute-node> tools/e2e/workshop-teamboard.api.e2e.mjs INPUT_JSON INPUT_SHA256 [--restart-teammate | --board-sdk-gap | --canvas-frame-read]
 // INPUT_JSON pins sourceCommit, host/portal { path, sha256 }, catalog { commit, path, sha256 },
 // and packages [{ id, version, sha256, path, files: { archiveMemberPath: sha256 } }] for Canvas and Team Board, in that order.
 // Generate files from the exact verified archives (not from the installed tree). Paths may be relative to INPUT_JSON.
 // --restart-teammate adds readback after restarting only the owned teammate Host with the same disposable profile.
 // --board-sdk-gap installs Board only and requires sdk { commit, path, sha256 } in INPUT_JSON.
+// --canvas-frame-read pins only Canvas and commits one test frame using one ordinary invited member, then reads it under both members.
+// See canvas-frame-read.md for input and proof limits.
 // See teamboard-sdk-gap.md for preparing the pinned SDK bundle and for the exact acceptance boundary.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -14,14 +16,16 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat } from "node:fs/p
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { guardedHostFixture } from "./guarded-host-fixture.ts";
+import { canvasFrameRead } from "./canvas-frame-read.mjs";
 import { boardSdkGap } from "./teamboard-sdk-gap.mjs";
 
 if (process.platform === "darwin") delete process.env.__CF_USER_TEXT_ENCODING;
 const [inputPath, inputSha, mode] = process.argv.slice(2);
 const restartTeammate = mode === "--restart-teammate";
 const sdkGap = mode === "--board-sdk-gap";
+const canvasFrame = mode === "--canvas-frame-read";
 assert(process.execArgv.length === 0 && ((process.argv.length === 4 && mode === undefined) ||
-  (process.argv.length === 5 && (restartTeammate || sdkGap))) &&
+  (process.argv.length === 5 && (restartTeammate || sdkGap || canvasFrame))) &&
   Object.keys(process.env).every(key => key === "PATH" || key === "TMPDIR") &&
   process.env.PATH === "/usr/bin:/bin" && isAbsolute(process.env.TMPDIR ?? ""),
   "Launch with the documented sterile environment, input path and exact input SHA-256.");
@@ -49,7 +53,7 @@ async function loadInputs() {
     pinnedFile(host, input.host.sha256, true), pinnedFile(portal, input.portal.sha256, true),
   ]);
   const catalog = JSON.parse(catalogBytes);
-  assert.deepEqual(input.packages.map(a => a.id), ["dev.mini.canvas", "dev.mini.teamboard"]);
+  assert.deepEqual(input.packages.map(a => a.id), canvasFrame ? ["dev.mini.canvas"] : ["dev.mini.canvas", "dev.mini.teamboard"]);
   const apps = await Promise.all(input.packages.map(async app => {
     const [listing, ...extra] = catalog.filter(row => row.packageId === app.id);
     assert(listing && !extra.length && listing.version === app.version && listing.sha256 === app.sha256);
@@ -163,7 +167,7 @@ async function verifyFiles(profile, app) {
   return found.size;
 }
 
-async function install(device, app) {
+async function install(device, app, grantPortalApi = true) {
   const label = `${app.id} on Host ${device.slot}`;
   const scope = { kind: "workspace", id: device.wanted.workspace };
   stage = `Review exact workspace artifact for ${label}`;
@@ -176,8 +180,9 @@ async function install(device, app) {
   assert.deepEqual(review.capabilities.map(c => c.id).sort(), app.capabilities);
   const expected = review.capabilities.filter(c => c.autoGranted === false);
   assert(expected.some(c => c.id === "portal.api" && c.perUse === false));
-  stage = `Confirm only Portal access and verify installed scope, stored grants and bytes for ${label}`;
-  const confirmed = await device.shell("POST", "/apps/install/confirm", { reviewId: review.id, grants: ["portal.api"] });
+  const grants = grantPortalApi ? ["portal.api"] : [];
+  stage = `Confirm ${grantPortalApi ? "only Portal access" : "no optional grants"} and verify installed scope, stored grants and bytes for ${label}`;
+  const confirmed = await device.shell("POST", "/apps/install/confirm", { reviewId: review.id, grants });
   assert.equal(confirmed.status, "installed");
   const row = await device.shell("GET", `/apps/${app.id}`);
   for (const entry of [confirmed.app, row]) {
@@ -186,7 +191,7 @@ async function install(device, app) {
   }
   assert.deepEqual(row.installs.map(x => x.scope), [scope]);
   assert.deepEqual(row.grants.map(g => g.capability).sort(), expected.map(c => c.id).sort());
-  for (const g of row.grants) assert.deepEqual([g.scope, g.decision], [scope, g.capability === "portal.api" ? "allow" : "deny"]);
+  for (const g of row.grants) assert.deepEqual([g.scope, g.decision], [scope, grants.includes(g.capability) ? "allow" : "deny"]);
   return { app: app.id, host: device.slot, files: await verifyFiles(device.profile, app) };
 }
 
@@ -300,8 +305,7 @@ async function runActions(facilitator, teammate, org, workspace, outsider, porta
     publicationOrCommentReplayed: false } };
 }
 
-try {
-  const { address, setupCode, call } = await startPortal();
+async function runWorkshop({ address, setupCode, call }) {
   stage = "Seed disposable Portal organization and regular member invitations";
   const owner = (await call("POST", "/auth/register", undefined, { name: "Fixture Owner",
     email: "owner@workshop-api.test", password: randomUUID(), setupCode })).token;
@@ -348,7 +352,7 @@ try {
     assert.deepEqual(await device.shell("GET", "/models/providers"), []);
     assert.equal((await device.shell("GET", "/app-update")).configured, false);
   }
-  result = { outcome: "passed", scope: sdkGap
+  return { outcome: "passed", scope: sdkGap
     ? "Fixture SDK event socket gap and exact Board API merge only; no mounted UI, Host-to-Portal outage, deployment or release proof"
     : restartTeammate
     ? "synthetic API actions and same-profile teammate Host restart only; no rendered UI, sign-in re-enrollment, deployment or release proof"
@@ -358,9 +362,29 @@ try {
     ...(sdkGap ? { sdkCommit: input.sdk.commit, sdkSha256: input.sdk.sha256 } : {}),
     packages: installApps.map(({ id, version, sha256 }) => ({ id, version, sha256 })), profiles: 2, orgRole: "member", workspaceRole: "member",
     installed, actions, explicitAllowedGrant: "portal.api", modelProviders: 0, releaseUpdaterConfigured: false, browserStarted: false };
+}
+try {
+  const portalFixture = await startPortal();
+  if (canvasFrame) {
+    const [canvas] = apps;
+    const actions = await canvasFrameRead({ ...portalFixture, canvas, checkContext, localId, orgRoles,
+      startHost: async (login, org, workspace, slot) => {
+        const fixture = await guardedHostFixture(host, canvas.id, apiError, { ownedTmpRoot: root });
+        ownedHosts.push(fixture);
+        return connect(fixture, login, portalFixture.address, org, workspace, slot);
+      },
+      install: device => install(device, canvas, false), markStage: next => { stage = next; } });
+    result = { outcome: "passed", scope: "Installed synthetic Canvas frame API only; no rendered UI, link, SDK preview, viewer, native, deployment or release proof",
+      inputSha256: inputSha, sourceCommit: input.sourceCommit, catalogCommit: input.catalog.commit, catalogSha256: input.catalog.sha256,
+      fixtureHostSha256: input.host.sha256, fixturePortalSha256: input.portal.sha256,
+      packages: apps.map(({ id, version, sha256 }) => ({ id, version, sha256 })), profiles: 2, orgRole: "member", workspaceRole: "member",
+      actions, modelProviders: 0, releaseUpdaterConfigured: false, browserStarted: false };
+  } else {
+    result = await runWorkshop(portalFixture);
+  }
 } catch (error) {
   const safeHttpStatus = Number.isInteger(error?.safeHttpStatus) ? error.safeHttpStatus : undefined;
-  failure = new Error(`Workshop API rehearsal failed: ${stage}${safeHttpStatus ? ` (HTTP ${safeHttpStatus})` : ""}`);
+  failure = new Error(`${canvasFrame ? "Canvas frame" : "Workshop"} API rehearsal failed: ${stage}${safeHttpStatus ? ` (HTTP ${safeHttpStatus})` : ""}`);
 }
 const cleanup = await Promise.allSettled([...ownedHosts.map(fixture => fixture.close()), stopPortal()]);
 if (cleanup.some(done => done.status === "rejected")) {
@@ -368,4 +392,4 @@ if (cleanup.some(done => done.status === "rejected")) {
 }
 await rm(root, { recursive: true, force: true });
 if (failure) throw failure;
-console.log(JSON.stringify(result));
+console.log(JSON.stringify(canvasFrame ? { ...result, ownedFixtureCleanup: true } : result));
