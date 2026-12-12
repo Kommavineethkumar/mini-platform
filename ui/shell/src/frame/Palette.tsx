@@ -51,6 +51,7 @@ import { askPanePreview, endPanePreview, panePreviewAsk, panePreviewShown, undoP
 import { BAR_DETAIL_MIN_W, applyPaneFill, askPaneFill, endPaneFill, filledFromPane, paneFillAsk, paneFillLine, paneFillShown } from "./palette/paneFill";
 import { PINNED_GROUP_KEY, PIN_KEY, isPinKey, isPinnable, isRowMenuKey, palettePins, pinMenuLabel, pinnedLead, reloadPalettePins, togglePalettePin, usedLine } from "./palette/pins";
 import { whyHere } from "./palette/barWhy";
+import { WORDS_GROUP_KEY, isWordsRow, seededValues, wordsItems, wordsLine, wordsSeed } from "./palette/barWords";
 import { SELECTION_GROUP_KEY, SEL_FIND_ID, SEL_OPEN_ID, becomeItems, cleanSelection, commandAskSentence, commandAsks, digitPick, isRisky, noMatchOrder, nothingMatches, riskSentence, selectionItems, shortSelection, webItem, type BarSelection } from "./palette/barRows";
 import { lassoSelection } from "../state/lasso";
 import { attachStage, shellStageMode } from "../state/stageMode";
@@ -750,7 +751,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // The focused Agent's skills (SRC-21), in their own group (placed below). A skill that matches is a match.
     const skills = scope === "all" && !locked && paneSkills && paneSkills.itemId === skillPane ? skillRows(paneSkills.skills, query, paneSkills.itemId) : [];
     // Nothing in Mini matches (lab on): say so, ask the agent first, and offer the web.
-    const noMatch = barOn && scope === "all" && !locked && !!query && !pinned.length && !skills.length && nothingMatches(r);
+    // Plain words for the pane's verbs (lab on, over a pane): "search ring" fills Search notes with "ring" (barWords.ts).
+    const words = barApp && scope === "all" && !locked && query ? wordsItems(query, actions, barApp) : [];
+    const noMatch = barOn && scope === "all" && !locked && !!query && !pinned.length && !skills.length && !words.length && nothingMatches(r);
     if (noMatch) r.push(webItem(query));
     // With nothing typed over an app's pane, what its actions answered lately from the bar (this session only).
     const now = Date.now();
@@ -758,7 +761,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // With nothing typed (lab on), the bar's one undo, while its app still lists the action that takes the change back.
     const undoAct = barOn && !query && scope === "all" && !locked ? undoAction(undoNow, actions, ws, now) : null;
     const undo = undoNow && undoAct ? [undoItem(undoNow, undoAct, now)] : [];
-    return { items: r, own, found: shownCross.length, pinned, sel: query ? [] : selRows, noMatch, answers, undo, skills };
+    return { items: r, own, found: shownCross.length, pinned, sel: query ? [] : selRows, noMatch, answers, undo, skills, words };
   }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane]);
 
   const groups = useMemo(() => {
@@ -787,6 +790,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if ("skills" in ranked && ranked.skills?.length) gs = placeSkills(gs, { kind: "agent", key: SKILLS_GROUP_KEY, title: `Skills in ${paneApp || "Agent"}`, items: ranked.skills }, q);
     // The selection's rows, then the pinned ones, lead after the calculation and quicklinks.
     const lead: PaletteGroup[] = [];
+    // Plain words for the pane's verbs lead: what was typed names one of the pane's own verbs and what it acts on.
+    if ("words" in ranked && ranked.words?.length) lead.push({ kind: "action", key: WORDS_GROUP_KEY, title: `In ${paneApp}, with your words`, items: ranked.words });
     if ("sel" in ranked && ranked.sel?.length) lead.push({ kind: "agent", key: SELECTION_GROUP_KEY, title: "With the selected text", items: ranked.sel });
     if ("pinned" in ranked && ranked.pinned?.length) lead.push({ kind: ranked.pinned[0]!.kind, key: PINNED_GROUP_KEY, title: "Pinned", items: ranked.pinned });
     // A pasted call line leads everything: the field holds a command, not a search.
@@ -883,13 +888,20 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (pastedAsk) void probeDash({ appId: pastedAsk.action.appId, actionId: pastedAsk.action.id, input: pastedAsk.input });
   }, [pastedAsk]);
   const pastedForm = useMemo(() => (pastedCur ? pastedValues(fields, pastedCur.input) : null), [pastedCur, fields]);
-  useEffect(() => { setValues(pastedForm ? pastedForm.values : initialValues(fields)); setErrors({}); }, [cur?.id, fetched !== null, pastedForm]);
+  // A row made from plain words (lab on, palette/barWords.ts) starts with the words in their field, and takes new ones as the
+  // person types on; the other fields keep what they hold (the pane's fill, the person's own edits).
+  const wordsNow = useMemo(() => (barOn && !locked && cur && isWordsRow(cur.id) ? wordsSeed(cur.data as ActionInfo, q) : null), [barOn, locked, cur, q]);
+  useEffect(() => { setValues(pastedForm ? pastedForm.values : seededValues(initialValues(fields), wordsNow)); setErrors({}); }, [cur?.id, fetched !== null, pastedForm]);
+  useEffect(() => {
+    if (wordsNow) setValues((v) => (v[wordsNow.key] === wordsNow.text ? v : { ...v, [wordsNow.key]: wordsNow.text }));
+  }, [wordsNow?.key, wordsNow?.text]);
+  const wordsSaid = wordsLine(wordsNow, values[wordsNow?.key ?? ""]);
   // Filled in from the pane (lab on, palette/paneFill.ts): over a pane, one of its own app's actions asks the app which empty
   // fields it can fill from what it shows (this pane's session, the open note). The values go into the form, where the person
   // sees them with a line saying so; nothing runs for it. Only where the detail, and with it the form, is on screen.
   const fillAsk = useMemo(
-    () => (barOn && !locked && anchoredTo && wW > BAR_DETAIL_MIN_W && cur && !isPastedRow(cur.id) ? paneFillAsk(cur, fields, initialValues(fields), barApp) : null),
-    [barOn, locked, anchoredTo, wW > BAR_DETAIL_MIN_W, cur?.id, fields, barApp],
+    () => (barOn && !locked && anchoredTo && wW > BAR_DETAIL_MIN_W && cur && !isPastedRow(cur.id) ? paneFillAsk(cur, fields, seededValues(initialValues(fields), wordsNow), barApp) : null),
+    [barOn, locked, anchoredTo, wW > BAR_DETAIL_MIN_W, cur?.id, fields, barApp, wordsNow?.key],
   );
   useEffect(() => { if (fillAsk && anchoredTo) askPaneFill(anchoredTo, fillAsk, fields); else endPaneFill(); }, [fillAsk, anchoredTo]);
   useEffect(() => () => endPaneFill(), []);
@@ -898,8 +910,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(() => { if (paneFill) setValues((v) => applyPaneFill(v, paneFill)); }, [paneFill]);
   const paneFilled = filledFromPane(fields, values, paneFill);
   const paneFillSaid = paneFillLine(paneApp, fields, paneFilled, paneFill);
-  /** The field Tab and a missing value move to: the first one the pane did not fill. */
-  const firstKey = fields.find((f) => !paneFilled.includes(f.key))?.key ?? fields[0]?.key;
+  /** The field Tab and a missing value move to: the first one neither the pane nor the typed words filled. */
+  const firstKey = fields.find((f) => !paneFilled.includes(f.key) && !(wordsSaid && f.key === wordsNow?.key))?.key ?? fields[0]?.key;
   // A confirm step belongs to its row: moving to another row or typing puts it away.
   useEffect(() => { setConfirm((c) => (c && c.itemId === cur?.id ? c : null)); setAsk((c) => (c && c.itemId === cur?.id ? c : null)); }, [cur?.id]);
   useEffect(() => { setConfirm(null); setAsk(null); setSaid(""); setRowMenu(null); }, [q]);
@@ -1081,13 +1093,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   };
 
   /** Validate `values` against `fs` and run `a`; a missing required field keeps the palette open and marks it. */
-  const runWith = (a: ActionInfo, fs: Field[], vals: FormValues, opts: { fromList?: boolean; pastedId?: string }) => {
+  const runWith = (a: ActionInfo, fs: Field[], vals: FormValues, opts: { fromList?: boolean; pastedId?: string; itemId?: string }) => {
     // A pasted line always waits for the confirm step's own press, even for an action that never asks; an action that
     // sends data out or deletes waits for it too, in every bar (paneRun.ts `planRun`, SRC-06).
     const plan = planRun(a, fs, vals, { pasted: !!opts.pastedId, confirmRisky: true });
     if (plan.kind === "errors") { setErrors(plan.errors); if (opts.fromList) firstField.current?.focus(); return; }
     const payload = plan.input;
-    if (plan.kind === "confirm") { setConfirm({ itemId: opts.pastedId ?? `action:${a.id}`, action: a, input: payload }); return; }
+    if (plan.kind === "confirm") { setConfirm({ itemId: opts.pastedId ?? opts.itemId ?? `action:${a.id}`, action: a, input: payload }); return; }
     close();
     if (standalone) dispatchPalettePayload({ kind: "action", actionId: a.id, title: a.title, input: payload });
     else void runAction(a, payload, { viaBar: true });
@@ -1151,6 +1163,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     setSel(i);
     // A pasted line's row is only selected: its form and its confirm step do the rest.
     if (isPastedRow(it.id) || it.id === PASTED_MISS_ID) return;
+    // So is a row made from plain words: Return runs it with its form as shown.
+    if (isWordsRow(it.id)) return;
     if (it.kind === "action" && it.id !== cur?.id) {
       const a = it.data as ActionInfo;
       if (fetched === null) { void runOnceFull(a, { fromList: true }); return; }
@@ -1243,10 +1257,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           runWith(a, fields, values, { ...opts, pastedId: item.id });
           return;
         }
+        // A row made from plain words runs only as its form shows it, the words in their field (it is the row selected).
+        if (isWordsRow(item.id) && (fetched === null || item.id !== cur?.id)) { setSaid("Mini is still reading the actions. Try again in a moment."); return; }
         if (fetched === null) { void runOnceFull(a, opts); return; }
         // A value the pane filled in never runs on Return from the list: the form comes first, where it shows.
         if (opts.fromList && paneFilled.length && item.id === cur?.id) { firstField.current?.focus(); return; }
-        runWith(a, fields, values, opts);
+        runWith(a, fields, values, isWordsRow(item.id) ? { ...opts, itemId: item.id } : opts);
         return;
       }
       case "app": {
@@ -1538,6 +1554,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                   onChange={(v) => { setConfirm(null); setValues((p) => ({ ...p, [f.key]: v })); if (errors[f.key]) setErrors((p) => { const { [f.key]: _x, ...r } = p; return r; }); }} onEnter={() => run(cur)} />
               ))}
               {!fields.length && <div class="muted" style={{ fontSize: textPx(12.5) }}>This action takes no input.</div>}
+              {wordsSaid && <div class="muted" style={{ fontSize: textPx(12.5) }} data-bar-words="shown">{wordsSaid}</div>}
               {paneFillSaid && <div class="muted" style={{ fontSize: textPx(12.5) }} data-pane-fill="shown" role="status">{paneFillSaid}</div>}
               {confirm?.itemId === cur.id ? (
                 <div ref={keepConfirmBox} class="pal-confirm" role="group" aria-label={`Confirm ${a.title}`} aria-describedby="pal-confirm-why">
