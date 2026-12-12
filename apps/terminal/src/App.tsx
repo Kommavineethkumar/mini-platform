@@ -163,6 +163,8 @@ export function App() {
   }, []);
   const [profilesOpen, setProfilesOpen] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([DEFAULT_PROFILE]);
+  const [profilesState, setProfilesState] = useState<"loading" | "ready" | "unavailable">("loading");
+  const retryingProfiles = useRef(false);
   const [snippets, setSnippets] = useState<Snippet[]>([]);
   const dragTab = useRef<number | null>(null);
   const history = useRef(new CommandHistory()).current;
@@ -689,6 +691,18 @@ export function App() {
     if (!run && !text.includes("\n")) s.insert(text); else { s.type(snippetInput(text, run)); s.focus(); }
   };
   const saveSnippets = (next: Snippet[]) => { setSnippets(next); void kvSet(SNIPPETS_KEY, next); };
+  const retryProfiles = async () => {
+    if (retryingProfiles.current) return;
+    retryingProfiles.current = true;
+    setProfilesState("loading");
+    try {
+      const raw = await mini.kv.get<unknown>(PROFILES_KEY);
+      setProfiles(readProfiles(raw));
+      setProfilesState("ready");
+    } catch {
+      setProfilesState("unavailable");
+    } finally { retryingProfiles.current = false; }
+  };
   const saveProfiles = async (next: Profile[]) => {
     try {
       await mini.kv.set(PROFILES_KEY, next);
@@ -922,7 +936,7 @@ export function App() {
       }
       const [saved, prof] = await Promise.all([
         kvGet<{ tabs?: unknown; active?: unknown; schemes?: Record<string, unknown>; places?: unknown }>(LAYOUT_KEY),
-        kvGet<unknown>(PROFILES_KEY),
+        mini.kv.get<unknown>(PROFILES_KEY).then((raw) => ({ ok: true as const, raw }), () => ({ ok: false as const })),
         // Fonts in parallel with KV & PTY list: xterm measures its cells when it opens, and a late font changes the grid under a running shell.
         fontsReady(fontStack(settingsRef.current.fontFamily, OS), settingsRef.current.fontSize),
       ]);
@@ -936,7 +950,8 @@ export function App() {
         setTabsState(tabsRef.current);
         setActiveTab(activeTabRef.current);
       }
-      setProfiles(readProfiles(prof));
+      if (prof.ok) setProfiles(readProfiles(prof.raw));
+      setProfilesState(prof.ok ? "ready" : "unavailable");
       ready = true;
       await update(initialList);
     })();
@@ -1309,7 +1324,13 @@ export function App() {
         </Dialog>
       )}
 
-      {profilesOpen && <ProfileDialog profiles={profiles} os={OS} onSave={saveProfiles} onClose={() => setProfilesOpen(false)} />}
+      {profilesOpen && (profilesState === "ready"
+        ? <ProfileDialog profiles={profiles} os={OS} onSave={saveProfiles} onClose={() => setProfilesOpen(false)} />
+        : <Dialog title="Terminal profiles" width={420} onClose={() => setProfilesOpen(false)}
+            footer={<><Button onClick={() => setProfilesOpen(false)}>Close</Button>
+              {profilesState === "unavailable" && <Button kind="primary" onClick={() => void retryProfiles()}>Retry profiles</Button>}</>}>
+            <p role="status">{profilesState === "loading" ? "Loading saved Terminal profiles…" : "Mini couldn’t read your saved Terminal profiles. Nothing was changed."}</p>
+          </Dialog>)}
       {agentsOpen && (patternsState === "ready"
         ? <AgentCommandsDialog patterns={patterns} onSave={savePatterns} onClose={() => setAgentsOpen(false)} />
         : <Dialog title="Agent commands" width={420} onClose={() => setAgentsOpen(false)}
