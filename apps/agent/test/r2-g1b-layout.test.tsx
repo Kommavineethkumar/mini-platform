@@ -134,7 +134,7 @@ describe("inspector", () => {
 
   it("shows the overflow chevron only on an edge that cuts a tab, beside the last whole tab, and runs the underline the full width", async () => {
     const { tabRowCuts, tabRowMore, TAB_CUE_ROOM } = await import("../src/ui/Inspector");
-    const row = [[0, 25], [35, 77], [122, 28], [160, 56], [226, 32], [268, 60], [338, 54]].map(([left, width]) => ({ left: left!, width: width! }));
+    const row = [[0, 25], [35, 77], [122, 28], [160, 56], [226, 32], [268, 60], [338, 54]].map(([left = 0, width = 0]) => ({ left, width }));
     const five = row.slice(0, 5);
     // Every tab whole: no cue on either side, and nothing reserved for one.
     expect(tabRowMore(0, 269, five)).toBe("");
