@@ -40,7 +40,7 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 | Exit (file:line) | What is sent | To whom | How a private tab is excluded | Test |
 |---|---|---|---|---|
-| `integrations.ts:14` `sharePageAction` (Ask Agent, Notes, Editor, Voice, Recipe: `:16`, `:26`, `:28`, `:29`) | URL, title, selection, page text | the chosen app, `ask.agent`, `create.note`, `dev.mini.editor`, Voice, Recipes | refuses before reading the page (`:14`), toast | `integrations.private.test.ts` |
+| `integrations.ts:14` `sharePageAction` (Ask Agent, Notes, Editor, Voice, Recipe: `:16`, `:26`, `:28`, `:29`) | URL, title, selection, page text (to Notes: `{capture: {url, title, selection \| text, textCut?, app, prefer}, kinFrom?, kinPage?}`, up to 20,000 characters of page text, shown in Notes' "Save to Notes" sheet and saved only when the person presses Save there) | the chosen app, `ask.agent`, Notes' `capture` view (`openView`), `dev.mini.editor`, Voice, Recipes | refuses before reading the page (`:14`), toast | `integrations.private.test.ts` |
 | `core/share.ts:6` `shareData` and `ui/Main.tsx:375-378` `sharePage` (`share.url`) | URL, title, 2000-char Reader excerpt | the app the person picks in the chooser | `shareData` returns null for a private tab (`:8`); `sharePage` toasts | `core/share.test.ts` |
 | `core/share.ts:41` `teammateShare` (menu item in `ui/Main.tsx`) | link and excerpt | a teammate, through the Portal | returns null for a private tab | `core/share.test.ts` |
 | `core/share.ts:19` `askParams` and `ui/Main.tsx:383-386` (Reader's ask) | Reader article (URL, title, text) | `dev.mini.agent` | returns null for a private tab; toast | `core/share.test.ts` |
