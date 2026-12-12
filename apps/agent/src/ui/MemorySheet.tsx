@@ -85,6 +85,10 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
   const cancelEdit = () => { if (!savingEdit.current) changeEdit(undefined); };
   const chat = it.source.chatId ? s.convs.find((x) => x.id === it.source.chatId)?.title : undefined;
   const m = s.memory;
+  // Customs (labs): a note the person brought into the Room this window is in now can be sent back to its own Room. The
+  // window has a Room only while the lab is on, so with it off nothing shows.
+  const here = typeof c.sheetRoom === "function" ? c.sheetRoom() : undefined;
+  const sendBack = it.brought && it.room && here?.id === it.room ? (it.brought.fromName ? `Send it back to ${it.brought.fromName}` : "Send it back") : undefined;
   // Move scope: this chat, this project, this workspace, or everywhere (it follows the person into each personal workspace).
   const moves: { value: ScopeKind | ""; label: string }[] = [
     { value: "", label: "Move scope…" },
@@ -151,6 +155,7 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
             )}
             {it.type !== "episode" && it.status !== "superseded" && <Button size="sm" kind="ghost" icon="edit" label={`Edit: ${it.text}`} onClick={() => { if (!savingEdit.current) changeEdit(it.text); }}>Edit</Button>}
             {moves.length > 1 && it.type !== "episode" && it.status !== "superseded" && <Select<ScopeKind | ""> ariaLabel={`Move scope: ${it.text}`} value="" options={moves} onChange={(v) => v && void c.moveMemory(it.id, v)} width={124} />}
+            {sendBack && <Button size="sm" kind="ghost" label={`${sendBack}: ${it.text}`} onClick={() => void c.sendBackMemory(it.id)}>{sendBack}</Button>}
             <Button size="sm" kind="ghost" icon="trash" label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)}>Forget</Button>
           </>
         )}

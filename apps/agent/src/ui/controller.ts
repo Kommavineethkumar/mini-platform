@@ -3810,6 +3810,9 @@ export class Controller {
    * tool or run reaches this.
    */
   async sendBack(runId: string, stepId: string): Promise<SaveResult> {
+    // A stop on one note: send the copy the person brought back to its own Room (`sendNoteBack`).
+    const note = await this.noteStop(runId, stepId);
+    if (note) return await this.sendNoteBack(note, stepId);
     const say = (state: "bringing" | "brought" | "sent" | "failed", text?: string, back?: number) => this.set({ customs: { ...this.state.customs, [stepId]: { state, ...(text ? { text } : {}), ...(back ? { back } : {}) } } });
     const k = await this.keptStop(runId, stepId);
     const prior = this.state.customs?.[stepId];
@@ -3836,6 +3839,7 @@ export class Controller {
   /** Undo of "Send it back" (the person's press): lets in again exactly what that press walled, and nothing more. */
   async undoSendBack(runId: string, stepId: string): Promise<SaveResult> {
     const st = this.state.customs?.[stepId];
+    if (st?.state === "sent" && st.undo) return await this.undoNoteBack(runId, stepId, st.undo);
     const say = (state: "brought" | "sent", text: string, back?: number) => this.set({ customs: { ...this.state.customs, [stepId]: { state, text, ...(back ? { back } : {}) } } });
     const k = await this.keptStop(runId, stepId);
     if (!k || st?.state !== "sent" || !st.back) return { status: "refused", code: "invalid", reason: "There is nothing to undo." };
@@ -3852,6 +3856,98 @@ export class Controller {
     const n = movedTotal(r);
     say("brought", n ? `Undone. The next run here reads ${n === 1 ? "it" : "them"} again.` : "Already in this room.");
     return { status: n ? "saved" : "duplicate" };
+  }
+
+  /** The stop on a step, with its run and Room, when it is one for a single memory note kept in another Room. */
+  private async noteStop(runId: string, stepId: string): Promise<{ run: Run; stop: CustomsStop; room: RoomTag } | undefined> {
+    const run = this.state.runs[runId] ?? (await this.store.getRun(runId).catch(() => undefined));
+    const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
+    const room = roomOfContext(run?.context);
+    if (!run || !stop || !room || stop.kind !== undefined || stop.room === room.id || isHallway(room.id)) return undefined;
+    return { run, stop, room };
+  }
+
+  /**
+   * Customs (labs): is the note this stop names brought into the run's Room right now? Lets the chip offer "Send it back"
+   * after a reload, when the press that brought it is no longer in memory. Only reads; sets the chip's state when it is.
+   */
+  async customsBroughtNote(runId: string, stepId: string): Promise<boolean> {
+    if (this.state.customs?.[stepId]) return false;
+    const k = await this.noteStop(runId, stepId);
+    if (!k) return false;
+    const copy = await this.memory.broughtCopy(k.stop.itemId, this.bringContext(k.run, k.room)).catch(() => undefined);
+    if (!copy || this.state.customs?.[stepId]) return false;
+    this.set({ customs: { ...this.state.customs, [stepId]: { state: "brought", text: "Already in this room." } } });
+    return true;
+  }
+
+  /**
+   * Customs (labs): the person's press of "Send it back to Client Birch" on a stop for one note they brought across. The
+   * copy leaves the run's Room (`MemoryEngine.sendBack`), so no run here reads it again; the original stays in its own
+   * Room. It only narrows what a run here reads. Undo (`undoSendBack`) puts exactly that copy back. No action, tool or run
+   * reaches this.
+   */
+  private async sendNoteBack(k: { run: Run; stop: CustomsStop; room: RoomTag }, stepId: string): Promise<SaveResult> {
+    const to = k.stop.roomName ?? "its own room";
+    const keep = (reason: string): SaveResult => {
+      // The copy stays: the chip keeps "Send it back" and says why it did not happen.
+      this.set({ customs: { ...this.state.customs, [stepId]: { state: "brought", text: reason } } });
+      return { status: "refused", code: "invalid", reason };
+    };
+    const ctx = this.bringContext(k.run, k.room);
+    try {
+      const copy = await this.memory.broughtCopy(k.stop.itemId, ctx);
+      if (!copy) {
+        this.set({ customs: { ...this.state.customs, [stepId]: { state: "sent", text: `Nothing here was brought from ${to}.` } } });
+        return { status: "duplicate" };
+      }
+      const r = await this.memory.sendBack(copy.id, ctx, { author: "person", chatId: k.run.conversationId });
+      if (r.status !== "saved" || !r.undo) return keep(r.reason ?? "It was not sent back.");
+      this.set({ customs: { ...this.state.customs, [stepId]: { state: "sent", text: `Sent the note back to ${to}. Runs here no longer read it.`, undo: r.undo } } });
+      if (this.state.memory.open) await this.loadMemory();
+      return r;
+    } catch (e) {
+      return keep(errMessage(e));
+    }
+  }
+
+  /** Undo of "Send it back" on a note (the person's press): the copy comes back into the run's Room as it was. */
+  private async undoNoteBack(runId: string, stepId: string, undo: string): Promise<SaveResult> {
+    const k = await this.noteStop(runId, stepId);
+    const sent = (text: string): SaveResult => {
+      this.set({ customs: { ...this.state.customs, [stepId]: { state: "sent", text, undo } } });
+      return { status: "refused", code: "invalid", reason: text };
+    };
+    if (!k) return sent("There is nothing to undo here.");
+    const ok = await this.memory.undo(undo, this.bringContext(k.run, k.room)).catch(() => false);
+    if (!ok) {
+      this.set({ customs: { ...this.state.customs, [stepId]: { state: "sent", text: "This can no longer be undone." } } });
+      return { status: "refused", code: "invalid", reason: "This can no longer be undone." };
+    }
+    this.set({ customs: { ...this.state.customs, [stepId]: { state: "brought", text: "Undone. The next run here reads it again." } } });
+    if (this.state.memory.open) await this.loadMemory();
+    return { status: "saved" };
+  }
+
+  /**
+   * Customs (labs): the Memory sheet's "Send it back to Client Birch" on a note the person brought into the window's Room.
+   * The same as the chip's press (`MemoryEngine.sendBack`): the copy leaves this Room and the original stays in its own;
+   * the sheet's Undo puts it back. Only for the Room the window is in now.
+   */
+  async sendBackMemory(id: string): Promise<boolean> {
+    const room = this.sheetRoom();
+    const ctx: MemoryContext = { ...this.memoryContext(), ...roomFields(room) };
+    try {
+      const r: SaveResult = room ? await this.memory.sendBack(id, ctx, { author: "person", chatId: ctx.chatId }) : { status: "refused", code: "invalid", reason: "This window is not in a room." };
+      const ok = r.status === "saved";
+      const to = (ok && r.item?.brought?.fromName) || "its own room";
+      await this.loadMemory();
+      this.set({ memory: { ...this.state.memory, error: ok ? undefined : r.reason ?? "It was not sent back.", notice: ok ? `Sent back to ${to}. Runs in this room no longer read it.` : undefined, undo: ok && r.undo ? { id: r.undo, text: r.item?.text ?? "" } : undefined } });
+      return ok;
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
+      return false;
+    }
   }
 
   // ---------------------------------------------------------------- Stain (labs): the wash and Vouch

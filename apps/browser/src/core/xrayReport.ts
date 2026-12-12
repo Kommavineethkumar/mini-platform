@@ -48,6 +48,25 @@ export function reportWhen(d: Date): string {
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} at ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
+// Round sixty-nine, the report as a file: the gap rounds fifty-seven to sixty-seven left ("saving the report as a file"),
+// for the journalist or team who wants evidence they can keep or attach, not only paste. The same text as Copy report,
+// handed to this computer's downloads as a plain text file on the person's press. Nothing else is written or sent.
+export const REPORT_SAVE = "Save report";
+export const REPORT_SAVE_TITLE = "Save what X-ray shows for this page as a text file: sites, counts and sizes, with no addresses or page content";
+export const REPORT_SAVE_PRIVATE_TITLE = "Save what X-ray shows for this page as a text file: sites, counts and sizes. The file stays on this computer after private tabs close";
+export const REPORT_SAVE_FAILED = "Couldn't save just now.";
+/** What the panel says once the file is handed to downloads. */
+export const reportSaved = (name: string) => `Saving as ${name}. It has sites, counts and sizes only.`;
+
+/**
+ * The file's name: "x-ray-news.test-2026-12-12-1405.txt", in this computer's own time. Only the page's site goes in,
+ * kept to letters, digits, dots and dashes, so a file name never carries an address, a path or a query.
+ */
+export function reportFileName(page: string, d: Date): string {
+  const site = page.toLowerCase().replace(/[^a-z0-9.-]+/g, "-").replace(/^[.-]+|[.-]+$/g, "").slice(0, 100).replace(/[.-]+$/g, "");
+  return `x-ray-${site || "page"}-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}.txt`;
+}
+
 const requests = (n: number) => `${n} ${n === 1 ? "request" : "requests"}`;
 const cookies = (n: number) => `${n} ${n === 1 ? "cookie" : "cookies"}`;
 const join = (s: readonly string[]) => (s.length <= 1 ? s.join("") : `${s.slice(0, -1).join(", ")} and ${s[s.length - 1]}`);

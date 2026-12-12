@@ -44,6 +44,7 @@ import { Omnibox, type OmniApi } from "./Omnibox";
 import type { ReaderPrefs } from "./Reader";
 import { LoadBar } from "./LoadBar";
 import { BarDryRunView, useBarDryRun, type BarLike } from "./BarDryRun";
+import { useBarFill, type FillBarLike } from "./barFill";
 import { activeLoad, activeShellPage } from "../pageSelectors";
 import { incomingPacketRevision } from "../packetRevisionLink";
 import { walkthroughOn } from "./walkthroughState";
@@ -780,6 +781,11 @@ export function Main() {
       now: Date.now(),
     };
   }, (mini as unknown as { bar?: BarLike }).bar);
+  // The bar knows the pane: "Add a bookmark" in the bar's form filled in with the tab in front (core/barFill.ts).
+  useBarFill(() => {
+    const t = activeTab.peek();
+    return t ? { url: t.url, title: t.title, private: t.private, agent: t.agent } : null;
+  }, (mini as unknown as { bar?: FillBarLike }).bar);
 
   return (
     <div class="br" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e).catch(toastErr)} onKeyDown={(e) => { if (e.key === "Escape" && find.open && !menu && !findComposing.current && !e.isComposing && e.keyCode !== 229) closeFind(); }}>

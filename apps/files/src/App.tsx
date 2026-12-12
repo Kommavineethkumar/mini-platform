@@ -9,6 +9,7 @@ import { followFolder } from "./followFolder";
 import { joinPath, normalizePath, requireLeafName, WORKSPACE } from "./policy";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { dryRowMark } from "./barPreview";
+import { useBarFill } from "./barFill";
 import { premendedOn, usePremended } from "./premended";
 import { filesSaveFailureCard, UNVERIFIED_SAVE, type FilesSaveFailureCard } from "./saveFailure";
 import { chooseFolderTarget, FOLDER_SEEN_KEY, NO_FOLDER_RETRY_MS, noFolderReason, noFolderView, type NoFolderReason, type NoFolderView } from "./noFolder";
@@ -763,6 +764,8 @@ export function App() {
     dirty: dirtyRef.current, bookmarks, checkpoints: checkpointRows,
     inspected: inspectId !== CURRENT_ID && diffText ? { id: inspectId, diff: diffText } : null,
   }));
+  // The bar knows the pane: the bar's form filled in from what this pane shows (the open file, the folder, the compared checkpoint).
+  useBarFill(() => ({ folder: path, selection, checkpoints: checkpointRows, inspected: checkpointOpen && inspectId !== CURRENT_ID ? inspectId : null }));
   const dryMark = dryRowMark(dryRun, path);
   const pathCopyPreview = previewRequest.current, pathCopyWorkspace = mini.context?.workspace;
   const copyPath = () => selection ? copyText(selection, () =>

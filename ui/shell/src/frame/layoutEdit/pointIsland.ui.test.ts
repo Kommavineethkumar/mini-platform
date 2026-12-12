@@ -232,7 +232,7 @@ describe("changing the Voice button in place (labs.pointlive)", () => {
     const sw = must(p.querySelector<HTMLElement>('[data-point-setting="voiceButton"] [role="switch"]'));
     expect(sw.getAttribute("aria-checked")).toBe("true");
     expect(p.querySelector('[data-point-setting="maxVisible"]')?.tagName).toBe("DIV");
-    expect(p.querySelector('[data-point-setting="maxVisible"] .pt-num-v')?.textContent).toBe("3");
+    expect(p.querySelector<HTMLInputElement>('[data-point-setting="maxVisible"] .pt-num-v')?.value).toBe("3");
     expect(api.saveSettings).not.toHaveBeenCalled();
     await act(async () => { sw.click(); });
     await flush();

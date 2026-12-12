@@ -12,7 +12,7 @@ import {
 import { labRecall } from "./labs";
 import { besideRecall } from "./recallBeside";
 import { sketchThingKey } from "./recallSketch";
-import { isTakeBackKey, takenBackLine, undoLabel, undoLine, withNotItMark } from "./recallTakeBack";
+import { isTakeBackKey, takenBackLine, undoHint, undoLabel, undoLine, withNotItMark } from "./recallTakeBack";
 import { THING_NOT_IT_KEY, thingPrintOfKey } from "./recallThingNotIt";
 
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
@@ -50,6 +50,8 @@ describe("take back a Not it, the pure part", () => {
     expect(undoLine({ name: "Notes", said: "noted" })).toBe("Undid Not it on Notes. It shows here again.");
     expect(undoLine({ name: "Notes", said: "taken back" })).toBe("Your Not it on Notes stands again.");
     expect(undoLabel({ name: "Notes", said: "taken back" })).toBe("Undo take back: Notes");
+    expect(undoHint({ said: "noted" })).toBe("Pressed it by mistake? Undo shows it again.");
+    expect(undoHint({ said: "taken back" })).toBe("Undo puts your Not it back.");
     expect(isTakeBackKey({ key: "t", metaKey: false, ctrlKey: false, altKey: false })).toBe(true);
     expect(isTakeBackKey({ key: "t", metaKey: true, ctrlKey: false, altKey: false })).toBe(false);
     expect(isTakeBackKey({ key: "Delete", metaKey: false, ctrlKey: false, altKey: false })).toBe(false);
