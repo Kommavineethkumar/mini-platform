@@ -65,3 +65,41 @@ it.each(["cancel", "confirm", "change scope", "switch board"] as const)("keeps t
     root.remove();
   }
 });
+
+it.each(["already visible", "still loading"] as const)("never offers the previous Portal’s templates when they were %s", async previous => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const template = (id: string, name: string) => ({ id, name, columns: [], fields: [], builtin: false });
+  const old = [template("old", "Previous organisation")];
+  const fresh = [template("fresh", "Current organisation")];
+  let finishOld!: (items: typeof old) => void;
+  let finishFresh!: (items: typeof fresh) => void;
+  const oldRead = new Promise<typeof old>(resolve => { finishOld = resolve; });
+  const freshRead = new Promise<typeof fresh>(resolve => { finishFresh = resolve; });
+  const prior = { applyTemplate: vi.fn().mockResolvedValue({}), templates: () => oldRead };
+  const current = { applyTemplate: vi.fn().mockResolvedValue({}), templates: () => freshRead };
+  const board = { workspaceId: "same-workspace", projectId: "same-project", project: { id: "same-project", name: "Board" } };
+  const can = { write: true, columns: true, delete: false, levels: { project: true, workspace: false, org: false } };
+  const show = (api: typeof prior) => act(() => render(<TemplatePicker api={api as never} board={board as never} can={can} onApplied={vi.fn()} />, root));
+  const tile = () => [...root.querySelectorAll("button")].find(button => button.textContent === "Use this template");
+  try {
+    await show(prior);
+    if (previous === "already visible") {
+      await act(async () => { finishOld(old); await oldRead; });
+      expect(root.textContent).toContain("Previous organisation");
+    }
+    await show(current);
+    expect(root.textContent).not.toContain("Previous organisation");
+    expect(tile()).toBeUndefined();
+    await act(async () => { finishFresh(fresh); await freshRead; });
+    await act(async () => { finishOld(old); await oldRead; });
+    expect(root.textContent).not.toContain("Previous organisation");
+    expect(root.textContent).toContain("Current organisation");
+    await act(() => tile()?.click());
+    expect(prior.applyTemplate).not.toHaveBeenCalled();
+    expect(current.applyTemplate).toHaveBeenCalledExactlyOnceWith("fresh", expect.objectContaining({ projectId: "same-project", moveTasks: false }));
+  } finally {
+    finishOld(old); finishFresh(fresh);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

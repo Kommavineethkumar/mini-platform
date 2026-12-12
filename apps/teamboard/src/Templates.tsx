@@ -32,11 +32,17 @@ export function targetOf(board: Board, level: SettingsLevel): LevelTarget {
 }
 
 export function useTemplates(api: BoardApi) {
-  const [list, setList] = useState<Template[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const load = () => api.templates().then((t) => { setList(t); setError(null); }).catch((e) => setError(explain(e)));
-  useEffect(() => { void load(); }, [api]);
-  return { list, error, reload: load };
+  const source = useMemo(() => ({ api }), [api]);
+  const [result, setResult] = useState<{ source: typeof source; list?: Template[]; error?: string }>();
+  useEffect(() => {
+    let current = true;
+    void source.api.templates().then(
+      list => { if (current) setResult({ source, list }); },
+      error => { if (current) setResult({ source, error: explain(error) }); },
+    );
+    return () => { current = false; };
+  }, [source]);
+  return result?.source === source ? result : { list: null, error: null };
 }
 
 /** One template as a tile: its columns in order and its fields. */
