@@ -3,7 +3,9 @@
 // The scoped search used to leave every Half-remembered row out, so a layout or thing recorded in this workspace could
 // only be found by widening to everything. With the lab on, the scoped search now lists what you had open in the
 // workspace in front, in a group of its own after the apps, and never a layout from another workspace. Nothing opens until
-// a row is pressed; the clue form (which reads every workspace) is not offered from here; "Search everything" shows the rest.
+// a row is pressed; "Search everything" shows the rest. Since round seventy-five a layout row opens the clue form limited
+// to this workspace (frame/palette.recallWorkspaceClue.ui.test.ts); a Things I had row still does not, since the sketch
+// reads every workspace.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -102,13 +104,13 @@ describe("Half-remembered in Search this workspace", () => {
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["dev.mini.browser", "dev.mini.notes"]);
   });
 
-  it("does not open the clue form from the scoped search, since the form reads every workspace", async () => {
-    await openScoped("notes");
-    await select("Bring back this layout: Browser, Notes");
+  it("does not open the clue form from a Things I had row in the scoped search, since the sketch reads every workspace", async () => {
+    await openScoped("the browser next to notes");
+    await select("Open again: Browser");
     expect(root.querySelector(".rcl-hint")).toBeNull();
     await key("Tab");
     expect(root.querySelector(".rcl")).toBeNull();
-    expect(option("Bring back this layout: Browser, Notes")).toBeDefined();
+    expect(option("Open again: Browser")).toBeDefined();
   });
 
   it("a layout only another workspace kept is not found here; Search everything shows it", async () => {

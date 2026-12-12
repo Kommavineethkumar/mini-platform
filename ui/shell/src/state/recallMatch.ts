@@ -556,9 +556,16 @@ export function fuzzyCluesFromQuery(query: string, r: RecallRecord, now: number,
   const roomHit = (rm: string) => words.filter(({ w }) => wordsOf(rm).some((x) => wordFit(w, x) > 0));
   const room = choices.rooms.find((rm) => roomHit(rm).length > 0);
   if (room) for (const x of roomHit(room)) spots.push({ at: x.at, key: clueKey.room });
+  // A workspace named in the words ("the layout in Design"): only words no app or room took, and only when the record
+  // holds more than one named workspace, since one alone tells no layout apart.
+  const taken = new Set(spots.map((x) => x.at));
+  const free = words.filter((x) => !taken.has(x.at));
+  const wsHit = (name: string) => free.filter(({ w }) => wordsOf(name).some((x) => wordFit(w, x) >= 0.8));
+  const workspace = choices.workspaces.length > 1 ? choices.workspaces.find((ws) => wsHit(ws.name).length > 0) : undefined;
+  if (workspace) for (const x of wsHit(workspace.name)) spots.push({ at: x.at, key: clueKey.workspace });
   if (base.when) all.forEach((_, i) => { if (!restAt.includes(i)) spots.push({ at: i, key: clueKey.when }); });
   const sure = [...assignSureness(marks, spots)].filter(([, l]) => l === "sure").map(([key]) => key);
-  return { ...base, apps, ...(room ? { room } : {}), ...(sure.length ? { sure } : {}) };
+  return { ...base, apps, ...(room ? { room } : {}), ...(workspace ? { workspace } : {}), ...(sure.length ? { sure } : {}) };
 }
 
 // ------------------------------------------------------------------ partial restore
