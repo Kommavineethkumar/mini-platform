@@ -31,7 +31,7 @@ export interface Layers {
   partial: boolean;
 }
 
-const LAYER_NAMES: Record<Purpose, string> = {
+export const LAYER_NAMES: Record<Purpose, string> = {
   ads: "Ads", analytics: "Analytics", tags: "Tag managers", social: "Social", fonts: "Fonts", files: "Files and code",
   video: "Video", recording: "Session recording", errors: "Error reports", chat: "Support chat", payments: "Payments",
   consent: "Cookie banners", comments: "Comments", checks: "Bot checks", marketing: "Marketing", experiments: "Experiments",

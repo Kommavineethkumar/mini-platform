@@ -162,3 +162,76 @@ export function numberFill(input: unknown, words: string): NumberFill | null {
   const shown = f.kind === "minutes" ? plural(n, "minute", "minutes") : f.kind === "seconds" ? plural(n, "second", "seconds") : f.kind === "page" || f.kind === "line" ? `${f.kind} ${n}` : `${fieldName(f.key, f.prop)} ${n}`;
   return { key: f.key, text: String(n), shown, said: null, named: false };
 }
+
+// Words that fill a number and a text field at once ("start 25 on the pricing page", "open src/app.ts line 40"): the words
+// after the verb are split into the number or time and the words it goes with. barWords.ts then puts each into its field.
+
+/** Joining words between a number and the words it goes with ("25 minutes on the pricing page", "pricing for 25 minutes"). */
+const JOIN = new Set(["a", "an", "the", "on", "for", "about", "called", "named", "titled", "at", "to", "in", "of", "and", "with", ":", "-", "–", ","]);
+/** After a bare number in front, one of these must come before the words, so "search 12 apples" stays words. */
+const LEAD_SEP = new Set(["on", "for", "about", "called", "named", "titled", ":", "-", "–"]);
+/** The most words a number or a time takes ("1 hour and 30 minutes"). */
+const SPLIT_MAX = 5;
+
+/** How the words after the verb split into a number or a time and the words it goes with. */
+export interface NumberSplit {
+  /** The number or time as typed ("25", "1 hour", "line 40"). */
+  number: string;
+  /** The other words, without the joining words next to the number ("pricing page"). */
+  words: string;
+  /** Whether the number came first. */
+  numberFirst: boolean;
+}
+
+const bare = (w: string): string => w.toLowerCase().replace(/^["'“‘]+|["'”’,.]+$/g, "");
+
+/** `s` without joining words at either end ("on the pricing page for" → "pricing page"). */
+function trimJoins(s: string): string {
+  const tokens = [...s.matchAll(/\S+/g)];
+  let from = 0;
+  let to = tokens.length;
+  while (from < to && JOIN.has(bare(tokens[from]?.[0] ?? ""))) from++;
+  while (to > from && JOIN.has(bare(tokens[to - 1]?.[0] ?? ""))) to--;
+  const first = tokens[from];
+  const last = tokens[to - 1];
+  if (from >= to || first?.index === undefined || last?.index === undefined) return "";
+  return s.slice(first.index, last.index + last[0].length).replace(/[,:;]+$/, "").trim();
+}
+
+/**
+ * Split the words after the verb into a number or a time and the words it goes with, or null. In front: a time, a page or
+ * a line ("25 minutes on pricing"), or a bare number followed by a joining word or a colon ("25 on pricing", "25: pricing").
+ * At the end: only a time, a page or a line, never a bare number ("pricing for 25 minutes", "src/app.ts line 40"), and
+ * one with no digit only after "a" or "an" ("writing for an hour"), so "the next hour" stays words. Both parts must be
+ * there. Pure: it says nothing about which fields take them.
+ */
+export function splitNumberWords(rest: string): NumberSplit | null {
+  const tokens = [...rest.matchAll(/\S+/g)];
+  const n = tokens.length;
+  if (n < 2) return null;
+  const span = (from: number, to: number): string => {
+    const a = tokens[from];
+    const b = tokens[to - 1];
+    return a?.index === undefined || b?.index === undefined ? "" : rest.slice(a.index, b.index + b[0].length);
+  };
+  for (let k = Math.min(SPLIT_MAX, n - 1); k >= 1; k--) {
+    let num = span(0, k);
+    const colon = /[:,]$/.test(num);
+    if (colon) num = num.slice(0, -1);
+    const read = readNumberWords(num);
+    if (!read) continue;
+    if (read.kind === "plain" && !colon && !LEAD_SEP.has(bare(tokens[k]?.[0] ?? ""))) continue;
+    const words = trimJoins(span(k, n));
+    if (words) return { number: num.trim(), words, numberFirst: true };
+  }
+  for (let k = Math.min(SPLIT_MAX, n - 1); k >= 1; k--) {
+    const num = span(n - k, n).replace(/[.,]+$/, "");
+    const read = readNumberWords(num);
+    if (!read || read.kind === "plain") continue;
+    const before = bare(tokens[n - k - 1]?.[0] ?? "");
+    if (!/\d/.test(num) && !/^half\b/i.test(num) && before !== "a" && before !== "an") continue;
+    const words = trimJoins(span(0, n - k));
+    if (words) return { number: num.trim(), words, numberFirst: false };
+  }
+  return null;
+}

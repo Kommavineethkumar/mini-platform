@@ -40,13 +40,14 @@ interface OmniboxProps {
   /** Labs, Engine as a lens: the ring for this tab's engine (only while the switch is on and the tab shows a web page). */ lens?: LensView; onLens?(el: HTMLElement): void;
   /** `atChange`: Labs, Look again: the row wore "2 changes since Tue", so open the page at the change. */
   onGo(url: string, atChange?: boolean): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string, atChange?: boolean): void; onSite(el: HTMLElement): void;
+  /** Labs, X-ray: the shield opens its quick view (ui/CutQuick.tsx); without this it opens site information. */ onCuts?(el: HTMLElement): void;
 }
 
 export function Omnibox(props: OmniboxProps) {
   return <TabOmnibox key={props.tab?.id ?? null} {...props} />;
 }
 
-function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, onAsk, onSwitch, onSite }: OmniboxProps) {
+function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, onAsk, onSwitch, onSite, onCuts }: OmniboxProps) {
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState(false);
@@ -235,7 +236,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
         {/* Labs, Ask from where it asked: what this tab's task allows, as a mark that opens site information. */}
         {tab && !focused && <TaskMarks tabId={tab.id} tab={tab} onOpen={onSite} />}
         {/* Labs, X-ray: how many sites are cut on this page's site, as a mark that opens site information. */}
-        {tab && !focused && <CutMark tab={tab} onOpen={onSite} />}
+        {tab && !focused && <CutMark tab={tab} onOpen={onCuts ?? onSite} />}
         {/* Labs, X-ray: the outlines are kept on in this tab, as a mark that opens site information. */}
         {tab && !focused && <KeptMark tab={tab} onOpen={onSite} />}
         {lens && !focused && onLens ? <LensRing view={lens} onOpen={onLens} />

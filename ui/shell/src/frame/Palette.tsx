@@ -465,6 +465,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // "Search this workspace" (SRC-20): only the workspace's own things, grouped by app, until the person widens.
   const scopedOn = !standalone && !locked && paletteScoped.value && scope === "all";
   const wsName = scopedOn ? orderedWorkspaces(contexts.value).find((w) => w.context.workspace === ws)?.label : undefined;
+  // Half-remembered's clue form opens from a layout row; in the scoped search it starts limited to this workspace (a sure
+  // clue the person can loosen there), and a "Things I had" row does not open it, since the sketch reads every workspace.
+  const canNarrow = (it: PaletteItem | undefined): boolean => isRecallRow(it) && (!scopedOn || !isRecallThingRow(it));
+  const scopedClue = scopedOn ? { id: ws, name: wsName?.trim() || "this workspace" } : undefined;
   // A palette that goes away (closed by anything, not only its own close) is never scoped the next time it opens.
   useEffect(() => (standalone ? undefined : () => { paletteScoped.value = false; }), [standalone]);
   // Follow a selected row across pin changes and arriving result groups.
@@ -908,13 +912,18 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(() => {
     if (wordsNow) setValues((v) => (v[wordsNow.key] === wordsNow.text ? v : { ...v, [wordsNow.key]: wordsNow.text }));
   }, [wordsNow?.key, wordsNow?.text]);
-  const wordsSaid = wordsLine(wordsNow, values[wordsNow?.key ?? ""]);
+  // Words that also hold a number fill its field too; each field follows only its own part, so an edit to the other stands.
+  useEffect(() => {
+    const also = wordsNow?.also;
+    if (also) setValues((v) => (v[also.key] === also.text ? v : { ...v, [also.key]: also.text }));
+  }, [wordsNow?.also?.key, wordsNow?.also?.text]);
+  const wordsSaid = wordsLine(wordsNow, values[wordsNow?.key ?? ""], wordsNow?.also ? values[wordsNow.also.key] : undefined);
   // Filled in from the pane (lab on, palette/paneFill.ts): over a pane, one of its own app's actions asks the app which empty
   // fields it can fill from what it shows (this pane's session, the open note). The values go into the form, where the person
   // sees them with a line saying so; nothing runs for it. Only where the detail, and with it the form, is on screen.
   const fillAsk = useMemo(
     () => (barOn && !locked && anchoredTo && wW > BAR_DETAIL_MIN_W && cur && !isPastedRow(cur.id) ? paneFillAsk(cur, fields, seededValues(initialValues(fields), wordsNow), barApp) : null),
-    [barOn, locked, anchoredTo, wW > BAR_DETAIL_MIN_W, cur?.id, fields, barApp, wordsNow?.key],
+    [barOn, locked, anchoredTo, wW > BAR_DETAIL_MIN_W, cur?.id, fields, barApp, wordsNow?.key, wordsNow?.also?.key],
   );
   useEffect(() => { if (fillAsk && anchoredTo) askPaneFill(anchoredTo, fillAsk, fields); else endPaneFill(); }, [fillAsk, anchoredTo]);
   useEffect(() => () => endPaneFill(), []);
@@ -1521,7 +1530,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     }
     else if (e.key === "Enter") { e.preventDefault(); run(cur, { fromList: true }); }
     else if (e.key === "Tab" && !e.shiftKey && fields.length) { e.preventDefault(); firstField.current?.focus(); }
-    else if (e.key === "Tab" && !e.shiftKey && isRecallRow(cur) && !scopedOn) { e.preventDefault(); setClue(true); }
+    else if (e.key === "Tab" && !e.shiftKey && canNarrow(cur)) { e.preventDefault(); setClue(true); }
   };
 
   const footVerb =
@@ -1753,7 +1762,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <div class="muted">{why.join(" ")}</div>
         </div>
       )}
-      {isRecallRow(cur) && !scopedOn && <RecallNarrowHint onNarrow={() => setClue(true)} thing={isRecallThingRow(cur)} />}
+      {canNarrow(cur) && <RecallNarrowHint onNarrow={() => setClue(true)} thing={isRecallThingRow(cur)} workspace={scopedOn ? wsName || "this workspace" : undefined} />}
       {(() => { const t = recallRowNotIt(cur); return t ? <RecallNotItButton target={t} onNotIt={() => notItRecallRow(cur)} onTakeBack={() => takeBackRecallRow(cur)} /> : null; })()}
       {(() => { const t = recallThingRowNotIt(cur); return t ? <RecallThingNotItButton target={t} onNotIt={() => notItRecallRow(cur)} onTakeBack={() => takeBackRecallRow(cur)} /> : null; })()}
       {(() => { const t = recallRowForget(cur); return t ? <RecallRowForgetButton target={t} onForget={() => forgetRecallRow(cur)} /> : null; })()}
@@ -1862,7 +1871,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           {filling ? <SnippetFill key={filling.snippet.id} snippet={filling.snippet} fields={filling.fields} clipboard={latestClipboard(clipEntries) ?? ""}
             target={whereTextGoes() ? "insert" : "copy"} onBack={() => { setFilling(null); input.current?.focus(); }}
             onDone={(values) => finishSnippet(filling.snippet, values)} />
-          : clue ? <RecallClue seed={q} hidden={recallHiddenHere.value.sigs} notItSaid={recallHiddenHere.value.query === q}
+          : clue ? <RecallClue seed={q} workspace={scopedClue} hidden={recallHiddenHere.value.sigs} notItSaid={recallHiddenHere.value.query === q}
             hiddenThings={recallThingsHiddenHere.value.keys} thingNotItSaid={recallThingsHiddenHere.value.query === q} onBack={() => { setClue(false); input.current?.focus(); }} onPick={(id) => {
             close();
             // From the floating palette the main window restores it (its own undoable path and toast).
