@@ -121,3 +121,25 @@ it("ignores stale notifications from a failed watch before and after its retry",
     expect(vi.getTimerCount()).toBe(0);
   } finally { stop(); }
 });
+
+it("reads changes missed while the watch was down once its retry succeeds", async () => {
+  const h = host(true);
+  let files = ["original.txt"];
+  let visible = files.slice();
+  h.io.refresh.mockImplementation(() => { visible = files.slice(); });
+  h.io.watch.mockRejectedValueOnce(new Error("watch temporarily unavailable"));
+  const stop = followFolder("src", h.io);
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    files = [...files, "added-during-outage.txt"]; // no watcher event was delivered
+    await vi.advanceTimersByTimeAsync(FOLLOW_RETRY_MS + FOLLOW_SETTLE_MS);
+    expect(h.io.watch).toHaveBeenCalledTimes(2);
+    expect(h.io.refresh).not.toHaveBeenCalled(); // do not race an in-flight folder listing
+
+    h.setListing(false);
+    await vi.advanceTimersByTimeAsync(FOLLOW_SETTLE_MS);
+    expect(visible).toEqual(["original.txt", "added-during-outage.txt"]);
+    await vi.advanceTimersByTimeAsync(FOLLOW_SETTLE_MS * 2);
+    expect(h.io.refresh).toHaveBeenCalledOnce();
+  } finally { stop(); }
+});

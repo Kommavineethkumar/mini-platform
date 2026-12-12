@@ -449,7 +449,7 @@ export function focusRowOf(k: string) {
   requestAnimationFrame(() => document.querySelector<HTMLElement>(`.rm-body ${at}, .th-list ${at}`)?.focus());
 }
 
-/** What a relative is called: its title, "A private tab" for a private row, "A closed tab" (or, for another app's row, "Something now closed") when nothing is known. */
+/** What a relative is called: its title, "A private tab" for a private row, "A closed tab" (or "A Terminal session that ended", or for another app's row "Something now closed") when nothing is known. */
 export function kinName(r: KinRelative): string {
   if (r.private) return "A private tab";
   if (r.title) return r.title;

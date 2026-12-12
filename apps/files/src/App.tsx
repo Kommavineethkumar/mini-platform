@@ -14,6 +14,7 @@ import { premendedOn, usePremended } from "./premended";
 import { filesSaveFailureCard, UNVERIFIED_SAVE, type FilesSaveFailureCard } from "./saveFailure";
 import { chooseFolderTarget, FOLDER_SEEN_KEY, NO_FOLDER_RETRY_MS, noFolderReason, noFolderView, type NoFolderReason, type NoFolderView } from "./noFolder";
 import { FOLDER_CAP, folderCameBack, folderTakenView, libraryTarget, nextTaken, storageTakenLine, type AccessWord } from "./accessTaken";
+import { tellMoved } from "./kinMoved";
 
 // Keep path labels and actions in one small local helper set.
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
@@ -729,6 +730,8 @@ export function App() {
         if (!sameWorkspace()) throw new Error("The workspace changed. Reopen Rename in the workspace you want.");
         const renamed = await api.rename(nameDialog.target, name);
         setNameDialog(null);
+        // Kin: the person's rename, said to Mini's window so the Editor's makers and Copy links follow it (kinMoved.ts).
+        if (sameWorkspace()) tellMoved(renamed.from, renamed.path);
         const renameNotice = renamed.trackingIncomplete
           ? `Renamed to ${renamed.path}. Some saved bookmarks, Recent entries, or checkpoints may still use the old name.`
           : `Renamed to ${renamed.path}`;

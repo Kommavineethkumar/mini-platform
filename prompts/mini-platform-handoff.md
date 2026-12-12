@@ -16918,3 +16918,59 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Tie the reason to the exact person, role, scope and decision. Restore it after a matching read, keep actions disabled until verified, and start fresh after Cancel or a changed review.
 
 **Verification:** The old dialog lost its reason on a matching refresh. Both rendered mock tests and strict Portal TypeScript passed; no live access changed.
+
+## Prompt 1967: Keep the selected Browser region when Copy Image fails
+
+**Status:** Verified on main (8e3ee96f6). Not deployed.
+
+**Prompt:** Retain the exact selected rectangle on clipboard refusal for explicit Retry. Clear only that selection after success, block duplicate copies in flight and leave a replacement selection alone.
+
+**Verification:** The old clipboard mock immediately discarded the region. All 18 focused tests and full Browser TypeScript passed after the fix. No real clipboard or native capture ran.
+
+## Prompt 1968: Refresh Files once after folder watching reconnects
+
+**Status:** Verified on main (2a6de3f01). Not deployed.
+
+**Prompt:** After a failed watch successfully reconnects, schedule one normal refresh once an in-flight listing finishes. Do not add an extra read on first success or keep polling.
+
+**Verification:** The synthetic file created during the outage was missing before the fix. All 12 focused watcher tests and Files TypeScript passed.
+
+## Prompt 1969: Check only the teammate currently selected in Portal
+
+**Status:** Verified on main (20c1b5af4). Not deployed.
+
+**Prompt:** Capture the latest visible nominee when Check is clicked. Show the answer only for that person, even if the selection changed immediately before the click.
+
+**Verification:** The old synthetic check sent the previous person’s ID. Both focused rendered checks and Portal TypeScript passed; no offer or access change was made.
+
+## Prompt 1970: Name the actual outcome of an Agent project-hooks approval
+
+**Status:** Verified on main (4c0d6fdc9). Not deployed.
+
+**Prompt:** Distinguish denied, expired and unconfirmed. For an unconfirmed response direct the user to Requests, with read-only protection unchanged and no automatic re-request or read.
+
+**Verification:** Five synthetic diagnostic cases reproduced the earlier messaging. Sixty-two hooks checks and full Agent TypeScript passed again on the updated dependencies; two opt-in installed Host cases were not run.
+
+## Prompt 1971: Keep a Team Board mention unread until the task opens
+
+**Status:** Verified on main (050329a3b). Not deployed.
+
+**Prompt:** When a mention is off-board, verify the exact task and request the correct board. Keep it unread after an unsuccessful lookup or an unconfirmed route request. Opening the exact task from its board may mark it read once.
+
+**Verification:** The old code marked a mention read without finding the task. Four focused checks and full TypeScript passed again after the routing merge. No real cross-board navigation was executed.
+
+## Prompt 1972: Keep Browser engine settings from interrupting an Agent-driven tab
+
+**Status:** Verified on main (2f6a274cb). Not deployed.
+
+**Prompt:** Disable rule-clearing while the Agent is driving. Recheck the current tab ownership when applying any rule and again after a delayed save before reopening the tab.
+
+**Verification:** Two mounted mock regressions reproduced interruption before the fix. All 24 focused Browser tests and full TypeScript passed. No live Agent or native browser was used.
+
+## Prompt 1973: Keep an explicitly empty final CSV or TSV row in Files
+
+**Status:** Verified on main (ab067664b). Not deployed.
+
+**Prompt:** Treat an explicitly started record as a row even when its last value is empty and the file has no trailing newline. Keep empty files and extra newline handling unchanged.
+
+**Verification:** Both CSV and TSV cases failed before the fix. All 65 focused parser and worker tests plus Files TypeScript passed; the preview row limit was preserved.

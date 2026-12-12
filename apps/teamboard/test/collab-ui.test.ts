@@ -1562,3 +1562,41 @@ it("preserves an unsaved task draft when following a blocker until discard is co
   });
   expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "PATCH")).toEqual([]);
 });
+
+it("keeps an off-board mention unread after requesting the exact board route", async () => {
+  const initial = must(sdk.mini.portal.request.getMockImplementation());
+  const remote = { ...mk("other-card", "Release checklist", "todo", 1, { workspaceId: "ws_2", projectId: "prj_2" }), orgId: "org_1" };
+  const mention = { id: "mention-other", kind: "task", taskId: remote.id,
+    body: "Please review this other project task", actor: { id: "another-user", name: "Teammate" } };
+  let available = false, read = false;
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (path === "tasks/other-card" && method === "GET") {
+      if (!available) throw new Error("Task lookup unavailable");
+      return { task: remote };
+    }
+    if (path === "orgs/org_1/notifications") return { notifications: [{ ...mention, ...(read ? { readAt: 20 } : {}) }] };
+    if (path === "orgs/org_1/notifications/mention-other/read" && method === "POST") { read = true; return {}; }
+    return initial(account, method, path, body);
+  });
+  await mount();
+  const details = must([...host.querySelectorAll("details")].find(node => node.querySelector("summary")?.textContent === "Mentions inbox"));
+  await act(() => { details.open = true; details.dispatchEvent(new Event("toggle")); });
+  const openMention = () => must([...details.querySelectorAll("button")].find(button => button.textContent?.trim() === "Open task"));
+  await vi.waitFor(() => expect(details.textContent).toContain("Unread"));
+  await act(() => openMention().click());
+  await flush();
+  expect(read).toBe(false);
+  expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+  expect(details.textContent).toContain("Unread");
+  expect(details.textContent).toContain("Task lookup unavailable");
+
+  available = true;
+  await act(() => { openMention().click(); openMention().click(); });
+  await vi.waitFor(() => expect(sdk.mini.ui.openView).toHaveBeenCalled());
+  expect(sdk.mini.ui.openView).toHaveBeenCalledExactlyOnceWith({ view: "main", params: { task: "other-card" },
+    context: { account: "acct", org: "org_1", workspace: "acct/ws_2", project: "prj_2" } });
+  expect(read).toBe(false);
+  expect(details.textContent).toContain("Unread");
+  await vi.waitFor(() => expect(details.textContent).toContain("This stays unread until you open the mention from that board."));
+  expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/mention-other/read"))).toHaveLength(0);
+});

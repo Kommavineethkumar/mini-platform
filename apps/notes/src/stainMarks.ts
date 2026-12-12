@@ -8,6 +8,7 @@
 // above the text. It only shows: the note and its text never change, nothing is written, and a value the person typed
 // themselves is marked only because it is the same value. Off, or before the shell says so, nothing is marked.
 import { mini } from "@mini/sdk";
+import { amountSpans } from "./stainAmount";
 
 /** The command the shell sends (the same name as `STAIN_COMMAND` in ui/shell/src/frame/stainNotes.ts). */
 export const STAIN_COMMAND = "labs.stain";
@@ -73,8 +74,20 @@ export function watchStain(m: Pick<typeof mini, "on"> = mini): () => void {
 const WORD = /[\p{L}\p{N}]/u;
 const ADDRESS_PART = /[\p{L}\p{N}._%+-]/u;
 
-/** Where `value` stands in `text` as a whole word (an address case-blind), as the Agent's `holdsValue` reads it. Pure. */
+/**
+ * Where `value` stands in `text` as a whole word (an address case-blind, an amount however it is written: "22 €" for the
+ * Agent's "€22", round eighty-five), as the Agent's `holdsValue` reads it. Pure.
+ */
 function spansOf(text: string, value: string): [number, number][] {
+  const money = amountSpans(text, value);
+  if (!money.length) return textSpansOf(text, value);
+  const out = [...money];
+  for (const [f, t] of textSpansOf(text, value)) if (!out.some(([a, b]) => a === f && b === t)) out.push([f, t]);
+  return out.sort((x, y) => x[0] - y[0]);
+}
+
+/** Where `value` stands in `text` as written: a whole word, an address case-blind. */
+function textSpansOf(text: string, value: string): [number, number][] {
   const blind = value.includes("@");
   let hay = blind ? text.toLowerCase() : text;
   let want = blind ? value.toLowerCase() : value;

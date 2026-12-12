@@ -182,8 +182,9 @@ fn minify_css(input: &str) -> String {
             i += 1;
             continue;
         }
-        // Trim space right before structural delimiters (safe outside strings and calc()).
-        if matches!(b, b'{' | b'}' | b';' | b',') && prev_space {
+        // Trim space right before structural delimiters (safe outside strings and calc()). `prev_space` is also
+        // set after a delimiter, where nothing was written, so only a real space is removed: never the `}` before.
+        if matches!(b, b'{' | b'}' | b';' | b',') && prev_space && out.ends_with(' ') {
             out.pop();
         }
         let ch = input[i..].chars().next().unwrap();
@@ -218,11 +219,13 @@ fn shared_kit_css() -> &'static SharedKitCss {
 
 /// The shared stylesheet's answer. Like the fonts it is the same public bytes on every Mini and readable by any page,
 /// the sandboxed app frames included. Pre-compressed once at startup, so gzip delivery costs zero runtime CPU.
+/// Its address carries no version, so a browser asks before every use (`no-cache`) and gets an empty 304 while the
+/// bytes are unchanged: a kept copy with a lifetime would style a new Mini's pages with the last Mini's rules.
 fn shared_kit_css_response(headers: &HeaderMap) -> Response {
     let kit = shared_kit_css();
     let response = Response::builder()
         .header(header::ETAG, &kit.etag)
-        .header(header::CACHE_CONTROL, "public, max-age=3600, stale-while-revalidate=86400")
+        .header(header::CACHE_CONTROL, "no-cache")
         .header(header::VARY, "accept-encoding")
         .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
     if etag_matches(headers, &kit.etag) {
@@ -989,6 +992,9 @@ mod tests {
         let response = embedded(SHARED_KIT_CSS).unwrap();
         assert_eq!(response.headers()["content-type"], "text/css; charset=utf-8");
         assert_eq!(response.headers()["access-control-allow-origin"], "*");
+        // The address carries no version, so a kept copy is only ever used after asking: a new Mini's stylesheet
+        // reaches a window that loaded the last one.
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
         let etag = response.headers()[header::ETAG].clone();
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         assert_eq!(body.as_ref(), css.as_bytes());
@@ -1001,10 +1007,25 @@ mod tests {
         let routed = shared_kit_stylesheet(headers.clone()).await;
         assert_eq!(routed.status(), StatusCode::NOT_MODIFIED);
         assert_eq!(routed.headers()[header::ETAG], etag);
+        assert_eq!(routed.headers()[header::CACHE_CONTROL], "no-cache");
         assert_eq!(routed.headers()["access-control-allow-origin"], "*");
         assert!(axum::body::to_bytes(routed.into_body(), usize::MAX).await.unwrap().is_empty());
         for bad in ["/shared/v1/other.css", "/shared/v1/kit.css/", "/shared/v1/"] {
             assert!(shared_asset_at(bad, &headers).is_none(), "{bad}");
+        }
+    }
+
+    /// Minifying drops comments and spare whitespace only: a nested block keeps both of its closing braces, and
+    /// the served stylesheet has as many closers as openers, so every rule after an `@media` block still applies.
+    #[test]
+    fn minifying_keeps_every_brace() {
+        let nested = "@media (prefers-contrast: more) {\n  .a {\n    color: red;\n  }\n}\n/* note */\n:root {\n  --x: 1px ;\n}\n";
+        assert_eq!(minify_css(nested), "@media (prefers-contrast: more){.a{color: red;}}:root{--x: 1px;}");
+        assert_eq!(minify_css("a { content: \" } \" ; }\n\n}"), "a{content: \" } \";}}");
+        let css = std::str::from_utf8(&shared_kit_css().plain).unwrap();
+        let source: String = KIT_BASE_CSS.concat();
+        for brace in ['{', '}'] {
+            assert_eq!(css.matches(brace).count(), source.matches(brace).count(), "{brace}");
         }
     }
 

@@ -63,17 +63,43 @@ describe("lasso a region, live (BRW-22)", () => {
     expect(data.attachments[0]).toMatchObject({ kind: "image", data: "Q1VU" });
   });
 
-  it("Copy image copies the cut picture, and says so when the clipboard refuses", async () => {
+  it("keeps the exact cut for an explicit retry when the clipboard refuses", async () => {
     await R.startRegionLasso("t1", deps);
     await R.finishRegion({ x: 120, y: 308, w: 620, h: 204 }, deps);
     await R.copyRegion(deps);
     expect(deps.copyImage).toHaveBeenCalledWith(cut);
     expect(deps.note).toHaveBeenCalledWith("Image copied");
+    expect(R.regionLasso.value).toBeNull();
     deps.copyImage.mockResolvedValueOnce(false);
     await R.startRegionLasso("t1", deps);
     await R.finishRegion({ x: 120, y: 308, w: 620, h: 204 }, deps);
+    const picked = R.regionLasso.value;
     await R.copyRegion(deps);
     expect(deps.fail).toHaveBeenCalledWith(expect.stringContaining("Couldn't copy the image"));
+    expect(R.regionLasso.value).toBe(picked);
+    await R.copyRegion(deps);
+    expect(deps.copyImage).toHaveBeenLastCalledWith(cut);
+    expect(deps.capture).toHaveBeenCalledTimes(2);
+    expect(R.regionLasso.value).toBeNull();
+  });
+
+  it("does not queue two copies or let a late clipboard reply dismiss a newer selection", async () => {
+    await R.startRegionLasso("t1", deps);
+    await R.finishRegion({ x: 120, y: 308, w: 620, h: 204 }, deps);
+    let confirm = (_copied: boolean) => {};
+    deps.copyImage.mockImplementationOnce(() => new Promise<boolean>((resolve) => { confirm = resolve; }));
+    const inFlight = R.copyRegion(deps);
+    try {
+      await R.copyRegion(deps);
+      expect(deps.copyImage).toHaveBeenCalledTimes(1);
+      await R.startRegionLasso("t1", deps);
+      await R.finishRegion({ x: 120, y: 308, w: 620, h: 204 }, deps);
+      const replacement = R.regionLasso.value;
+      confirm(true);
+      await inFlight;
+      expect(R.regionLasso.value).toBe(replacement);
+      expect(deps.note).not.toHaveBeenCalled();
+    } finally { confirm(false); await inFlight; }
   });
 
   it("refuses private and agent tabs before anything is pictured", async () => {

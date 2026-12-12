@@ -952,6 +952,10 @@ export type BridgeMessage =
   // told that frame with `command labs.stain {on, values}`; the shell only opens its "What Stain kept" sheet focused on that value,
   // only from Notes or the Editor, with the lab on, for a value it told that frame. The press itself forgets nothing.
   | { mini: 1; type: "stain.show"; value: string; origin: string }
+  // Kin (labs, core setting `labs.kin`, round eighty-three): the person renamed a file or folder in Files' own Rename dialog. The
+  // two workspace paths only; the shell reads it only from Files with the lab on, takes the workspace from the Files frame, and
+  // says `command kin.moved {workspace, from, to}` to one Editor frame of that workspace, so its makers and Copy links follow.
+  | { mini: 1; type: "files.moved"; from: string; to: string }
   // Widget suggestions (AK10, CONTRACT § 3.7): an app → shell `widgets.suggest` (answered with `widgets.suggest.result {re, accepted, reason?}`);
   // shell → the Dashboard `suggestions {cards}` (names and a reason, never data), and the Dashboard → shell `suggestion.act` and `suggestions.watch`.
   | { mini: 1; type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: "glance" }

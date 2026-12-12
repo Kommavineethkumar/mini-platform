@@ -53,7 +53,7 @@ export function previewOf(path: string, text: string, size = new TextEncoder().e
 
 export function parseDelimited(text: string, delimiter: string): string[][] {
   const rows: string[][] = [];
-  let row: string[] = [], cell = "", quoted = false;
+  let row: string[] = [], cell = "", quoted = false, rowStart = 0;
   for (let i = 0; i < text.length && rows.length <= MAX_TABLE_PREVIEW_ROWS; i++) {
     const c = text[i]!;
     if (quoted && c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
@@ -61,10 +61,11 @@ export function parseDelimited(text: string, delimiter: string): string[][] {
     else if (c === delimiter && !quoted) { row.push(cell); cell = ""; }
     else if ((c === "\n" || c === "\r") && !quoted) {
       if (c === "\r" && text[i + 1] === "\n") i++;
-      row.push(cell); rows.push(row); row = []; cell = "";
+      row.push(cell); rows.push(row); row = []; cell = ""; rowStart = i + 1;
     } else cell += c;
   }
-  if (cell || row.length) { row.push(cell); rows.push(row); }
+  // A final quoted empty cell still occupies a record even though its decoded text is empty.
+  if (rowStart < text.length && rows.length <= MAX_TABLE_PREVIEW_ROWS) { row.push(cell); rows.push(row); }
   return rows;
 }
 

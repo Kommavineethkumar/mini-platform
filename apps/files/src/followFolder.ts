@@ -27,7 +27,12 @@ export function followFolder(folder: string, io: FollowFolder, settleMs = FOLLOW
     let failed = false;
     const changed = () => { if (!stopped && !failed) later(); };
     (async () => io.watch(folder ? `${WORKSPACE}/${folder}` : WORKSPACE, changed))().then(
-      (stop) => { if (stopped) stop(); else off = stop; },
+      (stop) => {
+        if (stopped) { stop(); return; }
+        off = stop;
+        // A recovered watch cannot report changes made before it was installed.
+        if (!again) later();
+      },
       () => {
         failed = true;
         clearTimeout(timer);

@@ -165,11 +165,12 @@ export function BoardMentions({
 }: {
   account: string;
   org: string;
-  onOpen(id: string): void;
+  onOpen(id: string, active: () => boolean): void | boolean | Promise<boolean | "routed">;
 }) {
   const [items, setItems] = useState<OrgNotification[]>([]);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
+  const [notice, setNotice] = useState("");
   const scope = useMemo(() => ({ live: false, read: 0, marking: new Set<string>() }), [account, org, open]);
   const refresh = async () => {
     if (!scope.live) return;
@@ -190,11 +191,18 @@ export function BoardMentions({
     return () => { scope.live = false; off(); };
   }, [scope]);
   const openTask = async (item: OrgNotification) => {
-    if (!scope.live || item.kind === "message") return;
-    onOpen(item.taskId);
-    if (item.readAt || scope.marking.has(item.id)) return;
+    if (!scope.live || item.kind === "message" || scope.marking.has(item.id)) return;
     scope.marking.add(item.id);
+    setNotice("");
+    setError("");
     try {
+      const opened = await onOpen(item.taskId, () => scope.live);
+      if (!scope.live || opened === false) return;
+      if (opened === "routed") {
+        if (!item.readAt) setNotice("Asked Mini to open the other board. This stays unread until you open the mention from that board.");
+        return;
+      }
+      if (item.readAt) return;
       await mini.portal.request(account, "POST",
         `orgs/${encodeURIComponent(org)}/notifications/${encodeURIComponent(item.id)}/read`, {});
       await refresh();
@@ -206,6 +214,7 @@ export function BoardMentions({
     <details class="collab-disclosure" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>Mentions inbox</summary>
       {error && <p role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
       {!items.length && <p>No mentions yet.</p>}
       {items.map((item) => (
         <p key={item.id}>

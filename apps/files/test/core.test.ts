@@ -6,6 +6,15 @@ describe("safe previews", () => {
     expect(parseDelimited('name,description\n"Tea, black","hot"" drink"\n', ",")).toEqual([["name", "description"], ["Tea, black", 'hot" drink']]);
     expect(previewOf("data.tsv", "a\tb\n1\t2").rows).toEqual([["a", "b"], ["1", "2"]]);
   });
+  it.each([["csv", ","], ["tsv", "\t"]] as const)("retains a quoted empty last record in %s without inventing a blank row", (ext, delimiter) => {
+    const name = `one-column.${ext}`;
+    for (const ending of ["", "\n", "\r\n"]) {
+      expect(previewOf(name, `heading\r\n""${ending}`).rows).toEqual([["heading"], [""]]);
+      expect(previewOf(name, `""${ending}`).rows).toEqual([[""]]);
+    }
+    expect(parseDelimited("", delimiter)).toEqual([]);
+    expect(parseDelimited("heading\r\n", delimiter)).toEqual([["heading"]]);
+  });
   it("returns a Markdown outline and a formatted JSON tree", () => {
     expect(previewOf("guide.md", "# Start\nbody\n## Next\nmore")).toMatchObject({ kind: "markdown", outline: ["Start", "Next"] });
     expect(previewOf("data.json", '{"ok":true,"n":2}')).toMatchObject({ kind: "json", tree: { ok: true, n: 2 }, content: '{\n  "ok": true,\n  "n": 2\n}' });
