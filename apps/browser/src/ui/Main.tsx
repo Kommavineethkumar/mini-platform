@@ -46,10 +46,15 @@ import type { ReaderPrefs } from "./Reader";
 import { LoadBar } from "./LoadBar";
 import { BarDryRunView, useBarDryRun, type BarLike } from "./BarDryRun";
 import { useBarFill, type FillBarLike } from "./barFill";
-import { activeLoad, activeShellPage } from "../pageSelectors";
+import { activeLoad, activeShellPage, type ShellPage } from "../pageSelectors";
 import { incomingPacketRevision } from "../packetRevisionLink";
 import { walkthroughOn } from "./walkthroughState";
 import { lazyModule } from "./lazy";
+
+/** Find belongs to one document, including when a reload keeps both the tab ID and the URL. */
+function findDocument(tab: Tab | null | undefined, page?: ShellPage): string {
+  return tab ? JSON.stringify([tab.id, tab.url, page?.wvId, page?.loadStart, page?.loadCompletion]) : "";
+}
 
 const DEFAULT_READER: ReaderPrefs = { font: "serif", size: 19, theme: "light" };
 const LazyPacketSendChecks = lazyModule(() => import("./PacketSendChecks").then((m) => m.PacketSendChecks));
@@ -599,7 +604,8 @@ export function Main() {
   const findSeq = useRef(0);
   const findComposing = useRef(false);
   const findTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const findTab = useRef(tab?.id);
+  const findPage = findDocument(tab, info);
+  const findTarget = useRef({ id: tab?.id, page: findPage });
   function typeFind(text: string, composing = findComposing.current) {
     findSeq.current++;
     setFind((f) => ({ ...f, text, idx: 0, count: 0, pending: !composing && !!text, composing, msg: undefined }));
@@ -607,7 +613,9 @@ export function Main() {
     findTimer.current = composing ? null : setTimeout(() => void runFind(text, false, true), 140);
   }
   async function runFind(text: string, backwards = false, fresh = false) {
-    if (findComposing.current || !tab || activeTab.peek()?.id !== tab.id) return;
+    if (findComposing.current || !tab) return;
+    const currentPage = () => findDocument(activeTab.peek(), pages.peek()[tab.id]) === findPage;
+    if (!currentPage()) return;
     fresh = fresh || findTimer.current !== null;
     if (findTimer.current) clearTimeout(findTimer.current);
     findTimer.current = null;
@@ -616,7 +624,7 @@ export function Main() {
       // Typeset Reader (Labs): with the typeset article in front, find searches the article and lands on its page.
       const local = typesetFinder(tab.id);
       const r = local ? local(text, backwards) : await findIn(tab.id, text, backwards);
-      if (seq !== findSeq.current || activeTab.peek()?.id !== tab.id) return;
+      if (seq !== findSeq.current || !currentPage()) return;
       // Selecting a match can pull keyboard focus into the page; keep typing in the find field.
       if (document.activeElement !== findInput.current) findInput.current?.focus({ preventScroll: true });
       setFind((f) => {
@@ -624,7 +632,7 @@ export function Main() {
         if (r.count === 0) idx = 0;
         return { ...f, count: r.count, idx, pending: false, msg: undefined };
       });
-    } catch (e) { if (seq === findSeq.current && activeTab.peek()?.id === tab.id) setFind((f) => ({ ...f, msg: (e as MiniApiError).message, count: 0, idx: 0, pending: false })); }
+    } catch (e) { if (seq === findSeq.current && currentPage()) setFind((f) => ({ ...f, msg: (e as MiniApiError).message, count: 0, idx: 0, pending: false })); }
   }
   function clearFind() {
     findComposing.current = false;
@@ -638,14 +646,16 @@ export function Main() {
     if (findTimer.current) clearTimeout(findTimer.current);
   }, []);
   useEffect(() => {
-    const previous = findTab.current;
-    findTab.current = tab?.id;
-    if (previous && previous !== tab?.id && find.open) {
-      clearFind();
+    const previous = findTarget.current;
+    findTarget.current = { id: tab?.id, page: findPage };
+    if (previous.page === findPage || !find.open) return;
+    clearFind();
+    // On navigation in this tab, the old document is gone; do not clear matches in its replacement.
+    if (previous.id && previous.id !== tab?.id) {
       readerFinder.peek()?.("", false);
-      void findIn(previous, "").catch(() => {});
+      void findIn(previous.id, "").catch(() => {});
     }
-  }, [tab?.id]);
+  }, [findPage]);
   function closeFind() {
     clearFind();
     if (!tab) return;

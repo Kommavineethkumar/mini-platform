@@ -327,6 +327,36 @@ it("closes Find when switching tabs and never carries the old search into the ne
   expect(findIn.mock.calls.map((args: unknown[]) => args.slice(0, 2))).toEqual([[original, "from the original tab"], [original, ""]]);
 });
 
+it("closes the old search when the same tab reloads at the same address", async () => {
+  const { pages } = await import("../pages");
+  await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
+  const id = must(tabs.value.activeId);
+  const previousPages = pages.peek();
+  const loaded = { loading: false, loadCompletion: 6 };
+  await act(async () => { pages.value = { ...previousPages, [id]: loaded }; });
+  await call("toolbar.item", { id: "menu:find" });
+  findIn.mockClear();
+  let finish: (value: { count: number; index: number }) => void = () => {};
+  findIn.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]'));
+  try {
+    await act(async () => {
+      field.value = "old document";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(findIn).toHaveBeenCalledWith(id, "old document", false);
+    await act(async () => {
+      pages.value = { ...pages.peek(), [id]: { ...loaded, loadCompletion: 7 } };
+      finish({ count: 7, index: 1 });
+    });
+    expect(tabs.value.activeId).toBe(id);
+    expect(root.querySelector('input[aria-label="Find in page"]')).toBeNull();
+    expect(root.textContent).not.toContain("1 of 7");
+    expect(findIn).toHaveBeenCalledTimes(1); // Clearing old UI need not run anything on the new page.
+  } finally { finish({ count: 0, index: 0 }); pages.value = previousPages; }
+});
+
 it("waits for Find composition and ignores a held Enter before running one fresh search", async () => {
   await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
   await call("toolbar.item", { id: "menu:find" });
