@@ -17254,3 +17254,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the note available inside the same review if the page and excerpt still match. Do not include notes for unchecked pages or reuse a note for changed content.
 
 **Verification:** 274a7816c; reproduced note loss, 47 focused tests passed, and full Browser TypeScript re-passed with the upstream Agent/Shell dependency change. No live actions.
+
+## Prompt 2009: Portal closes the old Agent tools menu when switching workspace
+
+**Status:** Verified on main (7470e0f67). Not deployed.
+
+**Prompt:** Bind the open menu to its original workspace. Switching by keyboard or click closes the menu; only deliberately reopening targets the new workspace.
+
+**Verification:** 7470e0f67; reproduced the retargeted menu, 34 mock tests and scoped strict Portal TypeScript passed. No live agent operations.
