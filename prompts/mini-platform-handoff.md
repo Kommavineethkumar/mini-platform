@@ -17198,3 +17198,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Leave the sidebar open during text composition. A deliberate Escape from inside the sidebar closes only that surface and does not close Find.
 
 **Verification:** 873cbc101; intended baseline failure, 90 focused tests, full Reader TypeScript and unchanged lint diagnostics. No native input test.
+
+## Prompt 2002: Team Board My Tasks restores Quick Add on refresh
+
+**Status:** Verified on main (6453ee641). Not deployed.
+
+**Prompt:** Recheck Quick Add permission for the current account and project after a failed lookup. Refresh creates nothing; deliberate Enter creates one self-assigned task.
+
+**Verification:** 6453ee641; reproduced the missing control, then 10 focused tests and strict TypeScript passed. One live Portal opt-in skipped.
