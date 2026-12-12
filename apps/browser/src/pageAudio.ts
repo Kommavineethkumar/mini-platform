@@ -46,6 +46,7 @@ interface MuteOp {
   ambiguous: boolean;
   /** Not yet answered by the host. */
   inFlight: boolean;
+  confirmed?: boolean;
   early?: MuteStateEvent;
   timer?: ReturnType<typeof setTimeout>;
 }
@@ -119,7 +120,14 @@ export function forgetPageAudio(id: string) {
   if (op) clearTimeout(op.timer);
   const had = pageStatus.get(id);
   pageStatus.delete(id);
-  if (had) { dropTabPage(had.tabId, id); showStatus(had.tabId); }
+  if (had) {
+    const wasCurrent = tabPages.get(had.tabId)?.at(-1) === id;
+    dropTabPage(had.tabId, id);
+    showStatus(had.tabId);
+    const restored = tabPages.get(had.tabId)?.at(-1);
+    const applied = restored === undefined ? undefined : ops.get(restored);
+    if (wasCurrent && applied?.confirmed && applied.muted) dropAudible(had.tabId);
+  }
 }
 
 /**
@@ -136,9 +144,9 @@ export function syncPageAudio(pages: Record<string, PageInfo>, tabs: Tab[]) {
 }
 
 function confirm(id: string, op: MuteOp) {
-  settle(id, op, { awaitingEvent: false, inFlight: false, early: undefined });
+  settle(id, op, { awaitingEvent: false, inFlight: false, early: undefined, confirmed: true });
   setStatus(id, op.tabId, undefined);
-  if (op.muted) dropAudible(op.tabId);
+  if (op.muted && tabPages.get(op.tabId)?.at(-1) === id) dropAudible(op.tabId);
 }
 
 function fail(id: string, op: MuteOp, error: string) {

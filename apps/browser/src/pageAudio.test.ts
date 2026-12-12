@@ -409,6 +409,22 @@ describe("page replacement", () => {
     expect(status("t1")).toEqual({ muted: true, state: "failed", error: "frame refused" });
   });
 
+  it("keeps replacement audio visible until reverting to the page whose mute was confirmed", async () => {
+    setMuted.mockResolvedValueOnce({ state: "pending", muted: true });
+    await A.mutePage("wv1", true, "t1");
+    const oldRequest = requestOf(-1);
+    setMuted.mockResolvedValueOnce({ state: "pending", muted: true });
+    await A.mutePage("wv2", true, "t1");
+    A.handleAudible("wv2", "t1", { audible: true, muted: false }, true);
+    expect(A.audible.value.has("t1")).toBe(true);
+    A.handleMuteState("wv1", { state: "confirmed", muted: true, requestId: oldRequest });
+    expect(A.audible.value.has("t1")).toBe(true);
+    expect(status("t1")?.state).toBe("pending");
+    A.forgetPageAudio("wv2");
+    expect(A.audible.value.has("t1")).toBe(false);
+    expect(status("t1")).toBeUndefined();
+  });
+
   it("clears the status when its own page goes away", async () => {
     setMuted.mockResolvedValueOnce({ ok: false, muted: true, state: "pending", pending: 1 });
     await A.mutePage("wv3", true, "t1");
