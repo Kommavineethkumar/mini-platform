@@ -5,28 +5,23 @@ edition.workspace = true
 license.workspace = true
 publish = false
 description = "The Mini host service: HTTP API, events, package manager, catalog, dispatch, grants, requests, activity."
-build = "build.rs"
 
 [features]
 default = ["caps"]
 # Wire mini_caps::vault::Vault and mini_caps::pty::PtyManager in automatically.
 caps = []
-# Tests only, through the dev-dependency on this crate below (no binary turns it on): the embedded catalog carries the
-# checksums of the packages/*.minipkg actually embedded, so tests do not depend on when they were last built (build.rs).
+# Tests only, through the dev-dependency on this crate below (no binary turns it on): embeds mini-assets directly
+# and patches the catalog checksums from the embedded packages on disk. Normal binaries link mini-assets from `mini`
+# so JS/UI/app edits never recompile `mini-host`.
+embedded-assets = ["dep:mini-assets"]
 bundled-catalog-from-disk = []
 # Read-only verification used by the first-party release rehearsal; does not enable an install source.
 first-party-release-review = ["dep:mini-trust"]
 # Local rehearsal of one scoped, read-only Agent progress request.
 agent-progress-checkpoints = []
 
-[build-dependencies]
-sha2 = { workspace = true }
-hex = { workspace = true }
-serde_json = { workspace = true }
-# The embedded shell and licences are gzipped at build time (already in the tree: the same flate2 the host decodes with).
-flate2 = "1"
-
 [dependencies]
+mini-assets = { workspace = true, optional = true }
 mini-trust = { path = "../mini-trust", optional = true }
 mini-contract = { workspace = true }
 mini-store = { workspace = true }
@@ -84,7 +79,7 @@ ed25519-dalek = { workspace = true }
 [dev-dependencies]
 mini-portal = { path = "../mini-portal" }
 
-mini-host = { path = ".", features = ["bundled-catalog-from-disk", "first-party-release-review"] }
+mini-host = { path = ".", features = ["embedded-assets", "bundled-catalog-from-disk", "first-party-release-review"] }
 tracing-subscriber = { workspace = true }
 # Paused virtual time for the link multiplexer's liveness and flow-control tests.
 tokio = { workspace = true, features = ["test-util"] }

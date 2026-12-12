@@ -1,7 +1,7 @@
 //! Package manager: parse/verify `.minipkg`, install review, unpack, scopes, settings, local catalog.
 
 use crate::state::{sha256_hex, HostState, PendingReview};
-use include_dir::{include_dir, Dir};
+use include_dir::Dir;
 use mini_contract::{
     new_id, now_ms, Actor, Context, ErrorCode, Event, Grant, InstalledApp, Manifest, MiniError, MiniResult, RuleDecision,
     Scope, ScopeKind, AUTO_GRANTED,
@@ -22,7 +22,9 @@ const MAX_UNPACKED_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_ENTRIES: usize = 10_000;
 const REVIEW_TTL_MS: i64 = 60 * 60 * 1000;
 
-pub static LOCAL_PACKAGES: Dir<'static> = include_dir!("$MINI_LOCAL_PACKAGES");
+pub fn local_packages() -> &'static Dir<'static> {
+    crate::bundled::bundled().local_packages
+}
 
 pub struct ParsedPackage {
     pub manifest: Manifest,
@@ -926,7 +928,7 @@ fn namespace_refusal(manifest: &Manifest, source: &str, what: &str) -> MiniError
 fn bundled_hashes() -> &'static std::collections::HashSet<String> {
     static HASHES: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
     HASHES.get_or_init(|| {
-        LOCAL_PACKAGES.files().filter(|f| f.path().extension().is_some_and(|e| e == "minipkg")).map(|f| sha256_hex(f.contents())).collect()
+        local_packages().files().filter(|f| f.path().extension().is_some_and(|e| e == "minipkg")).map(|f| sha256_hex(f.contents())).collect()
     })
 }
 
@@ -2055,8 +2057,20 @@ pub(crate) struct LocalParsed {
 /// The rows of packages/catalog.json (as build.rs embeds it; in this crate's tests, with the checksums of the packages
 /// embedded). A row whose manifest does not parse is skipped; `packageId` and `version` default to the manifest's.
 pub(crate) fn parse_local_catalog() -> Vec<LocalParsed> {
-    const CATALOG: &[u8] = include_bytes!(env!("MINI_LOCAL_CATALOG"));
-    parse_catalog_rows(CATALOG)
+    #[cfg(feature = "bundled-catalog-from-disk")]
+    {
+        let mut rows = parse_catalog_rows(crate::bundled::bundled().local_catalog);
+        for row in &mut rows {
+            if let Ok(bytes) = local_package_slice(&row.listing.package_id) {
+                row.listing.sha256 = Some(sha256_hex(bytes));
+            }
+        }
+        rows
+    }
+    #[cfg(not(feature = "bundled-catalog-from-disk"))]
+    {
+        parse_catalog_rows(crate::bundled::bundled().local_catalog)
+    }
 }
 
 /// The rows of one catalogue document. Each row stands alone: a row that is not an object with a manifest this version of
@@ -2121,8 +2135,8 @@ mod catalog_row_tests {
 
     #[test]
     fn every_bundled_row_parses() {
-        const CATALOG: &[u8] = include_bytes!(env!("MINI_LOCAL_CATALOG"));
-        let rows = serde_json::from_slice::<Vec<Value>>(CATALOG).map(|r| r.len()).unwrap_or(0);
+        let catalog = crate::bundled::bundled().local_catalog;
+        let rows = serde_json::from_slice::<Vec<Value>>(catalog).map(|r| r.len()).unwrap_or(0);
         assert_eq!(parse_local_catalog().len(), rows, "a bundled catalogue row does not parse");
     }
 }
@@ -2137,7 +2151,7 @@ pub fn local_package_slice(package_id: &str) -> MiniResult<&'static [u8]> {
     if !package_id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-') {
         return Err(bad("Invalid package id."));
     }
-    let f = LOCAL_PACKAGES
+    let f = local_packages()
         .get_file(format!("{package_id}.minipkg"))
         .ok_or_else(|| MiniError::not_found(format!("{package_id} is not in the local catalog.")))?;
     Ok(f.contents())
