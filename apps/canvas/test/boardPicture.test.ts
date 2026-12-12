@@ -69,6 +69,18 @@ describe("drawing the picture", () => {
     } finally { spy.mockRestore(); }
   });
 
+  it("keeps the original message number when a teammate removed the other marked shape", () => {
+    const { g, calls } = recorder();
+    const spy = vi.spyOn(document, "createElement").mockImplementation(() => ({ getContext: () => g, toDataURL: () => "data:image/png;base64,AAAA" }) as unknown as HTMLElement);
+    try {
+      // The annotation still has two items in message order, but the live board only has the second shape.
+      const latest = new Layout(new Map([[B, shape({ x: 400, y: 100 })]]));
+      expect(boardPicture(latest, pal, [{ n: 1, shape: A }, { n: 2, shape: B }])).not.toBeNull();
+      expect(calls.filter(c => c.op === "strokeRect")).toHaveLength(1);
+      expect(calls.filter(c => c.op === "fillText").map(c => c.args[0])).toEqual(["2"]);
+    } finally { spy.mockRestore(); }
+  });
+
   it("draws a dashed connector dashed and a thick one twice as wide, and a plain one neither", () => {
     const C = "s:3" as ShapeId;
     const drawnWith = (line?: Connector["line"]) => {
