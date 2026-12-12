@@ -227,6 +227,29 @@ it.each(["saved after a workspace switch", "failed after opening a different PDF
   expect(host.textContent).not.toContain("Fixture pin write failed");
 });
 
+it("coalesces repeated Pin clicks while saving and lets a later Unpin through", async () => {
+  await open("papers/paper.pdf");
+  await more();
+  const pin = must(item("Pin to the sidebar"));
+  const save = must(kvHost.set.getMockImplementation());
+  const calls = kvHost.set.mock.calls.length;
+  let finish!: () => void;
+  const wait = new Promise<void>((resolve) => { finish = resolve; });
+  kvHost.set.mockImplementationOnce(async (...args) => { await wait; await save(...args); });
+  try {
+    await act(() => { pin.click(); pin.click(); });
+    await vi.waitFor(() => expect(kvHost.set.mock.calls.length).toBe(calls + 1));
+  } finally {
+    finish();
+    await flush();
+  }
+  expect(kvHost.set.mock.calls.length).toBe(calls + 1);
+  expect(fx.toasts.filter((n) => n.startsWith("Pinned "))).toHaveLength(1);
+  await press("Unpin from the sidebar");
+  expect(kept()?.pins).toEqual([]);
+  expect(kvHost.set.mock.calls.length).toBe(calls + 2);
+});
+
 it("does not replace a different PDF pin saved by another Reader pane", async () => {
   await open("papers/paper.pdf");
   const key = placesKey("ws-a");
