@@ -17,7 +17,7 @@ import { followSet, watchFolders } from "./liveWatch";
 import { lazyModule } from "./lazy";
 import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, isMarkdownPath, join, langOf, looksBinary, relCandidates, relPath, toHostPath, wrapsLines } from "./paths";
 import { Reviews, parseReview, wrongProject, type Review } from "./review";
-import { ghostDraw, ghostDrawnText } from "./rewindGhost";
+import { GHOST_REDRAW_MS, ghostDraw, ghostDrawnText } from "./rewindGhost";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { wrapLinesOn } from "./settings";
@@ -158,6 +158,8 @@ export function App() {
   // Replay (rewindGhost.ts): a rewind review drawn over the code of its file, only on the person's press, never written.
   const [ghost, setGhostState] = useState<{ reviewId: string; path: string; drawn: boolean; note?: string } | null>(null);
   const ghostRef = useRef<typeof ghost>(null);
+  /** The pause after an edit before a drawn rewind is worked out again (`redrawGhost`). */
+  const ghostTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const setGhost = (g: typeof ghost) => { ghostRef.current = g; setGhostState(g); };
   /** Pins as places (place.ts): the files pinned in this workspace, for the toolbar's Pin button. */
   const [pins, setPins] = useState<ReadonlySet<string>>(new Set());
@@ -228,9 +230,13 @@ export function App() {
   const cbs = useRef({
     onEdits: (_v: EditorView, edits: { at: number; removed: number; inserted: number }[], from: Text, to: Text) => {
       const p = activeRef.current; if (p) seamFollow.current.edited(p, edits, from, to);
-      // The drawn rewind ends with any change to its file (rewindGhostField.ts): its lines would no longer be right.
+      // A drawn rewind follows edits to its file: the field carries the marks along with their lines at once, and a moment
+      // after the last edit they are worked out again from the new text (`redrawGhost`).
       const g = ghostRef.current;
-      if (p && g?.drawn && g.path === p) setGhost({ ...g, drawn: false, note: "Hidden because the file changed here." });
+      if (p && g?.drawn && g.path === p) {
+        clearTimeout(ghostTimer.current);
+        ghostTimer.current = setTimeout(() => redrawGhost(), GHOST_REDRAW_MS);
+      }
     },
     onChange: (v: EditorView) => {
       const p = activeRef.current; if (!p) return;
@@ -287,7 +293,7 @@ export function App() {
     const el = document.querySelector<HTMLElement>(".ed .tabs .tab[aria-selected=\"true\"]");
     el?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
   }, [active, tabs.length]);
-  useEffect(() => () => { mounted.current = false; stash(); view.current?.destroy(); view.current = null; }, []);
+  useEffect(() => () => { mounted.current = false; clearTimeout(ghostTimer.current); stash(); view.current?.destroy(); view.current = null; }, []);
 
   /** `late`: the result of something begun earlier (a restore, an open that was overtaken) rather than what was asked for just now, so it does not count as a newer wish. */
   const activate = useCallback((path: string | null, at?: Pos, late = false) => {
@@ -829,6 +835,24 @@ export function App() {
     setReview(r); // a duplicate shows the same single panel again (it may have been closed)
     void openFile(r.path).catch(() => {}); // a new file has nothing to open; the diff still shows
     return { opened: true, path: r.path, review: duplicate ? "duplicate" : "shown" };
+  };
+
+  /**
+   * A drawn rewind, worked out again from its file's text after an edit there (rewindGhost.ts places each part where its
+   * lines stand now and leaves out a part whose lines were edited). Drawn again, or, when none of it stands any more, taken
+   * away with the reason. Only draws; changes no text.
+   */
+  const redrawGhost = () => {
+    const g = ghostRef.current, r = shownReview.current?.review, core = loadedEditorCore(), v = view.current;
+    if (!g?.drawn || r?.kind !== "rewind" || r.id !== g.reviewId || !core || !v || activeRef.current !== g.path) return;
+    const d = ghostDraw(v.state.doc.toString(), r.diff);
+    if (!d.ok) {
+      v.dispatch({ effects: core.rewindGhostEffect.of(null) });
+      setGhost({ reviewId: r.id, path: r.path, drawn: false, note: `Hidden because the file changed here. ${d.reason}` });
+      return;
+    }
+    v.dispatch({ effects: core.rewindGhostEffect.of(d.marks) });
+    setGhost({ reviewId: r.id, path: r.path, drawn: true, note: ghostDrawnText(d) });
   };
 
   /** Take a drawn rewind off its file, wherever that buffer is. Changes no text. */

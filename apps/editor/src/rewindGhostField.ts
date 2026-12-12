@@ -1,8 +1,9 @@
 // Replay's rewind drawn over the code (rewindGhost.ts works out what). A state field holds the marks: each line a rewind
 // would remove gets a line decoration (`cm-rewind-gone`), and the lines it would bring back sit between the lines as a
 // block widget (`cm-rewind-back`) that holds plain text only. It only shows: it changes no text, no selection and nothing
-// stored, and any change to the document ends it, because its line numbers would no longer be right. Part of the lazy
-// editor chunk (editorCore.ts).
+// stored. A change to the document carries the marks along with their lines, so they don't jump while the person types;
+// the Editor then works them out again from the new text a moment later (App.tsx `redrawGhost`) and draws them again or
+// takes them away. Part of the lazy editor chunk (editorCore.ts).
 import { type EditorState, type Extension, type Range, StateEffect, StateField, type Text } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import type { GhostMarks } from "./rewindGhost";
@@ -53,10 +54,10 @@ function decorate(doc: Text, m: GhostMarks): DecorationSet {
 export const rewindGhostField = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update(value, tr) {
-    let next = tr.docChanged ? Decoration.none : value;
+    let next = tr.docChanged ? value.map(tr.changes) : value;
     for (const e of tr.effects) if (e.is(rewindGhostEffect)) next = e.value ? decorate(tr.state.doc, e.value) : Decoration.none;
-    // An edit in the same step as the effect still ends it: the marks were worked out from the text before.
-    if (tr.docChanged) next = Decoration.none;
+    // An edit in the same step as new marks ends them: they were worked out from the text before.
+    if (tr.docChanged && tr.effects.some((e) => e.is(rewindGhostEffect) && e.value)) next = Decoration.none;
     return next;
   },
   provide: (f) => EditorView.decorations.from(f),
