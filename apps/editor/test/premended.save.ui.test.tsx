@@ -8,6 +8,8 @@ import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), cap: vi.fn() }));
+// The workspace's kv keeps what is written to it: the Editor keeps its copy of unsaved edits there (hostDrafts.ts).
+const kept = vi.hoisted(() => new Map<string, unknown>());
 const kv = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), delete: vi.fn() }));
 vi.mock("@mini/sdk", () => ({ mini: { fs: mocks, cap: mocks.cap, kv, context: { workspace: "ws-pm" }, on: () => () => {}, handle: () => () => {}, view: {}, ui: { setTitle: () => {}, toast: () => {} } } }));
 
@@ -41,7 +43,10 @@ beforeEach(async () => {
   mocks.list.mockResolvedValue([{ name: "a.txt", kind: "file" }]);
   mocks.stat.mockResolvedValue({ kind: "file", size: 1, mtime: 1 });
   mocks.read.mockResolvedValue("a");
-  kv.get.mockReset().mockResolvedValue(undefined);
+  kept.clear();
+  kv.get.mockReset().mockImplementation(async (key: string) => kept.get(key));
+  kv.set.mockReset().mockImplementation(async (key: string, value: unknown) => { kept.set(key, value); });
+  kv.delete.mockReset().mockImplementation(async (key: string) => { kept.delete(key); });
   mocks.write.mockReset(); mocks.cap.mockReset();
   root = document.createElement("div"); document.body.appendChild(root);
   await act(async () => { render(<App />, root); }); await flush();
@@ -68,9 +73,9 @@ it("a full disk: the card says the file may be incomplete, keeps a copy on this 
   expect(fact(3)).toBe("Free some space on this disk, then press Try again.");
   expect(root.textContent).not.toContain("Could not save a.txt:"); // the raw line is behind Details, not beside the card
   // The copy it claims is there, with the edits, stamped after the failure (so a half-written file does not hide it).
-  const kept = Object.keys(localStorage).filter((k) => k.startsWith("mini.editor.draft.v1:"));
-  expect(kept).toHaveLength(1);
-  expect(JSON.parse(must(localStorage.getItem(kept[0]), "kept draft")).text).toBe(view.state.doc.toString());
+  const drafts = [...kept].filter(([k]) => k.startsWith("mini.editor.fileDraft.v2:"));
+  expect(drafts).toHaveLength(1);
+  expect((drafts[0]?.[1] as { text?: string } | undefined)?.text).toBe(view.state.doc.toString());
   // Nothing runs by itself.
   await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
   expect(mocks.write).toHaveBeenCalledTimes(1);

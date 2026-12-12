@@ -501,6 +501,9 @@ export function Bars({ values, width = 200, height = 60, highlight }: { values: 
   );
 }
 
+/** A selected card wears the accent ring over its usual shadow (both card paths share it). */
+const SELECTED_CARD_SHADOW = "0 0 0 1.5px var(--sys-accent), var(--card-shadow)";
+
 function ClickableCard({ children, style, onClick, selected }: { children?: ComponentChildren; style?: JSX.CSSProperties; onClick: () => void; selected?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [inner, setInner] = useState(false);
@@ -517,7 +520,7 @@ function ClickableCard({ children, style, onClick, selected }: { children?: Comp
   return (
     <div ref={ref} class="card" role={button ? "button" : undefined} tabIndex={button ? 0 : undefined} aria-current={button && selected ? "true" : undefined}
       onClick={onClick} onKeyDown={button ? press : undefined}
-      style={{ padding: "var(--sp-35)", boxShadow: selected ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : undefined, ...style }}>{children}</div>
+      style={{ padding: "var(--sp-35)", boxShadow: selected ? SELECTED_CARD_SHADOW : undefined, ...style }}>{children}</div>
   );
 }
 
@@ -530,7 +533,7 @@ const CARD_BASE_STYLE: JSX.CSSProperties = { padding: "var(--sp-35)" };
 export function Card({ children, style, onClick, selected }: { children?: ComponentChildren; style?: JSX.CSSProperties; onClick?: () => void; selected?: boolean }) {
   if (onClick) return <ClickableCard onClick={onClick} style={style} selected={selected}>{children}</ClickableCard>;
   const cardStyle = selected || style
-    ? { padding: "var(--sp-35)", boxShadow: selected ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : undefined, ...style }
+    ? { padding: "var(--sp-35)", boxShadow: selected ? SELECTED_CARD_SHADOW : undefined, ...style }
     : CARD_BASE_STYLE;
   return <div class="card" style={cardStyle}>{children}</div>;
 }

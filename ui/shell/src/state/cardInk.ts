@@ -26,7 +26,7 @@ const byte = (c: number) => Math.round(Math.min(1, Math.max(0, c)) * 255);
 /** What the colour is once painted: whole 0..255 channels, so every ratio below is measured on what is written. */
 const snap = (c: Rgb): Rgb => [byte(c[0]) / 255, byte(c[1]) / 255, byte(c[2]) / 255];
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-const css = (c: Rgb) => `rgb(${byte(c[0])}, ${byte(c[1])}, ${byte(c[2])})`;
+const css = (c: Rgb) => `rgb(${byte(c[0])}, ${byte(c[1])}, ${byte(c[2])})`; // style-ok: writes a measured colour, not a literal
 const ratio = (fg: Rgb, bg: Rgb) => contrastRatio(snap(fg), snap(bg));
 
 /** The opaque colour in untrusted text, or null: anything but a hex or rgb() colour, anything transparent, anything long. */

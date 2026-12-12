@@ -22,7 +22,7 @@ let host: SurfaceHost & { [K in Stubs]: ReturnType<typeof vi.fn> };
 let el: HTMLElement;
 
 const room = (over: { kind?: string; readOnly?: boolean; status?: string } = {}) =>
-  ({ readOnly: over.readOnly ?? false, status: over.status ?? "live", scope: { key: "ws:1", kind: over.kind ?? "personal", label: { workspace: "My space" } } }) as unknown as CanvasRoom;
+  ({ name: "Plans", readOnly: over.readOnly ?? false, status: over.status ?? "live", scope: { key: "ws:1", kind: over.kind ?? "personal", label: { workspace: "My space" } } }) as unknown as CanvasRoom;
 
 /** A surface the shell would offer: every call recorded, `put` and `unlink` taken. */
 const surface = () => ({
