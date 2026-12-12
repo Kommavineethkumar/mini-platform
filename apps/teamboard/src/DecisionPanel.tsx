@@ -162,29 +162,54 @@ function DecisionRecordView({ task, api, meId, people, tasks }: RecordProps) {
 }
 
 /** On ordinary work: the decisions it was reviewed under, and a way to record a review under a board decision. */
-export function WorkDecisionsPanel({ task, api, tasks, canEdit }: { task: Task; api: BoardApi; tasks: Task[]; canEdit: boolean }) {
+type WorkDecisionProps = { task: Task; api: BoardApi; tasks: Task[]; canEdit: boolean };
+
+export function WorkDecisionsPanel(p: WorkDecisionProps) {
+  return <WorkDecisionsView key={JSON.stringify([p.task.workspaceId, p.task.projectId, p.task.id, p.canEdit])} {...p} />;
+}
+
+function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
   const [items, setItems] = useState<WorkDecision[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   // A failed background load is secondary to the sheet, so it is a quiet status line rather than an alert;
   // only a failed action the person took (recording a review) is announced with ErrorNote.
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [pick, setPick] = useState("");
+  const [pick, renderPick] = useState("");
+  const selected = useRef("");
+  const setPick = (id: string) => { selected.current = id; renderPick(id); };
   const [busy, setBusy] = useState(false);
+  const active = useRef(false);
+  const live = useRef(true);
+  const readVersion = useRef(0);
+  useLayoutEffect(() => () => { live.current = false; }, []);
 
-  const load = () => Promise.resolve().then(() => api.taskDecisions(task.id))
-    .then((d) => { setItems(d); setLoadError(null); })
-    .catch((e) => setLoadError(explain(e)));
-  useEffect(() => { setItems(null); setError(null); void load(); }, [task.id]);
+  const load = async () => {
+    const version = ++readVersion.current;
+    const current = () => live.current && readVersion.current === version;
+    try {
+      const d = await api.taskDecisions(task.id);
+      if (current()) { setItems(d); setLoadError(null); }
+    } catch (e) { if (current()) setLoadError(explain(e)); }
+  };
+  useEffect(() => { void load(); }, []);
 
   const decisions = tasks.filter((t) => t.id !== task.id && isDecision(t));
   if ((items?.length ?? 0) === 0 && !(canEdit && decisions.length > 0) && !error && !loadError) return null;
 
   const record = async () => {
-    if (!pick) return;
+    const exact = selected.current;
+    if (!live.current || !canEdit || active.current || !decisions.some((d) => d.id === exact)) return;
+    active.current = true;
     setBusy(true);
-    try { await api.recordDecisionReview(pick, "task", task.id); setPick(""); setError(null); }
-    catch (e) { setError(explain(e)); }
-    finally { setBusy(false); await load(); }
+    try {
+      await api.recordDecisionReview(exact, "task", task.id);
+      if (live.current) { setPick(""); setError(null); }
+    } catch (e) { if (live.current) setError(explain(e)); }
+    finally {
+      if (live.current) await load();
+      active.current = false;
+      if (live.current) setBusy(false);
+    }
   };
 
   return (
@@ -210,7 +235,7 @@ export function WorkDecisionsPanel({ task, api, tasks, canEdit }: { task: Task; 
       )}
       {canEdit && decisions.length > 0 && (
         <div class="t-labels">
-          <select class="inp" aria-label="Decision this work was reviewed under" value={pick} onChange={(e) => setPick((e.target as HTMLSelectElement).value)}>
+          <select class="inp" aria-label="Decision this work was reviewed under" value={pick} disabled={busy} onChange={(e) => { if (!active.current) setPick(e.currentTarget.value); }}>
             <option value="">Reviewed under a decision…</option>
             {decisions.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
           </select>
