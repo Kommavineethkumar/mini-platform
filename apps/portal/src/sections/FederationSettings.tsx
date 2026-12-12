@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, KV, Pill, Section, Select, Table, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
@@ -55,19 +55,26 @@ const Problem = ({ text }: { text?: string }) => (text ? <span role="alert" styl
 function PolicyForm({ v, onSaved }: { v: OrgFederation; onSaved: (v: OrgFederation) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
-  const [d, setD] = useState<PolicyDraft>(() => draftFromPolicy(v.policy));
+  const [d, paintDraft] = useState<PolicyDraft>(() => draftFromPolicy(v.policy));
+  const latestDraft = useRef(d);
+  const writing = useRef(false);
   const [busy, wrap] = useBusy();
-  useEffect(() => setD(draftFromPolicy(v.policy)), [v.policy]);
+  const setDraft = (next: PolicyDraft) => { latestDraft.current = next; paintDraft(next); };
+  useEffect(() => setDraft(draftFromPolicy(v.policy)), [v.policy]);
   const errors = useMemo(() => validatePolicy(d), [d]);
   const dirty = policyDirty(d, v.policy);
-  const set = <K extends keyof PolicyDraft>(k: K, x: PolicyDraft[K]) => setD((y) => ({ ...y, [k]: x }));
-  const save = () => {
-    if (errors.allow || errors.deny) return;
-    return wrap(async () => {
-      let next: OrgFederation | undefined;
-      await run({ done: "Federation settings saved" }, async () => (next = await api.putOrgFederation(org, policyBody(d))));
-      if (next) onSaved(next);
-    });
+  const set = <K extends keyof PolicyDraft>(k: K, x: PolicyDraft[K]) => setDraft({ ...latestDraft.current, [k]: x });
+  const save = async () => {
+    const current = latestDraft.current;
+    if (writing.current || !policyDirty(current, v.policy) || Object.keys(validatePolicy(current)).length) return;
+    writing.current = true;
+    try {
+      await wrap(async () => {
+        let next: OrgFederation | undefined;
+        await run({ done: "Federation settings saved" }, async () => (next = await api.putOrgFederation(org, policyBody(current))));
+        if (next) onSaved(next);
+      });
+    } finally { writing.current = false; }
   };
   return (
     <Section title="Mail outside the organisation" sub={v.portal.host ? `this portal is ${v.portal.host}` : "only this portal's own organisations"}
