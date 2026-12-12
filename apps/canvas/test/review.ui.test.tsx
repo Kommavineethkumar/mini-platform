@@ -203,6 +203,19 @@ describe("Inspect", () => {
     expect(h.value).toBe("50");
   });
 
+  it("keeps an escaped shape label edit private and saves a later deliberate edit", async () => {
+    const { el, writes } = mount({ selection: [T] });
+    const field = input(el, "Text");
+    field.focus();
+    await typeIn(field, "Local text to discard");
+    await act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); field.blur(); });
+    expect(writes).toEqual([]);
+    expect(field.value).toBe("Good morning");
+    await typeIn(field, "Keep this label");
+    await blur(field);
+    expect(writes).toEqual([[{ op: "update", id: T, patch: { text: "Keep this label" } }]]);
+  });
+
   it("edits a text shape's words and every selected shape's colour", async () => {
     const { el, writes } = mount({ selection: [T] });
     const t = input(el, "Text");
