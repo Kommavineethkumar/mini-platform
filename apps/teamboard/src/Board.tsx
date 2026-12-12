@@ -281,14 +281,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const read = ++nextBoardRead.current;
     const canPublish = () => liveBoardApi.current === api && read > publishedBoardRead.current;
     try {
-      // older portals have no milestones: the board still loads without them
-      const [d, ms] = await Promise.all([api.board(), api.milestones().catch(() => [] as Milestone[])]);
+      // Older Portals can still show the board. A failed read is not an empty milestone list:
+      // dropping the last confirmed rows would also close an open milestone editor and lose its draft.
+      const [d, ms] = await Promise.all([api.board(), api.milestones().catch(() => null)]);
       if (!canPublish()) return;
       if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return; }
       publishedBoardRead.current = read;
       stale.current = false;
       setData(d);
-      setMilestones(ms);
+      if (ms !== null) setMilestones(ms);
       setSyncedAt(Date.now());
       setError(null);
     } catch (e) {
@@ -497,6 +498,28 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const canApprove = !personal && canApproveRuns(can, mePerson);
   const canConfigure = !!data && (can.columns || !!can.levels?.org || !!can.levels?.workspace || !!can.levels?.project);
   const open = openId ? tasks.find((t) => t.id === openId) ?? null : null;
+
+  const openMention = async (id: string, active: () => boolean): Promise<boolean | "routed"> => {
+    if (!active() || liveBoardApi.current !== api) return false;
+    if (tasks.some(task => task.id === id)) { setOpenId(id); return true; }
+    const ticket = ++openEpoch.current;
+    const { task } = await api.task(id);
+    if (!active() || liveBoardApi.current !== api || openEpoch.current !== ticket) return false;
+    const org = bare(ctx.org);
+    const taskOrg = (task as Task & { orgId?: string } | undefined)?.orgId;
+    if (!ctx.account || !org || task?.id !== id || taskOrg !== org || !task.workspaceId) {
+      throw new Error("Mini could not verify the board for this mention.");
+    }
+    const workspace = bare(task.workspaceId), project = bare(task.projectId);
+    if (!workspace) throw new Error("Mini could not verify the board for this mention.");
+    if (workspace === bare(ctx.workspace) && project === bare(ctx.project)) {
+      throw new Error("Refresh this board before opening the mentioned task.");
+    }
+    mini.ui.openView({ view: "main", params: { task: id }, context: {
+      account: ctx.account, org, workspace: `${ctx.account}/${workspace}`, ...(project ? { project } : {}),
+    } });
+    return "routed";
+  };
 
   const reloadMilestones = () => { api.milestones().then(setMilestones).catch(() => {}); };
   /** A timeline bar dragged to another day: the task's due date moves there. */
@@ -946,7 +969,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         ) : (
           <PageHead icon="kanban" title="Board" count={data ? tasks.length : undefined} sub={headSub} right={headRight} />
         )}
-        {!personal && <><BoardCollaboration room={presenceRoom} onOpen={setOpenId} /><BoardMentions account={ctx.account??""} org={bare(ctx.org)} onOpen={setOpenId}/></>}
+        {!personal && <><BoardCollaboration room={presenceRoom} onOpen={setOpenId} /><BoardMentions account={ctx.account??""} org={bare(ctx.org)} onOpen={openMention}/></>}
         {!!pendingChecks.length && data && (
           <section aria-label="Pending completion checks" class="gate">
             <div class="cap">Pending completion checks</div>

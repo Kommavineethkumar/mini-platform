@@ -33,7 +33,14 @@ function AccessForm({ access, onSaved }: { access: OrgAccess; onSaved: (v: Loade
   const [busy, wrap] = useBusy();
   const draft = useRef(d);
   const saving = useRef(false);
-  useLayoutEffect(() => { draft.current = draftFromAccess(access); setD(draft.current); }, [access]);
+  const savedFields = JSON.stringify(draftFromAccess(access));
+  const previousSavedFields = useRef(savedFields);
+  useLayoutEffect(() => {
+    if (previousSavedFields.current === savedFields) return;
+    previousSavedFields.current = savedFields;
+    draft.current = draftFromAccess(access);
+    setD(draft.current);
+  }, [access, savedFields]);
   const errors = useMemo(() => validateAccess(d), [d]);
   const dirty = accessDirty(d, access);
   const set = <K extends keyof AccessDraft>(k: K, v: AccessDraft[K]) => {

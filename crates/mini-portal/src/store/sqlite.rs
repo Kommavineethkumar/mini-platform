@@ -2050,11 +2050,25 @@ impl SqliteBackend {
     }
 }
 
+fn host_ram_mib() -> Option<u64> {
+    let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
+    for line in meminfo.lines() {
+        if let Some(rest) = line.strip_prefix("MemTotal:") {
+            let kib: u64 = rest.split_whitespace().next()?.parse().ok()?;
+            return Some(kib / 1024);
+        }
+    }
+    None
+}
+
+/// Automatically engages compact caches & 16 MiB WAL limits on constrained hosts (`<= 4 GiB RAM`),
+/// and full-speed caches on larger machines; `MINI_PORTAL_COMPACT_MODE=1|0` overrides explicitly.
 fn compact_mode() -> bool {
-    matches!(
-        std::env::var("MINI_PORTAL_COMPACT_MODE").ok().as_deref(),
-        Some("1" | "true" | "yes" | "on")
-    )
+    if let Ok(val) = std::env::var("MINI_PORTAL_COMPACT_MODE") {
+        return matches!(val.as_str(), "1" | "true" | "yes" | "on");
+    }
+    static AUTO_COMPACT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *AUTO_COMPACT.get_or_init(|| host_ram_mib().is_some_and(|mib| mib <= 4096))
 }
 
 fn open_reader_conn(path: &Path) -> MiniResult<Connection> {

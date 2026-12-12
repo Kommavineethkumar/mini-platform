@@ -27,6 +27,9 @@ export interface Parked {
   item: ViewItem;
   /** When the frame was last on screen (or parked), ms. */
   lastActive: number;
+  /** App install & workspace context when the frame was parked (keeps warm across workspace switches). */
+  app?: ShellApp;
+  context?: Context;
 }
 
 export function frameIdentity(context: Context | undefined, app: ShellApp): string {
@@ -53,10 +56,23 @@ export function removedItems(prev: readonly ViewItem[], next: readonly ViewItem[
  * The parked list after a layout change: views that left are parked (unless the person closed them), views that
  * came back are taken out. Most recent last.
  */
-export function park(parked: readonly Parked[], left: readonly ViewItem[], inLayout: ReadonlySet<string>, closedByUser: ReadonlySet<string>, now: number): Parked[] {
+export function park(
+  parked: readonly Parked[],
+  left: readonly ViewItem[],
+  inLayout: ReadonlySet<string>,
+  closedByUser: ReadonlySet<string>,
+  now: number,
+  meta?: (item: ViewItem) => { app?: ShellApp; context?: Context } | undefined,
+): Parked[] {
   const kept = parked.filter((p) => !inLayout.has(p.item.id) && !closedByUser.has(p.item.id));
   const known = new Set(kept.map((p) => p.item.id));
-  for (const it of left) if (!closedByUser.has(it.id) && !known.has(it.id)) { kept.push({ item: it, lastActive: now }); known.add(it.id); }
+  for (const it of left) {
+    if (!closedByUser.has(it.id) && !known.has(it.id)) {
+      const m = meta?.(it);
+      kept.push({ item: it, lastActive: now, ...(m?.app ? { app: m.app } : {}), ...(m?.context ? { context: m.context } : {}) });
+      known.add(it.id);
+    }
+  }
   return kept;
 }
 

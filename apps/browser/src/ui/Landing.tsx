@@ -19,7 +19,9 @@ export function DownloadLanding() {
   const cards = landed.value;
   const open = shelfOpen.value;
   const onShelf = shelf.value;
-  const [held, setHeld] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focusWithin, setFocusWithin] = useState(false);
+  const held = hovered || focusWithin;
   const oldest = cards[cards.length - 1]?.id;
 
   // The oldest landed card settles onto the shelf after a while, but never while the pointer or focus is on the strip.
@@ -31,13 +33,16 @@ export function DownloadLanding() {
 
   // When the strip goes away under the pointer or focus, no leave or blur event comes: the next landing must still settle.
   const drawn = on && (cards.length > 0 || open);
-  useEffect(() => { if (!drawn) setHeld(false); }, [drawn]);
+  useEffect(() => { if (!drawn) { setHovered(false); setFocusWithin(false); } }, [drawn]);
   if (!drawn) return null;
   const rest = open ? onShelf.filter((d) => !cards.some((c) => c.id === d.id)) : [];
   const count = onShelf.length;
   return (
     <section class="dl-land" role="region" aria-label="Downloads that landed" data-mini-region="downloads-land" data-mini-region-label="Downloads that landed"
-      onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} onFocusCapture={() => setHeld(true)} onBlurCapture={() => setHeld(false)}>
+      onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
+      onFocusCapture={() => setFocusWithin(true)} onBlurCapture={(e) => {
+        if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setFocusWithin(false);
+      }}>
       <div class="dll-row" role="list">
         {cards.map((d) => <LandCard key={d.id} d={d} fresh />)}
         {rest.map((d) => <LandCard key={d.id} d={d} />)}

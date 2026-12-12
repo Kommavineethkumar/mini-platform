@@ -254,6 +254,25 @@ describe("ReaderSession", () => {
     },
   );
 
+  it("does not read a different sibling PDF by trimming an incoming path", async () => {
+    const requested = " report.pdf";
+    const sibling = "report.pdf";
+    h.files.set(hostPath(requested), Buffer.from([1]).toString("base64"));
+    h.files.set(hostPath(sibling), Buffer.from([2]).toString("base64"));
+    h.openPdf.mockResolvedValue(textDoc([["Synthetic document"]]).doc);
+    const didRead = vi.fn();
+    h.onRead = didRead;
+    const s = new ReaderSession();
+    try {
+      await expect(s.openPath(requested)).rejects.toThrow(/starts or ends with whitespace/);
+      expect(didRead).not.toHaveBeenCalled();
+      expect(h.openPdf).not.toHaveBeenCalled();
+      // A canonical host path preserves the leading space inside the actual PDF name.
+      await expect(s.openPath(hostPath(requested))).resolves.toMatchObject({ status: "ready", path: requested });
+      expect(h.openPdf).toHaveBeenCalledExactlyOnceWith(new Uint8Array([1]), undefined, expect.any(Function));
+    } finally { s.close(); }
+  });
+
   it("explains a file that is too big for host.fs and a file that is not there", async () => {
     h.files.set("${workspace}/big.pdf", "A".repeat(14_000_000)); // 10.5 MB once decoded
     h.cap.mockRejectedValueOnce(Object.assign(new Error("file is larger than 10 MB"), { code: "invalid_input" }));

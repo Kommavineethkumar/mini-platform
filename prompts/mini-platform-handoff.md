@@ -16950,3 +16950,179 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Distinguish denied, expired and unconfirmed. For an unconfirmed response direct the user to Requests, with read-only protection unchanged and no automatic re-request or read.
 
 **Verification:** Five synthetic diagnostic cases reproduced the earlier messaging. Sixty-two hooks checks and full Agent TypeScript passed again on the updated dependencies; two opt-in installed Host cases were not run.
+
+## Prompt 1971: Keep a Team Board mention unread until the task opens
+
+**Status:** Verified on main (050329a3b). Not deployed.
+
+**Prompt:** When a mention is off-board, verify the exact task and request the correct board. Keep it unread after an unsuccessful lookup or an unconfirmed route request. Opening the exact task from its board may mark it read once.
+
+**Verification:** The old code marked a mention read without finding the task. Four focused checks and full TypeScript passed again after the routing merge. No real cross-board navigation was executed.
+
+## Prompt 1972: Keep Browser engine settings from interrupting an Agent-driven tab
+
+**Status:** Verified on main (2f6a274cb). Not deployed.
+
+**Prompt:** Disable rule-clearing while the Agent is driving. Recheck the current tab ownership when applying any rule and again after a delayed save before reopening the tab.
+
+**Verification:** Two mounted mock regressions reproduced interruption before the fix. All 24 focused Browser tests and full TypeScript passed. No live Agent or native browser was used.
+
+## Prompt 1973: Keep an explicitly empty final CSV or TSV row in Files
+
+**Status:** Verified on main (ab067664b). Not deployed.
+
+**Prompt:** Treat an explicitly started record as a row even when its last value is empty and the file has no trailing newline. Keep empty files and extra newline handling unchanged.
+
+**Verification:** Both CSV and TSV cases failed before the fix. All 65 focused parser and worker tests plus Files TypeScript passed; the preview row limit was preserved.
+
+## Prompt 1974: Retry checking Agent progress-send status without resending
+
+**Status:** Verified on main (2b4c4de23). Not deployed.
+
+**Prompt:** Retry must reread only the exact local journal entry and resume the existing receipt check. Coalesce repeated clicks and discard late results after the user switches projects.
+
+**Verification:** Three reports lacked recovery before the fix. Thirty-nine focused synthetic tests and full Agent TypeScript passed. No live send or model call.
+
+## Prompt 1975: Keep an unsaved Team Board milestone draft on a failed refresh
+
+**Status:** Verified on main (ff07e6f71). Not deployed.
+
+**Prompt:** Leave the last confirmed milestones visible if the background refresh fails. Only replace the list after a successful read, including a confirmed empty result.
+
+**Verification:** The old mounted view unmounted its draft after a simulated failed read. The focused check preserved the same editor and text through retry without mutations; strict TypeScript passed.
+
+## Prompt 1976: Keep unsaved Portal Access Settings across an unchanged refresh
+
+**Status:** Verified on main (b76989e65). Not deployed.
+
+**Prompt:** Compare the saved policy fields, not the object identity. Do not replace the local domain draft if the refreshed policy is unchanged; keep the existing behavior when the saved policy really changed.
+
+**Verification:** The old rendered form replaced the typed domain after a no-op refresh. One focused regression including the changed-policy control and strict Portal TypeScript passed; no permissions changed.
+
+## Prompt 1977: Do not open a different PDF by trimming its workspace path
+
+**Status:** Verified on main (99f7e56ab). Not deployed.
+
+**Prompt:** Reject an ambiguous workspace handoff before issuing a file read. A valid canonical prefixed path still identifies the exact intended file, including meaningful filename whitespace.
+
+**Verification:** The old mock opened a different sibling after trimming a leading space. All 87 focused cases and Reader TypeScript passed; no real PDF was opened.
+
+## Prompt 1978: Keep verified Agent Playbook publication after a lost cleanup reply
+
+**Status:** Verified on main (577285f9c). Not deployed.
+
+**Prompt:** After Portal confirms the exact revision, reread only the same local marker if cleanup confirmation is lost. Accept verified absence, leave a replacement alone, and never repost or redo cleanup.
+
+**Verification:** Two rendered regressions reproduced a false unconfirmed state. Forty-nine synthetic tests and Agent TypeScript passed; two installed or live opt-ins were skipped.
+
+## Prompt 1979: Protect a newer Browser Design Pick draft from a stale Add button
+
+**Status:** Verified on main (227b56eb3). Not deployed.
+
+**Prompt:** Allow Add another part only while the exact reviewed draft still owns the picker and has capacity. The old tab action must not clear or replace a newer draft.
+
+**Verification:** The mounted mock reproduced a call to the old picker. All 111 focused tests and Browser TypeScript passed; later unrelated Agent UI changes were outside the Browser test/type graph.
+
+## Prompt 1980: Close Portal App Settings if its project is no longer selectable
+
+**Status:** Verified on main (8df053939). Not deployed.
+
+**Prompt:** Do not leave a removed project’s editor open or make it look like another project is selected. Show the project placeholder and wait for an explicit choice before reading another scope.
+
+**Verification:** The old UI kept the removed project’s textarea. Seventeen focused tests and strict Portal TypeScript passed; one live opt-in skipped; no writes.
+
+## Prompt 1981: Preserve a PDF checklist’s original numbers in Reader Reflow
+
+**Status:** Verified on main (b0d67b2b4). Not deployed.
+
+**Prompt:** Keep original numeric labels, including gaps, in semantic display and extracted text. Do not change existing citation IDs or bullet and ordinary list behavior.
+
+**Verification:** The old mock renumbered steps 4, 5 and 8. Fifty focused checks and full Reader TypeScript passed, including unchanged citation IDs. No actual PDF or native app was used.
+
+## Prompt 1982: Retire a Team Board template confirmation if its scope is no longer allowed
+
+**Status:** Verified on main (e3405d35e). Not deployed.
+
+**Prompt:** If organization-wide scope becomes unavailable during review, block the old confirmation. Ask for a new, permitted target, and do not carry over task moves or resets the operator previously reviewed for the old scope.
+
+**Verification:** The old mock submitted an organization-wide request after the allowed scope changed. Ten focused tests and strict Team Board TypeScript passed; no live access or backend test.
+
+## Prompt 1983: Apply Bot Studio recovery only to the exact firing reviewed
+
+**Status:** Verified on main (ece3cf7f8). Not deployed.
+
+**Prompt:** Tie It ran and Let it run again to the firing actually shown, not the reusable trigger key. Recheck that evidence during each atomic update; a replacement firing needs fresh review and keeps its duplicate protection.
+
+**Verification:** Two rendered control cases reproduced stale decisions on the replacement. Eighty-two focused tests and full Agent TypeScript passed; no real bot ran.
+
+## Prompt 1984: Browser download cards stay while hovered or focused
+
+**Status:** Verified on main (01d52d260). Not deployed.
+
+**Prompt:** Keep the download strip visible until both pointer hover and keyboard focus have left; do not auto-file a card while its controls are still in use.
+
+**Verification:** 01d52d260; reproduced both release orders, then passed 30 focused rendered tests and full Browser TypeScript. No actual download or native Mini test.
+
+## Prompt 1985: Portal retries unreadable delivery receipts
+
+**Status:** Verified on main (f49fdd5ae). Not deployed.
+
+**Prompt:** Retry the local receipt check first. If an existing receipt is pending, keep the existing exact check and do not load or submit a new draft; otherwise reload the submission context.
+
+**Verification:** f49fdd5ae; both new cases failed as expected before the fix, then 14 focused synthetic tests and scoped Portal TypeScript passed. No live submission.
+
+## Prompt 1986: Reader Undo preserves distinct saved spots
+
+**Status:** Verified on main (ed93f59ff). Not deployed.
+
+**Prompt:** If the same place was saved again as the primary or an extra spot, do not create a duplicate on Undo. Continue restoring a different forgotten spot.
+
+**Verification:** ed93f59ff; both duplicate cases reproduced, then 35 focused unit/rendered tests and full Reader TypeScript passed. No native runtime change verified.
+
+## Prompt 1987: Team Board retires inaccessible portfolio details
+
+**Status:** Verified on main (0a4957c43). Not deployed.
+
+**Prompt:** After a confirmed access denial, hide earlier portfolio details and review controls. Distinguish transient failures and restore access only after a successful retry.
+
+**Verification:** 0a4957c43; mounted regression and 10 focused tests plus strict Team Board TypeScript passed. Retry is read-only; no live Portal action.
+
+## Prompt 1988: Agent Mail distinguishes failed checks from an empty Held list
+
+**Status:** Verified on main (699505a57). Not deployed.
+
+**Prompt:** Leave healthy bot mail visible, mark unreadable counts and status unavailable, and offer a read-only retry rather than treating the result as empty.
+
+**Verification:** 699505a57; two intended regressions reproduced, 60 focused synthetic tests and full Agent TypeScript passed. No sending, bot start or live provider.
+
+## Prompt 1989: Browser X-ray clears the previous page on navigation
+
+**Status:** Verified on main (772aac86b). Not deployed.
+
+**Prompt:** Refresh request counts and clear the old Reload action when the same tab and web view navigate to another address.
+
+**Verification:** 772aac86b; stale read reproduced, 19 focused rendered tests passed; full Browser TypeScript re-passed with the Agent Mail dependency update. No live browser or native test.
+
+## Prompt 1990: Portal Project Export refuses a mismatched preview
+
+**Status:** Verified on main (74b597b8e). Not deployed.
+
+**Prompt:** Hide a preview for the wrong project, disable Export, and offer a read-only retry for the selected project.
+
+**Verification:** 74b597b8e; reproduced the wrong-project preview, then 11 focused tests and strict scoped Portal TypeScript passed. No real export or download.
+
+## Prompt 1991: Reader Print waits for a finished page range
+
+**Status:** Verified on main (5740c482b). Not deployed.
+
+**Prompt:** Block Print while the page range is still being composed. Use the final page range only after completion and a deliberate Print action.
+
+**Verification:** 5740c482b; baseline synthetic click submitted the intermediate page, then 136 focused tests and full Reader TypeScript passed. No native printing test.
+
+## Prompt 1992: Team Board Inbox waits for finished reply text
+
+**Status:** Verified on main (b6c8cef1b). Not deployed.
+
+**Prompt:** Prevent sending or selecting a mention while composing a reply body or mail subject; send the completed text only on a deliberate action.
+
+**Verification:** b6c8cef1b; both synthetic early sends reproduced, then 23 focused Inbox tests and strict TypeScript passed. Nothing sent to Portal.

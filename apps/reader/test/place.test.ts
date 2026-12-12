@@ -198,6 +198,23 @@ describe("more places in one PDF", () => {
     expect(must(back.pins[0]).gone).toBeUndefined();
   });
 
+  it.each(["first spot", "another place"])("does not undo a forgotten place over a replacement already kept as the %s", replacement => {
+    const old = must(addMorePlace(pinned(), A.path, "forgotten", at(5)));
+    const forgotten = must(forgetMorePlace(old, A.path, "forgotten", 100));
+    const kept = replacement === "first spot"
+      ? withPin(forgotten, A, at(5, 0.11), 101)
+      : must(addMorePlace(forgotten, A.path, "new", at(5, 0.11)));
+    const restored = restoreMorePlace(kept, A.path, "forgotten", 102);
+    expect(restored).toBeNull();
+    const pin = must(kept.pins[0]);
+    expect(pin.spot?.page === 5 ? ["first spot"] : pin.more?.map(place => place.id)).toEqual(
+      replacement === "first spot" ? ["first spot"] : ["new"],
+    );
+
+    const distinct = must(addMorePlace(forgotten, A.path, "new", at(6)));
+    expect(must(restoreMorePlace(distinct, A.path, "forgotten", 102)).pins[0]?.more?.map(place => place.id)).toEqual(["new", "forgotten"]);
+  });
+
   it("unpinning keeps what it gave up for a minute, so Undo pins it again with its spots; pinning again by hand ends that", () => {
     const p = must(addMorePlace(pinned(), A.path, "a", at(5)));
     const off = withoutPin(p, A.path, 1000);

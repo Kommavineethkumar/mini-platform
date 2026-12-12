@@ -392,9 +392,9 @@ describe("board mentions", () => {
     await burst();
     expect(delayed).toBeTypeOf("function");
     await act(() => (root.querySelector("button") as HTMLButtonElement).click());
-    expect(onOpen).toHaveBeenCalledWith("t1");
-    expect(sdk.mini.portal.request.mock.calls.map(c => c[1])).toEqual(["GET", "GET", "POST", "GET"]);
+    expect(onOpen).toHaveBeenCalledWith("t1", expect.any(Function));
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(sdk.mini.portal.request.mock.calls.map(c => c[1])).toEqual(["GET", "GET", "POST", "GET"]);
     expect(root.textContent).toContain("Please review");
     expect(root.textContent).not.toContain("Unread");
 
@@ -432,7 +432,7 @@ describe("board mentions", () => {
       expect(root.textContent).not.toContain("Unread");
       await act(() => mentionButton().click());
       expect(posts()).toHaveLength(1);
-      expect(onOpen).toHaveBeenLastCalledWith("t1");
+      expect(onOpen).toHaveBeenLastCalledWith("t1", expect.any(Function));
     } finally { finish(); }
   });
 

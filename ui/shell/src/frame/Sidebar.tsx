@@ -297,8 +297,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const apps_ = offeredHere(scopedApps, (a) => a.id, (id) => needsComputer(scopedApps.find((a) => a.id === id)?.manifest), phoneMode.value);
   const grid = sidebarApps(apps_, stored, Math.max(0, appSlots.value - pins.length));
   const row = sidebarApps(apps_, stored, 7);
-  const railRoom = Math.max(3, Math.min(12, Math.floor((winH.value - 300) / 34)));
-  const rail_ = sidebarApps(apps_, stored, railRoom);
+  const railRoom = rail ? Math.max(3, Math.min(12, Math.floor((winH.value - 300) / 34))) : 6;
+  const rail_ = rail ? sidebarApps(apps_, stored, railRoom) : { shown: [] as typeof apps_, hidden: [] as typeof apps_ };
   const favApps = grid.shown;
   const allBtn = (hidden: number) => (
     <>
@@ -316,7 +316,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   };
 
   // Two-finger horizontal swipe (trackpad wheel) and touch swipe switch workspaces like Arc spaces/profiles.
-  const swipe = useRef<{ dx: number; at: number; locked: boolean; touchX: number; touchY: number; touchId: number | null }>({ dx: 0, at: 0, locked: false, touchX: 0, touchY: 0, touchId: null });
+  const swipe = useRef<{ dx: number; at: number; locked: boolean; scrollBlocked: boolean | null; target: EventTarget | null; touchX: number; touchY: number; touchId: number | null }>({ dx: 0, at: 0, locked: false, scrollBlocked: null, target: null, touchX: 0, touchY: 0, touchId: null });
   const hasHorizontalScroll = (target: EventTarget | null) => {
     for (let el = target instanceof Element ? target : null; el && el !== root.current; el = el.parentElement) {
       if (el.scrollWidth > el.clientWidth + 2 && /^(auto|scroll)$/.test(getComputedStyle(el).overflowX)) return true;
@@ -325,17 +325,25 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   };
   const onWheel = (ev: WheelEvent) => {
     if (ev.ctrlKey || Math.abs(ev.deltaX) <= Math.abs(ev.deltaY)) return;
-    if (hasHorizontalScroll(ev.target)) return;
     const now = Date.now();
     const s = swipe.current;
-    // Consume horizontal motion from the start so the browser cannot take it as history navigation.
-    ev.preventDefault();
-    if (now - s.at > 180) {
+    // Fast-path during momentum decay after a switch: skip DOM scrollWidth/getComputedStyle checks completely
+    // and keep the gesture locked through inertial tail events so a single swipe never double-switches or flickers.
+    if (s.locked && now - s.at <= 240) {
+      s.at = now;
+      ev.preventDefault();
+      return;
+    }
+    if (now - s.at > 240 || s.target !== ev.target) {
       s.locked = false;
       s.dx = 0;
+      s.target = ev.target;
+      s.scrollBlocked = hasHorizontalScroll(ev.target);
     }
+    if (s.scrollBlocked) return;
+    // Consume horizontal motion from the start so the browser cannot take it as history navigation.
+    ev.preventDefault();
     s.at = now;
-    if (s.locked) return;
     const scale = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? (root.current?.clientWidth || 252) : 1;
     s.dx += ev.deltaX * scale;
     if (Math.abs(s.dx) >= 48) {

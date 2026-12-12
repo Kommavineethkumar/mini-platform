@@ -551,12 +551,24 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
+  const composing = useRef(new Set<"body" | "subject">());
+  const [isComposing, setIsComposing] = useState(false);
   const draftVersion = useRef(0);
   const renderedDraft = draftVersion.current;
   const input = useRef<HTMLTextAreaElement>(null);
-  const options = query ? suggest(people, query.query) : [];
+  const options = query && !isComposing ? suggest(people, query.query) : [];
   const listId = "tb-in-people";
 
+  const beginComposition = (field: "body" | "subject") => {
+    composing.current.add(field);
+    draftVersion.current++;
+    setIsComposing(true);
+  };
+  const endComposition = (field: "body" | "subject") => {
+    composing.current.delete(field);
+    setIsComposing(composing.current.size > 0);
+  };
+  const typeSubject = (value: string) => { draftVersion.current++; setSubject(value); };
   const typed = (el: HTMLTextAreaElement) => {
     draftVersion.current++;
     setDraft(el.value);
@@ -565,7 +577,7 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
   };
   const pick = (p: Person) => {
     const el = input.current;
-    if (!el || !query) return;
+    if (!el || !query || composing.current.size) return;
     const caret = el.selectionStart ?? draft.length;
     draftVersion.current++;
     setDraft(`${draft.slice(0, query.start)}@${p.name} ${draft.slice(caret)}`);
@@ -576,7 +588,7 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
   };
   const submit = async () => {
     const body = encodeMentions(draft, picked).trim();
-    if (!body || sending.current || renderedDraft !== draftVersion.current) return;
+    if (!body || composing.current.size || sending.current || renderedDraft !== draftVersion.current) return;
     sending.current = true;
     setBusy(true);
     try {
@@ -592,24 +604,27 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
     }
   };
   const onKey = (e: KeyboardEvent) => {
+    if (composing.current.size || e.isComposing || e.keyCode === 229) return;
     if (options.length) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
       const chosen = options[active];
       if (chosen && (e.key === "Enter" || e.key === "Tab")) { e.preventDefault(); pick(chosen); return; }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setQuery(null); return; }
     }
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit(); }
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(); }
   };
   return (
     <form class="tb-in-compose" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <span id="tb-in-keys" class="sr-only">Enter sends. Shift+Enter starts a new line.</span>
-      {kind === "mail" && <input class="inp tb-in-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={(e) => { draftVersion.current++; setSubject(e.currentTarget.value); }} />}
+      {kind === "mail" && <input class="inp tb-in-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={e => typeSubject(e.currentTarget.value)} onCompositionStart={() => beginComposition("subject")}
+        onCompositionEnd={e => { typeSubject(e.currentTarget.value); endComposition("subject"); }} />}
       <div class="tb-in-compose-row">
         <div class="tb-in-input">
           <textarea ref={input} class="inp" rows={2} aria-label="Message" aria-describedby="tb-in-keys" placeholder="Message, @ to mention" value={draft}
             role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId} aria-haspopup="listbox"
             aria-activedescendant={options.length ? `${listId}-${active}` : undefined}
-            onInput={(e) => typed(e.currentTarget)} onKeyDown={onKey} onBlur={() => setQuery(null)} />
+            onInput={(e) => typed(e.currentTarget)} onCompositionStart={() => beginComposition("body")}
+            onCompositionEnd={e => { typed(e.currentTarget); endComposition("body"); }} onKeyDown={onKey} onBlur={() => setQuery(null)} />
           {options.length > 0 && (
             <div id={listId} class="tb-in-people" role="listbox" aria-label="People to mention">
               {options.map((p, i) => (
@@ -620,7 +635,7 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
             </div>
           )}
         </div>
-        <Button type="submit" kind="primary" icon="send" disabled={!draft.trim() || busy}>Send</Button>
+        <Button type="submit" kind="primary" icon="send" disabled={!draft.trim() || busy || isComposing}>Send</Button>
       </div>
     </form>
   );

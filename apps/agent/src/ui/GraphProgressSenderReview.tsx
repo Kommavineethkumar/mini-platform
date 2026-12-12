@@ -24,6 +24,24 @@ export function GraphProgressSenderReview({ c, snapshot }: { c: Controller; snap
   const [copyResult, setCopyResult] = useState("");
   const sequence = useRef(0);
   const pending = useRef(false);
+  const readPending = async (seq: number) => {
+    try {
+      const active = await c.hasPendingAgentProgressSend();
+      if (sequence.current === seq && c.canPreviewTaskGraphProgress()) {
+        setUnconfirmed(active); setError("");
+      }
+    } catch {
+      if (sequence.current === seq && c.canPreviewTaskGraphProgress()) setError("Mini could not check for an earlier send. Nothing new was sent.");
+    }
+  };
+  const retryPending = async (shown: number) => {
+    if (sequence.current !== shown || pending.current || !c.canPreviewTaskGraphProgress()) return;
+    const seq = ++sequence.current;
+    pending.current = true;
+    setBusy(true);
+    await readPending(seq);
+    if (sequence.current === seq) { pending.current = false; setBusy(false); }
+  };
   useLayoutEffect(() => {
     const reset = () => {
       const seq = ++sequence.current;
@@ -31,11 +49,7 @@ export function GraphProgressSenderReview({ c, snapshot }: { c: Controller; snap
       setPeople(undefined); setTo(""); setReviewed(undefined); setBusy(false); setError("");
       setReceipt(undefined); setEnded(undefined); setCopyResult(""); setUnconfirmed(undefined);
       if (!c.canPreviewTaskGraphProgress()) return;
-      void c.hasPendingAgentProgressSend().then(active => {
-        if (sequence.current === seq && c.canPreviewTaskGraphProgress()) setUnconfirmed(active);
-      }, () => {
-        if (sequence.current === seq) setError("Mini could not check for an earlier send. Nothing new was sent.");
-      });
+      void readPending(seq);
     };
     const off = c.mini.on("context", reset);
     reset();
@@ -100,7 +114,11 @@ export function GraphProgressSenderReview({ c, snapshot }: { c: Controller; snap
     <Button size="sm" disabled={busy} onClick={checkEnded}>Check if progress share ended</Button>
     {error && <p role="alert">{error}</p>}
   </section>;
-  if (!snapshot || unconfirmed === undefined) return error ? <p role="alert">{error}</p> : null;
+  if (unconfirmed === undefined) return error ? <>
+    <p role="alert">{error}</p>
+    <Button size="sm" disabled={busy} onClick={() => void retryPending(receiptSequence)}>{busy ? "Checking send status…" : "Retry send status"}</Button>
+  </> : null;
+  if (!snapshot) return error ? <p role="alert">{error}</p> : null;
   return <div>
     {reviewed ? <section aria-label="Reviewed progress recipient">
       <p>Review for {reviewed.recipient.name} ({reviewed.recipient.email}).</p>

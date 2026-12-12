@@ -150,6 +150,25 @@ describe("Downloads land", () => {
     expect(L.shelf.value).toHaveLength(1);
   });
 
+  it.each(["pointer leaves", "focus leaves"])("does not settle a card until both holds end (%s)", async (leavesFirst) => {
+    vi.useFakeTimers();
+    on(true); await show();
+    await finish("a", "a.pdf");
+    const area = strip(), control = btn("Copy the location of a.pdf");
+    if (!area || !control) throw new Error("Missing landed download control");
+    const hover = (event: string) => { area.dispatchEvent(new Event(event)); };
+    await act(() => { hover("pointerenter"); control.focus(); });
+    expect(document.activeElement).toBe(control);
+    await act(() => { if (leavesFirst === "pointer leaves") hover("pointerleave"); else control.blur(); });
+    await act(() => { vi.advanceTimersByTime(SETTLE_MS + 10); });
+    expect(cards()).toHaveLength(1);
+    if (leavesFirst === "pointer leaves") expect(document.activeElement).toBe(control);
+    await act(() => { if (leavesFirst === "pointer leaves") control.blur(); else hover("pointerleave"); });
+    await act(() => { vi.advanceTimersByTime(SETTLE_MS + 10); });
+    expect(strip()).toBeNull();
+    expect(L.shelf.value).toHaveLength(1);
+  });
+
   it("keeps at most three landed cards, and the shelf opens with the rest", async () => {
     on(true); await show();
     for (const n of ["a", "b", "c", "d"]) await finish(n, `${n}.pdf`);

@@ -461,9 +461,17 @@ export class PlaybookActions {
   }
 
   private async clearPublication(target: PlaybookPortalTarget, key: string, pending: PublicationReceipt) {
-    if (await this.exchangePublication(target, key, pending, undefined) !== true && await this.publicationAt(key)) {
-      throw new Error("Portal answered, but Mini could not clear this publication check. Check it again before sharing.");
-    }
+    try {
+      if (await this.exchangePublication(target, key, pending, undefined) === true) return;
+    } catch { /* The exact cleanup may have landed without its reply. Verify, never clear again. */ }
+    const checkScope = () => {
+      this.requirePortalTarget(target, false);
+      if (this.publicationKey(target) !== key) throw new Error("The workspace changed. Check publication in the original project.");
+    };
+    checkScope();
+    const retained = await this.publicationAt(key);
+    checkScope();
+    if (retained) throw new Error("Portal answered, but Mini could not clear this publication check. Check it again before sharing.");
   }
 
   /** A confirmation uses the reviewed identity, never a second publication or a title search. */

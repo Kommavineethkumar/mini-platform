@@ -168,16 +168,20 @@ impl Native {
     /// Keep a window's shell view as large as the window (macOS and Windows child views do not follow the
     /// window by themselves), and re-place its pages: their AppKit frames are measured from the bottom, which moved.
     pub fn resize_window(&mut self, id: &str) {
-        let Some(w) = self.windows.get(id) else { return };
+        let Some(w) = self.windows.get_mut(id) else { return };
+        let size = w.window.inner_size().to_logical::<f64>(w.window.scale_factor());
+        let logical = (size.width, size.height);
+        let fs = Current::full_screen(&w.window);
+        if w.last_logical_size.is_some_and(|(pw, ph)| (pw - logical.0).abs() < 0.01 && (ph - logical.1).abs() < 0.01) && fs == w.full_screen {
+            return;
+        }
+        w.last_logical_size = Some(logical);
         #[cfg(any(target_os = "macos", windows))]
         {
-            let size = w.window.inner_size().to_logical::<f64>(w.window.scale_factor());
             let _ = w.main.set_bounds(Bounds { x: 0.0, y: 0.0, w: size.width, h: size.height }.to_rect());
         }
         #[cfg(target_os = "macos")]
         crate::macos::place_traffic_lights(&w.window, matches!(w.kind, WinKind::Pop(_)));
-        #[cfg(target_os = "linux")]
-        let _ = w;
         // Entering and leaving full screen both resize the window.
         self.push_full_screen(id, false);
         self.replace_all(id);

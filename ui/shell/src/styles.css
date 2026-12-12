@@ -209,6 +209,8 @@ button { -webkit-tap-highlight-color: transparent; }
    pointer 1:1 (Panes.tsx writes them once per frame). */
 .shell:not(.is-resizing) .panes { transition: grid-template-columns var(--dur-layout) var(--e-glide, var(--ease)), grid-template-rows var(--dur-layout) var(--e-glide, var(--ease)); }
 .shell.is-resizing .panes { transition: none !important; }
+.shell.sb-live .panes, .shell.win-resizing .panes { transition: none !important; }
+.shell.win-resizing .sidebar, .shell.win-resizing .topband, .shell.win-resizing .main, .shell.win-resizing::before { transition: none !important; }
 :root[data-motion="reduced"] .shell .panes { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .shell .panes { transition: none; } }
 /* Reflow (WCAG 1.4.10, 1.4.4): the columns are minmax(MIN_PANE = 280 px, ...). When the stage (measured, so the

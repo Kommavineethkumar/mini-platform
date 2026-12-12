@@ -6,6 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MailItem, Message } from "@mini/types";
+import type { BotMailRecord } from "../src/core/mail";
 import type { ModelChunk } from "../src/core/types";
 import { BotStudioModal } from "../src/ui/BotStudio";
 import { useCtl } from "../src/ui/common";
@@ -158,6 +159,81 @@ describe("a bot's address in Bot Studio", () => {
     await act(() => render(<Studio c={c} />, root));
     await settle();
     expect(root.querySelector('[aria-label="Mail address"] code')?.textContent).toBe(`bot:usr_me/${id}`);
+  });
+});
+
+describe("saved mail reads", () => {
+  const journal = (id: string) => `bot-mail:${id}`;
+  const section = (name: string) => root.querySelector(`section[aria-label="${name}: mail"]`);
+  const heldTab = () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent?.startsWith("Held"));
+  const retry = (name: string) => [...(section(name)?.querySelectorAll("button") ?? [])].find(b => b.textContent === "Retry saved mail");
+  const seed = (data: Map<string, unknown>, bot: string, subject: string) => data.set(journal(bot), [{
+    id: `mail:${bot}`, conversation: `mailbox:${bot}`, seq: 1, from: "user:colleague", subject, hops: 0, at: 1, state: "waiting", handledAt: 1,
+  }] satisfies BotMailRecord[]);
+
+  it("identifies a saved-mail outage as unknown without hiding a healthy sibling's Held mail", async () => {
+    const { messages, log } = fakeMessages();
+    const { c, id, data, mini, model } = await setup({ messages });
+    await act(async () => { await c.createBot("Builder", "Builds"); });
+    const sibling = c.state.conv!.id;
+    seed(data, id, "Review the brief");
+    seed(data, sibling, "Check the build");
+    const original = structuredClone(data.get(journal(id)));
+    const read = mini.kv.get.bind(mini.kv);
+    let unavailable = true;
+    const failed = vi.spyOn(mini.kv, "get").mockImplementation(async (key) => {
+      if (unavailable && key === journal(id)) throw new Error("Storage is briefly unavailable");
+      return read(key);
+    });
+
+    await act(async () => { render(<Mail c={c} />, root); await c.loadMail(); });
+    await act(() => heldTab()?.click());
+    expect(section("Scout")?.textContent).toContain("Could not read saved mail");
+    expect(section("Scout")?.textContent).not.toContain("Nothing held for you.");
+    expect(section("Builder")?.textContent).toContain("Check the build");
+    expect(heldTab()?.textContent).toContain("count unavailable");
+
+    const check = vi.spyOn(c, "checkMail");
+    await vi.waitFor(() => expect(retry("Scout")?.disabled).toBe(false));
+    unavailable = false;
+    await act(async () => { retry("Scout")?.click(); });
+    await vi.waitFor(() => expect(section("Scout")?.textContent).toContain("Review the brief"));
+    expect(heldTab()?.querySelector(".ag-mail-count")?.textContent).toBe("2");
+    expect(data.get(journal(id))).toEqual(original);
+    expect(check).not.toHaveBeenCalled();
+    expect(log.reads).toEqual([]);
+    expect(log.replies).toEqual([]);
+    expect(log.mail).toEqual([]);
+    expect(model).toEqual([]);
+    check.mockRestore();
+    failed.mockRestore();
+  });
+
+  it("does not leave old Held decisions available when a refresh cannot verify saved mail", async () => {
+    const { messages } = fakeMessages();
+    const { c, id, data, mini, model } = await setup({ messages });
+    seed(data, id, "Old held note");
+    await act(async () => { render(<Mail c={c} />, root); await c.loadMail(); });
+    await act(() => heldTab()?.click());
+    expect(section("Scout")?.textContent).toContain("Old held note");
+    const read = mini.kv.get.bind(mini.kv);
+    let unavailable = true;
+    const failed = vi.spyOn(mini.kv, "get").mockImplementation(async (key) => {
+      if (unavailable && key === journal(id)) throw new Error("Storage is briefly unavailable");
+      return read(key);
+    });
+
+    await act(async () => { await c.loadMail(); });
+    expect(section("Scout")?.textContent).not.toContain("Start it");
+    expect(section("Scout")?.textContent).toContain("Could not read saved mail");
+
+    data.delete(journal(id));
+    unavailable = false;
+    await act(() => retry("Scout")?.click());
+    await vi.waitFor(() => expect(section("Scout")?.textContent).toContain("Nothing held for you."));
+    expect(heldTab()?.querySelector(".ag-mail-count")?.textContent).toBe("0");
+    expect(model).toEqual([]);
+    failed.mockRestore();
   });
 });
 

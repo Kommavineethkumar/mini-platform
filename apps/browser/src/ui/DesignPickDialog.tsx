@@ -93,7 +93,7 @@ function DraftDialog(props: { tabId: string }) {
     }
   };
   const another = async () => {
-    if (busy) return;
+    if (busy || designDraft.peek() !== draft || count >= DESIGN_LIMITS.parts) return;
     tellPointOutcome(await pointOutElement(props.tabId).catch((): PointOutcome => "unavailable"));
   };
   const onKey = (e: KeyboardEvent) => {

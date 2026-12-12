@@ -32,7 +32,7 @@ const chooseFile = (read: () => Promise<string>) => {
 };
 const pick = (read: () => Promise<string>) => act(() => chooseFile(read));
 
-afterEach(() => { render(null, root); mock.importProject.mockReset(); mock.exportProject.mockReset(); downloadText.mockClear(); });
+afterEach(() => { render(null, root); mock.importProject.mockReset(); mock.exportProject.mockReset(); mock.previewProjectExport.mockReset(); downloadText.mockClear(); });
 
 it("does not export from a canceled project review and drops an in-flight download on close", async () => {
   const close = vi.fn();
@@ -65,6 +65,25 @@ it("does not export from a canceled project review and drops an in-flight downlo
   await act(async () => { artifact.click(); button("Export").click(); });
   expect(mock.exportProject).toHaveBeenLastCalledWith("project-a", []);
   expect(downloadText).toHaveBeenCalledTimes(1);
+});
+
+
+it("shows an honest retry instead of another project's export preview", async () => {
+  const preview = (id: string, name: string) => ({ project: { id, name }, counts: {}, artifacts: [],
+    identities: [], excluded: [], unavailableLinks: 0 });
+  mock.previewProjectExport.mockResolvedValueOnce(preview("project-b", "Other project"));
+  mock.previewProjectExport.mockResolvedValueOnce(preview("project-a", "Requested project"));
+  await act(() => { render(<ExportProjectDialog projectId="project-a" onClose={vi.fn()} />, root); });
+  await vi.waitFor(() => expect(mock.previewProjectExport).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Portal did not return the export preview for the selected project."));
+  expect(document.body.textContent).not.toContain("Other project");
+  expect(button("Export").disabled).toBe(true);
+  await act(() => { button("Try again").click(); });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Requested project"));
+  expect(button("Export").disabled).toBe(false);
+  expect(mock.previewProjectExport.mock.calls).toEqual([["project-a"], ["project-a"]]);
+  expect(mock.exportProject).not.toHaveBeenCalled();
+  expect(downloadText).not.toHaveBeenCalled();
 });
 
 it.each(["late success", "late failure"])("keeps the newest chosen project file after %s", async scenario => {

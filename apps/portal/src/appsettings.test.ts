@@ -139,6 +139,35 @@ describe("Portal app settings form", () => {
     expect(ui.put).not.toHaveBeenCalled();
   });
 
+  it("closes a removed project’s settings without switching to a different project", async () => {
+    const appId = "dev.example.app";
+    const schema = [def({ key: "message", title: "Notice", type: "text" })];
+    const first = { id: "one", name: "First project" }, second = { id: "two", name: "Second project" };
+    ui.workspaces = [{ id: "work", name: "Workspace", projects: [first, second] }];
+    ui.apps.mockResolvedValue([{ appId, name: "Example", version: "1", schema, configured: { org: 0, workspaces: 0, projects: 0 } }]);
+    ui.config.mockImplementation(async (orgId: string, _appId: string, scope: { workspace?: string; project?: string }) => cfg({
+      appId, orgId, workspaceId: scope.workspace ?? null, projectId: scope.project ?? null,
+      level: scope.project ? "project" : "org", schema, values: { message: scope.project ?? "Org default" },
+      can: { org: true, workspace: false, project: true }, layers: { org: {}, workspace: {}, project: { message: scope.project } },
+    }));
+    await draw();
+    await vi.waitFor(() => expect(field(3)?.value).toBe("Org default"));
+    await act(() => button("Project").click());
+    await vi.waitFor(() => expect(field(3)?.value).toBe("one"));
+
+    ui.workspaces = [{ id: "work", name: "Workspace", projects: [second] }];
+    await draw();
+    expect(field(3)).toBeNull();
+    expect(root.textContent).toContain("That project is no longer available. Choose a project to see its settings.");
+    expect(ui.config.mock.calls.some(([, , scope]) => scope.project === "two")).toBe(false);
+
+    const project = [...root.querySelectorAll("select")].find(el => [...el.options].some(o => o.value === "two"));
+    if (!project) throw new Error("Missing replacement project picker");
+    await act(() => { project.value = "two"; project.dispatchEvent(new Event("change", { bubbles: true })); });
+    await vi.waitFor(() => expect(field(3)?.value).toBe("two"));
+    expect(ui.put).not.toHaveBeenCalled();
+  });
+
   it("does not reset a setting after its confirmation moves to another organisation", async () => {
     await mount(true);
     ui.put.mockResolvedValue({});

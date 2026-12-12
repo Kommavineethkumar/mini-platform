@@ -176,10 +176,30 @@ describe("Bot Studio: held trigger keys", () => {
     expect(btn("Let it run again", row)!.disabled).toBe(true);
     await tick(row.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
     await click(btn("It ran", rows("Held trigger keys")[0]!));
-    expect(spy).toHaveBeenLastCalledWith(id, "evt_ran", "ran");
+    expect(spy).toHaveBeenLastCalledWith(id, "evt_ran", "ran", expect.any(String));
     expect(card("Held trigger keys").textContent).toContain("Kept as fired");
     expect(rows("Held trigger keys")).toHaveLength(0);
     expect((data.get(K.botIdem(id)) as { key: string; result?: { reason?: string } }[])[0]).toMatchObject({ key: "evt_ran", result: { reason: "recovered", runId: "run_gone" } });
+  });
+
+  it.each(["It ran", "Let it run again"] as const)("refuses an earlier firing's %s decision for a replacement key", async action => {
+    const { c, data, id } = await setup();
+    const original = { key: "same-event", at: old(), fireId: "first-firing", runId: "first-run", source: "webhook", unknownSince: old() + 10 };
+    data.set(K.botIdem(id), [original]);
+    await open(c, id);
+    const first = rows("Held trigger keys")[0]!;
+    await tick(first.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
+    const decision = btn(action, first);
+    expect(decision?.disabled).toBe(false);
+    const replacement = { ...original, at: original.at + 100, fireId: "second-firing", runId: "second-run" };
+    data.set(K.botIdem(id), [replacement]);
+    await click(decision);
+    expect(data.get(K.botIdem(id))).toEqual([replacement]);
+    expect(card("Held trigger keys").textContent).toContain("This firing changed.");
+    const refreshed = rows("Held trigger keys")[0]!;
+    expect(refreshed.textContent).toContain("what its firing did is unknown");
+    expect(refreshed.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(false);
+    expect(btn(action, refreshed)?.disabled).toBe(true);
   });
 
   it("a key whose run still holds the bot is left alone, pointing to the bot's recovery", async () => {

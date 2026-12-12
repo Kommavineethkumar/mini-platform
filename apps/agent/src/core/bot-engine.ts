@@ -485,6 +485,10 @@ export type IdempotencyRecovery =
   /** Settled by the person's decision. */
   | { status: "decided"; decision: "ran" | "rerun" };
 
+/** One visible firing of a reusable key, including the evidence that made its outcome uncertain. */
+export const heldKeyWitness = (entry: IdempotencyEntry): string =>
+  JSON.stringify([entry.key, entry.at, entry.fireId, entry.runId, entry.heldAs, entry.unknownSince]);
+
 /** Rounds a recovery re-reads the ledger and the bot's claim when the key changed between its read and its write. */
 const MAX_RECOVERY_ROUNDS = 20;
 
@@ -506,11 +510,13 @@ const MAX_RECOVERY_ROUNDS = 20;
  * then takes the bot is either named by the claim read after it (`held`) or changes before the write (read again); a
  * key read admitted to a run is held while that run's claim is, and its claim cannot come back once gone.
  */
-export async function recoverTriggerIdempotency(store: KvStore, convId: string, key: string, now: number, o: { decision?: "ran" | "rerun" } = {}): Promise<IdempotencyRecovery> {
+export async function recoverTriggerIdempotency(store: KvStore, convId: string, key: string, now: number, o: { decision?: "ran" | "rerun"; reviewed?: string } = {}): Promise<IdempotencyRecovery> {
   for (let round = 0; round < MAX_RECOVERY_ROUNDS; round++) {
     const seen = liveIdem(await store.get(K.botIdem(convId)), now).find((e) => e.key === key);
     if (!seen) return { status: "absent" };
     if (seen.result) return { status: "settled" };
+    if (o.reviewed !== undefined && o.reviewed !== heldKeyWitness(seen))
+      throw new Error("This firing changed. Check what the new firing did before deciding.");
     if (!seen.runId && now - seen.at < ADMISSION_GRACE_MS) return { status: "held", reason: "grace" };
     const verdict = await decideKeyRecovery(store, convId, seen, now, o.decision);
     if (!verdict.next) return verdict.out;

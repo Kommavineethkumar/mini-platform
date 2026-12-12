@@ -59,7 +59,7 @@ function BlockView({ block, query }: { block: Block; query: string }): JSX.Eleme
     case "code": return <pre tabIndex={0} aria-label="Code" {...common}><code><Spans spans={[{ t: block.code }]} query={query} /></code></pre>;
     case "list": {
       const Tag = block.ordered ? "ol" : "ul";
-      return <Tag {...common}>{block.items.map((it, i) => <li key={i}><Spans spans={it} query={query} /></li>)}</Tag>;
+      return <Tag {...common}>{block.items.map((it, i) => <li key={i} value={block.numbers?.[i]}><Spans spans={it} query={query} /></li>)}</Tag>;
     }
     case "table":
       return <div class="tablewrap" tabIndex={0} role="region" aria-label="Table" {...common}><table><tbody>{block.rows.map((row, r) => <tr key={r}>{row.map((c, i) => (c.header ? <th scope="col" key={i}><Spans spans={c.spans} query={query} /></th> : <td key={i}><Spans spans={c.spans} query={query} /></td>))}</tr>)}</tbody></table></div>;

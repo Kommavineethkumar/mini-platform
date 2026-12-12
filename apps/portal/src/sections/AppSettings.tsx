@@ -61,8 +61,9 @@ function AppEditor({ app, onChanged }: { app: AppWithSettings; onChanged: () => 
   const projects = ws?.projects ?? [];
   useEffect(() => { if (level === "project" && !projects.some((p) => bare(p.id) === projectId)) setProjectId(bare(projects[0]?.id ?? "")); }, [level, wsId]);
 
-  const ready = level === "org" || (level === "workspace" && !!wsId) || (level === "project" && !!wsId && !!projectId);
-  const scopeName = level === "org" ? s.org.name : level === "workspace" ? ws?.name : projects.find((p) => bare(p.id) === projectId)?.name;
+  const project = projects.find(p => bare(p.id) === projectId);
+  const ready = level === "org" || !!(ws && (level === "workspace" || project));
+  const scopeName = level === "org" ? s.org.name : level === "workspace" ? ws?.name : project?.name;
   const targetId = level === "org" ? org : level === "workspace" ? wsId : projectId;
 
   return (
@@ -78,15 +79,17 @@ function AppEditor({ app, onChanged }: { app: AppWithSettings; onChanged: () => 
       </div>
       {level !== "org" && (
         <div style={{ display: "flex", gap: "var(--sp-3)", flexWrap: "wrap" }}>
-          <Select<string> label="Workspace" value={wsId} onChange={(v) => { setWsId(v); setProjectId(""); }} width={240}
-            options={s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))} />
+          <Select<string> label="Workspace" value={ws ? wsId : ""} onChange={(v) => { setWsId(v); setProjectId(""); }} width={240}
+            options={[...(!ws ? [{ value: "", label: "Choose a workspace…" }] : []), ...s.org.workspaces.map(w => ({ value: bare(w.id), label: w.name }))]} />
           {level === "project" && (
-            projects.length ? <Select<string> label="Project" value={projectId} onChange={setProjectId} width={240} options={projects.map((p) => ({ value: bare(p.id), label: p.name }))} />
+            projects.length ? <Select<string> label="Project" value={project ? projectId : ""} onChange={setProjectId} width={240}
+              options={[...(!project ? [{ value: "", label: "Choose a project…" }] : []), ...projects.map(p => ({ value: bare(p.id), label: p.name }))]} />
               : <div class="muted" style={{ alignSelf: "end", fontSize: 12.5, paddingBottom: "var(--sp-2)" }}>This workspace has no projects yet.</div>
           )}
         </div>
       )}
-      {!ready ? <Note>Choose a project to see its settings.</Note> : (
+      {!ready ? <Note>{!ws ? "Choose a workspace to see its settings."
+        : projectId ? "That project is no longer available. Choose a project to see its settings." : "Choose a project to see its settings."}</Note> : (
         // keyed by scope, so a scope never shows another scope's values while it loads
         <ScopedConfig key={JSON.stringify([s.account, org, app.appId, level, targetId, level === "project" ? wsId : null])} app={app} level={level} wsId={wsId} projectId={projectId} scopeName={scopeName} targetId={targetId} onChanged={onChanged} />
       )}

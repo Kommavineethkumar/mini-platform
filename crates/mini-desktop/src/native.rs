@@ -270,13 +270,26 @@ struct Child {
     store: Store,
     /// Last bounds the app asked for, in shell CSS pixels (where a snapshot is painted).
     bounds: Bounds,
+    /// Last snapped window-coordinate bounds applied to the native view, to skip redundant OS layout calls.
+    last_target: Option<Bounds>,
+    /// Window logical height when `last_target` was applied (macOS AppKit bottom-left Y depends on window height).
+    last_window_height: f64,
+    /// Last bottom corner radius (in scaled points) applied to the native container (macOS).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    last_radius: Option<f64>,
+    /// Last native visibility applied to the OS webview, to skip redundant IPC on repeated show/hide calls.
+    last_native_visible: std::cell::Cell<Option<bool>>,
 }
 
 impl Child {
     fn set_visible(&self, visible: bool) -> MiniResult<()> {
+        if self.last_native_visible.get() == Some(visible) {
+            return Ok(());
+        }
         self.view.set_visible(visible).map_err(to_mini)?;
         #[cfg(target_os = "macos")]
         self.container.set_visible(visible);
+        self.last_native_visible.set(Some(visible));
         Ok(())
     }
 }
@@ -521,6 +534,8 @@ struct WinCtx {
     refused: HashSet<&'static str>,
     /// Whether the window was in full screen when its shell was last told (see [`Native::push_full_screen`]).
     full_screen: bool,
+    /// Last logical window size applied in [`Native::resize_window`], to skip duplicate resize bursts (Stage Manager / Wayland / snap).
+    last_logical_size: Option<(f64, f64)>,
 }
 
 impl WinCtx {
@@ -995,7 +1010,7 @@ impl Native {
         let mut windows = BTreeMap::new();
         windows.insert(
             MAIN_WINDOW.to_string(),
-            WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered: Remembered::new(environment), generation: Generation::default(), refused: HashSet::new(), full_screen: false },
+            WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered: Remembered::new(environment), generation: Generation::default(), refused: HashSet::new(), full_screen: false, last_logical_size: None },
         );
 
         let shared = Shared::new(profile, registry.clone(), sink.clone());
@@ -1459,7 +1474,7 @@ impl Native {
             state: geometry,
             dirty: false,
         };
-        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(Box::new(pop)), occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered, generation: Generation::default(), refused: HashSet::new(), full_screen: false });
+        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(Box::new(pop)), occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered, generation: Generation::default(), refused: HashSet::new(), full_screen: false, last_logical_size: None });
         // A new window opens in front.
         self.focused(&id);
         tracing::debug!(window = %id, app = %req.app_id, view = %req.view_id, "pop-out window opened");
@@ -1980,6 +1995,7 @@ impl Native {
         w.glass = Default::default();
         w.occlusion = Occlusion::new();
         w.viewport = Viewport::default();
+        w.last_logical_size = None;
         w.remembered.now_showing(binding.env);
         // Dropping the old webview removes it from the window; on Linux its overlay goes too.
         drop(std::mem::replace(&mut w.main, main));

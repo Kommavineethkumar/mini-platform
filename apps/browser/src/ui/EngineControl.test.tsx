@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const workspace = { workspace: "work-one" };
-const tab = { id: "a", url: "https://old.example/", private: false, agent: false, control: "person" as const };
+const tab = { id: "a", url: "https://old.example/", private: false, agent: false, control: "person" as "person" | "agent" };
 const tabs = signal({ tabs: [tab] });
 const pages = signal({ a: { wvId: "wv-a", loading: false, loadStart: 1, loadCompletion: 1 } });
 const saveRule = vi.fn<() => Promise<void>>();
@@ -13,9 +13,10 @@ const engine = { id: "system", label: "Built-in", family: "webkit", builtIn: tru
 vi.mock("../mini", () => ({ mini: { context: workspace } }));
 vi.mock("../state", () => ({ tabs }));
 vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), reopenTab, engineOfTab: () => "system" }));
+const siteRules = signal<Record<string, string>>({});
 const engineLoad = signal<typeof engine & { download?: { error?: string } }>(engine);
 vi.mock("../engines/registry", () => ({
-  currentEngine: signal("system"), engines: signal([engine]), siteRules: signal({}), saveRule,
+  currentEngine: signal("system"), engines: signal([engine]), siteRules, saveRule,
   engineAction: vi.fn(), engineBusy: () => false, engineById: () => engineLoad.value,
 }));
 vi.mock("../engines/switch", () => ({ pendingSwitches: signal({}), requestEngine: vi.fn(), cancelEngineSwitch: vi.fn(), dismissEngineProgress: vi.fn() }));
@@ -30,6 +31,7 @@ beforeEach(() => {
   tabs.value = { tabs: [tab] };
   workspace.workspace = "work-one";
   engineLoad.value = engine;
+  siteRules.value = {};
   saveRule.mockReset(); reopenTab.mockReset().mockResolvedValue();
   switches.pendingSwitches.value = {};
   vi.mocked(switches.cancelEngineSwitch).mockReset().mockResolvedValue();
@@ -38,7 +40,7 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 
-it.each(["new page", "new workspace", "same page"])("reopens only the exact tab reviewed when the rule save completes (%s)", async change => {
+it.each(["new page", "new workspace", "agent takes control", "same page"])("reopens only the exact tab reviewed when the rule save completes (%s)", async change => {
   let saved!: () => void;
   saveRule.mockImplementationOnce(() => new Promise(resolve => { saved = resolve; }));
   await act(() => render(h(EngineItems, { tab, onDone: () => {} }), root));
@@ -47,9 +49,25 @@ it.each(["new page", "new workspace", "same page"])("reopens only the exact tab 
   expect(saveRule).toHaveBeenCalledExactlyOnceWith("old.example", "system");
   if (change === "new page") tabs.value = { tabs: [{ ...tab, url: "https://other.example/" }] };
   if (change === "new workspace") workspace.workspace = "work-two";
+  if (change === "agent takes control") tabs.value = { tabs: [{ ...tab, agent: true, control: "agent" }] };
   await act(async () => { saved(); });
   if (change === "same page") expect(reopenTab).toHaveBeenCalledExactlyOnceWith("a", { engine: null });
   else expect(reopenTab).not.toHaveBeenCalled();
+});
+
+it("does not clear a site rule from a tab the agent is driving", async () => {
+  siteRules.value = { "old.example": "system" };
+  const held = { ...tab, agent: true, control: "agent" as const };
+  tabs.value = { tabs: [held] };
+  const done = vi.fn();
+  await act(() => render(h(EngineItems, { tab: held, onDone: done }), root));
+  const clear = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Clear site rule");
+  if (!clear) throw new Error("Missing Clear site rule");
+  await act(() => clear.click());
+  expect(clear.disabled).toBe(true);
+  expect(saveRule).not.toHaveBeenCalled();
+  expect(reopenTab).not.toHaveBeenCalled();
+  expect(done).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -101,6 +119,7 @@ it("does not retry after the engine recovers and the same request starts switchi
   if (!retry) throw new Error("Missing Retry button");
   await act(() => {
     engineLoad.value = engine;
+  siteRules.value = {};
     switches.pendingSwitches.value = { a: { token: 1, engineId: "system", phase: "switching" } };
     retry.click();
   });

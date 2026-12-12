@@ -262,8 +262,13 @@ impl Native {
         {
             let zoom = self.children.get(id).and_then(|c| self.windows.get(&c.window)).map_or(1.0, |w| w.viewport.zoom);
             let zoom = if zoom.is_finite() && zoom > 0.0 { zoom } else { 1.0 };
-            if let Some(c) = self.children.get(id) {
-                c.container.set_bottom_radius(radius * zoom);
+            let scaled = if radius.is_finite() { (radius * zoom).max(0.0) } else { 0.0 };
+            if let Some(c) = self.children.get_mut(id) {
+                if c.last_radius.is_some_and(|prev| (prev - scaled).abs() < 0.01) {
+                    return;
+                }
+                c.last_radius = Some(scaled);
+                c.container.set_bottom_radius(scaled);
             }
         }
     }
@@ -274,27 +279,37 @@ impl Native {
         let win = self.children.get(id).map(|c| c.window.clone()).ok_or_else(|| MiniError::not_found("That page is not open."))?;
         let w = self.windows.get(&win).ok_or_else(|| MiniError::not_found("That page's window was closed."))?;
         let scale = w.window.scale_factor();
+        let win_height = w.window.inner_size().to_logical::<f64>(scale).height;
         let target = geometry::snap(w.viewport.to_window(bounds), scale);
         let hiding = w.occlusion.hiding().then(|| w.occlusion.generation()).flatten();
         let c = self.children.get_mut(id).ok_or_else(|| MiniError::not_found("That page is not open."))?;
+        let prev_bounds = c.bounds;
         c.bounds = bounds;
-        #[cfg(target_os = "macos")]
-        {
-            c.container.place(&c.view.webview(), target);
-        }
-        #[cfg(target_os = "linux")]
-        {
-            let gw = c.view.webview();
-            place_gtk(&self.windows[&win].layer, id, &gw, target);
-        }
-        #[cfg(windows)]
-        {
-            let _ = c.view.set_bounds(target.to_rect());
+        let height_changed = cfg!(target_os = "macos") && (c.last_window_height - win_height).abs() >= 0.01;
+        let unchanged = c.last_target == Some(target) && !height_changed;
+        if !unchanged {
+            c.last_target = Some(target);
+            c.last_window_height = win_height;
+            #[cfg(target_os = "macos")]
+            {
+                c.container.place(&c.view.webview(), target);
+            }
+            #[cfg(target_os = "linux")]
+            {
+                let gw = c.view.webview();
+                place_gtk(&self.windows[&win].layer, id, &gw, target);
+            }
+            #[cfg(windows)]
+            {
+                let _ = c.view.set_bounds(target.to_rect());
+            }
         }
         if let Some(seq) = hiding {
-            // Keep the picture where the page would be, once per event-loop pass however often the page moved.
-            let mv = json!({ "seq": seq, "id": id, "x": bounds.x, "y": bounds.y, "w": bounds.w, "h": bounds.h });
-            self.occlusion_moves.entry(win).or_default().insert(id.to_string(), mv);
+            if !unchanged || prev_bounds != bounds {
+                // Keep the picture where the page would be, once per event-loop pass however often the page moved.
+                let mv = json!({ "seq": seq, "id": id, "x": bounds.x, "y": bounds.y, "w": bounds.w, "h": bounds.h });
+                self.occlusion_moves.entry(win).or_default().insert(id.to_string(), mv);
+            }
         }
         Ok(())
     }
@@ -507,7 +522,14 @@ impl Native {
             view,
             #[cfg(target_os = "macos")]
             container,
-            auto, window: win.to_string(), store, bounds,
+            auto,
+            window: win.to_string(),
+            store,
+            bounds,
+            last_target: None,
+            last_window_height: 0.0,
+            last_radius: None,
+            last_native_visible: std::cell::Cell::new(Some(visible)),
         };
         apply_policy(&child, third_party.unwrap_or_else(|| shared.policy(store)), Box::new(|_| {}));
         self.children.insert(id.to_string(), child);
