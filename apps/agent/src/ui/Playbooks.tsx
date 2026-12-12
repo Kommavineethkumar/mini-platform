@@ -521,6 +521,7 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const inputRevision = useRef(0);
+  const renderedInputRevision = inputRevision.current;
   const starting = useRef(false);
   const active = useRef(true);
   const scope = useRef(c.playbooks.libraryScopeKey()).current;
@@ -547,8 +548,9 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
     setReady(undefined); setProblems([]);
   };
 
+  const checkedSelection = () => !!rev && rev.id === index.id && rev.revision === revision && renderedInputRevision === inputRevision.current;
   const check = async () => {
-    if (!rev || busy) return;
+    if (!rev || busy || !checkedSelection()) return;
     if (!inScope()) { setError("The project changed. Open a playbook in the current project."); return; }
     setError(undefined); setReady(undefined); setBusy(true);
     const version = inputRevision.current;
@@ -560,7 +562,7 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
     finally { setBusy(false); }
   };
   const start = async () => {
-    if (!ready || busy || starting.current) return;
+    if (!ready || busy || starting.current || !checkedSelection()) return;
     if (!inScope()) { setError("The project changed. Open a playbook in the current project."); return; }
     const version = inputRevision.current;
     starting.current = true;
@@ -587,7 +589,14 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         {onBack && <Button size="sm" kind="ghost" icon="left" onClick={onBack}>Playbooks</Button>}
         <div style={{ flex: 1, fontWeight: "var(--fw-semibold)" }}>{index.title}</div>
-        {!shared && <Select ariaLabel="Revision" value={String(revision)} options={revisions} onChange={(v) => setRevision(Number(v))} width={170} />}
+        {!shared && <Select ariaLabel="Revision" value={String(revision)} options={revisions} onChange={(v) => {
+          const next = Number(v);
+          if (next !== revision) {
+            inputRevision.current++;
+            setReady(undefined);
+            setRevision(next);
+          }
+        }} width={170} />}
       </div>
       <ErrorNote error={error} />
       {!rev ? (!error && <Spinner />) : (
