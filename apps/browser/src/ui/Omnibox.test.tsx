@@ -44,6 +44,31 @@ describe("Omnibox focus", () => {
     expect(input().selectionStart).toBe(0);
     expect(input().selectionEnd).toBe("https://example.com/path".length);
   });
+
+  it("tracks a redirect while the same focused tab's address is still untouched", async () => {
+    const go = vi.fn();
+    const next = "https://fixture.invalid/after";
+    await show("https://fixture.invalid/before", go);
+    await act(() => input().focus());
+    await show(next, go);
+    expect(input().value).toBe(next);
+    expect(input().selectionStart).toBe(0);
+    expect(input().selectionEnd).toBe(next.length);
+    await act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(go).toHaveBeenCalledExactlyOnceWith(next);
+  });
+
+  it("keeps the person's own address draft when that tab redirects", async () => {
+    const go = vi.fn();
+    const draft = "https://fixture.invalid/unsent";
+    await show("https://fixture.invalid/before", go);
+    await act(() => input().focus());
+    await type(draft);
+    await show("https://fixture.invalid/after", go);
+    expect(input().value).toBe(draft);
+    expect(document.activeElement).toBe(input());
+    expect(go).not.toHaveBeenCalled();
+  });
 });
 
 describe("Omnibox typing", () => {
