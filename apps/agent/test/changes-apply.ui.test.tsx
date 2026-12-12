@@ -63,3 +63,18 @@ it("cannot be pressed while a run is active", async () => {
     expect(apply).not.toHaveBeenCalled();
   } finally { await done(); }
 });
+
+it.each([true, false])("applies the latest cleanup selection before the Changes pane repaints (%s)", async cleanup => {
+  const apply = vi.fn(async () => ({ merged, committed: true, removed: cleanup }));
+  const { root, button, done } = await mount(apply as never);
+  try {
+    const box = [...root.querySelectorAll<HTMLInputElement>("input[type=checkbox]")].find(i => i.closest("label")?.textContent?.includes("Remove the worktree and branch afterwards"));
+    if (!box) throw new Error("Missing cleanup checkbox");
+    if (!cleanup) await act(() => box.click());
+    await act(async () => {
+      box.click();
+      button().click();
+    });
+    expect(apply).toHaveBeenCalledExactlyOnceWith("chat-1", { cleanup });
+  } finally { await done(); }
+});
