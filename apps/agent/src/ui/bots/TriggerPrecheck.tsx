@@ -144,7 +144,7 @@ export function TriggerPrecheck({ c, botId, triggerId, label, saved }: { c: Cont
     setTried(undefined);
     const ran = draftNo.current;
     try {
-      const result = await c.testBotPrecheck(botId, value);
+      const result = await c.testBotPrecheck(botId, triggerId, value);
       if (active() && draftNo.current === ran) setTried(result);
     } catch (e) {
       if (active() && draftNo.current === ran) setError(errText(e));
