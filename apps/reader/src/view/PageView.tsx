@@ -34,7 +34,7 @@ export interface PageViewProps {
 }
 
 /** A page's links for one document generation; `page` is null when its annotations could not be read (no links). */
-interface Links { doc: PdfDocument; gen: number; page: PdfPage | null; links: PageLink[] }
+interface Links { doc: PdfDocument; gen: number; attempt: number; page: PdfPage | null; links: PageLink[] }
 
 /** The drawn text layer of one document generation: the items it was built from and its span for each. */
 interface TextItems { doc: PdfDocument; gen: number; items: PageItems; divs: readonly HTMLElement[] }
@@ -146,17 +146,18 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
   }, [doc, n, gen]);
 
   // The page's links, read once per document generation while live and only when someone follows them. A result that
-  // lands after the page leaves, stops being live or changes generation is dropped; one that cannot be read is no links.
-  const haveLinks = linksNow !== null;
+  // lands after the page leaves, stops being live or changes generation is dropped. Retry a failed annotation read only
+  // when the person explicitly retries the page; a successful read (including an empty one) stays cached.
+  const haveLinks = linksNow !== null && (linksNow.page !== null || linksNow.attempt === attempt);
   useEffect(() => {
     if (!wantsLinks || !live || haveLinks) return;
     let stale = false;
-    const keep = (page: PdfPage | null, list: PageLink[]) => { if (!stale) setLinks({ doc, gen, page, links: list }); };
+    const keep = (page: PdfPage | null, list: PageLink[]) => { if (!stale) setLinks({ doc, gen, attempt, page, links: list }); };
     doc.getPage(n)
       .then(async (page) => keep(page, linksOf(await page.getAnnotations())))
       .catch(() => keep(null, []));
     return () => { stale = true; };
-  }, [doc, n, gen, live, wantsLinks, haveLinks]);
+  }, [doc, n, gen, live, wantsLinks, haveLinks, attempt]);
 
   // Draw while live; a new scale, rotation, document generation or retry cancels the old job and asks again.
   useEffect(() => {

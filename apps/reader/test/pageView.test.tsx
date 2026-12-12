@@ -589,6 +589,30 @@ describe("PageView links", () => {
     expect(getAnnotations).toHaveBeenCalledTimes(1);
   });
 
+  it("retries a failed annotation read when an explicit Retry recovers the page", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { at, el, draws, drawn, getAnnotations } = setup();
+    getAnnotations.mockRejectedValueOnce(new Error("annotations temporarily unavailable"));
+    await act(async () => { at(1, { onLink: vi.fn() }); });
+    await flush();
+    const initialDraw = draws[0];
+    if (!initialDraw) throw new Error("The initial draw did not start");
+    initialDraw.fail(new Error("page temporarily unavailable"));
+    await flush();
+    const retry = el().querySelector<HTMLButtonElement>(".page-error button");
+    if (!retry) throw new Error("Could not find the failed page's Retry button");
+    expect(getAnnotations).toHaveBeenCalledTimes(1);
+    await act(() => retry.click());
+    await flush();
+    const retriedDraw = draws[1];
+    if (!retriedDraw) throw new Error("The draw did not retry");
+    retriedDraw.finish();
+    await flush();
+    expect(drawn()).toBe(true);
+    expect(getAnnotations).toHaveBeenCalledTimes(2);
+    expect(anchors()).toHaveLength(1);
+  });
+
   it("does not read annotations while the page is not live", async () => {
     const { at, draws, getAnnotations } = setup();
     const onLink = vi.fn();
