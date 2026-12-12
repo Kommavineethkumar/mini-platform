@@ -37,16 +37,24 @@ export function holdLoginOffer(): () => void {
 }
 
 /** One look: ask the page in front, then set (or clear) the offer. A page that does not answer clears it. */
-export async function checkLoginField(d: LoginOfferDeps = live): Promise<void> {
-  if (held > 0) return;
+export async function checkLoginField(d: LoginOfferDeps = live, current = () => true): Promise<void> {
+  if (!current() || held > 0) return;
   const tab = d.tab();
-  if (!tab || !d.shown() || !canOfferLogin(tab, d.page(tab.id))) { set(null); return; }
+  const page = tab ? d.page(tab.id) : undefined;
+  const wvId = page?.wvId;
+  if (!tab || !d.shown() || !canOfferLogin(tab, page)) { set(null); return; }
   let field = null;
   try { field = readLoginField(await d.ask(tab.id)); } catch { field = null; }
-  // The tab in front may have changed while the page answered.
+  if (!current() || held > 0) return;
   const now = d.tab();
-  if (!now || now.id !== tab.id || now.url !== tab.url || held > 0) return;
-  set(loginOfferFor(now, d.page(now.id), field, dismissed));
+  const shownPage = now ? d.page(now.id) : undefined;
+  // A same-address reload may replace the page without changing the tab's URL.
+  if (!now || now.id !== tab.id || now.url !== tab.url || !d.shown() || shownPage?.wvId !== wvId) {
+    const offered = loginOffer.peek();
+    if (offered?.tabId === tab.id && offered.url === tab.url) set(null);
+    return;
+  }
+  set(loginOfferFor(now, shownPage, field, dismissed));
 }
 
 function set(next: LoginOffer | null) {
@@ -68,13 +76,20 @@ export function dismissLoginOffer(): void {
 /** Start looking (once per view). Returns a function that stops. */
 export function startLoginOffer(d: LoginOfferDeps = live, every: (fn: () => void, ms: number) => () => void = (fn, ms) => { const h = setInterval(fn, ms); return () => clearInterval(h); }): () => void {
   let busy = false;
+  let stopped = false;
+  const current = () => !stopped;
   const tick = () => {
-    if (busy) return;
+    if (busy || stopped) return;
     busy = true;
-    void checkLoginField(d).finally(() => { busy = false; });
+    void checkLoginField(d, current).finally(() => { busy = false; });
   };
   const stop = every(tick, LOGIN_POLL_MS);
-  return () => { stop(); set(null); };
+  return () => {
+    if (stopped) return;
+    stopped = true;
+    stop();
+    set(null);
+  };
 }
 
 /** Tests: forget the Not now answers. */

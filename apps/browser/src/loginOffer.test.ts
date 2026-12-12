@@ -59,6 +59,45 @@ describe("login offer, live (BRW-31)", () => {
     expect(L.loginOffer.value).toBeNull();
   });
 
+  it("does not bring back the offer when a field result arrives after the Browser is covered", async () => {
+    await L.checkLoginField(deps());
+    expect(L.loginOffer.value).not.toBeNull();
+    ask.mockImplementationOnce(async () => { shown = false; return "password"; });
+    await L.checkLoginField(deps());
+    expect(L.loginOffer.value).toBeNull();
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not use a previous webview's field result for the same tab and URL", async () => {
+    let wvId = "first-webview";
+    const d = { ...deps(), page: () => ({ wvId }) };
+    await L.checkLoginField(d);
+    expect(L.loginOffer.value?.field).toBe("username");
+    ask.mockImplementationOnce(async () => { wvId = "second-webview"; return "password"; });
+    await L.checkLoginField(d);
+    expect(L.loginOffer.value).toBeNull();
+    await L.checkLoginField(d);
+    expect(L.loginOffer.value?.field).toBe("username");
+  });
+
+  it("leaves a stopped poller silent even when the last read finishes afterwards", async () => {
+    let fire = () => {};
+    let finish!: (field: string) => void;
+    const read = new Promise<string>(resolve => { finish=resolve; });
+    ask.mockImplementationOnce(() => read);
+    const stop = L.startLoginOffer(deps(), fn => { fire=fn; return () => {}; });
+    fire();
+    expect(ask).toHaveBeenCalledTimes(1);
+    stop();
+    fire();
+    finish("password");
+    await read;
+    await Promise.resolve();
+    expect(L.loginOffer.value).toBeNull();
+    fire();
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps the offer while its list is open", async () => {
     await L.checkLoginField(deps());
     const release = L.holdLoginOffer();
