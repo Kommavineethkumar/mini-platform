@@ -10,6 +10,9 @@ import { kvOver } from "./store";
 import { READ_CAP, asPage, recentPagesWidget, type MoldableWidget } from "./widgets";
 import { listTools, syncTools } from "./tools";
 import { hostGlobals, workspaceOver } from "./workspace";
+import type { KeptList, KeptListInput } from "@mini/sdk/kept";
+import type { NotebookRunView } from "@mini/sdk/runs";
+import { KEY as NOTE_KEY, cellsOf, checkNoteCaller, keepRun, keptList, noteIdOf, runCells, runKeyOf } from "./noteRuns";
 
 export type Actions = {
   "moldable.eval.v1": { input: { source: string; view?: string }; output: EvalOutput };
@@ -19,6 +22,10 @@ export type Actions = {
   "moldable.examples.run.v1": { input: { page?: string }; output: { pass: number; fail: number; results: { name: string; status: string; ms?: number; error?: string }[] } };
   "moldable.search.v1": { input: { query: string }; output: { results: { page: string; excerpt: string }[] } };
   "moldable.widget.recent.v1": { input: Record<string, never> | undefined; output: MoldableWidget };
+  "moldable.notebook.run.v1": { input: { text: string; noteId: string; runKey?: string }; output: NotebookRunView };
+  "moldable.notebook.stop.v1": { input: { runKey: string }; output: { stopping: boolean } };
+  "moldable.notebook.runs.v1": { input: { noteId: string }; output: { runs: NotebookRunView[] } };
+  "moldable.kept.list.v1": { input: KeptListInput; output: KeptList };
 };
 
 interface EvalOutput {
@@ -80,7 +87,53 @@ async function recentWidget(ctx: WorkerCtx): Promise<MoldableWidget> {
   return recentPagesWidget(read.map(asPage).filter((p): p is NonNullable<typeof p> => !!p), keys.length);
 }
 
+/**
+ * A notebook note's text, run as a page here (noteRuns.ts), only for the person (from Notes' view or this app's own),
+ * never for an agent run. The run is kept under the note; nothing else is kept.
+ */
+async function runNotebookNote(input: Actions["moldable.notebook.run.v1"]["input"], ctx: WorkerCtx): Promise<NotebookRunView> {
+  checkNoteCaller(ctx.actor, ctx.task);
+  const noteId = noteIdOf(input?.noteId);
+  const runKey = runKeyOf(input?.runKey);
+  const cells = cellsOf(input?.text);
+  const store = kvOver(ctx.cap);
+  const session = new Session(hostGlobals(workspaceOver(ctx.cap)));
+  if (runKey) await store.set(NOTE_KEY.running + runKey, Date.now()).catch(() => undefined);
+  try {
+    const stopped = async () => !!runKey && (await store.get<number>(NOTE_KEY.stop + runKey).catch(() => undefined)) != null;
+    const run = await runCells(session, cells, stopped);
+    await keepRun(store, noteId, run);
+    return run;
+  } finally {
+    if (runKey) {
+      await store.delete(NOTE_KEY.running + runKey).catch(() => undefined);
+      await store.delete(NOTE_KEY.stop + runKey).catch(() => undefined);
+    }
+  }
+}
+
 export default defineWorker<Actions>({
+  "moldable.notebook.run.v1": runNotebookNote,
+  /** The person's Stop for a notebook note's run that is going: no cell after the one running now runs. */
+  async "moldable.notebook.stop.v1"(input, ctx) {
+    checkNoteCaller(ctx.actor, ctx.task);
+    const runKey = runKeyOf(input?.runKey);
+    if (!runKey) throw Object.assign(new Error('"runKey" is required.'), { code: "invalid_input" });
+    const store = kvOver(ctx.cap);
+    if ((await store.get<number>(NOTE_KEY.running + runKey)) == null) return { stopping: false };
+    await store.set(NOTE_KEY.stop + runKey, Date.now());
+    return { stopping: true };
+  },
+  /** A notebook note's last runs, newest first. */
+  async "moldable.notebook.runs.v1"(input, ctx) {
+    checkNoteCaller(ctx.actor, ctx.task);
+    const runs = await kvOver(ctx.cap).get<NotebookRunView[]>(NOTE_KEY.runs + noteIdOf(input?.noteId));
+    return { runs: Array.isArray(runs) ? runs : [] };
+  },
+  /** kept.items v1: the notebook pages as rows for Notes' shelf (noteRuns.ts `keptList`). Read-only. */
+  async "moldable.kept.list.v1"(input, ctx) {
+    return keptList(await listPages(kvOver(ctx.cap)), input);
+  },
   "moldable.eval.v1": evalScript,
   "moldable.widget.recent.v1": (_input, ctx) => recentWidget(ctx),
   async "moldable.pages.list.v1"(_input, ctx) {

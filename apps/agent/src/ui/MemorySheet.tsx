@@ -30,6 +30,13 @@ const KINDS: { value: Kind; label: string }[] = [
   { value: "procedure", label: "Procedures" },
 ];
 
+/** The tab that lists a note: Episodes for a finished task, Suggested for a proposal, Faded for one that faded or was replaced. */
+export function focusTab(it: Pick<MemoryItem, "type" | "status">): Tab {
+  if (it.status === "proposed") return "suggested";
+  if (it.status === "dormant" || it.status === "superseded") return "faded";
+  return it.type === "episode" ? "tasks" : "items";
+}
+
 const daysLeft = (t: MemoryItem, now = Date.now()) => {
   const d = Math.max(0, Math.ceil(((t.expiresAt ?? now) - now) / 86_400_000));
   return d <= 1 ? "Goes tomorrow" : `Kept ${d} more days`;
@@ -85,6 +92,12 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
   const cancelEdit = () => { if (!savingEdit.current) changeEdit(undefined); };
   const chat = it.source.chatId ? s.convs.find((x) => x.id === it.source.chatId)?.title : undefined;
   const m = s.memory;
+  // Opened at this note (a row from Notes' shelf): brought into view once.
+  const focused = m.focus === it.id;
+  const rowRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (focused) rowRef.current?.scrollIntoView?.({ block: "center" });
+  }, [focused]);
   // Customs (labs): a note the person brought into the Room this window is in now can be sent back to its own Room. The
   // window has a Room only while the lab is on, so with it off nothing shows.
   const here = typeof c.sheetRoom === "function" ? c.sheetRoom() : undefined;
@@ -98,7 +111,7 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
     ...(m.personWide && !it.origin.org && !m.ctx.org && it.scope !== "person" ? [{ value: "person" as const, label: "Everywhere" }] : []),
   ];
   return (
-    <li class={`mem-item ${it.status}${held ? " held" : ""}`}>
+    <li ref={rowRef} class={`mem-item ${it.status}${held ? " held" : ""}${focused ? " focus" : ""}`} aria-current={focused ? "true" : undefined}>
       <div style={{ flex: 1, minWidth: 0 }}>
         {edit === undefined ? (
           <div class="mem-text">{it.text}</div>
@@ -323,6 +336,13 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   useEffect(() => {
     if (!notebookOn && tab === "notebook") setTab("items");
   }, [notebookOn, tab]);
+  // Opened at a note (a row from Notes' shelf): the tab that lists it, all kinds shown.
+  const focusItem = m.focus && !m.loading ? m.items.find((i) => i.id === m.focus) : undefined;
+  useEffect(() => {
+    if (!focusItem) return;
+    setTab(focusTab(focusItem));
+    setKind("all");
+  }, [focusItem?.id]);
   if (!m.open) return null;
   const cfg = readSettings(c.mini.settings);
   const off = !cfg.memory;
@@ -443,6 +463,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         <span class="muted" style={{ fontSize: "var(--fs-sm)", flex: 1 }}>
           {m.personWide ? "Preferences you set in personal workspaces follow you. Organizations never see them." : "Memory stays in this workspace."}
         </span>
+        <Button size="sm" kind="ghost" icon="popout" title="See memory beside your notes and other kept things. You still change it here." onClick={() => c.openMemoryInNotes(m.focus)}>Open in Notes</Button>
         <Button size="sm" kind="ghost" icon="download" disabled={exporting || m.loading} onClick={() => void exportFile("markdown")}>Export</Button>
         <Button size="sm" kind="ghost" disabled={exporting || m.loading} onClick={() => void exportFile("json")}>JSON</Button>
       </div>

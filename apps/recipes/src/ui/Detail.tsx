@@ -3,7 +3,7 @@ import { Button, Checkbox, Field, Icon, Pill, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
-import { api, explain, handOff, openLibrary } from "./api";
+import { NOTES_APP, api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, RunResult, StepsPreview } from "./parts";
 
 export function initialValues(recipe: Recipe, given?: Record<string, string>): Record<string, string> {
@@ -105,10 +105,21 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
     finally { running.current = false; if (visible.current) setBusy(false); }
   };
 
+  // "Keep in Notes" (a copy the person makes, as a recipe note): offered when Notes is there, or when the list is unknown.
+  const notesThere = installed.size === 0 || installed.has(NOTES_APP);
+  const [keeping, setKeeping] = useState(false);
+  const keep = async () => {
+    setKeeping(true); setError(null);
+    try { await api.keepInNotes(recipe); mini.ui.toast(`Kept “${recipe.title}” in Notes as a recipe note`); }
+    catch (e) { setError(explain(e)); }
+    finally { setKeeping(false); }
+  };
+
   return (
     <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={() => { if (visible.current) { visible.current = false; closeReview(); onClose(); } }} label={`Recipe ${recipe.title}`}
       footer={<>
         <Button icon="edit" kind="ghost" onClick={onEdit}>Edit</Button>
+        {notesThere && <Button icon="note" kind="ghost" onClick={() => void keep()} disabled={keeping} title="Make a copy of this recipe as a note in Notes, and run it from there">Keep in Notes</Button>}
         <span style={{ flex: 1 }} />
         <Button icon="clock" onClick={makeRoutine} disabled={inputComposing || busy || review !== null}>Make it a routine</Button>
         <Button kind="primary" icon="play" onClick={() => void run()} disabled={busy || review !== null || missing.length > 0}>{busy ? "Running…" : "Run"}</Button>

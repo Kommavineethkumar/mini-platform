@@ -94,6 +94,7 @@ import { lensLabel, lensOn, lensView } from "../lens";
 import { HolePanel, HolePiece, holeLabel } from "./ExtHole";
 import { holeFor, holeLink, startExtHole } from "../extHole";
 import { PageActions } from "./PageActions";
+import { openKeptAbout } from "../keptAbout";
 import { LookAgainChip, LookAgainPanel, ReloadControl, lookingText } from "./LookAgain";
 import { chipCount } from "../core/lookAgainSeen";
 import { LookAgainLinksChip, LookAgainLinksPanel } from "./LookAgainLinks";
@@ -116,7 +117,7 @@ import { downloadStatus, inProgress } from "../core/downloads";
 import { DownloadLanding } from "./Landing";
 import { askParams, openUrlOf, shareData } from "../core/share";
 import { addressSuggestions, enterPick, isCurrentTabPick, resolveCommit } from "../core/omnibox";
-import { EXT_HOLE_ITEM, LOGIN_OFFER_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
 import { signedInThrough } from "../signIns";
 import { sharePageAction, type PageAction } from "../integrations";
@@ -179,7 +180,7 @@ export function Main() {
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const [menu, setMenu] = useState<Menu>(null);
   const [pageMenu, setPageMenu] = useState<PageMenu | null>(null);
-  const [bookmarkAsk, setBookmarkAsk] = useState<{ url: string; title: string; edit?: { id: string; folder: string | null } } | null>(null);
+  const [bookmarkAsk, setBookmarkAsk] = useState<{ url: string; title: string; private?: boolean; edit?: { id: string; folder: string | null } } | null>(null);
   const [packetOpen, setPacketOpen] = useState(false);
   const [pointedOut, setPointedOut] = useState(false);
   const [packetChecksOpen, setPacketChecksOpen] = useState(false);
@@ -570,7 +571,8 @@ export function Main() {
     if (!t || !isWebUrl(t.url)) return;
     const ex = findBookmark(bookmarks.value, t.url);
     // BRW-16: a saved page opens the same sheet to edit it, with Remove.
-    setBookmarkAsk(ex ? { url: t.url, title: ex.title, edit: { id: ex.id, folder: ex.folder } } : { url: t.url, title: t.title || hostOf(t.url) });
+    // A bookmark saved from a private tab is marked so it is never handed to another app as a kept thing (core/kept.ts).
+    setBookmarkAsk(ex ? { url: t.url, title: ex.title, edit: { id: ex.id, folder: ex.folder } } : { url: t.url, title: t.title || hostOf(t.url), ...(t.private ? { private: true } : {}) });
   }
   async function removeBookmarkAsked(ask: NonNullable<typeof bookmarkAsk>) {
     const id = ask.edit?.id;
@@ -583,7 +585,7 @@ export function Main() {
     let missing = false;
     await mutateBookmarks((s) => {
       missing = choice.folder !== null && !s.folders.some((folder) => folder.id === choice.folder);
-      return missing ? s : bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now() });
+      return missing ? s : bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now(), private: !!ask.private });
     });
     if (missing) return "folder-missing" as const;
     const folder = choice.folder ? bookmarks.value.folders.find((f) => f.id === choice.folder)?.name ?? null : null;
@@ -861,6 +863,7 @@ export function Main() {
         case "menu:popElement": if (tab) void popElement(tab.id); break;
         case "menu:designPick": if (tab && canPointOut) void pointOut(tab.id); break;
         case "menu:lassoRegion": if (tab && canLassoRegion(tab)) void startRegionLasso(tab.id); break;
+        case KEPT_ABOUT_ITEM: if (tab) openKeptAbout(tab.id); break;
         case "menu:find": openFind(); break;
         case "menu:inspect": runCommand("browser.inspect"); break;
         case "menu:inspectPick": runCommand("browser.inspectPick"); break;

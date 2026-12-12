@@ -73,7 +73,9 @@ export function recentPagesWidget(history: HistoryEntry[] | undefined | null, bo
       }),
     });
   }
-  const marks = Array.isArray(bookmarks?.items) ? bookmarks!.items.length : 0;
+  // A bookmark made in a private tab is not counted: the widget is shown to whoever looks at the dashboard.
+  const kept = bookmarks?.items;
+  const marks = Array.isArray(kept) ? kept.filter((b) => !b?.private).length : 0;
   if (!items.length) {
     return { kind: "empty" as const, title: "Recent pages", updatedAt: now, empty: { text: "No pages visited yet. Pages you open show up here." }, glance: { text: "No history", icon: "history" } };
   }

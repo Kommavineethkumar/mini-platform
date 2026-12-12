@@ -207,6 +207,28 @@ it("dismisses a Knowledge repository disconnect review when the account changes"
   }
 });
 
+// A row from Notes (`kept.items`, kept.ts) opens the Portal on `{ section: "knowledge", entry }`: the entry opens on arrival,
+// and a path that is not a safe entry path is not read.
+it("opens the entry the nav names, and reads nothing for an unsafe one", async () => {
+  fx.trees = [tree([entry("org/a.md", 1)])];
+  fx.readEntry.mockResolvedValue({ entry: normEntry({ entry: { ...entry("org/a.md", 1), text: "The body of a." } }), stamp: { commit: "c", syncedAt: Date.now() } });
+  const nav = (e: string) => ({ section: "knowledge", params: { entry: e } });
+  const session = await import("./session");
+  const use = vi.spyOn(session, "useSession");
+  use.mockReturnValue({ account: fx.account, org: { id: "org-1", name: "Halcyon Works" }, role: fx.role, isOperator: false, nav: nav("org/a.md") } as never);
+  await act(async () => { render(h(Knowledge, null), root); });
+  await settle();
+  expect(fx.readEntry).toHaveBeenCalledWith("org-1", "org/a.md");
+  expect(root.textContent).toContain("The body of a.");
+  render(null, root);
+  fx.readEntry.mockClear();
+  use.mockReturnValue({ account: fx.account, org: { id: "org-1", name: "Halcyon Works" }, role: fx.role, isOperator: false, nav: nav("../secret.md") } as never);
+  await act(async () => { render(h(Knowledge, null), root); });
+  await settle();
+  expect(fx.readEntry).not.toHaveBeenCalled();
+  use.mockRestore();
+});
+
 it("does not show the contents of a different Knowledge entry", async () => {
   const path = "org/exact-approved.md";
   fx.trees = [tree([entry(path, 1)])];

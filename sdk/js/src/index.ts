@@ -4,7 +4,7 @@ import { withLifecycle } from "./lifecycle";
 export * from "@mini/types";
 export { createMini, mintStandalone, type MintStandaloneOptions, type ViewHandoff, type ViewParamsListener } from "./mini";
 export type { ActionMap, WorkerActions } from "./worker";
-export { indexedDocumentList, indexedSearchKeys, type DocumentOrder } from "./docs";
+export { indexedDocumentList, indexedSearchKeys, type DocumentFacet, type DocumentOrder } from "./docs";
 export type { Mini, MiniEnv, MiniEventMap, UiHandlerCtx, InvokeOptions, InvokeOrWaitOptions, ReadyOptions } from "./mini";
 export { MiniApiError, isMiniError, toMiniError, CollabError, CollabPermissionError, CollabConflictError, CollabClosedError, isCollabError, isCollabPermissionError } from "./errors";
 export { SSEParser, sseEvents } from "./sse";
@@ -44,6 +44,7 @@ export { intentOf, INTENT_TIMEOUT_MS, type MiniIntents, type IntentRequest, type
 export { makeStatus, type MiniStatus } from "./status";
 export * from "./activities";
 export * from "./link";
+export * from "./kept";
 export { checkWidgetData, isWidgetData, WIDGET_KINDS, WIDGET_TINTS, type MiniWidgets } from "./widgets";
 export { SIDEBAR_COMMANDS, type MiniSidebar, type SidebarEntry, type SidebarEntryKind, type SidebarCommand, type SidebarCommandArgs } from "./sidebar";
 export { createCollabRoom, inspectTeamRoomRecovery, makeCollab, personalDriver, teamDriver } from "./collab";

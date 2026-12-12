@@ -10,7 +10,7 @@
 // change it), and opened the same way if it is there and not in Trash (`kinStoredNote`). Opening only selects the note: it
 // is not pinned again, it gets no row in Mini's sidebar, and nothing in it is written. Ids only.
 
-import { titleOf, type Note, type NoteView } from "./core";
+import { view, type Note, type NoteView } from "./core";
 
 /** Why a note asked for from a thread was not opened, in Notes' own words. */
 export const KIN_OPEN_WORDS = {
@@ -45,5 +45,5 @@ export function kinStoredNote(v: unknown, id: string): NoteView | "trash" | null
   if (n.id !== id || typeof n.text !== "string" || typeof n.updatedAt !== "number" || typeof n.createdAt !== "number") return null;
   if (n.trashedAt !== undefined) return "trash";
   const note: Note = { ...(v as Note), pinned: n.pinned === true };
-  return { ...note, title: titleOf(note.text) };
+  return view(note);
 }

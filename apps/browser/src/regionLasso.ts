@@ -2,20 +2,24 @@
 // The page area is pictured once as the person sees it when Lasso starts (pages.ts `capturePageRect`); the layer then shows that picture
 // (native pages draw above the Browser's own layer, so it covers them) and the dragged part is cut from it. Pictures stay in memory
 // only, until the person asks the Agent, copies the image, or cancels; they go when the tab moves on or closes. Private tabs, agent
-// tabs and pages that are not websites are refused before anything is pictured.
+// tabs and pages that are not websites are refused before anything is pictured. "Save text to Notes" reads the page's text inside
+// the region only when pressed, and only from a tab that is still the person's own page (never a private or agent tab).
 import { signal } from "@preact/signals";
 import { pictureSize } from "./core/designPick";
-import { REGION_PICTURE_SIDE, bigEnough, canLassoRegion, regionAsk, regionShare, type Rect, type RegionPicture } from "./core/regionLasso";
+import {
+  NO_REGION_TEXT, REGION_PICTURE_SIDE, REGION_TEXT_FAILED, bigEnough, canLassoRegion, regionAsk, regionCapture, regionFraction, regionShare, regionText, regionTextScript,
+  type Rect, type RegionPicture, type RegionShare,
+} from "./core/regionLasso";
 import { quietToast } from "./live";
 import { mini } from "./mini";
-import { capturePageRect, pageContainerRect } from "./pages";
+import { capturePageRect, evalIn, pageContainerRect } from "./pages";
 import { tabs } from "./state";
 
 interface Base { tabId: string; url: string; bounds: Rect }
 export type RegionState =
   | ({ phase: "starting" } & Base)
   | ({ phase: "picking"; page: RegionPicture } & Base)
-  | ({ phase: "picked"; page: RegionPicture; rect: Rect; share: string; picture: RegionPicture } & Base);
+  | ({ phase: "picked"; page: RegionPicture; rect: Rect; share: string; picture: RegionPicture; reading?: boolean; notice?: string } & Base);
 
 export const regionLasso = signal<RegionState | null>(null);
 
@@ -25,6 +29,10 @@ export interface RegionDeps {
   crop(page: RegionPicture, bounds: Rect, rect: Rect, maxSide: number): Promise<RegionPicture | null>;
   ask(data: ReturnType<typeof regionAsk>): Promise<{ ok: boolean; status?: string; error?: { message?: string } }>;
   copyImage(picture: RegionPicture): Promise<boolean>;
+  /** The page's text inside the region (`regionTextScript`), as the page answers. */
+  readText(tabId: string, share: RegionShare): Promise<unknown>;
+  /** Open Notes' "Save to Notes" sheet with these params. */
+  saveToNotes(params: ReturnType<typeof regionCapture>): void;
   note(text: string): void;
   fail(text: string): void;
 }
@@ -62,6 +70,8 @@ const live: RegionDeps = {
   crop: cropPng,
   ask: (data) => mini.intents.send({ intent: "ask.agent", data }),
   copyImage: copyPng,
+  readText: (tabId, share) => evalIn(tabId, regionTextScript(share)),
+  saveToNotes: (params) => { mini.ui.openView({ app: "dev.mini.notes", view: "capture", slot: "pane", params }); },
   note: (text) => { quietToast(text); },
   fail: (text) => { mini.ui.toastError(text); },
 };
@@ -133,6 +143,29 @@ export async function copyRegion(d: RegionDeps = live): Promise<void> {
       d.note("Image copied");
     } else d.fail("Couldn't copy the image: Mini could not reach the clipboard. Your selection was kept; try Copy image again.");
   } finally { copyingRegion = false; }
+}
+
+/**
+ * "Save text to Notes": read the text shown inside the region from the page and open Notes' capture sheet with it, a clip that
+ * cites the page. Nothing is saved until the person presses Save there. A region with no text keeps the card open and says so.
+ */
+export async function saveRegionText(d: RegionDeps = live): Promise<void> {
+  const cur = regionLasso.peek();
+  if (cur?.phase !== "picked" || cur.reading) return;
+  const t = still(cur);
+  if (!t) { regionLasso.value = null; d.note("The page changed, so the region was dropped."); return; }
+  const reading = { ...cur, reading: true, notice: undefined };
+  regionLasso.value = reading;
+  let raw: unknown, failed = false;
+  try { raw = await d.readText(cur.tabId, regionFraction(cur.rect, cur.bounds)); } catch { failed = true; }
+  if (regionLasso.peek() !== reading) return;
+  // Read again after the wait: the tab may have moved on, or been made the agent's, meanwhile.
+  const now = still(cur);
+  if (!now) { regionLasso.value = null; d.note("The page changed, so the region was dropped."); return; }
+  const text = regionText(raw);
+  if (!text) { regionLasso.value = { ...cur, reading: false, notice: failed ? REGION_TEXT_FAILED : NO_REGION_TEXT }; return; }
+  regionLasso.value = null;
+  d.saveToNotes(regionCapture(now, text));
 }
 
 /** The tab moved to another address, went away or became the agent's: drop the pictures. */

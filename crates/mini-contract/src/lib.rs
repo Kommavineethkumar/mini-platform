@@ -37,6 +37,7 @@ pub mod desktop_capabilities;
 pub mod desktop; // `host.desktop`: the programs a grant may name, and the ones no grant reaches
 pub mod card; // Trust: the approval card, the manifest hint `ActionDef.card`, stain, ledger-made line constraints
 pub mod action_preview; // CONTRACT § 3 "Action previews": the optional `ActionDef.preview` hint, kept only when valid
+pub mod invoke_scope; // `actions.invoke` narrowed to named actions of other apps (`actions: ["*.kept.list.v1"]`)
 pub use action_preview::ActionPreview;
 pub use card::{ActionCardHint, AmountMax, ApprovalCard, CardCell, CardFlag, Offer, OfferId, RuleConstraints, Stain, StainValue, StainValueKind, StainWashed, STAIN_FOUND_BY_HOST, UndoCell, UndoState};
 
@@ -478,6 +479,11 @@ pub struct ViewDef {
     /// another program) may open this view. Off unless the view says so (CONTRACT § 5, "Links from outside Mini").
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outside_links: bool,
+    /// Not offered on its own in the command palette: a view that only makes sense opened by an app with params (a
+    /// sheet another app opens, a panel about the thing beside it). It still opens through `openView`, intents and
+    /// links. Off unless the view says so (CONTRACT § 5).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unlisted: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -729,6 +735,9 @@ impl Manifest {
         for c in &self.capabilities {
             if !CAPABILITIES.contains(&c.id.as_str()) {
                 return Err(MiniError::invalid(format!("unknown capability {}", c.id)));
+            }
+            if c.id == "actions.invoke" {
+                invoke_scope::parse(&c.constraints)?;
             }
         }
         // Every declaration is checked, and there may be only one: a second entry would otherwise skip the check and
@@ -1460,6 +1469,16 @@ pub enum DocumentOrder {
     PinnedOnly,
 }
 
+/// A filter on the one string field a collection's index keeps as its facet (Notes: the note's `kind`).
+/// A document whose facet field is absent or is not a string has no value: `Is` never selects it, `Not` always does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DocumentFacet {
+    /// Documents whose facet is exactly this string.
+    Is(String),
+    /// Documents whose facet is none of these strings, including documents without one.
+    Not(Vec<String>),
+}
+
 /// A candidate for the Notes list. The app compares this rank to the record it subsequently reads.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1516,21 +1535,25 @@ pub trait HostEnv: Send + Sync {
         rows.truncate(limit);
         Ok(rows)
     }
-    /// Candidate keys for an ASCII substring, in key order. `None` requests a full scan.
+    /// Candidate keys for an ASCII substring, in key order. `None` requests a full scan. With a facet, keys the
+    /// index knows to be outside it are left out; the answer stays a superset of the matches inside it.
     fn document_search(
         &self,
         _namespace: &str,
         _collection: DocumentCollection,
         _term: &str,
+        _facet: Option<&DocumentFacet>,
     ) -> MiniResult<Option<Vec<String>>> {
         Ok(None)
     }
-    /// Candidate keys for a limited Notes list. `None` requests a full scan.
+    /// Candidate keys for a limited Notes list. `None` requests a full scan. With a facet, the rows and the total
+    /// cover only the notes inside it.
     fn document_list(
         &self,
         _namespace: &str,
         _order: DocumentOrder,
         _limit: usize,
+        _facet: Option<&DocumentFacet>,
     ) -> MiniResult<Option<DocumentList>> {
         Ok(None)
     }
@@ -1760,6 +1783,18 @@ mod tests {
         assert!(v.outside_links);
         assert_eq!(serde_json::to_value(&v).unwrap()["outsideLinks"], true);
         assert!(serde_json::from_value::<ViewDef>(serde_json::json!({"id": "main", "title": "Canvas", "outsideLinks": "yes"})).is_err());
+    }
+
+    /// CONTRACT § 5: a view is listed in the palette unless it says `unlisted`, which round-trips and is absent when off.
+    #[test]
+    fn view_unlisted_is_off_by_default_and_round_trips() {
+        let m = sample();
+        assert!(!m.views[0].unlisted);
+        assert!(serde_json::to_value(&m.views[0]).unwrap().get("unlisted").is_none());
+        let v: ViewDef = serde_json::from_value(serde_json::json!({"id": "about", "title": "Kept about this", "slots": ["sidebar-panel"], "unlisted": true})).unwrap();
+        assert!(v.unlisted);
+        assert_eq!(serde_json::to_value(&v).unwrap()["unlisted"], true);
+        assert!(serde_json::from_value::<ViewDef>(serde_json::json!({"id": "about", "title": "Kept about this", "unlisted": "yes"})).is_err());
     }
 
     /// CONTRACT § 3 "Action previews": a valid preview is kept and round-trips (also flat in `ActionInfo`); an invalid one,

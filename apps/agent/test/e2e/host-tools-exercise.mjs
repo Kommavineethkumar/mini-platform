@@ -27,6 +27,8 @@ const EXPECTED = {
   "checkin.check.approve.v1": /no such check/i,
   "focus.session.complete.v1": /no active focus block/i,
   "recipes.routine.run.v1": /no routine/i,
+  "recipes.note.run.v1": /add steps under/i,
+  "moldable.notebook.run.v1": /nothing to run/i,
   "sysmon.cache.open.v1": /needs the Mini window/i,
   "terminal.input.v1": /does not exist/i,
 };
@@ -251,6 +253,26 @@ const PLAN = [
   ["terminal.input", { sessionId: "session_does_not_exist", data: "echo never-runs" }],
   ["vault.widget.status", {}],
   ["voice.widget.status", {}],
+  // ---- kept.items (Notes' shelf) and the note runs Notes hands to the Recipes and Moldable engines
+  ["agent.kept.list", {}],
+  ["agent.kept.about", { subject: { kind: "page", url: "https://example.com/" } }],
+  ["agent.kept.item", { source: "memory", id: "mem_does_not_exist" }],
+  ["browser.kept.list", {}],
+  ["browser.kept.about", { subject: { kind: "page", url: "https://example.com/" } }],
+  ["portal.kept.list", {}],
+  ["portal.kept.about", { subject: { kind: "page", url: "https://example.com/" } }],
+  ["reader.kept.list", {}],
+  ["reader.kept.about", { subject: { kind: "document", path: "docs/does-not-exist.pdf" } }],
+  ["recipes.kept.list", {}],
+  ["moldable.kept.list", {}],
+  ["notes.about", { url: "https://example.com/" }],
+  ["recipes.note.runs", { noteId: "n_exercise" }],
+  ["recipes.note.stop", { runKey: "exercise-run" }],
+  ["recipes.note.run", { text: "Exercise", noteId: "n_exercise" }],
+  ["recipes.note.schedule", { noteId: "n_exercise", stop: true }],
+  ["moldable.notebook.runs", { noteId: "n_exercise" }],
+  ["moldable.notebook.stop", { runKey: "exercise-run" }],
+  ["moldable.notebook.run", { text: "Exercise", noteId: "n_exercise" }],
 ];
 
 const apps = readdirSync(join(root, "apps")).filter((a) => existsSync(join(root, "apps", a, "dist/manifest.json")));

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -24,13 +24,34 @@
         "sidebar-panel"
       ],
       "default": "pane"
+    },
+    {
+      "id": "capture",
+      "title": "Save to Notes",
+      "slots": [
+        "pane",
+        "sidebar-panel",
+        "dock"
+      ],
+      "default": "pane",
+      "unlisted": true
+    },
+    {
+      "id": "about",
+      "title": "Kept about this",
+      "slots": [
+        "sidebar-panel",
+        "pane"
+      ],
+      "default": "sidebar-panel",
+      "unlisted": true
     }
   ],
   "actions": [
     {
       "id": "notes.create.v1",
       "title": "Create a note",
-      "description": "Adds a note. The first line becomes its title. Give url, sourceTitle or app to keep where a capture came from as a citation under the note.",
+      "description": "Adds a note. The first line becomes its title. Give url, sourceTitle or app to keep where a capture came from as a citation under the note. Give kind to say what it is; a capture from a web page is a clip unless you say otherwise.",
       "input": {
         "type": "object",
         "properties": {
@@ -40,6 +61,18 @@
           },
           "pinned": {
             "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "clip",
+              "bookmark",
+              "transcript",
+              "recipe",
+              "notebook"
+            ],
+            "description": "What this is: note, clip, bookmark, transcript, recipe or notebook. Left out, a capture with a web url or from a Browser tab is a clip, and anything else a plain note"
           },
           "expectedWorkspace": {
             "type": "string",
@@ -109,13 +142,25 @@
     {
       "id": "notes.list.v1",
       "title": "List notes",
-      "description": "Lists notes, pinned first, then most recently edited. Notes in Trash are left out.",
+      "description": "Lists notes, pinned first, then most recently edited. Notes in Trash are left out. Give kind to list only clips, recipes and so on. Each note says its kind.",
       "input": {
         "type": "object",
         "properties": {
           "pinned": {
             "type": "boolean",
             "description": "Only pinned notes"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "clip",
+              "bookmark",
+              "transcript",
+              "recipe",
+              "notebook"
+            ],
+            "description": "Only notes of this kind. note means plain notes"
           },
           "limit": {
             "type": "integer",
@@ -144,12 +189,24 @@
     {
       "id": "notes.search.v1",
       "title": "Search notes",
-      "description": "Finds notes whose title or text contains every word of the query. Notes in Trash are left out.",
+      "description": "Finds notes whose title or text contains every word of the query. Notes in Trash are left out. Give kind to search only clips, recipes and so on.",
       "input": {
         "type": "object",
         "properties": {
           "query": {
             "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "clip",
+              "bookmark",
+              "transcript",
+              "recipe",
+              "notebook"
+            ],
+            "description": "Only notes of this kind. note means plain notes"
           },
           "limit": {
             "type": "integer",
@@ -185,7 +242,7 @@
     {
       "id": "notes.update.v1",
       "title": "Update a note",
-      "description": "Changes a note's text and/or pinned state.",
+      "description": "Changes a note's text, pinned state and/or kind.",
       "input": {
         "type": "object",
         "properties": {
@@ -197,6 +254,18 @@
           },
           "pinned": {
             "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "clip",
+              "bookmark",
+              "transcript",
+              "recipe",
+              "notebook"
+            ],
+            "description": "Change what the note is: note, clip, bookmark, transcript, recipe or notebook"
           },
           "expectedWorkspace": {
             "type": "string",
@@ -355,10 +424,22 @@
     {
       "id": "notes.trash.list.v1",
       "title": "List notes in Trash",
-      "description": "Lists the notes in Trash, most recently deleted first.",
+      "description": "Lists the notes in Trash, most recently deleted first. Give kind to list only clips, recipes and so on.",
       "input": {
         "type": "object",
         "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "clip",
+              "bookmark",
+              "transcript",
+              "recipe",
+              "notebook"
+            ],
+            "description": "Only notes of this kind. note means plain notes"
+          },
           "limit": {
             "type": "integer",
             "minimum": 1,
@@ -574,6 +655,61 @@
       },
       "sideEffect": "none",
       "handler": "ui"
+    },
+    {
+      "id": "notes.about.v1",
+      "title": "Find what is kept about something",
+      "description": "Finds what Notes already keeps about a web page, an Agent chat or a document. Give one of url, chatId or path. For a page: clips saved from it, other notes that cite it, and a few kept from the same site. For a chat: the notes it made and the notes that cite it. For a document: the notes that name its path. Changes nothing; notes in Trash are left out.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The web page (http or https). Matched on site and path; the part after # is ignored, and the query only tells apart pages that differ in nothing else"
+          },
+          "chatId": {
+            "type": "string",
+            "description": "The Agent chat, by its id"
+          },
+          "path": {
+            "type": "string",
+            "description": "The document, by its full path"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The page of the document in front, shown with its name"
+          },
+          "title": {
+            "type": "string",
+            "description": "What the page, chat or document is called"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "What the lookup was understood to be about, or null when nothing usable was named"
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet)"
+          }
+        },
+        "required": [
+          "sections"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "widgets": [
@@ -693,24 +829,12 @@
     {
       "intent": "share.url",
       "title": "Save to Notes",
-      "action": "notes.create.v1",
-      "map": {
-        "text": "{$.title}\n{$.url}\n\n{$.excerpt}",
-        "url": "$.url",
-        "sourceTitle": "$.title",
-        "app": "$.app"
-      }
+      "view": "capture"
     },
     {
       "intent": "share.text",
       "title": "Save to Notes",
-      "action": "notes.create.v1",
-      "map": {
-        "text": "{$.title}\n\n{$.text}",
-        "url": "$.url",
-        "sourceTitle": "$.sourceTitle",
-        "app": "$.app"
-      }
+      "view": "capture"
     },
     {
       "intent": "create.note",
@@ -722,7 +846,8 @@
         "sourceTitle": "$.sourceTitle",
         "app": "$.app",
         "kinFrom": "$.kinFrom",
-        "kinPage": "$.kinPage"
+        "kinPage": "$.kinPage",
+        "kind": "$.kind"
       }
     }
   ],
@@ -743,6 +868,22 @@
       "id": "shell.sidebar",
       "reason": "Show your pinned and recently edited notes in Mini's sidebar",
       "privacy": "private"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule",
+      "actions": [
+        "*.kept.list.v1",
+        "*.kept.about.v1",
+        "*.kept.item.v1",
+        "recipes.note.run.v1",
+        "recipes.note.stop.v1",
+        "recipes.note.runs.v1",
+        "moldable.notebook.run.v1",
+        "moldable.notebook.stop.v1",
+        "moldable.notebook.runs.v1",
+        "recipes.note.schedule.v1"
+      ]
     }
   ],
   "settings": [
@@ -761,5 +902,12 @@
     "desktop",
     "server"
   ],
-  "minHost": "0.1.1-beta.2"
+  "minHost": "0.1.1-beta.2",
+  "consumes": [
+    {
+      "id": "kept.items",
+      "range": "^1.0.0",
+      "optional": true
+    }
+  ]
 }

@@ -146,6 +146,7 @@
   "type.ViewDef.default": "Where it opens by default.",
   "type.ViewDef.keepAlive": "New: never discard this view's frame while hidden.",
   "type.ViewDef.outsideLinks": "New: a `mini://open` link clicked outside Mini may open this view. Off when absent.",
+  "type.ViewDef.unlisted": "New: not offered on its own in the command palette (a view only another app opens, with params). Off when absent.",
   "type.WebviewCreateOptions.url": "The first address; `about:blank` if omitted.",
   "type.WidgetDef.id": "Widget id, unique within the app.",
   "type.WidgetDef.description": "One line shown in the widget gallery.",

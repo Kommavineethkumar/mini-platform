@@ -6,7 +6,7 @@ export interface FakeOpts {
   activity?: { at: number; appId?: string; kind: string; summary: string; result: string }[];
   invoke?: (action: string, input: any) => unknown | Promise<unknown>;
   /** `schedule` capability: absent grant, a host without the `run` op, or what `run` does (default: reports started). */
-  schedule?: { missing?: boolean; noRun?: boolean; onRun?: (args: any) => unknown | Promise<unknown> };
+  schedule?: { missing?: boolean; noRun?: boolean; hostRules?: boolean; onRun?: (args: any) => unknown | Promise<unknown> };
   /** A host without storage.kv `getPrefix` / `getMany` (they throw as undeclared ops do). */
   noBulkKv?: boolean;
 }
@@ -57,6 +57,10 @@ export function fakeCtx(o: FakeOpts = {}) {
       if (capability === "notify") return {} as any;
       if (capability === "schedule") {
         if (o.schedule?.missing) throw Object.assign(new Error("capability schedule was not declared"), { code: "capability_not_declared" });
+        // `hostRules`: as the host (crates/mini-host/src/schedule.rs ScheduleCap), Recipes' worker answering another app may
+        // not touch Recipes' schedule; a person, an agent or Recipes itself may.
+        const actor = (this as WorkerCtx).actor;
+        if (o.schedule?.hostRules && actor?.kind === "app" && actor.appId !== "dev.mini.recipes") throw Object.assign(new Error("Only the app itself can manage its schedules."), { code: "forbidden" });
         switch (op) {
           case "set": {
             const prev = sched.get(args.id);

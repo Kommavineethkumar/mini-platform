@@ -893,6 +893,8 @@ describe("registration", () => {
     const side = Object.fromEntries(manifest.actions.map((a: any) => [a.id, a.sideEffect]));
     for (const id of ["browser.navigate.v1", "browser.click.v1", "browser.type.v1", "browser.fill.v1", "browser.press.v1", "browser.select.v1"]) expect(side[id], id).toBe("external");
     for (const id of ["browser.read.v1", "browser.snapshot.v1", "browser.hover.v1", "browser.scroll.v1", "browser.wait_for.v1", "browser.console.v1", "browser.network.v1"]) expect(side[id], id).toBe("none");
+    // kept.items (worker.kept.test.ts): read-only, like browser.bookmarks.list.v1.
+    for (const id of ["browser.bookmarks.list.v1", "browser.kept.list.v1", "browser.kept.about.v1"]) expect(side[id], id).toBe("none");
     expect(manifest.actions.find((a: any) => a.id === "browser.wait_for.v1").timeoutMs).toBeGreaterThanOrEqual(120_000);
   });
 

@@ -5,7 +5,7 @@ import { signal } from "@preact/signals";
 
 const pages = signal<any>({ a: { adapter: "offscreen", wvId: "wv1" } });
 const tabs = signal<any>({ activeId: "a", tabs: [{ id: "a", url: "https://a.example/", title: "A" }] });
-const hitTest = vi.fn(), send = vi.fn(), quietToast = vi.fn(), copyText = vi.fn(async () => true), openTab = vi.fn();
+const hitTest = vi.fn(), send = vi.fn(), openView = vi.fn(), quietToast = vi.fn(), copyText = vi.fn(async () => true), openTab = vi.fn();
 const splitTab = vi.fn();
 const scope = { workspace: "fixture/engineering" };
 const surface = { viewport: { width: 800, height: 600 } };
@@ -15,7 +15,7 @@ vi.mock("../state", () => ({ tabs }));
 vi.mock("../webview", () => ({ wv: { hitTest } }));
 vi.mock("../engines/offscreen", () => ({ attachCanvas: vi.fn(), bindInput, focusSurface: vi.fn(), surfaceOf: () => surface }));
 vi.mock("./common", () => ({ titleOf: (tab: any) => tab.title, Popup: ({ children, onClose }: { children: preact.ComponentChildren; onClose(): void }) => h("div", { onKeyDown: (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); } }, children) }));
-vi.mock("../mini", () => ({ mini: { context: scope, intents: { send } } }));
+vi.mock("../mini", () => ({ mini: { context: scope, intents: { send }, ui: { openView } } }));
 vi.mock("../live", () => ({ quietToast }));
 vi.mock("../tabActions", () => ({ copyText, openTab, splitTab }));
 vi.mock("../siteLayoutLive", () => ({ editSite: vi.fn(), revertSite: vi.fn(), siteEditCount: () => 0 }));
@@ -25,7 +25,7 @@ const { OffscreenPages } = await import("./Offscreen");
 let root: HTMLDivElement;
 beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
-  hitTest.mockReset(); send.mockReset().mockResolvedValue({ ok: true }); quietToast.mockClear(); copyText.mockClear(); openTab.mockClear(); splitTab.mockClear();
+  hitTest.mockReset(); send.mockReset().mockResolvedValue({ ok: true }); openView.mockClear(); quietToast.mockClear(); copyText.mockClear(); openTab.mockClear(); splitTab.mockClear();
   pages.value = { a: { adapter: "offscreen", wvId: "wv1", loadCompletion: 1 } };
   tabs.value = { activeId: "a", tabs: [{ id: "a", url: "https://a.example/", title: "A" }] };
   scope.workspace = "fixture/engineering";
@@ -177,8 +177,9 @@ it("accepts one toolbar page action before closing, and one after an explicit re
   await show("second-opening");
   await act(async () => item("Save Selection to Notes").click());
   expect(close).toHaveBeenCalledTimes(2);
-  expect(send).toHaveBeenCalledTimes(2);
-  expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ intent: "create.note" }));
+  // "Save Selection to Notes" opens Notes' capture sheet with the reviewed selection; the Browser itself saves nothing.
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ app: "dev.mini.notes", view: "capture", params: expect.objectContaining({ capture: expect.objectContaining({ selection: "Reviewed selection" }) }) }));
 });
 
 it.each(["same-address reload", "workspace change", "tab change"])("refuses a stale toolbar menu after %s", async (changed) => {

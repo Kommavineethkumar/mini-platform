@@ -26,6 +26,13 @@ describe("detect", () => {
     expect(detect({ base, remote: null, mine: "typing", unsynced: true })).toEqual({ kind: "conflict", mine: "typing", theirs: "", deleted: true });
     expect(detect({ base, remote: null, mine: "hello", unsynced: false })).toEqual({ kind: "none" });
   });
+  it("versions that differ only in kind (or pin) are not a divergence: the text is all that is compared", () => {
+    // A teammate reclassified the note (a newer seq, the same text) while I have unsaved typing: nothing to choose. My
+    // save is then made on the room's latest entry (collab.ts `update`), so it keeps their kind under my text.
+    expect(detect({ base, remote: { seq: 4, text: "hello", by: "Dana" }, mine: "hello me", unsynced: true })).toEqual({ kind: "none" });
+    // And with nothing of mine waiting there is no text to adopt either.
+    expect(detect({ base, remote: { seq: 4, text: "hello", by: "Dana" }, mine: "hello", unsynced: false })).toEqual({ kind: "none" });
+  });
   it("an identical edit is no conflict", () => {
     expect(detect({ base, remote: { seq: 4, text: "same" }, mine: "same", unsynced: true })).toEqual({ kind: "none" });
   });

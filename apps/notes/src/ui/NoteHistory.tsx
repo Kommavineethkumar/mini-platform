@@ -1,0 +1,115 @@
+// History: earlier versions of the open note (kept by the worker on save), stepped through with the RewindScrubber.
+// `useNoteHistory` holds the panel's state and its reads; `HistoryPanel` is the panel under the editor's toolbar.
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
+import { EmptyPanel, RewindScrubber, Spinner } from "@mini/kit";
+import { api, explain } from "../api";
+import { CURRENT_REVISION, revisionTimeline, type NoteView, type RevisionView } from "../core";
+import type { NotesRefs, SaveState, Sel } from "./types";
+
+export function useNoteHistory(
+  { selRef, workspace, navigation, pending }: NotesRefs,
+  { sel, selId, current, draft, save, heldNamed, flush, upsert, batonSaved, setDraft, setSave, setSaveErr, setError }: {
+    sel: Sel; selId: string | null; current: NoteView | undefined; draft: string; save: SaveState;
+    /** Baton (labs): the texts of the Agent's writes still held, so a version that is one says so. */
+    heldNamed: Parameters<typeof revisionTimeline>[2];
+    flush: () => Promise<boolean>; upsert: (n: NoteView, keepNewer?: boolean) => void; batonSaved: (id: string, text: string) => void;
+    setDraft: (text: string) => void; setSave: (s: SaveState) => void; setSaveErr: (e: string | null) => void; setError: (e: string | null) => void;
+  },
+) {
+  const [historyOpen, paintHistoryOpen] = useState(false);
+  const historyView = useRef<{ open: boolean }>({ open: false });
+  const setHistoryOpen = (open: boolean) => {
+    historyView.current = { open };
+    paintHistoryOpen(open);
+  };
+  const historyRequest = useRef(0);
+  const [revisions, setRevisions] = useState<RevisionView[] | null>(null);
+  const [historyError, setHistoryError] = useState<{ message: string; request: number; id: string; workspace?: string }>();
+  const [revSel, paintRevSel] = useState(CURRENT_REVISION);
+  const currentRevision = useRef(revSel);
+  const setRevSel = (id: string) => { currentRevision.current = id; paintRevSel(id); };
+  const [restoring, setRestoring] = useState(false);
+  const restoringRevision = useRef(false);
+  const loadRevisions = useCallback(async (id: string) => {
+    const ws = workspace.current;
+    if (ws !== mini.context?.workspace || selRef.current.kind !== "note" || selRef.current.id !== id) return;
+    const request = ++historyRequest.current;
+    setHistoryError(undefined);
+    const currentRequest = () => request === historyRequest.current && ws === workspace.current &&
+      ws === mini.context?.workspace && selRef.current.kind === "note" && selRef.current.id === id;
+    try {
+      const list = await api.revisions(id);
+      if (currentRequest()) setRevisions(list);
+    } catch (e) { if (currentRequest()) setHistoryError({ message: explain(e), request, id, workspace: ws }); }
+  }, []);
+  useEffect(() => {
+    setHistoryOpen(false); setRevisions(null); setHistoryError(undefined); setRevSel(CURRENT_REVISION);
+    return () => { historyRequest.current++; };
+  }, [selId, sel.kind]);
+  // a save while the panel is open may have set a version aside: show it
+  useEffect(() => { if (historyOpen && save === "saved" && selId) void loadRevisions(selId); }, [save, historyOpen, selId]);
+  const toggleHistory = async () => {
+    const request = ++historyRequest.current;
+    if (historyView.current.open) { setHistoryOpen(false); setRevSel(CURRENT_REVISION); return; }
+    if (!selId) return;
+    const ws = workspace.current;
+    setHistoryOpen(true); setRevSel(CURRENT_REVISION);
+    if (!await flush() || request !== historyRequest.current || ws !== workspace.current) return;
+    await loadRevisions(selId);
+  };
+  const restoreRevision = async (revisionId: string) => {
+    const view = historyView.current;
+    const currentOffer = () => historyView.current === view && view.open && currentRevision.current === revisionId;
+    if (!current || revisionId === CURRENT_REVISION || restoringRevision.current || !currentOffer()) return;
+    const ws = workspace.current;
+    const nav = navigation.current;
+    const id = current.id;
+    const sameWorkspace = () => ws === workspace.current && ws === mini.context?.workspace;
+    const sameNote = () => sameWorkspace() && nav === navigation.current && selRef.current.kind === "note" && selRef.current.id === id;
+    restoringRevision.current = true;
+    setRestoring(true);
+    setError(null);
+    try {
+      // unsaved typing is saved first, so it becomes a version that can be brought back too
+      if (!sameNote() || !await flush() || !sameNote() || !currentOffer()) return;
+      const note = await api.restoreRevision(id, revisionId, ws);
+      if (!sameWorkspace()) return;
+      upsert(note, true); // a more recent save may have finished while the restore reply was pending
+      if (!sameNote()) return;
+      batonSaved(id, note.text);
+      if (pending.current === null) {
+        setDraft(note.text); setSave("saved"); setSaveErr(null);
+      }
+      if (currentOffer()) setRevSel(CURRENT_REVISION);
+      await loadRevisions(id);
+      if (sameNote()) mini.ui.toast("Earlier version restored");
+    } catch (e) { if (sameNote()) setError(explain(e)); }
+    finally { restoringRevision.current = false; setRestoring(false); }
+  };
+  // Worked out only while History is open: the list is not drawn otherwise.
+  const timeline = useMemo(
+    () => (historyOpen ? revisionTimeline(revisions ?? [], { text: draft, updatedAt: current?.updatedAt ?? Date.now() }, heldNamed) : []),
+    [historyOpen, revisions, draft, current?.updatedAt, heldNamed],
+  );
+  const previewing = historyOpen ? revisions?.find((r) => r.id === revSel) : undefined;
+  return { historyOpen, historyView, historyRequest, revisions, historyError, revSel, setRevSel, restoring, loadRevisions, toggleHistory, restoreRevision, timeline, previewing };
+}
+export type NoteHistory = ReturnType<typeof useNoteHistory>;
+
+export function HistoryPanel({ history: { historyOpen, historyView, historyRequest, revisions, historyError, revSel, setRevSel, restoring, loadRevisions, restoreRevision, timeline }, workspace }: { history: NoteHistory; workspace: NotesRefs["workspace"] }) {
+  if (!historyOpen) return null;
+  return (
+    <div class="history" id="note-history" aria-label="Note history" data-mini-region="editor/history" data-mini-region-label="Note history">
+      {historyError ? <EmptyPanel size="compact" kind="error" title="Could not read earlier versions" body={historyError.message}
+        action={{ label: "Retry history", icon: "refresh", onClick: () => {
+          const { request, id, workspace: ws } = historyError;
+          if (historyView.current.open && request === historyRequest.current && ws === workspace.current &&
+              ws === mini.context?.workspace) void loadRevisions(id);
+        } }} />
+        : revisions === null ? <div class="history-load"><Spinner /> Loading earlier versions…</div>
+        : revisions.length === 0 ? <EmptyPanel size="compact" icon="history" title="No earlier versions yet." body="Notes keeps one each time you come back and change this note, up to 10." />
+        : <RewindScrubber items={timeline} value={revSel} onChange={setRevSel} onRestore={(id) => void restoreRevision(id)} label="Note versions" restoreLabel={restoring ? "Restoring…" : "Restore"} />}
+    </div>
+  );
+}
