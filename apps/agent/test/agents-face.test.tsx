@@ -131,7 +131,9 @@ describe("agents.css", () => {
   });
 
   it("hover actions take the place of the state and time, which are hidden whole; no mask cuts the text", () => {
-    expect(css).toContain(".ag-agent-row:not([data-going]):has(.ag-agent-acts):is(:hover, :focus-within) .ag-agent-end { visibility: hidden; }");
+    // Going rows too: their actions no longer sit in the flow, so every row's state and time end on one edge.
+    expect(css).toContain(".ag-agent-row:has(.ag-agent-acts):is(:hover, :focus-within) .ag-agent-end { visibility: hidden; }");
+    expect(css).not.toContain(".ag-agent-row[data-going] .ag-agent-acts {");
     expect(css).not.toContain("mask-image");
   });
 });
@@ -243,7 +245,11 @@ describe("state marks are told apart by shape as well as colour", () => {
     const small = rule(':is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"]) .ag-face-state {');
     expect(small).toContain("right: calc(var(--sp-05) * -1); bottom: calc(var(--sp-05) * -1);");
     expect(small).toContain("width: 30%; height: 30%;");
-    expect(rule(':is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"]) .ag-face-state[data-state="needs-you"] {')).toContain("width: 40%; height: 40%;");
+    const smallWaiting = rule(':is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"]) .ag-face-state[data-state="needs-you"] {');
+    expect(smallWaiting).toContain("width: 40%; height: 40%;");
+    // Capped (6 to 8px before its rings) and a step further out on the corner, so it covers little of a 16-20px face.
+    expect(smallWaiting).toContain("min-width: var(--sp-15); min-height: var(--sp-15); max-width: var(--sp-2); max-height: var(--sp-2);");
+    expect(smallWaiting).toContain("right: calc(var(--sp-1) * -1); bottom: calc(var(--sp-1) * -1);");
     // It comes after the round face's "sit in on the edge" rule, which it overrides at the same specificity.
     expect(css.indexOf(small)).toBeGreaterThan(css.indexOf('.ag-face[data-shape="round"] .ag-face-state { right: 0; bottom: 0; }'));
   });

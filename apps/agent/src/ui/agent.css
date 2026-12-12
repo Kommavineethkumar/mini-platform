@@ -668,12 +668,15 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-status-dot.unread { background: var(--agent); }
 .ag-insp-tabs { scrollbar-width: none; }
 .ag-insp-tabs::-webkit-scrollbar { display: none; }
-.ag-insp-tabs .mini-tabs { gap: var(--sp-3); --ag-tabs-fade: var(--sp-12); scroll-padding-inline: var(--ag-tabs-fade); }
+.ag-insp-tabs .mini-tabs { gap: var(--sp-3); --ag-tabs-fade: var(--sp-12); --ag-tabs-gone: var(--sp-6); scroll-padding-inline: var(--ag-tabs-fade); }
 /* More tabs than the column holds: the row scrolls (the open tab is kept in view, clear of the fade), and the cut edge
-   fades over a tab's width, so a label at the edge reads as "more this way", not as a word cut short. */
-.ag-insp-tabs .mini-tabs[data-more-x="end"] { -webkit-mask-image: linear-gradient(to right, black calc(100% - var(--ag-tabs-fade)), transparent); mask-image: linear-gradient(to right, black calc(100% - var(--ag-tabs-fade)), transparent); }
-.ag-insp-tabs .mini-tabs[data-more-x="start"] { -webkit-mask-image: linear-gradient(to left, black calc(100% - var(--ag-tabs-fade)), transparent); mask-image: linear-gradient(to left, black calc(100% - var(--ag-tabs-fade)), transparent); }
-.ag-insp-tabs .mini-tabs[data-more-x="both"] { -webkit-mask-image: linear-gradient(to right, transparent, black var(--ag-tabs-fade), black calc(100% - var(--ag-tabs-fade)), transparent); mask-image: linear-gradient(to right, transparent, black var(--ag-tabs-fade), black calc(100% - var(--ag-tabs-fade)), transparent); }
+   fades over a tab's width, so a label at the edge reads as "more this way", not as a word cut short. The fade is
+   clear in its outer half (--ag-tabs-gone): the stub of a tab cut a few letters in ("Tim") sits there and is not
+   drawn at all, while the tab before it fades out across the inner half. (These rules do reach the kit's strip: the
+   tablist is .mini-tabs inside .ag-insp-tabs, Inspector.tsx; the stub showed through the old ramp's faint tail.) */
+.ag-insp-tabs .mini-tabs[data-more-x="end"] { -webkit-mask-image: linear-gradient(to right, black calc(100% - var(--ag-tabs-fade)), transparent calc(100% - var(--ag-tabs-gone))); mask-image: linear-gradient(to right, black calc(100% - var(--ag-tabs-fade)), transparent calc(100% - var(--ag-tabs-gone))); }
+.ag-insp-tabs .mini-tabs[data-more-x="start"] { -webkit-mask-image: linear-gradient(to left, black calc(100% - var(--ag-tabs-fade)), transparent calc(100% - var(--ag-tabs-gone))); mask-image: linear-gradient(to left, black calc(100% - var(--ag-tabs-fade)), transparent calc(100% - var(--ag-tabs-gone))); }
+.ag-insp-tabs .mini-tabs[data-more-x="both"] { -webkit-mask-image: linear-gradient(to right, transparent var(--ag-tabs-gone), black var(--ag-tabs-fade), black calc(100% - var(--ag-tabs-fade)), transparent calc(100% - var(--ag-tabs-gone))); mask-image: linear-gradient(to right, transparent var(--ag-tabs-gone), black var(--ag-tabs-fade), black calc(100% - var(--ag-tabs-fade)), transparent calc(100% - var(--ag-tabs-gone))); }
 :root[data-contrast="more"] .ag-insp-tabs .mini-tabs[data-more-x] { -webkit-mask-image: none; mask-image: none; }
 @media (forced-colors: active) { .ag-insp-tabs .mini-tabs[data-more-x] { -webkit-mask-image: none; mask-image: none; } }
 .ag-fork-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -805,14 +808,26 @@ button.bot-working-open:hover { background: var(--wash); }
 .sub-state { flex: none; color: var(--muted); }
 .sub-state[data-state="waiting"] { color: var(--agent-ink); }
 .sub-state:is([data-state="failed"], [data-state="lost"]), .sub-card .sub-lost { color: var(--danger-ink); }
-.sub-acts { display: inline-flex; align-items: center; gap: var(--sp-2); flex: none; margin-inline-start: auto; }
-.sub-more { display: inline-flex; align-items: center; gap: var(--sp-2); }
-.sub-more, .fan-trace { opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
-.sub-card:is(:hover, :focus-within, [data-state="waiting"]) .sub-more, .fan-child:is(:hover, :focus-within) .fan-trace { opacity: 1; pointer-events: auto; }
+/* The actions end the head line, on the column's edge, View last (so it never moves): Cancel child and Open trace come
+   in on its left. Squeezed (a waiting card in a 360px window), the group wraps upward: View stays on the head line at
+   its end, the other two drop under it, right-aligned. */
+.sub-acts { display: inline-flex; align-items: center; flex-wrap: wrap-reverse; justify-content: flex-end; gap: 0 var(--sp-2); flex: 0 1 auto; margin-inline-start: auto; }
+.sub-acts > .sub-view, .fan-acts > :not(.fan-trace) { order: 1; }
+.sub-more { display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 0 var(--sp-2); }
+.sub-card .sub-said { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); }
+/* Unseen, the links take no room (out of the flow, at the card's corner), so View is not held off the edge by them;
+   they keep their tab stop, and the card's :focus-within brings them in. */
+.sub-more, .fan-trace { position: absolute; inset-block-start: 0; inset-inline-end: 0; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
+.sub-card:is(:hover, :focus-within, [data-state="waiting"]) .sub-more, .fan-child:is(:hover, :focus-within) .fan-trace { position: static; opacity: 1; pointer-events: auto; }
 .sub-card .sub-steps { margin: 0; padding-left: 0; border-left: 0; gap: 0; }
 .run-foot { display: flex; align-items: center; gap: var(--sp-05) var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
 .run-tries { color: var(--muted); }
 .run-foot > .run-facts { min-width: 0; }
+/* Open trace is part of the muted line: its size and weight, the muted ink (the link's own hover brings ink and the
+   underline), standing on the summary's baseline; the keyboard's focus underlines it too. */
+.run-foot > :is(.run-facts, .run-trace) { align-self: baseline; }
+.run-foot > .run-trace.btn { font-size: var(--fs-meta); font-weight: inherit; letter-spacing: inherit; }
+.run-foot > .run-trace.btn:focus-visible { text-decoration-color: currentColor; }
 .run-step-detail { margin: var(--sp-1) 0 var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); font-size: var(--fs-meta); color: var(--ink2); overflow-wrap: anywhere; }
 .run-attempts { list-style: none; margin: var(--sp-15) 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
 /* Each attempt is a column (its line, then its error): left-aligned under the Attempts caption like the rest of the run. */
@@ -996,14 +1011,17 @@ button.bot-working-open:hover { background: var(--wash); }
    Colour only for failure and for "needs you"; the action id is in the opened detail, not on the row. */
 .steps.steps-chat { --step-indent: calc(var(--sp-1) + var(--sp-4) + var(--sp-2)); container: steps-chat / inline-size; padding: 0; gap: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .steps-chat .steps-head { padding: 0; }
-.steps-label { flex: none; }
-.steps-fam, .steps-now { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The head's words are one line of text (.steps-sum: label, families, failed, the step at work, parted by " · "), cut
+   with an ellipsis at its end; the pieces inside it are plain inline text and keep only their colours. */
+.steps-sum { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .steps-now { color: var(--ink2); }
-.steps-failed { flex: none; color: var(--danger-ink); }
+.steps-failed { color: var(--danger-ink); }
 .steps-list { display: flex; flex-direction: column; gap: 0; min-width: 0; padding-top: var(--sp-05); }
 .steps-trace { flex: none; margin-inline-start: auto; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
 .steps-chat:is(:hover, :focus-within) .steps-trace { opacity: 1; pointer-events: auto; }
-.steps-chat .step { gap: var(--sp-2); min-height: var(--hit-sm); padding: 0 var(--sp-1); font-size: var(--fs-sm); color: var(--ink2); }
+/* A row runs one --sp-1 past the column's end, so its last word (Waiting for you, Failed) ends on the column's edge, the
+   edge a sub-agent's or a fan-out child's actions end on; only its hover fill shows past it. */
+.steps-chat .step { gap: var(--sp-2); width: calc(100% + var(--sp-1)); min-height: var(--hit-sm); margin-inline-end: calc(var(--sp-1) * -1); padding: 0 var(--sp-1); font-size: var(--fs-sm); color: var(--ink2); }
 .steps-chat .step:is(.running, .waiting) { color: var(--ink); }
 .steps-chat .step:not([aria-expanded]) { cursor: default; }
 .steps-chat .step:not([aria-expanded]):hover { background: transparent; }
@@ -1011,9 +1029,9 @@ button.bot-working-open:hover { background: var(--wash); }
 .steps-chat .result { background: var(--wash); box-shadow: none; }
 .steps-chat .explore-head { gap: var(--sp-2); min-height: var(--hit-sm); padding: 0 var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
 .steps-chat .explore-body { margin: 0 0 var(--sp-1) var(--step-indent); padding-left: 0; border-left: 0; gap: 0; }
-/* One spinner per run: a running row nested in a sub-agent or an explore batch shows a static dot. */
-:is(.sub-steps, .explore-body) .step.running .sicon > .mini-spin { display: none; }
-:is(.sub-steps, .explore-body) .step.running .sicon::before { content: ""; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--muted); }
+/* One spinner per run: a running row nested in a sub-agent or an explore batch (and a live batch's own head there) is
+   drawn quiet (StepIcon: data-quiet, no spinner) and shows a static dot. */
+.sicon[data-s="running"][data-quiet]::before { content: ""; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--muted); }
 
 /* parallel sub-agents: a list under the row with one hairline, not a grid of cards. Each child is up to three lines:
    the head (face, name, state word), the time and steps, the links; then the task; then the report. */
@@ -1021,7 +1039,7 @@ button.bot-working-open:hover { background: var(--wash); }
 /* Visually hidden, read aloud (the same clip as .visually-hidden): the top line repeats the row, tokens and model are detail. */
 .fan-top, .fan-model, .fan-tok { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .fan-grid { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
-.fan-child { position: relative; display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto; grid-template-areas: "head meta foot" "task task task" "report report report"; align-items: center; column-gap: var(--sp-2); min-width: 0; padding: var(--sp-05) 0; }
+.fan-child { position: relative; display: grid; grid-template-columns: minmax(0, max-content) minmax(min-content, 1fr) auto; grid-template-areas: "head meta foot" "task task task" "report report report"; align-items: center; column-gap: var(--sp-2); min-width: 0; padding: var(--sp-05) 0; }
 .fan-head { grid-area: head; display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .fan-name { font-weight: var(--fw-medium); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fan-status { font-size: var(--fs-meta); color: var(--muted); flex: none; white-space: nowrap; }
@@ -1035,11 +1053,12 @@ button.bot-working-open:hover { background: var(--wash); }
 .fan-foot { grid-area: foot; display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; margin-top: 0; padding-top: 0; font-size: var(--fs-meta); }
 .fan-model { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fan-acts { display: inline-flex; align-items: center; gap: var(--sp-15); flex: none; margin-left: auto; white-space: nowrap; }
-/* A narrow block (a 360px window): no families in the head; a fan-out child drops its task line and puts its time and
-   steps on line 2. After the fan rules so it wins over them. */
+/* A narrow block (a 360px window): no families in the head; a fan-out child drops its task line. Its head line keeps
+   face, name, state, time and steps with View at the end: the name gives way first (its ellipsis), then the time and
+   steps wrap inside their own cell; View never leaves the line. After the fan rules so it wins over them. */
 @container steps-chat (max-width: 26rem) {
   .steps-fam { display: none; }
-  .fan-child { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "head foot" "meta meta" "report report"; }
+  .fan-child { grid-template-areas: "head meta foot" "report report report"; }
   .fan-task { display: none; }
 }
 /* Labs: Crew. One lead, its crew and the merged summary, joined by rails in each sub-agent's colour. */
@@ -1190,8 +1209,12 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-ctx-file { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); }
 .explore-head:focus-visible, .out-match:focus-visible, .turn-branch button:focus-visible, button.todo-strip:focus-visible, .step:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* Secondary actions shown on hover or focus are always shown on touch (no hover) and in forced colours (below). */
-@media (hover: none), (pointer: coarse) { :is(.steps-trace, .step-chev, .sub-more, .fan-trace) { opacity: 1; pointer-events: auto; } }
-@media (forced-colors: active) { :is(.steps-trace, .sub-more, .fan-trace) { opacity: 1; pointer-events: auto; } }
+@media (hover: none), (pointer: coarse) { :is(.steps-trace, .step-chev, .sub-more, .fan-trace) { position: static; opacity: 1; pointer-events: auto; } }
+@media (forced-colors: active) { :is(.steps-trace, .sub-more, .fan-trace) { position: static; opacity: 1; pointer-events: auto; } }
+/* The step row's chevron (shown on hover or when open) sits before a closing word (Waiting for you, Failed), never after
+   it, so that word ends the row at the column's edge in line with the sub-agent's actions under it. */
+.steps-chat .step > .step-chev { order: 1; }
+.steps-chat .step > :is(.step-held, .step-state) { order: 2; }
 :root[data-motion="reduced"] :is(.steps-trace, .step-chev, .sub-more, .fan-trace) { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.steps-trace, .step-chev, .sub-more, .fan-trace) { transition: none; } }
 
@@ -1259,7 +1282,8 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread .composer:not(.hero).drag { background: var(--agent-wash); box-shadow: 0 0 0 2px var(--agent), var(--pill-shadow); }
 .ag-art-thread .todo { box-shadow: 0 0 0 1px var(--cushion-rim); }
 @media (max-width: 719px) {
-  .ag-art-thread .msg-agent { margin-inline: -8px; padding: 9px var(--sp-25); }
+  .ag-art-thread .msg-agent { margin-inline: calc(var(--sp-2) * -1); padding: 9px var(--sp-25); }
+  .ag-art-thread .steps-chat { margin-inline: calc(var(--sp-2) * -1); padding-inline: var(--sp-25); }
 }
 
 .ag-head.hosted { border-bottom: 0; }
@@ -1391,7 +1415,7 @@ button.todo-strip:hover { background: var(--hover); }
   :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-msg: var(--ground); --cushion-msg-raised: var(--raised); }
 }
 @media (forced-colors: active) {
-  .ag-art-thread .msg-agent, .ag-art-thread .composer:not(.hero) { border: 1px solid CanvasText; }
+  .ag-art-thread .msg-agent, .ag-art-thread .steps-chat, .ag-art-thread .composer:not(.hero) { border: 1px solid CanvasText; }
 }
 
 /* ---- Changes pane (git status + diff), worktree threads, timeline, queue order */
@@ -1695,6 +1719,9 @@ button.todo-strip:hover { background: var(--hover); }
 .nc-head p { margin: 0; max-width: 70ch; }
 .nc-ctl { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
 .nc-ctl input[type="range"] { accent-color: var(--accent); min-width: 160px; }
+/* Run the night while it cannot run: a quiet neutral button whose label stays readable (the kit only dims a disabled
+   button to --op-disabled, which left the primary's white label on a dimmed blue at low contrast in dark). */
+.nc-ctl .btn.primary:disabled { opacity: 1; background: var(--fill2); box-shadow: none; color: var(--muted); filter: none; }
 .nc-budget { display: inline-flex; gap: var(--sp-15); align-items: baseline; }
 .nc-live { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); }
 .nc-note { margin: 0; font-size: var(--fs-meta); }
@@ -1707,6 +1734,9 @@ button.todo-strip:hover { background: var(--hover); }
 .nc-mhead { display: flex; align-items: center; gap: var(--sp-15); }
 .nc-tools, .nc-spend { font-size: var(--fs-meta); }
 .nc-meter { height: 4px; border-radius: var(--r-pill); background: var(--hair); overflow: hidden; }
+/* The crew's cards are one height (the grid's row): the bar, the tokens and On duty stand on the card's foot, so a
+   one-line description leaves its room above them, not below. */
+.nc-member > .nc-meter { margin-top: auto; }
 .nc-meter-fill { display: block; height: 100%; background: var(--agent); }
 .nc-add { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; margin-bottom: var(--sp-3); }
 .nc-add .inp { flex: 1; min-width: 200px; }
@@ -1714,15 +1744,20 @@ button.todo-strip:hover { background: var(--hover); }
 .nc-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--sp-25); align-items: start; }
 .nc-col { min-width: 0; }
 .nc-col ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
-.nc-colh { display: flex; align-items: center; gap: var(--sp-15); margin: 0 0 var(--sp-15); font-size: var(--fs-meta); text-transform: uppercase; }
+/* Every column's header is as tall as the Clear button one of them holds, so the three stand on one line and their cards start level. */
+.nc-colh { display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); margin: 0 0 var(--sp-15); font-size: var(--fs-meta); text-transform: uppercase; }
 .nc-none { font-size: var(--fs-meta); margin: 0; }
 .nc-card { padding: var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 var(--bw) var(--hair)); display: flex; flex-direction: column; gap: var(--sp-1); }
 .nc-card.is-need { box-shadow: inset 0 0 0 var(--bw) var(--warn); }
 .nc-ctitle { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; overflow-wrap: anywhere; }
 .nc-cwhy { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); }
 .nc-cact { display: flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; }
-.nc-more, .nc-link { border: 0; padding: 0; background: transparent; font: inherit; font-size: var(--fs-meta); cursor: pointer; text-align: left; text-decoration: underline; }
-.nc-link { color: var(--accent); }
+/* A card's actions start on its text's edge: a leading ghost button is pulled back by its side padding. */
+.nc-cact > .btn.ghost:first-child { margin-inline-start: calc(var(--sp-2) * -1); }
+/* "Show what it wrote" and the standup's "Open its chat": the muted link used across the app (the kit's muted link
+   button), the line only under the pointer or the keyboard. */
+.nc-more, .nc-link { align-self: flex-start; border: 0; padding: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: pointer; text-align: left; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: var(--sp-05); }
+:is(.nc-more, .nc-link):is(:hover, :focus-visible) { color: var(--ink); text-decoration-color: currentColor; }
 .nc-result { white-space: pre-wrap; font-size: var(--fs-meta); padding: var(--sp-15); border-radius: var(--r-sm); background: var(--wash); max-height: 240px; overflow: auto; }
 .nc-paper { padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 var(--bw) var(--hair)); }
 .nc-paper h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-body); }
