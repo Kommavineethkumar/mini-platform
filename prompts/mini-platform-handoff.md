@@ -15502,3 +15502,35 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not submit provisional composition text; send one write of the latest finalized description.
 
 **Verification:** 30 mocked Portal tests and focused TypeScript; no real settings changed.
+
+## Prompt 1791: Keep linked Team Board edits when local storage fails
+
+**Status:** Verified on main (3fa277bd3). Not deployed.
+
+**Prompt:** Do not mark an incoming revision as applied until the card write succeeds. Retry the same revision without echoing the older text back to Notes or Canvas.
+
+**Verification:** 28 focused Team Board tests and full TypeScript.
+
+## Prompt 1792: Do not show Files folder results from the previous workspace
+
+**Status:** Verified on main (b75af47cd). Not deployed.
+
+**Prompt:** Bind each list response to its original workspace and retire its load/error status on switch.
+
+**Verification:** 81 focused synthetic Files tests and full TypeScript.
+
+## Prompt 1793: Hide Recent Pages titles from compact Presenting views
+
+**Status:** Verified on main (cc1fa894b). Not deployed.
+
+**Prompt:** Use a count-only compact view, retaining the full personal widget outside that surface.
+
+**Verification:** 25 focused Browser tests including the SDK Presenting redactor, plus TypeScript.
+
+## Prompt 1794: Verify Portal import replies match the bundle and destination
+
+**Status:** Verified on main (c695f31da). Not deployed.
+
+**Prompt:** Confirm the exact export, payload and workspace before showing success or refreshing the local view.
+
+**Verification:** 24 mocked Portal tests and focused TypeScript; no real import.
