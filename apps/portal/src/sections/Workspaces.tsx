@@ -108,8 +108,8 @@ export function Workspaces({ manage, back }: { manage: boolean; back?: Component
                   {agentTools.length > 0 && <Button icon="agent" haspopup="menu" expanded={menu?.kind === "agent"} onClick={(e) => openMenu("agent", e)}>Agent tools</Button>}
                   {editable && <IconButton icon="more" label={`More for ${ws.name}`} haspopup="menu" expanded={menu?.kind === "more"} onClick={(e) => openMenu("more", e)} />}
                   {menu?.kind === "agent" && (
-                    <Popover x={menu.x} y={menu.y} width={300} label={`Agent tools for ${ws.name}`} onClose={() => setMenu(null)}>
-                      {agentTools.map((t) => <MenuItem key={t.label} icon={t.icon} sub={t.sub} onClick={() => { setMenu(null); t.open(); }}>{t.label}</MenuItem>)}
+                    <Popover x={menu.x} y={menu.y} width={290} label={`Agent tools for ${ws.name}`} onClose={() => setMenu(null)}>
+                      {agentTools.map((t) => <MenuItem key={t.label} icon={t.icon} onClick={() => { setMenu(null); t.open(); }}><span class="pt-mi-two"><span>{t.label}</span><span class="pt-mi-desc">{t.sub}</span></span></MenuItem>)}
                     </Popover>
                   )}
                   {menu?.kind === "more" && editable && (

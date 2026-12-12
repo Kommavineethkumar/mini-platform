@@ -25,12 +25,12 @@ export function Policies() {
       <div class="portal-policy">
         <nav class="portal-policy-nav" aria-label="Policy areas">
           {AREA_GROUPS.map((g) => (
-            <div key={g.id} role="group" aria-labelledby={`policy-group-${g.id}`}>
+            <section key={g.id} aria-labelledby={`policy-group-${g.id}`}>
               <div class="cap" id={`policy-group-${g.id}`}>{g.label}</div>
               <ul class="portal-list">
                 {g.areas.map((x) => <li key={x.id}><button type="button" class="portal-policy-area" data-area={x.id} aria-current={x.id === area ? "page" : undefined} onClick={() => setArea(x.id)}>{x.label}</button></li>)}
               </ul>
-            </div>
+            </section>
           ))}
         </nav>
         <div class="portal-policy-main">
