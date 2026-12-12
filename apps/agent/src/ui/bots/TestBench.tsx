@@ -125,11 +125,13 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
-  const [name, setName] = useState("");
-  const [contains, setContains] = useState("");
-  const [lacks, setLacks] = useState("");
-  const [maxSteps, setMaxSteps] = useState("");
-  const [noWrites, setNoWrites] = useState(false);
+  const [caseDraft, paintCaseDraft] = useState({ name: "", contains: "", lacks: "", maxSteps: "", noWrites: false });
+  const latestCase = useRef(caseDraft);
+  const setCase = <K extends keyof typeof caseDraft>(key: K, value: (typeof caseDraft)[K]) => {
+    latestCase.current = { ...latestCase.current, [key]: value };
+    paintCaseDraft(latestCase.current);
+  };
+  const { name, contains, lacks, maxSteps, noWrites } = caseDraft;
   const [asking, setAsking] = useState<{ botId: string; test: BotTestCase }>();
   const [results, setResults] = useState<Record<string, boolean>>({});
   const abort = useRef<AbortController | undefined>(undefined);
@@ -233,6 +235,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
   };
   const saveCase = () => {
     if (inFlight.current) return;
+    const { name, contains, lacks, maxSteps, noWrites } = latestCase.current;
     if (!name.trim()) { setError("Name the test case."); return; }
     const current = latestDraft.current;
     const problem = validatePayload(current.payload);
@@ -250,7 +253,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
     const replaces = cases.some((t) => t.id === made.id);
     if (!replaces && cases.length >= MAX_BOT_TEST_CASES) { setError(`A bot keeps at most ${MAX_BOT_TEST_CASES} test cases.`); return; }
     void exclusively(async () => {
-      if (await store(replaces ? cases.map((t) => (t.id === made.id ? made : t)) : [...cases, made], `Saved test case “${made.label}”.`)) setName("");
+      if (await store(replaces ? cases.map((t) => (t.id === made.id ? made : t)) : [...cases, made], `Saved test case “${made.label}”.`)) setCase("name", "");
     });
   };
   const picked = triggers.find((t) => t.id === triggerId);
@@ -276,12 +279,12 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
         <fieldset class="bs-group bs-add">
           <legend class="lbl">Save as a regression test case</legend>
           <div class="bs-fields">
-            <div><label class="lbl">Name<input class="inp" value={name} maxLength={120} placeholder="Failed deploy on main" onInput={(e) => setName(e.currentTarget.value)} /></label></div>
-            <div><label class="lbl">Answer must contain<input class="inp" value={contains} placeholder="rollback, main" onInput={(e) => setContains(e.currentTarget.value)} /></label></div>
-            <div><label class="lbl">Answer must not contain<input class="inp" value={lacks} placeholder="all clear" onInput={(e) => setLacks(e.currentTarget.value)} /></label></div>
-            <div><NumberField label="At most this many steps" min={1} step={1} steppers={false} placeholder="No limit" value={maxSteps.trim() === "" || !Number.isFinite(Number(maxSteps)) ? null : Number(maxSteps)} onInput={(v) => setMaxSteps(v === null ? "" : String(v))} /></div>
+            <div><label class="lbl">Name<input class="inp" value={name} maxLength={120} placeholder="Failed deploy on main" onInput={(e) => setCase("name", e.currentTarget.value)} /></label></div>
+            <div><label class="lbl">Answer must contain<input class="inp" value={contains} placeholder="rollback, main" onInput={(e) => setCase("contains", e.currentTarget.value)} /></label></div>
+            <div><label class="lbl">Answer must not contain<input class="inp" value={lacks} placeholder="all clear" onInput={(e) => setCase("lacks", e.currentTarget.value)} /></label></div>
+            <div><NumberField label="At most this many steps" min={1} step={1} steppers={false} placeholder="No limit" value={maxSteps.trim() === "" || !Number.isFinite(Number(maxSteps)) ? null : Number(maxSteps)} onInput={(v) => setCase("maxSteps", v === null ? "" : String(v))} /></div>
           </div>
-          <Checkbox checked={noWrites} onChange={setNoWrites} label="Must not write or send anything" />
+          <Checkbox checked={noWrites} onChange={value => setCase("noWrites", value)} label="Must not write or send anything" />
           <div class="bs-row"><Button size="sm" icon="bookmark" disabled={busy} onClick={saveCase}>Save test case</Button><span class="muted">{cases.length} of {MAX_BOT_TEST_CASES} saved</span></div>
         </fieldset>
       </section>
