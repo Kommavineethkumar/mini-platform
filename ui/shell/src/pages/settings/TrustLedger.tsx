@@ -15,12 +15,15 @@
 // beads, its level, its end and its because sentence; a rewind that shortens a line changes its row and is announced. A line
 // the leash widened renews only through a new proposal, so its Renew moves to that card. Its Strike ends the widening and keeps
 // it asking every time. Each rewind shows as a tick the person can forgive (it counts as clean again; nothing widens by it).
+// Replay (labs): a row's rewinds also offer "See it in Replay" for each run they came from (up to three, newest first), which
+// opens the Agent at that run; it only opens a view, and the Agent says why when it can't.
 import "./trustLedger.css";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ActionKind, LeashTick, Risk, Rule, TrustRenewPreview, TrustRevokeBody } from "@mini/types";
 import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Select, textPx } from "@mini/kit";
 import { api } from "../../api/client";
-import { rulesTick } from "../../state";
+import { openView, rulesTick } from "../../state";
+import { AGENT_APP } from "./harnessLogic";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { humanError } from "../common/errors";
 import { ConfirmDialog, Loading } from "../common/ui";
@@ -29,7 +32,7 @@ import {
   EXACT_KINDS, GONE_LINE, HARNESS_ENDS, LEGACY_KEEP_DAYS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, canRenew, canStrike, detailRows, disconnectTarget, emptyLineForm,
   endLabel, endText, endTone, expiredWhileStruck, exportCsv, exportHostJson, exportJson, exportName, forgiveRefusal, forgivenMessage, groupCount, groupLines, hasLiveTwin, hostLedgerLines,
   isConnectionLine, isHarnessLine, isLegacyLine, keptMessage, ledgerLines, ledgerRowId, linkedLine, leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk,
-  mismatchSentence, parseStruck, proposalFor, renewDaysTo, renewRefusal, renewedMessage, restoreBody, restoreRefusal, rewindTicks, showsNoEnd, struckMessage, summary, tickLabel, typedBack,
+  mismatchSentence, parseStruck, proposalFor, renewDaysTo, renewRefusal, renewedMessage, replayRunLabel, replayRunParams, replayRuns, restoreBody, restoreRefusal, rewindTicks, showsNoEnd, struckMessage, summary, tickLabel, typedBack,
   viewLines, wasShortened,
   type LedgerSort, type LedgerView, type LineForm, type Struck,
 } from "./trustLogic";
@@ -46,13 +49,32 @@ const MENU_TRIGGER = 'button[aria-label^="More for: "]';
 /** Where the keyboard goes after a strike: Restore, else Renew, else the row's words ("It will ask again.", "Forgotten."). */
 const AFTER_STRIKE = [".tl-restore", ".tl-renew-btn", ".tl-gone"];
 
+/** Open the Agent's main view at a rewound run (view params `replay`); the Agent finds the run's chat and turn. */
+function openReplayRun(run: string): void {
+  openView({ appId: AGENT_APP, viewId: "main", params: replayRunParams(run) });
+}
+
 const SOURCE_WORD: Record<TrustLine["source"], string> = { you: "You", task: "Task", harness: "Agent", guest: "Guest", org: "Organisation", app: "App", vouch: "Vouch" };
 
-export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
+export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, openReplay = openReplayRun, replayOn }: {
   rules: Rule[]; orgNameOf: (id: string) => string | undefined; reload: () => void; toast: (t: string) => void;
   /** A line to show, from a link (a step's "Allowed by your yes" mark): its row is opened and focused once the lines load. */
   focusLine?: string;
+  /**
+   * Replay (labs): open the Agent at a run a rewind tick names. Only opens a view; the Agent says why when it can't (Replay
+   * off, the run no longer kept). Tests pass their own.
+   */
+  openReplay?: (run: string) => void;
+  /** Whether the Agent's Replay lab is on; read from the Agent's settings when not given. The buttons show only when it is. */
+  replayOn?: boolean;
 }) {
+  const [replayLab, setReplayLab] = useState(replayOn === true);
+  useEffect(() => {
+    if (replayOn !== undefined) { setReplayLab(replayOn); return; }
+    let live = true;
+    api.settings(AGENT_APP).then((s) => { if (live) setReplayLab(s?.labsReplay === true); }).catch(() => { /* unread: the buttons stay away */ });
+    return () => { live = false; };
+  }, [replayOn]);
   const [struck, setStruck] = useState<Struck[]>(() => parseStruck(kvGet(STRUCK_KEY), Date.now()));
   const [view, setView] = useState<LedgerView>("yes");
   const [query, setQuery] = useState("");
@@ -347,7 +369,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
             <section key={g.who} aria-label={g.who}>
               <h4 class="tl-who">{g.who} <span class="muted">{groupCount(g.lines)}</span></h4>
               <ul class="tl-list">
-                {g.lines.map((l) => { const lr = leashRow(l, now); const target = disconnectTarget(l); return (
+                {g.lines.map((l) => { const lr = leashRow(l, now); const target = disconnectTarget(l); const runs = replayLab ? replayRuns(l) : []; return (
                   <li key={l.id} id={ledgerRowId(l.id)} tabIndex={-1}
                     class={`tl-row ${l.status}${l.locked ? " locked" : ""}${wasShortened(l, now) ? " shortened" : ""}${lit === l.id ? " lit" : ""}`}>
                     <div class="tl-main">
@@ -366,6 +388,10 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
                           {rewindTicks(l).map((t) => t.forgiven
                             ? <span key={t.at} class="tl-tick forgiven" role="img" aria-label={tickLabel(t)} title={tickLabel(t)} />
                             : <button key={t.at} type="button" class="tl-tick" aria-label={tickLabel(t)} title={tickLabel(t)} disabled={act.busy} onClick={() => void forgive(l, t)} />)}
+                          {runs.map((r) => (
+                            <Button key={r.run} size="sm" kind="ghost" icon="agent" class="tl-replay" title="Opens the chat in the Agent at that run. Nothing is rewound or changed."
+                              onClick={() => openReplay(r.run)}>{replayRunLabel(r, runs.length > 1)}</Button>
+                          ))}
                         </div>
                       )}
                       <div class="tl-chips">

@@ -2757,6 +2757,33 @@ describe("Sending before the model list arrives", () => {
     c.dispose();
   });
 
+  it.each(["text", "attachments"])("a first send does not use changed draft %s after waiting for models", async (kind) => {
+    const { c, mini, requests } = fresh();
+    const models = mini.model.models;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release=resolve; });
+    mini.model.models = async () => { await gate; return models(); };
+    const loading = c.load({ openLast:false });
+    try {
+      c.saveDraft(undefined,"Original draft");
+      const send = c.send("Original draft", { fromDraft:true });
+      const changedText = kind === "text" ? "Edited draft, still private" : "Original draft";
+      if (kind === "text") c.saveDraft(undefined,changedText);
+      else c.set({ attachments:[{ kind:"file",label:"Local test note",text:"Private new context" }] });
+      release();
+      await loading;
+      expect(await send).toBe(false);
+      expect(requests).toHaveLength(0);
+      expect(await c.draftOf(undefined)).toBe(changedText);
+      expect(c.state.attachments).toHaveLength(kind === "attachments" ? 1 : 0);
+      expect(await c.send(changedText,{ fromDraft:true })).toBe(true);
+      await dispatched(requests,1);
+      await c.session.idle();
+      expect(requests).toHaveLength(1);
+      expect(lastUser(requests[0] as CompleteRequest)).toContain(changedText);
+    } finally { release(); await c.session.idle(); await c.dispose(); }
+  });
+
   it("a new chat started while the view loads is not replaced by the restored last chat", async () => {
     const first = await make();
     await first.c.send("earlier chat");
@@ -2782,6 +2809,127 @@ describe("Sending before the model list arrives", () => {
     expect(c.state.conv?.id).not.toBe(lastId);
     expect(JSON.stringify(c.state.conv?.history ?? [])).toContain("typed into the new chat");
     c.dispose();
+  });
+
+  it("distinguishes a failed model check from an empty list without exposing diagnostics", async () => {
+    const { c, mini, requests } = fresh();
+    mini.model.models = async () => { throw new Error("Fixture internal connection details"); };
+    try {
+      c.saveDraft(undefined,"Stay here");
+      await c.send("Stay here",{ fromDraft:true });
+      expect(c.state.error).toBe("Could not check available models. Retry the model check.");
+      expect(c.state.modelsError).not.toContain("Fixture internal");
+      expect(await c.draftOf(undefined)).toBe("Stay here");
+      expect(requests).toEqual([]);
+    } finally { await c.dispose(); }
+  });
+
+  it.each(["replace","return"])("does not silently replace a manually selected model after a refresh (%s)", async (outcome) => {
+    const { c, mini, requests } = fresh();
+    const picked = { id:"picked", provider:"fixture-a", default:true };
+    const alternative = { id:"alternate", provider:"fixture-b", default:true };
+    mini.model.models = async () => [picked];
+    try {
+      await c.load({ openLast:false });
+      c.setModel("fixture-a::picked");
+      mini.model.models = async () => [alternative];
+      await c.loadModels();
+      c.saveDraft(undefined,"Only send after I choose the route");
+      expect(await c.send("Only send after I choose the route",{ fromDraft:true })).toBe(false);
+      expect(requests).toEqual([]);
+      expect(c.state.model).toBe("fixture-a::picked");
+      expect(c.state.error).toMatch(/chosen model.*unavailable/i);
+      expect(await c.draftOf(undefined)).toBe("Only send after I choose the route");
+      if (outcome === "replace") c.setModel("fixture-b::alternate");
+      else {
+        mini.model.models = async () => [picked,alternative];
+        await c.loadModels();
+        expect(c.state.model).toBe("fixture-a::picked");
+      }
+      expect(await c.send("Only send after I choose the route",{ fromDraft:true })).toBe(true);
+      await dispatched(requests,1);
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.provider).toBe(outcome === "replace" ? "fixture-b" : "fixture-a");
+    } finally { await c.session.idle(); await c.dispose(); }
+  });
+
+  it("retains automatic catalog defaults when the person has not selected a model", async () => {
+    const { c, mini } = fresh();
+    mini.model.models = async () => [{ id:"first",provider:"fixture-a",default:true }];
+    try {
+      await c.load({ openLast:false });
+      expect(c.state.model).toBe("fixture-a::first");
+      mini.model.models = async () => [{ id:"second",provider:"fixture-b",default:true }];
+      await c.loadModels();
+      expect(c.state.model).toBe("fixture-b::second");
+    } finally { await c.dispose(); }
+  });
+
+  it.each(["available","removed"])("keeps the chosen model of a queued draft when the composer later changes providers (%s)", async (route) => {
+    const { c, mini, requests, data } = fresh();
+    const stream = mini.capStream;
+    mini.model.models = async () => [
+      { id:"first",provider:"fixture-a",default:true },
+      { id:"second",provider:"fixture-b",default:false },
+    ];
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release=resolve; });
+    mini.capStream = async function* (cap,op,req) {
+      const original = stream(cap,op,req);
+      for await (const ev of original) {
+        if (requests.length === 1) await held;
+        yield ev;
+      }
+    };
+    try {
+      await c.load({ openLast:false });
+      c.setModel("fixture-a::first");
+      await c.send("First running message");
+      await dispatched(requests,1);
+      const chat = c.state.conv?.id;
+      c.saveDraft(chat,"Queued with provider A");
+      const attachment = { kind:"file" as const,label:"Fixture note",text:"Private queued attachment" };
+      c.set({ attachments:[attachment] });
+      expect(await c.send("Queued with provider A",{ fromDraft:true,how:"queue" })).toBe(true);
+      expect(c.session.snapshot.queue[0]?.reviewedModelRoute).toBe("fixture-a::first");
+      expect(data.get(UNSENT_KEY)).toEqual(expect.arrayContaining([
+        expect.objectContaining({ text:"Queued with provider A", reviewedModelRoute:"fixture-a::first" }),
+      ]));
+      c.setModel("fixture-b::second");
+      if (route === "removed") {
+        mini.model.models = async () => [{ id:"second",provider:"fixture-b",default:true }];
+        await c.loadModels();
+      }
+      release();
+      await c.session.idle();
+      if (route === "available") {
+        expect(requests).toHaveLength(2);
+        expect(lastUser(requests[1]!)).toContain("Queued with provider A");
+        expect(requests[1]?.provider).toBe("fixture-a");
+      } else {
+        expect(requests).toHaveLength(1);
+        const kept = () => c.state.recovered.find(r=>r.text==="Queued with provider A");
+        await vi.waitFor(() => expect(kept()).toMatchObject({ kind:"failed", attachments:[attachment], reviewedModelRoute:"fixture-a::first" }));
+        // A new Controller reads the durable value, not shared view state or the first controller's queued object.
+        const reopened = fresh();
+        try {
+          for (const [key,value] of data) reopened.data.set(key,structuredClone(value));
+          reopened.mini.model.models = mini.model.models;
+          await reopened.c.load({ openLast:false });
+          const saved = reopened.c.state.recovered.find(r => r.id === kept()!.id);
+          expect(saved).toMatchObject({ kind:"failed", reviewedModelRoute:"fixture-a::first", attachments:[attachment] });
+          expect(reopened.requests).toEqual([]);
+        } finally { await reopened.c.dispose(); }
+        await c.restoreRecovered(kept()!.id);
+        expect(c.state.prefill?.text).toBe("Queued with provider A");
+        expect(c.state.attachments).toEqual([attachment]);
+        expect(requests).toHaveLength(1);
+        expect(await c.send("Queued with provider A",{ fromDraft:true })).toBe(true);
+        await c.session.idle();
+        expect(requests).toHaveLength(2);
+        expect(requests[1]?.provider).toBe("fixture-b");
+      }
+    } finally { release(); await c.session.idle(); await c.dispose(); }
   });
 
   it("still says so when the list arrives empty", async () => {

@@ -105,6 +105,7 @@ import { runInverse, stepInverseScope, wayBack, type InverseOutcome, type StepIn
 import type { UndoHint } from "../core/undo-hint";
 import { snapshotLabel, type ReapplyResult } from "../core/replay";
 import { leashLedgerParams, reportRewound, stepsOfApps, stepsOfFiles, type RewoundStep } from "../core/replay-leash";
+import { RUN_WORDS, chatOfRun, parseReplayRunLaunch, placeOfRun, topRun } from "../core/replay-ledger";
 import { dropStepUndo, forgetStepUndos, liveStepUndo, pushStepUndo, runStepUndo, stepUndoLadder, stepUndoRecord, stepUndoneLine, type StepUndoKind } from "../core/replay-step-undo";
 import { addMark, removeMark, type AddMarkResult } from "../core/checkpoints";
 import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
@@ -531,7 +532,11 @@ export class Controller {
       // here too while the app is open. The list is read again so a model of an agent just turned on is found.
       if (readSettings(v).model !== defaultModel) {
         defaultModel = readSettings(v).model;
-        if (defaultModel) { this.set({ model: defaultModel }); void this.loadModels(); }
+        if (defaultModel) {
+          this.pickedModel = undefined;
+          this.set({ model: defaultModel });
+          void this.loadModels();
+        }
       }
     });
     // Customs (labs), round twenty-six: the shell tells this frame a Room or the hallway exactly while the lab is on. Record
@@ -832,6 +837,8 @@ export class Controller {
     const released = Promise.all([drafts, this.unsent.close({ retain, until })]).then(() => undefined);
     clearTimeout(this.bindRetry);
     this.disposed = true;
+    this.modelBarrier?.finish();
+    this.modelBarrier = undefined;
     this.botsLoaded?.dispose();
     this.scheduler?.stop();
     this.mail?.stop();
@@ -936,23 +943,46 @@ export class Controller {
 
   /** The model list load in flight, if any; a send made before the list arrives waits on it. */
   private modelsLoading?: Promise<void>;
+  private modelsRevision = 0;
+  private pickedModel?: string;
+  private modelBarrier?: { ready: Promise<void>; finish: () => void };
 
   loadModels(): Promise<void> {
-    const p = this.fetchModels().finally(() => { if (this.modelsLoading === p) this.modelsLoading = undefined; });
+    if (this.disposed) return Promise.resolve();
+    const revision = ++this.modelsRevision;
+    if (!this.modelBarrier) {
+      let finish!: () => void;
+      const ready = new Promise<void>(resolve => { finish = resolve; });
+      this.modelBarrier = { ready, finish };
+    }
+    const p = this.fetchModels(revision).finally(() => {
+      if (this.modelsLoading !== p) return;
+      this.modelsLoading = undefined;
+      this.modelBarrier?.finish();
+      this.modelBarrier = undefined;
+    });
     this.modelsLoading = p;
     return p;
   }
 
-  private async fetchModels() {
+  /** Wait for the latest catalog, even if the request that first prompted the wait never returns. */
+  private waitForModelCatalog(): Promise<void> {
+    if (!this.modelsLoading) void this.loadModels();
+    return this.modelBarrier?.ready ?? Promise.resolve();
+  }
+
+  private async fetchModels(revision: number) {
+    const current = () => !this.disposed && revision === this.modelsRevision;
     try {
       // `catalog()` carries the providers for the grouped picker; an older SDK (or a test double) only has `models()`.
       const model_ = this.mini.model as { catalog?: () => Promise<unknown>; models: () => Promise<unknown> };
       const answer = model_.catalog ? await model_.catalog() : await model_.models();
+      if (!current()) return;
       const models = asModels(answer);
       const modelProviders = asProviderGroups(answer);
       const keys = models.map(modelKey);
       let model = this.state.model;
-      if (model && !keys.includes(model)) {
+      if (model && model !== this.pickedModel && !keys.includes(model)) {
         // A bare model id from settings: find it under any provider.
         const m = models.find((x) => x.id === model);
         model = m ? modelKey(m) : "";
@@ -962,9 +992,14 @@ export class Controller {
         model = d ? modelKey(d) : "";
       }
       this.set({ models, modelProviders, model, modelsLoaded: true, modelsError: undefined });
-    } catch (e) {
-      this.set({ models: [], modelProviders: [], modelsLoaded: true, modelsError: errMessage(e) });
+    } catch {
+      if (current()) this.set({ models: [], modelProviders: [], modelsLoaded: true, modelsError: "Could not check available models." });
     }
+  }
+
+  private unavailableModelMessage(): string {
+    if (!this.state.modelsLoaded) return "Mini is still checking available models.";
+    return this.state.modelsError ? "Could not check available models. Retry the model check." : "Add a model in Settings › Models first.";
   }
 
   private windowsLearning = false;
@@ -977,9 +1012,10 @@ export class Controller {
   private async learnWindows() {
     if (this.windowsLearning || this.modelsLoading || !this.state.models.some((m) => m.contextWindow === undefined)) return;
     this.windowsLearning = true;
+    const revision = this.modelsRevision;
     try {
       const fresh = asModels(await this.mini.model.models());
-      if (this.disposed || this.modelsLoading) return;
+      if (this.disposed || revision !== this.modelsRevision) return;
       let learned = false;
       const models = this.state.models.map((m) => {
         if (m.contextWindow !== undefined) return m;
@@ -1379,6 +1415,9 @@ export class Controller {
             if (shown && this.state.conv?.id === id) { this.applyLaunch(launch); this.applyReplayParams(args.params); }
             else if (hasLaunch(launch)) this.set({ error: "The chat this hand-off was for could not be opened, so nothing was added or sent." });
           });
+        } else if (parseReplayRunLaunch(args.params)) {
+          // Replay (labs): the Trust ledger's "See it in Replay" names a run, not a chat; the Agent finds its chat.
+          void this.openReplayRun(args.params);
         } else if (launch.source === "customs") {
           // Customs (labs): a question the person took to this Room starts a new chat here, so the chat on screen (perhaps
           // the other Room's, in a view this window kept) goes with it in no form; it waits as a draft and is never sent.
@@ -1789,7 +1828,7 @@ export class Controller {
     }
     requireNavigation(navigation + 1, conv.id);
     if (!this.state.modelsLoaded) {
-      await (this.modelsLoading ?? this.loadModels());
+      await this.waitForModelCatalog();
       requireNavigation(navigation + 1, conv.id);
     }
     if (portal) {
@@ -2757,12 +2796,18 @@ export class Controller {
       // Sent while the model list is still loading: wait for it rather than claim no model is set up. If the person
       // switched chats meanwhile, the message is not sent into the other one; it stays in the composer it was typed in.
       const nav = this.navSeq;
-      await (this.modelsLoading ?? this.loadModels());
+      const draftRevision = this.draftRevision(this.state.conv?.id);
+      const attachments = this.state.attachments;
+      await this.waitForModelCatalog();
       if (this.disposed) return false;
       if (nav !== this.navSeq) { this.note("The chat changed before the message went out. It was not sent."); return false; }
+      if (opts.fromDraft && (draftRevision !== this.draftRevision(this.state.conv?.id) || attachments !== this.state.attachments)) {
+        this.note("The draft changed while Mini checked models. Review it and send again.");
+        return false;
+      }
     }
     if (!this.state.models.length) {
-      this.set({ error: "Add a model in Settings › Models first." });
+      this.set({ error: this.unavailableModelMessage() });
       return;
     }
     // The chat, its session and its chips are the ones open now: reading a skill or saving to a bot's journal can take a
@@ -2770,6 +2815,14 @@ export class Controller {
     const sess = this.session;
     const conv = this.state.conv;
     const convId = conv?.id;
+    const explicit = this.pickedModel;
+    const delegatesToBot = (opts.attachments ?? this.state.attachments).some(a => a.kind === "bot" && a.refId && a.refId !== convId);
+    const reviewedModel = explicit && this.state.model === explicit && !conv?.bot && !delegatesToBot &&
+      !(opts.how === "steer" && sess.snapshot.running) ? explicit : undefined;
+    if (reviewedModel && !this.reviewedModelCurrent(reviewedModel)) {
+      this.set({ error: "Your chosen model is unavailable. Choose a model before sending again." });
+      return false;
+    }
     // Taken before any await: an edit made while a skill is read or the message is saved is newer than what was sent.
     const draftRev = this.draftRevs.get(this.draftKey(convId));
     // The saved copy of the draft it is typed from: a notice of images that draft lost is done with once it goes out.
@@ -2787,7 +2840,7 @@ export class Controller {
     const fromSlot = !convId && !this.binding;
     if (fromSlot) this.starting.set(sess, (this.starting.get(sess) ?? 0) + 1);
     try {
-      const out = await this.deliver(text, t, opts, sess, conv, draftRev, fenced, sendMode);
+      const out = await this.deliver(text, t, opts, sess, conv, draftRev, fenced, sendMode, reviewedModel);
       if (out && draftRec && this.imageLoss.delete(draftRec)) {
         this.set({});
         void this.unsent.schedule(0);
@@ -2804,7 +2857,16 @@ export class Controller {
   }
 
   /** The rest of `send`, for the chat, session and draft version it captured before anything was awaited. */
-  private async deliver(text: string, t: string, opts: SendOptions, sess: AgentSession, conv: Conversation | undefined, draftRev: number | undefined, fenced: Fence | undefined, sendMode: UiState["interactionMode"]): Promise<boolean | void> {
+  private modelRouteAvailable(key: string): boolean {
+    const model = this.state.models.find(m => modelKey(m) === key);
+    return !!model && !this.state.modelProviders?.some(p => p.id === model.provider && !p.available);
+  }
+
+  private reviewedModelCurrent(key: string): boolean {
+    return this.state.model === key && this.pickedModel === key && this.modelRouteAvailable(key);
+  }
+
+  private async deliver(text: string, t: string, opts: SendOptions, sess: AgentSession, conv: Conversation | undefined, draftRev: number | undefined, fenced: Fence | undefined, sendMode: UiState["interactionMode"], reviewedModel?: string): Promise<boolean | void> {
     const convId = conv?.id;
     const own = opts.attachments;
     let attachments = own ?? this.state.attachments;
@@ -2842,6 +2904,10 @@ export class Controller {
         }
       }
     }
+    if (reviewedModel && !this.reviewedModelCurrent(reviewedModel)) {
+      this.note("The chosen model changed or became unavailable while the message was prepared. It was not sent.");
+      return false;
+    }
     // A bot's message is journaled first: its run only ever delivers a message still in the journal (`runTurn`), so one
     // this view then may not send is taken out of it again and can never run.
     let journalId: string | undefined;
@@ -2862,7 +2928,9 @@ export class Controller {
     // so a crash from here on leaves it to restore. Nothing here trusts a lease or a clock: the session admits the attempt
     // (`commit`) right before the message joins a run, and a view that lost it meanwhile (suspended, stale) never sends it.
     // A bot's message needs no attempt: its journal is its durable copy, and its run delivers only what is still there.
-    const attempt = journalId ? undefined : { id: this.newKeptId(), ...(convId ?? this.chatOf(sess) ? { fromConv: convId ?? this.chatOf(sess) } : {}) };
+    const queuedModel = opts.how === "queue" ? reviewedModel : undefined;
+    const attempt = journalId ? undefined : { id: this.newKeptId(), ...(convId ?? this.chatOf(sess) ? { fromConv: convId ?? this.chatOf(sess) } : {}),
+      ...(queuedModel ? { reviewedModelRoute: queuedModel } : {}) };
     const r = await this.unsent.reserve(fenced, { text: t, attachments, attempt });
     // Closed while it was reserved, or after (before this continuation ran): `dispose` already released the composer's
     // draft whole, with these words and chips, and the store drops the attempt (`UnsentStore.close`, `reserve`). Sending
@@ -2878,7 +2946,7 @@ export class Controller {
       else this.set({ error: `${what}: storage could not confirm that no other view has taken it over. Try again.` });
       return;
     }
-    const admit = r.attempt ? this.admitter(sess, r.attempt) : journalId ? this.botAdmitter(journalId) : undefined;
+    const admit = r.attempt ? this.admitter(sess, r.attempt, queuedModel) : journalId ? this.botAdmitter(journalId) : undefined;
     // (Its id is its attempt's, so the session's queue and steering messages name the record that keeps each.)
     // An `@bot` chip hands this message to that bot (with its instructions and limits).
     const target = attachments.find((a) => a.kind === "bot" && a.refId && a.refId !== convId)?.refId;
@@ -2888,7 +2956,7 @@ export class Controller {
     // hand-offs from other views) sends `literal` or without it, so a message that is `fromDraft` and not `literal` is what the
     // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`). Not in a bot's chat: its runs
     // are the bot's work under its own role and limits, and are never counted.
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode }, admit);
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(queuedModel ? { reviewedModelRoute: queuedModel } : {}) }, admit);
     // The composer's board choice was for this message; the next one starts from the setting again.
     if (board && !opts.board && this.state.boardChoice) this.set({ boardChoice: undefined });
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
@@ -2938,10 +3006,22 @@ export class Controller {
    * over or discarded in another view meanwhile, it is theirs and leaves this view; unconfirmed (storage did not answer),
    * it is not sent and is let go of, kept under Unsent messages.
    */
-  private admitter(sess: AgentSession, id: string): Admit {
+  private admitter(sess: AgentSession, id: string, queuedModel?: string): Admit {
     return async () => {
+      if (queuedModel && this.modelsLoading) await this.waitForModelCatalog();
       const r = await this.unsent.commit(id);
-      if (r === "ok") { this.letGo.delete(id); return true; }
+      if (r === "ok") {
+        this.letGo.delete(id);
+        if (queuedModel && this.modelsLoading) await this.waitForModelCatalog();
+        if (queuedModel && (this.disposed || !this.modelRouteAvailable(queuedModel))) {
+          const rec = this.takePending(sess, id);
+          if (rec) this.unsent.release(rec.id, { kind:"failed", text:rec.text, attachments:rec.attachments,
+            ...(rec.fromConv ? { fromConv:rec.fromConv } : {}) });
+          if (!this.disposed) this.note("A queued message was not sent: its chosen model is unavailable. It is kept under Unsent messages.");
+          return false;
+        }
+        return true;
+      }
       const rec = this.takePending(sess, id);
       if (this.letGo.delete(id)) this.note("A message sent to steer a run that had already ended was not sent: it is kept under Unsent messages.");
       else if (r === "lost") this.note("A message was not sent: another view took it over or discarded it while it waited to go out.");
@@ -3035,7 +3115,7 @@ export class Controller {
     const st = this.state.conv.lastStatus;
     if (st === "running" || st === "waiting") return "This chat is still working somewhere else. Wait for it to finish.";
     if (this.state.failedSend) return "Resolve the unsent message first.";
-    if (!this.state.models.length) return "Add a model in Settings › Models first.";
+    if (!this.state.models.length) return this.unavailableModelMessage();
     return undefined;
   }
 
@@ -3158,7 +3238,7 @@ export class Controller {
       return;
     }
     if (!this.state.models.length) {
-      this.set({ error: "Add a model in Settings › Models first." });
+      this.set({ error: this.unavailableModelMessage() });
       return;
     }
     this.set({ compacting: true, error: undefined, info: undefined });
@@ -3301,7 +3381,7 @@ export class Controller {
    * Nothing is saved or added to the chat.
    */
   async askAside(question: string, o: { signal?: AbortSignal; onText?: (text: string) => void } = {}): Promise<SideAnswer> {
-    if (!this.state.model) return { ok: false, error: "Add a model in Settings › Models first." };
+    if (this.state.modelsError || !this.state.model) return { ok: false, error: this.unavailableModelMessage() };
     const pm = parseModelKey(this.state.model);
     const transcript = sideTranscript(this.state.conv?.items ?? [], this.state.runs);
     return askAside((req, signal) => this.platform.complete(req, signal), { provider: pm.provider, model: pm.model, transcript, question, ...o });
@@ -3313,7 +3393,7 @@ export class Controller {
     const say = (error: string | undefined, notice?: string) => this.set({ memory: { ...this.state.memory, tidying: false, error, notice, undo: undefined } });
     if (!cfg.memory) return say("Memory is off in the Agent's settings.");
     if (cfg.memoryConfig.dream === "off") return say("Tidying is off in the Agent's settings.");
-    if (!this.state.model) return say("Add a model in Settings › Models first.");
+    if (this.state.modelsError || !this.state.model) return say(this.unavailableModelMessage());
     // The chat's provider; `memoryDreamModel`, when set, replaces the model inside the pass.
     const pm = parseModelKey(this.state.model);
     this.set({ memory: { ...this.state.memory, tidying: true, error: undefined, notice: undefined } });
@@ -5835,6 +5915,31 @@ export class Controller {
     this.focusReplay({ turn: at.turn, step: at.step, ...(l.rewind && !at.last ? { rewind: true } : {}) });
   }
 
+  /**
+   * Opened from a rewind tick in the Trust ledger (view params `replay: { runId, from: "ledger" }`, core/replay-ledger.ts):
+   * the run's chat, with Replay's scrubber at the run's turn and the world view at its last tool step. A run a rewind set
+   * aside is named with its branch, which is never switched to here. It only looks; a rewind still needs Replay's own
+   * presses. Says why when it can't. False when the params are not this hand-off.
+   */
+  async openReplayRun(params: unknown): Promise<boolean> {
+    const l = parseReplayRunLaunch(params);
+    if (!l) return false;
+    if (!this.replayEnabled()) { this.set({ error: RUN_WORDS.off }); return true; }
+    const run = await topRun(l.runId, (id) => this.store.getRun(id));
+    if (!run) { this.set({ error: RUN_WORDS.gone }); return true; }
+    const convId = chatOfRun(run);
+    const shown = this.state.conv?.id === convId || (await this.open(convId).catch(() => false));
+    const conv = this.state.conv;
+    if (!shown || conv?.id !== convId) { this.set({ error: RUN_WORDS.chat }); return true; }
+    if (!this.replayEnabled()) { this.set({ error: RUN_WORDS.off }); return true; }
+    if (replayLocked(this.state)) { this.set({ error: RUN_WORDS.busy }); return true; }
+    const place = placeOfRun(conv, run);
+    if (place.kind === "branch") this.set({ error: RUN_WORDS.branch(place.label) });
+    else if (place.kind === "gone") this.set({ error: RUN_WORDS.left });
+    else this.focusReplay({ turn: place.turn, ...(place.step ? { step: place.step } : {}) });
+    return true;
+  }
+
   // ---------------------------------------------------------------- v2: pinned context, rules, templates, mentions
 
   async pinContext(item: Omit<PinnedContextItem, "id" | "addedAt">): Promise<void> {
@@ -6972,6 +7077,7 @@ export class Controller {
     this.set({ mode });
   }
   setModel(model: string) {
+    this.pickedModel = model || undefined;
     this.set({ model });
   }
   setResearch(research: boolean) {

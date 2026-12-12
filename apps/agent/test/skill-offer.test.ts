@@ -154,6 +154,40 @@ describe("typed is set only for text the person typed in the composer and sent u
     expect(send.mock.calls[0][3]).not.toHaveProperty("typed");
   });
 
+  it("keeps a skill-backed draft private when its chosen model changes during preparation", async () => {
+    const s = stub();
+    s.mini.model.models = async () => [
+      { id:"m1",provider:"p",default:true },
+      { id:"m2",provider:"other",default:false },
+    ];
+    const c = new Controller(s.mini as never, init);
+    controllers.push(c);
+    await c.load({ openLast:false });
+    const skill = { id:"profile:before-after",name:"before-after",description:"d",source:"profile" };
+    let ready!: () => void, release!: () => void;
+    const entered = new Promise<void>(resolve => { ready=resolve; });
+    const held = new Promise<void>(resolve => { release=resolve; });
+    c.state.skills = [skill] as never;
+    (c as unknown as { platform: { readSkill: () => Promise<unknown> } }).platform.readSkill = async () => {
+      ready(); await held; return { ...skill, body:"Use this synthetic example." };
+    };
+    const draft = "/before-after this reviewed change";
+    c.saveDraft(undefined,draft);
+    c.setModel("p::m1");
+    const attempt = c.send(draft,{ fromDraft:true });
+    try {
+      await entered;
+      c.setModel("other::m2");
+    } finally { release(); }
+    expect(await attempt).toBe(false);
+    expect(s.requests).toEqual([]);
+    expect(await c.draftOf(undefined)).toBe(draft);
+    expect(await c.send(draft,{ fromDraft:true })).toBe(true);
+    await c.session.idle();
+    expect(s.requests).toHaveLength(1);
+    expect(s.requests[0]?.provider).toBe("other");
+  });
+
   it("is not set for a skill the person already has, run by name", async () => {
     const s = stub();
     const c = new Controller(s.mini as never, init);

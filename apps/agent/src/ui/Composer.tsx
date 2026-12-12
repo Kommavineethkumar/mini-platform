@@ -176,26 +176,40 @@ export function modelOptions(models: ModelInfo[], providers: ProviderGroup[] = [
   return options;
 }
 
+function recoveredModelStatus(s: UiState, key: string): string {
+  if (s.modelsError) return "Model availability could not be checked.";
+  if (!s.modelsLoaded) return "Checking whether that model is available.";
+  const model = s.models.find(m => modelKey(m) === key);
+  return model && !s.modelProviders?.some(p => p.id === model.provider && !p.available)
+    ? "That model is available." : "That model is unavailable.";
+}
+
 /** Model and reasoning effort in one place: the kit's selector (model chips, effort detents) plus a way to Settings › Models. */
 function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean }) {
   const [open, setOpen] = useState(false);
   const cur = s.models.find((m) => modelKey(m) === s.model);
+  const unavailable = !!s.model && s.modelsLoaded && !s.modelsError &&
+    (!cur || s.modelProviders?.some(provider => provider.id === cur.provider && !provider.available));
+  const label = unavailable ? `${cur ? modelLabel(cur) : s.model} · unavailable`
+    : cur ? modelLabel(cur) : s.modelsError ? "Models unavailable" : s.models.length ? "Model" : "No model";
   // Older states (and tests) may carry only `thinking`; the effort shown follows it.
   const effort: EffortLevel = s.effort ?? effortFor(s.thinking);
   const info = EFFORT_INFO[effort];
   const options = modelOptions(s.models, s.modelProviders);
   return (
     <span class="pick-model" style={{ position: "relative" }}>
-      <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${cur ? modelLabel(cur) : "none"}, effort ${info.label}`} title={cur ? `${modelLabel(cur)} · effort ${info.label}` : undefined} onClick={() => setOpen(!open)}>
+      <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${cur || unavailable ? label : "none"}, effort ${info.label}`} title={cur || unavailable ? `${label} · effort ${info.label}` : undefined} onClick={() => setOpen(!open)}>
         {hero && <Spark />}
-        <span class="pick-label">{cur ? modelLabel(cur) : s.models.length ? "Model" : "No model"}</span>
+        <span class="pick-label">{label}</span>
         {hero ? <span class="pick-k">({info.label})</span> : <><span class="pick-sep" aria-hidden="true" /><Icon name="zap" size={12} />{info.label}</>}
         <Icon name="down" size={hero ? 13 : 11} />
       </button>
       {open && (
         <Pop label="Model and effort" onClose={() => setOpen(false)} width={300}>
           <ModelEffortSelector models={options} model={s.model} onModelChange={(id) => c.setModel(id)} effort={effort} onEffortChange={(e) => c.setEffort(e)} label="Model and effort" />
-          {!s.models.length && <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-05) var(--sp-1)" }}>No models yet. Effort applies once you add one.</div>}
+          {!s.models.length && <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-05) var(--sp-1)" }}>
+            {s.modelsError ? "Could not check available models." : "No models yet. Effort applies once you add one."}
+          </div>}
           <div class="s muted" style={{ fontSize: 11.5, padding: "var(--sp-05) var(--sp-1)", lineHeight: 1.45 }}>{info.sub} Models without reasoning ignore effort; reasoning shows collapsed in the thread.</div>
           <div style={{ height: 1, background: "var(--hair)", margin: "var(--sp-05) 0" }} />
           <button type="button" class="mrow" onClick={() => { setOpen(false); openModelSettings(c); }}>
@@ -654,7 +668,8 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
             <Icon name={steer ? "up" : "clock"} size={13} color="var(--muted)" />
             <span class="muted">{steer ? "Steers next:" : "Queued:"}</span>
             <span class="t" title={q.text}>{q.text}</span>
-            {canSteer && (
+            {q.reviewedModelRoute && <span class="muted">{q.reviewedModelRoute}</span>}
+            {canSteer && !q.reviewedModelRoute && (
               <button type="button" class="pick ag-queue-how" aria-pressed={steer} aria-label={steer ? `Queue “${q.text}” for after this run instead` : `Steer the run with “${q.text}” instead of queueing`}
                 title={steer ? "Steers the run at its next step. Click to wait for the run to finish instead." : "Waits for the run to finish. Click to steer the run with it at its next step."}
                 onClick={() => c.updateQueuedMessage(q.id, { how: steer ? "queue" : "steer" })}>
@@ -794,6 +809,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
   };
   const noModels = s.modelsLoaded && !s.models.length;
+  const modelCheckFailed = noModels && !!s.modelsError;
+  const retryingModels = useRef(false);
+  const [retryingModelCheck, setRetryingModelCheck] = useState(false);
+  const retryModelCheck = () => {
+    if (retryingModels.current || !modelCheckFailed) return;
+    retryingModels.current = true;
+    setRetryingModelCheck(true);
+    void c.loadModels().finally(() => { retryingModels.current = false; setRetryingModelCheck(false); });
+  };
   /** The oldest unsent message kept from a new chat that never became a chat (older views' state may lack the list). */
   const kept = s.recovered?.[0];
   /** Every message leaves through here, typed or a starter chip, so each gets the same guards (a saved failed send
@@ -1111,6 +1135,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             : <>Unsent message kept from a new chat that {kept.kind === "failed" ? "could not start" : kept.kind === "sending" ? "closed before it was saved (it may have been sent)" : "was left before it was saved"}</>}: {kept.text.length > 80 ? `${kept.text.slice(0, 80)}…` : kept.text || (kept.attachments.length ? "(attachments only)" : "(no words)")}
           {" "}({kept.attachments.length} attachments{kept.lostImages ? `; ${kept.lostImages} ${kept.lostImages === 1 ? "image" : "images"} to attach again` : ""}{s.recovered.length > 1 ? `; ${s.recovered.length - 1} more kept` : ""})
         </span>
+        {kept.reviewedModelRoute && <span>Originally queued with {kept.reviewedModelRoute}. {recoveredModelStatus(s, kept.reviewedModelRoute)}</span>}
         {kept.dispatch && kept.owner
           // Its view stopped renewing it but never let it go: it may be suspended with the run still going. Both choices
           // can be wrong then, so they are made only under this warning (`Resolve.unresponsive`).
@@ -1202,6 +1227,12 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             </div>
           )}
           {askOpen && <SteerAsk text={text} onPick={pickHow} onCancel={backToBox} />}
+          {modelCheckFailed && <div class="ag-slash-unknown" role="status">
+            <span>Could not check available models. You can still write a draft.</span>
+            <Button size="sm" kind="ghost" disabled={retryingModelCheck} onClick={retryModelCheck}>
+              {retryingModelCheck ? "Checking models…" : "Retry model check"}
+            </Button>
+          </div>}
           <label class="visually-hidden" for="ag-input">{to ? `Message ${to}` : "Message the agent"}</label>
           <textarea
             id="ag-input"
@@ -1209,9 +1240,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             ref={ta}
             rows={1}
             value={text}
-            disabled={noModels}
+            disabled={noModels && !modelCheckFailed}
             title={shades && running ? words.title : undefined}
-            placeholder={noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : IMODE_INFO[imode].placeholder)}
+            placeholder={modelCheckFailed ? "Write a draft" : noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : IMODE_INFO[imode].placeholder)}
             aria-expanded={menuLen > 0}
             onInput={(e) => {
               const el = e.target as HTMLTextAreaElement;

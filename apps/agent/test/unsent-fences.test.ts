@@ -35,6 +35,28 @@ const epochOf = (kv: MemoryKv) => stored(kv).find((r) => r.id === EPOCH_ID)?.gen
 const isPurge = (kv: MemoryKv) => (key: string, replacement: unknown) =>
   key === UNSENT_KEY && ((replacement as RecoveredDraft[]).find((r) => r.id === EPOCH_ID)?.gen ?? 0) > epochOf(kv);
 
+it("keeps the original queued route through a single claim without inventing legacy choices", async () => {
+  const kv = new TestKv();
+  const a = new UnsentStore(kv, host());
+  const b = new UnsentStore(kv, host());
+  try {
+    const record = { kind: "failed" as const, text: "Private input", attachments: [], at: 10 };
+    await kv.set(UNSENT_KEY, [
+      { ...record, id: "queued", reviewedModelRoute: "p::model" },
+      { ...record, id: "legacy" },
+      { ...record, id: "bad", reviewedModelRoute: "p::" + "X".repeat(512) },
+    ]);
+    await Promise.all([a.load(), b.load()]);
+    expect(a.offered().find(r => r.id === "legacy")).not.toHaveProperty("reviewedModelRoute");
+    expect(a.offered().find(r => r.id === "bad")).not.toHaveProperty("reviewedModelRoute");
+    const claims = await Promise.all([a.claim("queued"), b.claim("queued")]);
+    expect(claims.filter(r => "rec" in r)).toEqual([
+      { rec: { ...record, id: "queued", reviewedModelRoute: "p::model", gen: 1 } },
+    ]);
+    expect(claims.filter(r => "error" in r)).toEqual([{ error: "busy" }]);
+  } finally { await a.close(); await b.close(); }
+});
+
 describe("unsent fences scale and stay atomic (review P1)", () => {
   it("thousands of deletions leave the shared list one small value: no capacity runs out, records still save", async () => {
     const kv = new TestKv();

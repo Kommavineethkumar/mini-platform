@@ -7,6 +7,7 @@ import type { SeamPlace, SeamUi } from "@mini/sdk";
 import type { Tab } from "./core/types";
 import { mini } from "./mini";
 import { activeTab } from "./state";
+import { reportingPassage } from "./seamPassage";
 
 export function watchSeams(seam: Partial<SeamUi> | undefined = (mini as { seam?: SeamUi }).seam, isPrivate: () => boolean = () => activeTab.peek()?.private === true): () => void {
   return seam?.watch?.(undefined, { skip: isPrivate }) ?? (() => {});
@@ -18,9 +19,16 @@ export function watchSeams(seam: Partial<SeamUi> | undefined = (mini as { seam?:
 // Never a private tab, and nothing about the page (`parseSeamPlace` keeps ids only). The shell hands it back to this pane
 // alone, on the person's press of "Go to where it came from", and the Browser shows that tab the way any `{ tabId }` does.
 
-/** The tab a copy or drag starts in, as the shell may hand it back: `{ tabId, seam: true }`, or null for none or a private tab. */
-export function tabPlace(tab: Pick<Tab, "id" | "private"> | null | undefined): SeamPlace | null {
-  return tab && typeof tab.id === "string" && tab.id && !tab.private ? { tabId: tab.id, seam: true } : null;
+// A selection the Lasso reports from that tab's page also names its passage by a session id (`passage`, seamPassage.ts),
+// so going back finds the words too; the words stay in the Browser.
+
+/**
+ * The tab a copy or drag starts in, as the shell may hand it back: `{ tabId, seam: true }`, with `passage` while a
+ * selection in that tab's page is being reported, or null for none or a private tab.
+ */
+export function tabPlace(tab: Pick<Tab, "id" | "private"> | null | undefined, passage: { tabId: string; passage: string } | null = reportingPassage()): SeamPlace | null {
+  if (!tab || typeof tab.id !== "string" || !tab.id || tab.private) return null;
+  return passage && passage.tabId === tab.id ? { tabId: tab.id, passage: passage.passage, seam: true } : { tabId: tab.id, seam: true };
 }
 
 /** Say where a copy or drag from the Browser comes from (`mini.seam.place`): the tab in front. Returns a function that stops it. */

@@ -69,7 +69,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 const guardClock = signal(0);
 
 /** Nobody else may be looking and Mini is neither locked nor presenting: the request's own words may show. */
-function showsWords(r: ApprovalRequest): boolean {
+export function showsWords(r: ApprovalRequest): boolean {
   const ctx = audienceContext.value;
   if (ctx.locked || ctx.presenting) return false;
   const seen = glanceRequest({ summary: r.summary, actor: "", kindLabel: r.kind }, glanceAudience.value);

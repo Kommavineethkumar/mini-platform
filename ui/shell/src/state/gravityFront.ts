@@ -13,14 +13,19 @@
 // that is on screen but not focused (a visible column, the dock or the sidebar panel) is a reason too, after the row in front:
 // "… is related to ADMP audit design, which is open in another pane." The same Bring back with Undo and the same Not now per
 // note; a Notes pane scrolled out of the split, or one that told the shell nothing, offers nothing.
+//
+// A file in the Editor counts the same way (apps/editor/src/gravityFront.ts): the Editor tells the shell the pages the file
+// open in its pane links to, and its path and name, never its words. Focused or beside, sunk tabs it cites are offered back
+// ("cited in design.md", "opened from design.md" for a link followed in a pinned file's preview), with the same Bring back,
+// Undo and Not now per file. A file is saved from no tab, so it never says "saved to".
 import { signal } from "@preact/signals";
 import { columnSlots, type ShellLayout } from "./layout";
-import { FRONT_MAX_PAGES, FRONT_NOTES_APP, type FrontNote } from "./gravityFrontMsg";
+import { FRONT_APPS, FRONT_EDITOR_APP, FRONT_MAX_PAGES, FRONT_NOTES_APP, type FrontNote } from "./gravityFrontMsg";
 import { RESURFACE_MAX, pageKey, type Resurface, type ResurfaceRow } from "./gravityResurface";
 import { isPrivate as rowPrivate } from "./rooms";
 import { keyOf, type SbEntry } from "./sidebarModel";
 
-export { FRONT_NOTES_APP, type FrontNote };
+export { FRONT_EDITOR_APP, FRONT_NOTES_APP, type FrontNote };
 
 /** The Browser app, whose tab a note can be saved from (Kin's `source`). */
 export const FRONT_BROWSER_APP = "dev.mini.browser";
@@ -36,12 +41,17 @@ function normalised(n: FrontNote): FrontNote {
   return { ...n, pages };
 }
 
-/** The note open in each Notes pane, by the pane's item id. Memory only. */
+/** The app a note or file is open in. */
+const appOf = (n: FrontNote): string => n.app ?? FRONT_NOTES_APP;
+
+/** The note open in each Notes pane, or the file open in each Editor pane, by the pane's item id. Memory only. */
 export const frontNotes = signal<ReadonlyMap<string, FrontNote>>(new Map());
 
-/** Notes said what is open in pane `itemId` (null: nothing to relate). */
-export function noteFront(itemId: string, raw: FrontNote | null): void {
-  const note = raw && normalised(raw);
+/** Notes (or, with `appId`, the Editor) said what is open in pane `itemId` (null: nothing to relate). */
+export function noteFront(itemId: string, raw: FrontNote | null, appId: string = FRONT_NOTES_APP): void {
+  const fromNotes = appId === FRONT_NOTES_APP;
+  // A file is saved from no tab, and the app is the shell's own word on who sent it, never the message's.
+  const note = raw && normalised(fromNotes ? { id: raw.id, title: raw.title, pages: raw.pages, tabs: raw.tabs } : { id: raw.id, title: raw.title, pages: raw.pages, tabs: [], app: appId });
   const cur = frontNotes.peek();
   if (!note && !cur.has(itemId)) return;
   const next = new Map(cur);
@@ -54,10 +64,11 @@ export function clearFrontNotes(): void {
   if (frontNotes.peek().size) frontNotes.value = new Map();
 }
 
-/** The note in front: the one open in the focused pane, when that pane is Notes and told the shell. */
+/** The note in front: the one open in the focused pane, when that pane is Notes (or the Editor, a file) and told the shell. */
 export function noteInFront(focused: { id: string; appId: string } | null | undefined, notes: ReadonlyMap<string, FrontNote> = frontNotes.value): FrontNote | null {
-  if (!focused || focused.appId !== FRONT_NOTES_APP) return null;
-  return notes.get(focused.id) ?? null;
+  if (!focused || !FRONT_APPS.includes(focused.appId)) return null;
+  const n = notes.get(focused.id);
+  return n && appOf(n) === focused.appId ? n : null;
 }
 
 /**
@@ -83,21 +94,21 @@ export function resurfaceOfNote(note: FrontNote | null, sunk: readonly SbEntry[]
     if (e) take(e, `saved to ${about}`);
   }
   for (const e of candidates) {
-    if (e.from?.some((l) => l.rel === "opened" && l.id === note.id && l.appId === FRONT_NOTES_APP)) take(e, `opened from ${about}`);
+    if (e.from?.some((l) => l.rel === "opened" && l.id === note.id && l.appId === appOf(note))) take(e, `opened from ${about}`);
   }
   for (const p of note.pages) {
     for (const e of candidates) if (pageKey(e.url) === p) take(e, `cited in ${about}`);
   }
   if (!rows.length) return null;
   const shown = rows.slice(0, RESURFACE_MAX);
-  return { focus: null, about, rows: shown, id: [`${FRONT_NOTES_APP}\u001f${note.id}`, ...shown.map((r) => keyOf(r.entry)).sort()].join("\u001f") };
+  return { focus: null, about, rows: shown, id: [`${appOf(note)}\u001f${note.id}`, ...shown.map((r) => keyOf(r.entry)).sort()].join("\u001f") };
 }
 
 /** What the offer adds when its note is open on screen but not in the focused pane. */
 export const BESIDE_WHEN = "which is open in another pane";
 
 /**
- * The notes open on screen beside the focused pane: each visible Notes column from left to right, then the dock, then the
+ * The notes (and Editor files) open on screen beside the focused pane: each visible column from left to right, then the dock, then the
  * sidebar panel. Never the focused pane (`noteInFront` reads that one), a column the split does not show, or a pane that told
  * the shell nothing. Pure on its arguments.
  */
@@ -110,9 +121,9 @@ export function notesBeside(l: ShellLayout, focusedItemId: string | null | undef
   ];
   const out: FrontNote[] = [];
   for (const it of shown) {
-    if (!it || it.id === focusedItemId || it.appId !== FRONT_NOTES_APP) continue;
+    if (!it || it.id === focusedItemId || !FRONT_APPS.includes(it.appId)) continue;
     const n = notes.get(it.id);
-    if (n && !out.some((o) => o.id === n.id)) out.push(n);
+    if (n && appOf(n) === it.appId && !out.some((o) => o.id === n.id && appOf(o) === appOf(n))) out.push(n);
   }
   return out;
 }
@@ -122,6 +133,19 @@ export function resurfaceOfNotesBeside(beside: readonly FrontNote[], sunk: reado
   for (const n of beside) {
     const r = resurfaceOfNote(n, sunk, isPrivate);
     if (r) return { ...r, when: BESIDE_WHEN };
+  }
+  return null;
+}
+
+/**
+ * The offer to show: the first of `reasons`, in order, that relates any sunk tab and that the person has not set aside with
+ * Not now. Each reason is asked only when the ones before it gave nothing to show, so a Not now on the first lets the next
+ * one speak (it still only offers, and still waits for Bring back). Pure on its arguments.
+ */
+export function firstOffer(reasons: readonly (() => Resurface | null)[], notNow: ReadonlySet<string>): Resurface | null {
+  for (const reason of reasons) {
+    const r = reason();
+    if (r && !notNow.has(r.id)) return r;
   }
   return null;
 }

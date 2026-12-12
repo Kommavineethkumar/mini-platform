@@ -175,6 +175,41 @@ describe("hero starters go through the composer's own submission", () => {
     expect(root.querySelector("textarea")?.getAttribute("placeholder")).toBe("Add a model in Settings › Models to start");
   });
 
+  it("keeps drafts editable and retries only the failed model check once", async () => {
+    const fixture = setup({ models:[], modelsError:"Internal fixture diagnostic" });
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish=resolve; });
+    const retry = vi.fn(() => pending);
+    Object.assign(fixture.c,{ loadModels:retry });
+    try {
+      await show(fixture);
+      const box = root.querySelector("textarea") as HTMLTextAreaElement;
+      expect(box.disabled).toBe(false);
+      expect(root.textContent).not.toContain("Internal fixture diagnostic");
+      await type("This draft stays here");
+      const check = [...root.querySelectorAll("button")].find(b=>b.textContent?.trim()==="Retry model check") as HTMLButtonElement;
+      await act(() => { check.click(); check.click(); });
+      expect(retry).toHaveBeenCalledTimes(1);
+      expect(fixture.sent).toEqual([]);
+      expect(box.value).toBe("This draft stays here");
+      expect(root.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.disabled).toBe(true);
+      await act(async () => { finish(); await pending; });
+      Object.assign(fixture.s,{ models:[{id:"m1",name:"M1"}], modelsError:undefined });
+      await show(fixture);
+      expect(box.value).toBe("This draft stays here");
+      expect(root.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.disabled).toBe(false);
+      expect(fixture.sent).toEqual([]);
+    } finally { finish(); }
+  });
+
+  it("shows an unavailable selected provider without showing the replacement as chosen", async () => {
+    const fixture = setup({ model:"fixture-a::picked", models:[{ id:"alternate",provider:"fixture-b" }] });
+    await show(fixture);
+    const picker = root.querySelector(".pick-model .pick-label");
+    expect(picker?.textContent).toBe("fixture-a::picked · unavailable");
+    expect(picker?.textContent).not.toContain("alternate");
+  });
+
   it("opts Agent’s prompt field out of native autocorrection", async () => {
     await show(setup());
     const field = root.querySelector("#ag-input");
@@ -304,18 +339,36 @@ describe("hero starters go through the composer's own submission", () => {
 });
 
 describe("an unsent message whose outcome is unknown", () => {
-  const show = async (rec: Record<string, unknown>) => {
+  const show = async (rec: Record<string, unknown>, catalog: Record<string, unknown> = {}) => {
     const c = {
       followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
       loadSkills: async () => {}, draftOf: async () => "", saveDraft: () => {}, send: async () => true,
       discardRecovered: vi.fn(async () => {}), restoreRecovered: vi.fn(async () => {}),
     };
-    const s = { session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", convs: [], recovered: [rec] };
+    const s = { session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", convs: [], recovered: [rec], ...catalog };
     await act(async () => { render(<Composer c={c as never} s={s as never} />, root); });
     const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
     return { c, button };
   };
   const base = { id: "kept_1", kind: "sending", text: "Ship it", attachments: [], at: 1, dispatch: 5 };
+
+  it("does not confuse a same-name replacement or unreadable catalog with the original queued route", async () => {
+    const rec = { ...base, kind:"failed", dispatch:undefined, reviewedModelRoute:"first::same" };
+    const text = () => root.querySelector('[aria-label="Unsent messages"]')!.textContent;
+    await show(rec, { models: [{ id:"same", provider:"second" }], modelsLoaded:true });
+    expect(text()).toContain("Originally queued with first::same. That model is unavailable.");
+    await show(rec, { models: [{ id:"same", provider:"first" }], modelProviders:[{ id:"first", available:false }], modelsLoaded:true });
+    expect(text()).toContain("That model is unavailable.");
+    await show(rec, { models: [{ id:"same", provider:"first" }], modelsLoaded:true, modelsError:"fixture catalog failure" });
+    expect(text()).toContain("Model availability could not be checked.");
+    expect(text()).not.toContain("That model is unavailable.");
+    await show(rec);
+    expect(text()).toContain("Checking whether that model is available.");
+    await show(rec, { models: [{ id:"same", provider:"first" }], modelsLoaded:true });
+    expect(text()).toContain("Originally queued with first::same. That model is available.");
+    await show(base, { models: [{ id:"same", provider:"first" }], modelsLoaded:true });
+    expect(text()).not.toContain("Originally queued with");
+  });
 
   it("left by a view that let it go: the person resolves it with a plain choice", async () => {
     const { c, button } = await show(base);

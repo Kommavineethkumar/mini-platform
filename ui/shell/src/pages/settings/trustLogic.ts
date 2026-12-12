@@ -656,6 +656,32 @@ export function rewindTicks(l: TrustLine): LeashTick[] {
 export const tickLabel = (t: LeashTick, fmt: (ms: number) => string = defaultFormatDay): string =>
   t.forgiven ? `Rewind on ${fmt(t.at)}, forgiven` : `Forgive the rewind on ${fmt(t.at)}`;
 
+/** A run id the Agent's Replay takes (apps/agent core/replay-ledger.ts reads the same form). */
+const REPLAY_RUN = /^[A-Za-z0-9_.:-]{1,128}$/;
+/** At most this many rewound runs get their own Replay button on a row. */
+export const REPLAY_RUNS_MAX = 3;
+
+/**
+ * The runs a row's rewinds came from, newest first, each once (CRITIQUE: "drag across ticks to open those runs in Replay").
+ * Only ticks that name a run in the form the Agent takes are kept, at most `REPLAY_RUNS_MAX`. Forgiven rewinds count too:
+ * forgiving changes the count, not what happened.
+ */
+export function replayRuns(l: TrustLine): { run: string; at: number }[] {
+  const out: { run: string; at: number }[] = [];
+  for (const t of [...rewindTicks(l)].reverse()) {
+    if (out.length >= REPLAY_RUNS_MAX) break;
+    if (typeof t.run === "string" && REPLAY_RUN.test(t.run) && !out.some((r) => r.run === t.run)) out.push({ run: t.run, at: t.at });
+  }
+  return out;
+}
+
+/** A Replay button's words: one run is "See it in Replay", several are told apart by their day. */
+export const replayRunLabel = (r: { at: number }, several: boolean, fmt: (ms: number) => string = defaultFormatDay): string =>
+  several ? `See ${fmt(r.at)} in Replay` : "See it in Replay";
+
+/** The Agent's view params that open Replay at a rewound run. It only opens the chat there; nothing is rewound or changed. */
+export const replayRunParams = (run: string): { replay: { runId: string; from: "ledger" } } => ({ replay: { runId: run, from: "ledger" } });
+
 /** What forgiving a rewind announces. It counts as clean again; nothing widens unless the person accepts a proposal. */
 export const forgivenMessage = (l: TrustLine, t: LeashTick, fmt: (ms: number) => string = defaultFormatDay): string =>
   `Forgiven: the rewind on ${fmt(t.at)} for ${l.sentence}. It counts as a clean use. Nothing widens unless you accept a proposal.`;

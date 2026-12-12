@@ -71,6 +71,57 @@ describe("controller model providers", () => {
     c.dispose();
   });
 
+  it.each(["success", "error"])("keeps the newer provider catalog when the older request ends with %s", async (outcome) => {
+    let resolveOld!: (value: unknown) => void;
+    let rejectOld!: (error: Error) => void;
+    const old = new Promise((resolve,reject) => { resolveOld=resolve; rejectOld=reject; });
+    const latest = { models:[{ id:"fresh",provider:"fixture",default:true }],
+      providers:[{ id:"fixture",name:"New provider",available:true }] };
+    let calls = 0;
+    const c = new Controller(fake({ catalog: () => ++calls === 1 ? old : Promise.resolve(latest) }) as never, init);
+    try {
+      const first = c.loadModels();
+      await c.loadModels();
+      if (outcome === "success") resolveOld(ANSWER);
+      else rejectOld(new Error("Old catalog request failed"));
+      await first;
+      expect(c.state.models.map(m=>m.id)).toEqual(["fresh"]);
+      expect(c.state.modelProviders?.map(p=>p.id)).toEqual(["fixture"]);
+      expect(c.state.model).toBe(modelKey(asModels(latest)[0] as Parameters<typeof modelKey>[0]));
+      expect(c.state.modelsError).toBeUndefined();
+    } finally { await c.dispose(); }
+  });
+
+  it.each(["old-first", "new-first"])("a first send waits for the current catalog (%s)", async (order) => {
+    let oldDone!: (value: unknown) => void;
+    let newDone!: (value: unknown) => void;
+    const old = new Promise(resolve => { oldDone=resolve; });
+    const fresh = new Promise(resolve => { newDone=resolve; });
+    let calls = 0;
+    const c = new Controller(fake({ catalog: () => ++calls === 1 ? old : fresh }) as never, init);
+    try {
+      const first = c.loadModels();
+      let done = false;
+      const sending = c.send("Keep this draft while loading").then(() => { done = true; });
+      const latest = c.loadModels();
+      if (order === "old-first") {
+        oldDone(ANSWER);
+        await first;
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(done).toBe(false);
+        expect(c.state.error).toBeUndefined();
+      }
+      newDone({ models:[] });
+      await latest;
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(done).toBe(true);
+      await sending;
+      expect(c.state.error).toMatch(/Add a model/);
+      expect(c.state.conv).toBeUndefined();
+      expect(calls).toBe(2);
+    } finally { oldDone(ANSWER); newDone({ models:[] }); await c.dispose(); }
+  });
+
   it("falls back to models() without providers on an older SDK", async () => {
     const c = new Controller(fake({ models: async () => ANSWER.models }) as never, init);
     await c.loadModels();
