@@ -7,9 +7,10 @@ import type { Controller, RestoreFilesResult } from "./controller";
 const REWIND_OP: Record<string, [string, "agent" | "warn" | "neutral"]> = { restore: ["Restore", "agent"], delete: ["Remove", "warn"], skip: ["Skip", "neutral"] };
 
 /** What rewinding a run's files would do, checked without changing anything, and the button that does it. */
-function RewindPanel({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; locked: boolean }) {
+function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoint; locked: boolean; active(): boolean }) {
   const [plan, setPlan] = useState<RestoreFilesResult | undefined>(undefined);
   const [force, setForce] = useState(false);
+  const flight = useRef(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   useEffect(() => {
@@ -22,6 +23,8 @@ function RewindPanel({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lock
   const other = (plan?.conflicts ?? []).length - changed.length;
   const doable = steps.filter((x) => x.op !== "skip").length + (force ? changed.length : 0);
   const run = async () => {
+    if (!active() || !plan || locked || !doable || flight.current) return;
+    flight.current = true;
     setBusy(true);
     try {
       const r = await c.restoreCheckpointFiles(cp.id, force ? { force: true } : {});
@@ -29,6 +32,7 @@ function RewindPanel({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lock
     } catch (e) {
       setNote(e instanceof Error ? e.message : String(e));
     }
+    flight.current = false;
     setBusy(false);
   };
   return (
@@ -74,13 +78,15 @@ const undoNote = (r: RestoreFilesResult): string => {
  * many files it will put back, and Review, which shows the file-by-file plan first. Files edited since are left alone.
  */
 export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; locked: boolean }) {
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [at, setAt] = useState<{ x: number; y: number; id: string; controller: Controller } | null>(null);
+  const openAt = useRef<typeof at>(null);
+  const closeReview = () => { openAt.current = null; setAt(null); };
   const [review, setReview] = useState<{ id: string; controller: Controller } | null>(null);
   const consent = useRef<typeof review>(null);
   const active = useRef({ id: cp.id, controller: c, locked });
   active.current = { id: cp.id, controller: c, locked };
   const restoring = useRef(false);
-  useLayoutEffect(() => () => { consent.current = null; }, [cp.id, c]);
+  useLayoutEffect(() => () => { consent.current = null; openAt.current = null; }, [cp.id, c]);
   const armed = review?.id === cp.id && review.controller === c;
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -146,14 +152,21 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
           <Button size="sm" kind="ghost" icon="history" disabled={busy || locked} label={`Undo this turn's changes to ${n} file${n === 1 ? "" : "s"}: ${cp.label}`} onClick={() => {
             if (active.current.locked || active.current.id !== cp.id || active.current.controller !== c || consent.current || restoring.current) return;
             const next = { id: cp.id, controller: c };
-            consent.current = next; setNote(""); setAt(null); setReview(next);
+            consent.current = next; setNote(""); closeReview(); setReview(next);
           }}>Undo</Button>
           <Button size="sm" kind="ghost" haspopup="dialog" label={`Review what undoing would do: ${cp.label}`}
-            onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }); }}>Review</Button>
+            onClick={(e) => {
+              if (openAt.current) { closeReview(); return; }
+              const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+              const next = { x: r.left, y: r.bottom + 4, id: cp.id, controller: c };
+              openAt.current = next; setAt(next);
+            }}>Review</Button>
         </>
       )}
       {note && <span class="muted" role="status">{note}</span>}
-      {at && !undone && <Popover x={at.x} y={at.y} width={360} label="Rewind files" onClose={() => setAt(null)}><RewindPanel c={c} cp={cp} locked={locked} /></Popover>}
+      {at && at.id === cp.id && at.controller === c && !undone && <Popover x={at.x} y={at.y} width={360} label="Rewind files" onClose={closeReview}>
+        <RewindPanel c={c} cp={cp} locked={locked} active={() => openAt.current === at && !active.current.locked} />
+      </Popover>}
     </div>
   );
 }
