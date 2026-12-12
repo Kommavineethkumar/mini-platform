@@ -2824,6 +2824,47 @@ describe("Sending before the model list arrives", () => {
     } finally { await c.dispose(); }
   });
 
+  it.each(["replace","return"])("does not silently replace a manually selected model after a refresh (%s)", async (outcome) => {
+    const { c, mini, requests } = fresh();
+    const picked = { id:"picked", provider:"fixture-a", default:true };
+    const alternative = { id:"alternate", provider:"fixture-b", default:true };
+    mini.model.models = async () => [picked];
+    try {
+      await c.load({ openLast:false });
+      c.setModel("fixture-a::picked");
+      mini.model.models = async () => [alternative];
+      await c.loadModels();
+      c.saveDraft(undefined,"Only send after I choose the route");
+      expect(await c.send("Only send after I choose the route",{ fromDraft:true })).toBe(false);
+      expect(requests).toEqual([]);
+      expect(c.state.model).toBe("fixture-a::picked");
+      expect(c.state.error).toMatch(/chosen model.*unavailable/i);
+      expect(await c.draftOf(undefined)).toBe("Only send after I choose the route");
+      if (outcome === "replace") c.setModel("fixture-b::alternate");
+      else {
+        mini.model.models = async () => [picked,alternative];
+        await c.loadModels();
+        expect(c.state.model).toBe("fixture-a::picked");
+      }
+      expect(await c.send("Only send after I choose the route",{ fromDraft:true })).toBe(true);
+      await dispatched(requests,1);
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.provider).toBe(outcome === "replace" ? "fixture-b" : "fixture-a");
+    } finally { await c.session.idle(); await c.dispose(); }
+  });
+
+  it("retains automatic catalog defaults when the person has not selected a model", async () => {
+    const { c, mini } = fresh();
+    mini.model.models = async () => [{ id:"first",provider:"fixture-a",default:true }];
+    try {
+      await c.load({ openLast:false });
+      expect(c.state.model).toBe("fixture-a::first");
+      mini.model.models = async () => [{ id:"second",provider:"fixture-b",default:true }];
+      await c.loadModels();
+      expect(c.state.model).toBe("fixture-b::second");
+    } finally { await c.dispose(); }
+  });
+
   it("still says so when the list arrives empty", async () => {
     const { c, requests, done } = await make({ models: false });
     await c.send("hello");
