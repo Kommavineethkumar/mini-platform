@@ -16818,3 +16818,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep clipboard fallback and feedback tied to the latest accepted link. A delayed web-link failure must not overwrite an email address copied afterward, and completed stale copies must not show feedback.
 
 **Verification:** Three mock regressions failed before the fix; all 155 focused Reader tests and full TypeScript passed. No actual clipboard was changed; an OS write already started cannot be canceled.
+
+## Prompt 1955: Show Retry when an empty Portal Document Reviews list fails to refresh
+
+**Status:** Verified on main (c185116ba). Not deployed.
+
+**Prompt:** Keep genuinely empty or unsupported results hidden, but reveal the read error if a subsequent refresh fails. Retry only the original project read and do not call Reader fallback.
+
+**Verification:** Both cached-empty and cached-unsupported scenarios reproduced the missing error before the fix. Sixteen rendered mock tests and Portal TypeScript passed; no live requests.
