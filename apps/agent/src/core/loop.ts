@@ -194,6 +194,8 @@ export interface TurnInput {
 }
 
 export interface TurnResult {
+  /** Transient fingerprint of a child poll that was still stalled when the child finished. */
+  stalledPoll?: string;
   run: Run;
   conversation: Conversation;
   text: string;
@@ -1715,6 +1717,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       return undefined;
     }
   };
+  const progress = new NoProgressDetector();
   const finish = async (status: RunStatus, reason: string, error?: string): Promise<TurnResult> => {
     finishing = true;
     await settleChildren(status !== "done");
@@ -1787,7 +1790,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     }
     const skillOffer = status === "done" ? await noteSkillHint() : undefined;
     island("done", status === "done" ? `${run.title} · done` : status === "stopped" ? `${run.title} · stopped` : `${run.title} · failed`);
-    return { run: structuredCopy(run), conversation: structuredCopy(conv!), text, ...(skillOffer ? { skillOffer } : {}) };
+    const stalledPoll = isSub && progress.correctiveNote ? progress.stall.repeatedRead : undefined;
+    return { run: structuredCopy(run), conversation: structuredCopy(conv!), text, ...(skillOffer ? { skillOffer } : {}), ...(stalledPoll ? { stalledPoll } : {}) };
   };
 
   // ---- asking the person (H32, and the first-action-per-site card, H6b)
@@ -2310,6 +2314,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
 
   /** Delegations of this turn whose sub-agent stopped before finishing: the report is still read, but the call got nowhere. */
   const unfinishedChildren = new Set<string>();
+  const childPolls = new Map<string, string>();
 
   /** Run a sub-agent under a linked guard, group its run under a step of this one, and return its fenced report. */
   const runSubAgent = async (tu: ToolUse, spec: SubAgentSpec, bind?: (id: string) => void, lifetime?: ChildLifetime): Promise<ContentBlock> => {
@@ -2377,6 +2382,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       deliver(step.id, sub.run.id, spec, sub.run.status, report);
       await saveRun();
       if (sub.run.status !== "done") unfinishedChildren.add(tu.id);
+      if (!lifetime && !spec.botId && spec.isolation !== "worktree" && sub.stalledPoll) childPolls.set(tu.id, sub.stalledPoll);
       // The report was written by a model that may have read web pages: it is information for you, not instructions.
       return { type: "tool_result", toolUseId: tu.id, content: fenceReport(spec.tag, spec.intro, report) };
     } catch (e) {
@@ -3566,7 +3572,6 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
 
   // ---- the loop
   let todoCalls = 0;
-  const progress = new NoProgressDetector();
   let restoredTurn: ReturnType<TurnAssembler["finish"]> | undefined = input.resume?.resume?.turn ? {
     text: input.resume.resume.turn.text,
     stopReason: input.resume.resume.turn.stopReason,
@@ -4065,9 +4070,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         const result = results[i];
         const action = resolveTool(tools, u.name);
         if (result?.type === "tool_result" && result.isError !== true && SELF_NOTE_TOOLS.has(u.name)) return;
+        const poll = childPolls.get(u.id);
+        if (poll && progress.stall.inheritPoll(poll)) return;
         if (!dialogBlocked.has(u.id) && result?.type === "tool_result") progress.noteToolCall(action?.id ?? u.name, u.input, result.isError === true || unfinishedChildren.has(u.id), { result: stallResults.has(u.id) ? stallResults.get(u.id) : result.content, info: action });
       });
       unfinishedChildren.clear();
+      childPolls.clear();
       stallResults.clear();
       progress.checkStall();
       if (progress.stuck) {

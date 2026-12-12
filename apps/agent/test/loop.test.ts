@@ -27,6 +27,28 @@ describe("runTurn", () => {
     }
   });
 
+  it.each(["unchanged", "changed", "unrelated", "another file"])("carries a delegated stall back only for the same result (%s)", async (scenario) => {
+    const read = (id: string, label: string) => [tool(id, "files__read__v1", { text: label }), done("tool_use")];
+    const p = new FakePlatform({
+      actions: [action("files.read.v1")],
+      invoke: (_action, _input, n) => ({ status: "ok", output: scenario === "changed" && n > 6 ? "ready" : scenario === "unrelated" && n <= 2 ? "queued" : "pending" }),
+      script: [
+        read("a", "status"), read("b", "status"),
+        [tool("child", "delegate", { task: "Monitor the status", mode: "read" }), done("tool_use")],
+        ...Array.from({ length: 4 }, (_, i) => read(`poll-${i}`, scenario === "another file" ? "other" : "status")),
+        [text("Still pending."), done()],
+        read("again", "status"),
+        [text("Ready."), done()],
+      ],
+    });
+    const r = await runTurn(p, { text: "Check until ready", options: opts({ maxSteps: 8 }) });
+    expect(p.invocations).toHaveLength(7);
+    const warning = "You are repeating successful tool calls";
+    expect(p.requests[8].tail?.includes(warning) ?? false).toBe(scenario === "unchanged" || scenario === "changed");
+    expect(r.run.reason).toBe(scenario === "unchanged" ? "no_progress" : "end_turn");
+    if (scenario !== "unchanged") expect(p.requests[9].tail ?? "").not.toContain(warning);
+  });
+
   it("answers with text only", async () => {
     const p = new FakePlatform({ script: [[text("Hello"), text(" there."), done("end_turn", 12, 3)]] });
     const r = await runTurn(p, { text: "Say hi", options: opts() });
