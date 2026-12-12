@@ -88,7 +88,7 @@ describe("on the Settings page", () => {
     const words = must(note(), "note").textContent ?? "";
     expect(words.startsWith("Marked on this page for Top bar: Look, Reduce transparency")).toBe(true);
     // The line names only rows that are on the page.
-    if (!m.includes("island")) expect(words).not.toContain("Top-bar island");
+    if (!m.includes("island")) expect(words).not.toContain("Live activity in the top bar");
   });
 
   it("follows the part's row to another section, and takes the old marks away", async () => {

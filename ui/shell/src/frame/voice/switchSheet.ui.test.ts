@@ -36,7 +36,7 @@ it("asks first, with what moves and what does not, and runs nothing until Switch
   await mount();
   expect(dialog()?.getAttribute("aria-label")).toBe("Switch to Voice and Island?");
   const text = must(dialog()).textContent ?? "";
-  for (const w of ["Talk shortcut", "Speech provider", "Spoken replies", "History", "Not carried over", "installs Voice and Island"]) expect(text).toContain(w);
+  for (const w of ["Talk shortcut", "Speech recognition", "Speak replies", "History", "Not carried over", "installs Voice and Island"]) expect(text).toContain(w);
   expect(run).not.toHaveBeenCalled();
   await act(() => { must(button("Not now")).click(); });
   expect(switchSheet.value).toBeNull();
@@ -70,7 +70,7 @@ it("Switch shows Moving your settings, step by step, then what was kept", async 
   await act(async () => { await done; });
   expect(dialog()?.getAttribute("aria-label")).toBe("Switched to Voice and Island");
   const text = must(dialog()).textContent ?? "";
-  for (const w of ["Voice Island was removed", "Talk shortcut", "Speech provider", "Spoken replies"]) expect(text).toContain(w);
+  for (const w of ["Voice Island was removed", "Talk shortcut", "Speech recognition", "Speak replies"]) expect(text).toContain(w);
   await act(() => { must(button("Done")).click(); });
   expect(switchSheet.value).toBeNull();
 });

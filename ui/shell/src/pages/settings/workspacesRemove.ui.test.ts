@@ -93,7 +93,7 @@ describe("the remove step (ACC-08)", () => {
     expect(group.getAttribute("aria-label")).toBe("What happens to its data");
     const radios = [...group.querySelectorAll('[role="radio"]')];
     expect(radios.map((r) => r.textContent)).toEqual([
-      "Remove it, keep its dataMini keeps its name, folder and layout on this Mac, so you can add it back from this page.",
+      "Remove it, keep its dataMini keeps its name, folder and layout on this computer, so you can add it back from this page.",
       "Remove it and delete its dataIts layout is deleted and it cannot be added back.",
     ]);
     expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false"]);
@@ -112,7 +112,7 @@ describe("the remove step (ACC-08)", () => {
     expect(kept).toMatchObject({ was: "local:ws_b", name: "Recipes", folder: "/Users/ana/Mini/Recipes", layout: RECIPES_LAYOUT });
     expect(JSON.parse(must(localStorage.getItem(KEPT_KEY), "the stored list"))[0].name).toBe("Recipes");
     const [text, action] = lastToast();
-    expect(text).toBe("Removed “Recipes”. Its data is kept on this Mac.");
+    expect(text).toBe("Removed “Recipes”. Its data is kept on this computer.");
     expect(action?.label).toBe("Undo");
     const group = q('[data-setting="kept-workspaces"]', "the kept group");
     expect(group.textContent).toContain("Removed, kept on this computer");
