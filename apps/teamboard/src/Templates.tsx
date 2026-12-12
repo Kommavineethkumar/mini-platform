@@ -194,19 +194,30 @@ export function SaveTemplateDialog({ api, board, onClose }: { api: BoardApi; boa
   const [saving, setSaving] = useState(false);
   const changeName = (name: string) => { if (!writing.current) { latest.current.name = name; setName(name); } };
   const changeDescription = (description: string) => { if (!writing.current) { latest.current.description = description; setDescription(description); } };
-  const close = () => { if (!writing.current) onClose(); };
+  const retired = useRef(false);
+  useLayoutEffect(() => () => { retired.current = true; }, []);
+  const leave = () => {
+    if (retired.current) return;
+    retired.current = true;
+    onClose();
+  };
+  const close = () => { if (!writing.current) leave(); };
   const [error, setError] = useState<string | null>(null);
   const save = async () => {
     const name = latest.current.name.trim();
     const description = latest.current.description.trim();
-    if (!name || writing.current) return;
+    if (!name || writing.current || retired.current) return;
     writing.current = true;
     setSaving(true); setError(null);
     try {
       await api.saveTemplate(name, description || undefined, { workspaceId: board.workspaceId ?? board.workspace?.id, projectId: board.projectId ?? board.project?.id ?? undefined });
+      if (retired.current) return;
       mini.ui.toast(`Saved as "${name}"`);
-      onClose();
-    } catch (e) { setError(explain(e)); writing.current = false; setSaving(false); }
+      leave();
+    } catch (e) {
+      if (retired.current) return;
+      setError(explain(e)); writing.current = false; setSaving(false);
+    }
   };
   return (
     <Dialog title="Save as an organisation template" sub="Everyone who sets up a board can start from it. It copies this board's columns, fields and card fields as they are saved now." width={440} onClose={close}

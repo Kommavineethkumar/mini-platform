@@ -52,3 +52,25 @@ it("saves the finished organisation template once and keeps it on refusal", asyn
   expect(saveTemplate).toHaveBeenLastCalledWith("Design review", "Use after peer review", source);
   expect(onClose).toHaveBeenCalledTimes(1);
 });
+
+it("never creates a template from a dismissed draft", async () => {
+  const saveTemplate = vi.fn().mockResolvedValue({});
+  const onClose = vi.fn();
+  document.body.append(root);
+  await act(() => render(<SaveTemplateDialog api={{ saveTemplate } as never}
+    board={{ workspaceId: "fixture-ws", projectId: "fixture-p" } as never} onClose={onClose} />, root));
+  const name = need(document.querySelector<HTMLInputElement>("#tpl-name"), "name");
+  const button = (label: string) => need([...document.querySelectorAll("button")].find(b => b.textContent === label), label);
+  await act(() => {
+    name.value = "Canceled template";
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => {
+    const oldSave = button("Save template");
+    button("Cancel").click();
+    oldSave.click();
+    name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  expect(saveTemplate).not.toHaveBeenCalled();
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
