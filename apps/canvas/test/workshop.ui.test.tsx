@@ -2008,6 +2008,32 @@ it("refuses a stale facilitator pane reopening voting after a newer stage", asyn
   } finally { workshop.release(asha.id); }
 });
 
+it("starts a workshop with the title just typed rather than its earlier draft", async () => {
+  const net = relay();
+  const a = await join(net, "admin", asha);
+  const b = await join(net, "member", ben);
+  await a.type(".wk-form input", "Earlier private draft");
+  const form = must(a.host.querySelector(".wk-form"), "workshop start form");
+  const title = must(form.querySelector("input"), "workshop title");
+  await act(async () => {
+    title.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    title.value = "Decide the onboarding";
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(0);
+  await act(async () => {
+    title.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    title.value = "Decide the onboarding checklist";
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(sessionIn(net)?.title).toBe("Decide the onboarding checklist");
+  await vi.waitFor(() => expect(b.text()).toContain("Decide the onboarding checklist"));
+  expect(b.text()).not.toContain("Earlier private draft");
+  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(1);
+});
+
 it("does not share the workshop title from a form submitted after Close", async () => {
   const net = relay();
   const a = await join(net, "admin", asha);

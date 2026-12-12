@@ -77,14 +77,14 @@ function WorkshopPane(p: WorkshopProps) {
     catch (e) { setProblem(isCollabPermissionError(e) ? `Your role on this board is view-only, so you cannot ${what}.` : `Could not ${what}: ${explain(e)}`); return false; }
     finally { savingSession.current = false; setBusy(false); }
   };
-  const start = async () => {
-    if (closed.current || starting.current || busy || readOnly || !starter || room?.status !== "live" || !startDraft.trim()) return;
-    const draft = newSession(newId(), startDraft, me, Date.now());
+  const start = async (title: string) => {
+    if (closed.current || starting.current || busy || readOnly || !starter || room?.status !== "live" || !title.trim()) return;
+    const draft = newSession(newId(), title, me, Date.now());
     starting.current = true;
     setWaitingForStart(true);
     try {
       if (await save(draft, "start a workshop")) {
-        setStartDraft(d => d === startDraft ? "" : d);
+        setStartDraft(d => d === title ? "" : d);
       }
     } finally { starting.current = false; setWaitingForStart(false); }
   };
@@ -159,11 +159,17 @@ function WorkshopPane(p: WorkshopProps) {
   );
 }
 
-function Start(p: { allowed: boolean; again?: boolean; busy: boolean; connected: boolean; title: string; onTitle(title: string): void; onStart(): Promise<void> }) {
+function Start(p: { allowed: boolean; again?: boolean; busy: boolean; connected: boolean; title: string; onTitle(title: string): void; onStart(title: string): Promise<void> }) {
+  const composing = useRef(false);
   const { title } = p;
   if (!p.allowed) return <p class="chat-note" role="status">No workshop is running on this board. A teammate who can edit the board can start one.</p>;
   return (
-    <form class="wk-form" onSubmit={(e) => { e.preventDefault(); if (p.connected && !p.busy && title.trim()) void p.onStart(); }}>
+    <form class="wk-form" onCompositionStart={() => { composing.current = true; }}
+      onCompositionEnd={() => { composing.current = false; }} onSubmit={(e) => {
+        e.preventDefault();
+        const current = e.currentTarget.querySelector("input")?.value;
+        if (p.connected && !p.busy && !composing.current && current?.trim()) void p.onStart(current);
+      }}>
       <label class="wk-field"><span>What should the team decide?</span>
         <input class="inp" value={title} maxLength={LIMITS.title} placeholder="Which onboarding fix do we ship first?" readOnly={p.busy} onInput={(e) => { if (!p.busy) p.onTitle(e.currentTarget.value); }} />
       </label>
