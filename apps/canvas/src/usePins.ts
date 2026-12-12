@@ -173,28 +173,31 @@ export function usePins(host: PinsHost): PinsApi {
   };
   /** A pinned board that is not the one open here: Canvas shows the board of where you are, and never switches by itself. */
   const elsewhere = (id: string) => {
-    const title = placesRef.current?.pins.find((p) => p.key === id)?.title ?? "That board";
+    const places = placesWorkspace.current === workspaceNow() ? placesRef.current : null;
+    const title = places?.pins.find((p) => p.key === id)?.title ?? "That board";
     tell(`${title} is not the board open here. Open Canvas there to go back to it.`);
   };
   /** `sidebar.activate` on a pinned board: it is the board open here, or nothing opens. */
   const openPlace = async (id: string): Promise<boolean> => {
+    const ws = workspaceNow();
     const r = await boardReady();
-    if (!placeBoard(r)) return false;
+    if (workspaceNow() !== ws || !placeBoard(r)) return false;
     if (r.scope.key !== id) { elsewhere(id); return false; }
     return true;
   };
   /** The place actions on a pinned board's row (CONTRACT § 3.4), each the person's press in the sidebar. */
   const placeAction = async (id: string, action: string): Promise<unknown> => {
     if (action === "place") {
+      const ws = workspaceNow();
       const r = await boardReady();
-      if (!placeBoard(r)) return { done: false };
+      if (workspaceNow() !== ws || !placeBoard(r)) return { done: false };
       if (r.scope.key !== id) { elsewhere(id); return { done: false }; }
-      const ws = workspaceNow(), kv = kvApi();
+      const kv = kvApi();
       let spot: unknown;
       try { spot = kv && ws ? (await inTurn(() => loadPlaces(kv, ws))).places.pins.find((p) => p.key === id)?.spot : undefined; } catch { spot = undefined; }
       // A drag, resize or marquee under way is the person's: going back waits for it rather than cut it short (text being
       // typed is left to finish as their own edit when the canvas takes focus).
-      if (roomRef.current !== r || (mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return { done: false };
+      if (workspaceNow() !== ws || roomRef.current !== r || (mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return { done: false };
       if (!spot) return { done: true, found: "none" };
       const at = resolveSpot(spot as Parameters<typeof resolveSpot>[0], stageSize(), boundsNow);
       setSelection(at.sel as ShapeId[]);

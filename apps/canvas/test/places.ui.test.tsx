@@ -147,6 +147,33 @@ it("does not publish a saved pin or say it pinned after the workspace changes", 
   } finally { finish(); }
 });
 
+it("does not apply a saved view after the workspace changes during its read", async () => {
+  await pinOnRight();
+  await clickAt(-20,500);
+  const before = roomState();
+  const zoom = zoomLabel();
+  const selection = canvas().getAttribute("aria-label");
+  expect(selection).toBe("Canvas with 2 shapes");
+  let finish!: () => void, entered!: () => void;
+  const held = new Promise<void>(resolve => { finish=resolve; });
+  const reading = new Promise<void>(resolve => { entered=resolve; });
+  const get = appKv.get;
+  appKv.get = async key => {
+    if (key === placesKey("local:ws_1")) { entered(); await held; }
+    return get(key);
+  };
+  try {
+    const going = command("action",{ id:SCOPE.key,action:"place" });
+    await reading;
+    mocks.workspace = "local:ws_2";
+    finish();
+    expect(await going).toEqual({ done:false });
+    expect(canvas().getAttribute("aria-label")).toBe(selection);
+    expect(zoomLabel()).toBe(zoom);
+    expect(roomState()).toBe(before);
+  } finally { finish(); }
+});
+
 it("goes back to the view, zoom and selection kept, and never writes to the board", async () => {
   await pinOnRight();
   const spot = must(kept()?.pins[0]?.spot, "spot");
