@@ -81,6 +81,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const [members, setMembers] = useState<BotMember[]>([]);
   // a personal board's report that waits for my yes, as it will be posted (I may edit it)
   const [heldText, setHeldText] = useState<string | undefined>(undefined);
+  const heldInput = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     let live = true;
     setHeldText(undefined);
@@ -438,9 +439,12 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   <>
                     <label class="k" for="ts-held">Report</label>
                     <div class="stack">
-                      <textarea id="ts-held" class="inp notes" rows={5} maxLength={4000} value={heldText} onInput={(e) => setHeldText((e.target as HTMLTextAreaElement).value)} aria-describedby="ts-held-hint" />
+                      <textarea id="ts-held" ref={heldInput} class="inp notes" rows={5} maxLength={4000} value={heldText} onInput={(e) => setHeldText((e.target as HTMLTextAreaElement).value)} aria-describedby="ts-held-hint" />
                       <span id="ts-held-hint" class="muted">As it will be posted on the task as the bot; you can edit it.</span>
-                      {onPostReport && <Button size="sm" kind="primary" disabled={!heldText.trim()} onClick={() => onPostReport(task, heldText)}>Post report</Button>}
+                      {onPostReport && <Button size="sm" kind="primary" disabled={!heldText.trim()} onClick={() => {
+                        const text = heldInput.current?.value;
+                        if (text?.trim()) onPostReport(task, text);
+                      }}>Post report</Button>}
                     </div>
                   </>
                 )}
