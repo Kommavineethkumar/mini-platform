@@ -15302,3 +15302,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Compare the persisted name inside the Undo write; retain another pane's newer title, including for folders.
 
 **Verification:** 72 Browser tests and full TypeScript.
+
+## Prompt 1766: Keep older Team Board Inbox messages reachable
+
+**Status:** Verified on main (18efbc3df). Not deployed.
+
+**Prompt:** Coalesce repeated requests for one older page; a duplicate reply must not mark the Inbox history exhausted.
+
+**Verification:** 46 tests, two opt-ins skipped, full Team Board TypeScript.
+
+## Prompt 1767: Keep Reader Find results anchored during text input
+
+**Status:** Verified on main (8f35a159d). Not deployed.
+
+**Prompt:** Editing a query or composing text must not release the Reflow placement hold. Deliberate scrolling still releases it.
+
+**Verification:** 119 Reader tests and full TypeScript; no native screen claim.
+
+## Prompt 1768: Record the final Portal access-review reason once
+
+**Status:** Verified on main (ba08a0999). Not deployed.
+
+**Prompt:** Wait for input composition to finish, then submit the latest text; keep cancel and duplicate protections.
+
+**Verification:** 20 mocked tests, six opt-ins skipped, focused Portal TypeScript.
+
+## Prompt 1769: Do not wake snoozed Browser tabs during URL handoffs
+
+**Status:** Verified on main (1e17789b5). Not deployed.
+
+**Prompt:** Use an unsnoozed match or a new tab; deliberate tab-ID opens still work.
+
+**Verification:** 81 Browser tests and full TypeScript.
+
+## Prompt 1770: Keep Agent runs resumable if Stop lands before claim
+
+**Status:** Verified on main (107f0d59a). Not deployed.
+
+**Prompt:** Cancel resume preparation without changing the durable interruption or calling tools/models.
+
+**Verification:** 77 Agent recovery tests plus 14 controller history tests, one opt-in skipped, full TypeScript.
