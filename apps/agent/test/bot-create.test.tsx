@@ -166,8 +166,8 @@ describe("the create flow", () => {
     );
     await step("Identity");
     await type("Bot name", "Scout");
-    const submit = button("Create bot")!;
-    const form = submit.closest("form")!;
+    const submit = button("Create bot") as HTMLButtonElement;
+    const form = submit.closest("form") as HTMLFormElement;
     await act(() => {
       submit.click();
       form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));

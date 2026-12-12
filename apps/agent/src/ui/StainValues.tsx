@@ -22,7 +22,7 @@
 import { Button } from "@mini/kit";
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { NOTE_UNDO_MS, copiesNote, copyLine } from "../core/stain-copies";
+import { MAX_COPIES, MAX_COPIES_ALL, NOTE_UNDO_MS, copiesNote, copyLine } from "../core/stain-copies";
 import { VOUCH_ARM_MS, WASH_UNDO_MS, sourceWords, stainOn, tickedText, viewStain, vouchPicked, type ShelfAddress, type StainItemView, type VouchSaid } from "../core/stain-wash";
 import type { Step } from "../core/types";
 import type { Controller } from "./controller";
@@ -36,6 +36,10 @@ type CopiesCtl = Pick<Controller, "stainCopiesOf" | "stainSwapThere" | "swapStai
 type NoteCtl = Pick<Controller, "stainNoteAt" | "stainNoteSwapTo" | "stainNoteSwapOf" | "swapStainInNote" | "undoStainInNote">;
 
 type SweepCtl = Pick<Controller, "stainEverywhere" | "stainSweepOf" | "swapStainEverywhere" | "undoStainEverywhere">;
+
+type ShowAllCtl = Pick<Controller, "showAllStainCopies">;
+
+const hasShowAllCtl = (c: unknown): c is ShowAllCtl => typeof (c as Partial<ShowAllCtl>)?.showAllStainCopies === "function";
 
 const hasSweepCtl = (c: unknown): c is SweepCtl => typeof (c as Partial<SweepCtl>)?.swapStainEverywhere === "function" && typeof (c as Partial<SweepCtl>)?.stainEverywhere === "function";
 
@@ -248,10 +252,15 @@ function Shelf({ shelf, held, said, onHold }: { shelf: ShelfAddress[]; held?: st
  * that carries the same address offers "Swap there too": the same ask to the host, for that send, which still asks there.
  * A note the run wrote the address into offers "Swap in the note too": the person's press puts the same address in the
  * note in place of the page's, with Undo for 10 seconds (the design's "one wash cleans every copy").
+ *
+ * The row lists three places and counts the rest; "Show them" lists up to twelve, "Show fewer" three again, on the same
+ * button so the keyboard keeps its place. A press reaches only the places listed, so "Swap in every place" says so only
+ * when every place is listed; otherwise it is "Swap in the places listed", and its line counts the places left out.
  */
 function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: { c: CopiesCtl; item: StainItemView; runId: string; stepId: string; request?: string; swappedHere: boolean; canSwapHere: boolean }) {
   const [said, setSaid] = useState("");
   const [sweeping, setSweeping] = useState(false);
+  const [, redraw] = useState(0);
   const key = item.key;
   // Every place at once: offered after a swap here, with two or more places a press can reach; Undo everywhere for 10 seconds.
   const sweep = hasSweepCtl(c) && key && swappedHere ? c.stainEverywhere(runId, stepId, key) : undefined;
@@ -259,6 +268,11 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
   const sweptUntil = swept ? swept.at + NOTE_UNDO_MS : undefined;
   useUntil(sweptUntil);
   const { copies, more } = key ? c.stainCopiesOf(runId, stepId, key) : { copies: [], more: 0 };
+  // Listing more than three means the person pressed "Show them" (`showAllStainCopies`); a press reaches only these.
+  const expanded = copies.length > MAX_COPIES;
+  const canShow = hasShowAllCtl(c) && (expanded || more > 0);
+  const toShow = Math.min(more, MAX_COPIES_ALL - MAX_COPIES);
+  const unlisted = more === 1 ? "1 more in this run is not listed and stays as it is" : `${more} more in this run are not listed and stay as they are`;
   const notes = hasNoteCtl(c) && key
     ? copies.flatMap((cp) => {
         const note = cp.how === "written" ? c.stainNoteAt(cp) : undefined;
@@ -319,19 +333,36 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
           );
         })}
       </ul>
-      {more > 0 && <span class="muted">And {more} more in this run.</span>}
+      {(more > 0 || canShow) && (
+        <span class="stain-copy-more">
+          {more > 0 && <span class="muted">{expanded ? `And ${more} more in this run, not listed.` : `And ${more} more in this run.`}</span>}
+          {canShow && hasShowAllCtl(c) && (
+            <Button key="show-all" size="sm" kind="ghost" expanded={expanded}
+              label={expanded ? `Show fewer places with ${stainSpoken(item)}` : `Show them: ${toShow} more ${toShow === 1 ? "place" : "places"} with ${stainSpoken(item)}`}
+              onClick={() => {
+                if (!key) return;
+                c.showAllStainCopies(runId, stepId, key, !expanded);
+                redraw((n) => n + 1);
+              }}>
+              {expanded ? "Show fewer" : "Show them"}
+            </Button>
+          )}
+        </span>
+      )}
       {hasSweepCtl(c) && (sweep || (swept && sweptUntil && Date.now() < sweptUntil)) && (
         <span class="stain-acts">
           {sweep && (
             <Button size="sm" disabled={sweeping}
-              label={`Swap ${item.value} for ${sweep.to} in ${sweep.sends.length + sweep.notes.length} more places`}
+              label={more > 0
+                ? `Swap ${item.value} for ${sweep.to} in ${sweep.sends.length + sweep.notes.length} more places; ${unlisted}`
+                : `Swap ${item.value} for ${sweep.to} in ${sweep.sends.length + sweep.notes.length} more places`}
               onClick={() => {
                 if (!key) return;
                 setSaid("");
                 setSweeping(true);
                 void c.swapStainEverywhere(runId, stepId, key).then((r) => { setSweeping(false); setSaid(r.said); });
               }}>
-              Swap in every place
+              {more > 0 ? "Swap in the places listed" : "Swap in every place"}
             </Button>
           )}
           {swept && sweptUntil && Date.now() < sweptUntil && (

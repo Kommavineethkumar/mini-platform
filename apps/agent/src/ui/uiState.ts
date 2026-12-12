@@ -391,6 +391,12 @@ export interface UiState {
    * Memory only.
    */
   stainSweeps?: Record<string, { from: string; to: string; at: number; here: { runId: string; stepId: string; request: string }; sends: { runId: string; stepId: string; request: string }[]; notes: string[] }>;
+  /**
+   * Stain (labs): the values whose copies the person asked to see all of on a request card ("Show them"), keyed by run,
+   * step and the value's key (`${runId}\n${stepId}\n${key}`). The card then lists up to `MAX_COPIES_ALL` places, and a
+   * press reaches only the places listed. Memory only.
+   */
+  stainCopiesAll?: Record<string, true>;
   /** Customs (labs): whether the shell tells this window a Room (or the hallway), which it does only while the lab is on. The run page's "It carries" panel shows only then. */
   customsLab?: boolean;
   /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */

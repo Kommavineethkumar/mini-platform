@@ -6,7 +6,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MAX_COPIES, copiesNote, copyLine, stainCopies } from "../src/core/stain-copies";
+import { MAX_COPIES, MAX_COPIES_ALL, copiesNote, copyLine, stainCopies } from "../src/core/stain-copies";
 import type { Conversation, Run, Step } from "../src/core/types";
 import { RequestCard } from "../src/ui/AskCard";
 import { Controller } from "../src/ui/controller";
@@ -87,6 +87,8 @@ const swapCalls = (calls: unknown[][]) => calls.filter((a) => a[0] === "actions.
 const show = (c: Controller, step: Step) => act(() => render(<RequestCard step={step} c={c} runId="r1" />, root));
 const settle = () => act(() => new Promise((r) => setTimeout(r, 0)));
 const buttons = () => [...root.querySelectorAll<HTMLButtonElement>("button")];
+const byText = (t: string) => buttons().find((b) => b.textContent?.trim() === t);
+const MINE_ADDR = "me@home.example";
 const copyRows = () => [...root.querySelectorAll(".stain-copy")].map((li) => li.textContent?.trim());
 
 describe("where else the run put a marked value (stainCopies)", () => {
@@ -127,6 +129,18 @@ describe("where else the run put a marked value (stainCopies)", () => {
     const many = Array.from({ length: MAX_COPIES + 2 }, (_, i) => note({ id: `n${i}`, startedAt: 10 + i }));
     expect(stainCopies(PAGE, [run(many)], "zz")).toMatchObject({ more: 2 });
     expect(stainCopies(PAGE, [run(many)], "zz").copies).toHaveLength(MAX_COPIES);
+  });
+
+  it("lists up to twelve copies once all are asked for, and still counts the rest", () => {
+    const five = Array.from({ length: 5 }, (_, i) => note({ id: `n${i}`, startedAt: 10 + i }));
+    const all = stainCopies(PAGE, [run(five)], "zz", MAX_COPIES_ALL);
+    expect(all.copies.map((x) => x.stepId)).toEqual(["n0", "n1", "n2", "n3", "n4"]);
+    expect(all.more).toBe(0);
+    const fourteen = Array.from({ length: 14 }, (_, i) => note({ id: `n${i}`, startedAt: 10 + i }));
+    const most = stainCopies(PAGE, [run(fourteen)], "zz", MAX_COPIES_ALL);
+    expect(most.copies).toHaveLength(12);
+    expect(most.copies.at(-1)?.stepId).toBe("n11");
+    expect(most.more).toBe(2);
   });
 
   it("has no copies for a value cut short on a card", () => {
@@ -219,5 +233,62 @@ describe("the copies on the request card (Labs: Stain)", () => {
     record(d, []);
     expect(await d.swapStain("r1", "s3", PAGE, "me@home.example")).toBe(true);
     expect(d.stainSwapThere("r1", "s3", PAGE, { runId: "r1", stepId: "s4" })).toBeUndefined();
+  });
+
+  it("lists three places and counts the rest; Show them lists them all on the same button, and only a listed place is reached", async () => {
+    const step = send();
+    const notes = Array.from({ length: 5 }, (_, i) => note({ id: `n${i}`, startedAt: 10 + i, output: { id: `n_note${i}` } }));
+    const c = await setup({ labsStain: true }, [run([sent, ...notes, step])]);
+    record(c, []);
+    expect(await c.swapStain("r1", "s3", PAGE, MINE_ADDR)).toBe(true);
+    await show(c, step);
+    expect(copyRows()).toHaveLength(3);
+    expect(root.textContent).toContain("And 2 more in this run.");
+    // the fifth note is not listed, so no press on this card reaches it
+    expect(c.stainNoteSwapTo("r1", "s3", PAGE, { runId: "r1", stepId: "n4" })).toBeUndefined();
+    expect(c.stainNoteSwapTo("r1", "s3", PAGE, { runId: "r1", stepId: "n2" })).toBeDefined();
+
+    const more = must(byText("Show them"), "Show them");
+    expect(more.getAttribute("aria-label")).toBe(`Show them: 2 more places with ${PAGE}`);
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    more.focus();
+    await act(() => more.click());
+    await show(c, step);
+    expect(copyRows()).toHaveLength(5);
+    expect(root.textContent).not.toContain("more in this run");
+    const fewer = must(byText("Show fewer"), "Show fewer");
+    expect(fewer).toBe(more);
+    expect(document.activeElement).toBe(more);
+    expect(fewer.getAttribute("aria-expanded")).toBe("true");
+    expect(fewer.getAttribute("aria-label")).toBe(`Show fewer places with ${PAGE}`);
+    expect(c.stainNoteSwapTo("r1", "s3", PAGE, { runId: "r1", stepId: "n4" })).toEqual({ note: "n_note4", from: PAGE, to: MINE_ADDR });
+
+    await act(() => fewer.click());
+    await show(c, step);
+    expect(copyRows()).toHaveLength(3);
+    expect(root.textContent).toContain("And 2 more in this run.");
+    expect(byText("Show them")).toBe(more);
+    expect(document.activeElement).toBe(more);
+    expect(c.stainNoteSwapTo("r1", "s3", PAGE, { runId: "r1", stepId: "n4" })).toBeUndefined();
+  });
+
+  it("past twelve places, says the rest are not listed; with the lab off there is no Show them", async () => {
+    const step = send();
+    const many = Array.from({ length: 14 }, (_, i) => note({ id: `n${i}`, startedAt: 10 + i }));
+    const c = await setup({ labsStain: true }, [run([...many, step])]);
+    await show(c, step);
+    expect(must(byText("Show them")).getAttribute("aria-label")).toBe(`Show them: 9 more places with ${PAGE}`);
+    await act(() => must(byText("Show them")).click());
+    await show(c, step);
+    expect(copyRows()).toHaveLength(12);
+    expect(root.textContent).toContain("And 2 more in this run, not listed.");
+    expect(byText("Show fewer")).toBeDefined();
+
+    const off = await setup({}, [run([...many, step])]);
+    await show(off, step);
+    expect(byText("Show them")).toBeUndefined();
+    off.showAllStainCopies("r1", "s3", PAGE, true);
+    expect(off.state.stainCopiesAll).toBeUndefined();
+    expect(off.stainCopiesOf("r1", "s3", PAGE)).toEqual({ copies: [], more: 0 });
   });
 });
