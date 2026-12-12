@@ -55,6 +55,38 @@ const fakeTimeline = {workOrderId:fakeOrder.id,earlierEventsOmitted:0,coverage:{
   id:`event${n}`,at:1,source:"deliverable",recordId:"dlv_fixture",step:"delivery_submitted",revision:n,certainty:"recorded",
 }))};
 
+it("retires a cancelled delivery decision and submits only the current revision reason", async () => {
+  const copy = { ...fakeRevision(2, "Chosen report"), canReview: true };
+  let verdict: { decision: string; reasons: string[]; by: { name: string }; at: number } | null = null;
+  fx.request.mockImplementation((_account, method, path, body) => {
+    if (path.endsWith("/work-orders")) return { sent: [fakeOrder], received: [] };
+    if (path.endsWith("/timeline")) return fakeTimeline;
+    if (method === "POST" && path.endsWith("/revisions/2/decision")) {
+      verdict = { decision: body.decision, reasons: body.reasons, by: { name: "Reviewer" }, at: 1 };
+    }
+    if (path.includes("/revisions/2")) return { ...copy, revision: { ...copy.revision, verdict } };
+    throw new Error("Unexpected work-order route");
+  });
+  await show("author", "eng");
+  await click("View timeline for Fixture work (order)");
+  await choose(2);
+  await click("Accept delivery");
+  const button = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label), label);
+  const oldConfirm = button("Confirm delivery decision");
+  await act(async () => { button("Cancel delivery decision").click(); oldConfirm.click(); });
+  const writes = () => fx.request.mock.calls.filter(c => c[1] === "POST");
+  expect(writes()).toHaveLength(0);
+
+  await click("Request delivery revision");
+  const reason = need(report()?.querySelector("textarea"), "reason field");
+  const input = (value: string) => { reason.value = value; reason.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => input("Earlier reason"));
+  await act(async () => { input("Include the latest checked ledger."); button("Confirm delivery decision").click(); });
+  await vi.waitFor(() => expect(text()).toContain("Revision requested by Reviewer"));
+  expect(writes()).toHaveLength(1);
+  expect(writes()[0]?.[3]).toEqual({ binding: copy.revision.binding, decision: "revision_requested", reasons: ["Include the latest checked ledger."] });
+});
+
 it("does not substitute the other revision or fall back to the full report on a missing route", async () => {
   let late!: (body:unknown) => void;
   let second: "current" | "wrong" | "old" = "current";
