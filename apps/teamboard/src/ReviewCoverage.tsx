@@ -16,6 +16,8 @@ type Preview = TaskReview & { reviewedRevision: string };
 export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, controls, readTask, writable, defaultReviewer,
   manage = false, receiptStore, enabled = true }: Props) {
   const [available, setAvailable] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState(false);
+  const retryAvailability = useRef<() => void>();
   const [recipientId, setRecipientId] = useState("");
   const [uncertainSend, setUncertainSend] = useState<CoverageSubmission>();
   const [missingCheck, setMissingCheck] = useState(false);
@@ -61,13 +63,27 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
   }, [receiptStore]);
   useEffect(() => {
     if (!enabled) return;
-    let current = true;
-    void controls.read(taskId).then((reply) => {
-      if (!current || !reply) return;
-      setAvailable(true);
-      if (matches(reply.offer) && (reply.offer.offeredTo === meId || reply.offer.offeredBy === meId || manage)) setOffer(reply.offer);
-    }).catch(() => {});
-    return () => { current = false; };
+    let current = true, reading = false, failed = false;
+    const load = async () => {
+      if (!current || !open.current || reading) return;
+      reading = true; failed = false;
+      setAvailabilityError(false); setAvailable(false); setOffer(null);
+      try {
+        const reply = await controls.read(taskId);
+        if (!current || !open.current || !reply) return;
+        setAvailable(true);
+        if (matches(reply.offer) && (reply.offer.offeredTo === meId || reply.offer.offeredBy === meId || manage)) setOffer(reply.offer);
+      } catch {
+        if (current && open.current) { failed = true; setAvailabilityError(true); }
+      } finally { reading = false; }
+    };
+    const retry = () => { if (failed) void load(); };
+    retryAvailability.current = retry;
+    void load();
+    return () => {
+      current = false;
+      if (retryAvailability.current === retry) retryAvailability.current = undefined;
+    };
   }, [controls, taskId, meId, workflow, manage, enabled]);
 
   const run = async (work: () => Promise<void>) => {
@@ -257,6 +273,10 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
       </>}
     </section>;
   }
+  if (availabilityError) return <section class="decision-panel" aria-label="Review coverage">
+    <p role="alert">Could not check review coverage. Nothing was changed.</p>
+    <Button size="sm" onClick={() => retryAvailability.current?.()}>Retry review coverage</Button>
+  </section>;
   if (!matches(offer) || offer.offeredTo !== meId) {
     if (!available || (!canOffer && !matches(offer))) return null;
     const activeOffer = matches(offer) && (offer.status === "offered" || offer.status === "accepted") ? offer : null;
