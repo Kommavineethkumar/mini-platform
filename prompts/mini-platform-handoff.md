@@ -17286,3 +17286,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When Cancel or Escape closes the kept-text confirmation, restore keyboard focus to that same row’s Forget button only if focus was not deliberately moved elsewhere.
 
 **Verification:** 2ad6a19e1; two expected failures reproduced, then seven focused rendered tests and full Browser TypeScript passed. No native or live History test.
+
+## Prompt 2013: Portal Agent runs reports unavailable blocked decisions
+
+**Status:** Verified on main (62634d82e). Not deployed.
+
+**Prompt:** Keep the run list visible, warn that blocked decisions could not be checked, and retry only that read. Older Portals without the optional route remain quiet.
+
+**Verification:** 62634d82e; intended missing-warning failure, seven mock tests and exact scoped Portal TypeScript passed. No live actions.
