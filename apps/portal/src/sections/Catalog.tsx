@@ -364,7 +364,11 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
 }) {
   const [existing, setReviewed] = useState(incoming);
   const [cleanItems, setCleanItems] = useState<TemplateItem[]>(incoming?.items ?? []);
-  const [items, setItems] = useState<TemplateItem[]>(incoming?.items ?? []);
+  const [items, paintItems] = useState<TemplateItem[]>(incoming?.items ?? []);
+  const activeItems = useRef(items);
+  const draftVersion = useRef(0);
+  const reviewedDraft = draftVersion.current;
+  const setItems = (next: TemplateItem[]) => { activeItems.current = next; draftVersion.current++; paintItems(next); };
   const [add, setAdd] = useState("");
   const { busy, mutate, editingLocked } = useCatalogMutation(account, onSaved);
   const journal = () => templateCreationJournal(mini.kv, { account, actor, org, hostWorkspace, target });
@@ -505,8 +509,8 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
       {items.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>{existing ? "This template has no apps." : "No template yet. Add apps below and save to create one."}</div> : (
         <Table rows={items} columns={[
           { key: "app", title: "App", render: (i) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}><Tile icon="box" size={24} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{nameOf(i.packageId)}</b></span> },
-          { key: "req", title: "Members get it", width: 210, render: (i) => <Segmented label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => { if (!editLocked()) setItems(items.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x))); }} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
-          { key: "rm", title: "", width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editLocked()) setItems(items.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
+          { key: "req", title: "Members get it", width: 210, render: (i) => <Segmented label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => { if (!editLocked()) setItems(activeItems.current.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x))); }} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
+          { key: "rm", title: "", width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editLocked()) setItems(activeItems.current.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
         ]} />
       )}
       {items.length > 0 && (
@@ -520,7 +524,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
       )}
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end", flexWrap: "wrap" }}>
         <Select label="Add an app" width={260} value={add} disabled={busy || creationBlocks || !addable.length} options={[{ value: "", label: addable.length ? "Choose an app" : catalog.length ? "All approved apps are in" : "No approved apps yet" }, ...addable.map((c) => ({ value: c.id, label: c.name }))]} onChange={(value) => { if (!editLocked()) setAdd(value); }} />
-        <Button disabled={busy || creationBlocks || !add} onClick={() => { if (editLocked()) return; setItems([...items, { packageId: add, required: false }]); setAdd(""); }}>Add</Button>
+        <Button disabled={busy || creationBlocks || !add} onClick={() => { if (editLocked()) return; setItems([...activeItems.current, { packageId: add, required: false }]); setAdd(""); }}>Add</Button>
         <span style={{ flex: 1 }} />
         {existing && <Button kind="danger" disabled={busy || creationBlocks || needsReview || revision === undefined} onClick={() => {
           if (creationBlocks || needsReview || revision === undefined) return;
@@ -529,7 +533,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
           }, () => setCleanItems(items), onWriteError);
         }}>Delete</Button>}
         <Button kind="primary" disabled={busy || creationBlocks || needsReview || !dirty || (existing ? revision === undefined : creation.kind !== "empty")} onClick={() => {
-          if (creationBlocks || needsReview) return;
+          if (creationBlocks || needsReview || draftVersion.current !== reviewedDraft) return;
           if (!existing) return create();
           if (revision === undefined) return;
           return mutate(`Template saved for ${targetName.replace(/ \(everyone\)$/, "")}. ${templateSummary(items, nameOf)}`,

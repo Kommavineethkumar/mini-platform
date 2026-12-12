@@ -28,6 +28,18 @@ const show = (target = "org", updatedAt: number | null = 17, savedRequired = tru
 };
 const paint = (...args: Parameters<typeof show>) => act(() => show(...args));
 
+it("does not save the old requested apps after the onboarding draft changes before repaint", async () => {
+  await paint();
+  await act(() => button("Suggested").click());
+  const save = button("Save template");
+  expect(save.disabled).toBe(false);
+  await act(async () => { button("Remove").click(); save.click(); });
+  expect(world.guardedSave).not.toHaveBeenCalled();
+  expect(root.textContent).toContain("This template has no apps.");
+  await act(async () => button("Save template").click());
+  expect(world.guardedSave).toHaveBeenCalledExactlyOnceWith("fixture", "template-org", 17, expect.objectContaining({ items: [] }));
+});
+
 it("does not start a Save while the exact Catalog template Delete is being reviewed", async () => {
   let answer!: (ok: boolean) => void;
   const review = new Promise<boolean>(resolve => { answer = resolve; });
