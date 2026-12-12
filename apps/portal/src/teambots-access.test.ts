@@ -85,3 +85,46 @@ it("retires a pending team bot deletion when the Portal switches members on the 
     root.remove(); setAccount(""); request.mockReset();
   }
 });
+
+it("keeps a reopened team's bot draft when the previous save completes", async () => {
+  let finish = () => {};
+  const saved = new Promise<void>(resolve => { finish = resolve; });
+  request.mockImplementation(async (_account, method, path) => {
+    if (method === "GET" && path.endsWith("/bots")) return { bots: [bot({ canEdit: true, instructions: "Review our team standup notes." })], canPublish: true };
+    if (method === "GET" && path.endsWith("/workspaces")) return { workspaces: [] };
+    if (method === "PATCH") { await saved; return { bot: bot({ canEdit: true }) }; }
+    throw new Error("Unexpected team bots fixture call");
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const clickNamed = (name: string) => {
+    const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find(b => b.getAttribute("aria-label") === name || b.textContent?.trim() === name);
+    if (!button) throw new Error("Missing button " + name);
+    button.click();
+  };
+  try {
+    setAccount("fixture");
+    await act(() => render(h(SessionProvider, {
+      session: { account: "fixture", me: { user: { id: "member" } }, org: { id: "o", name: "Fixture org" }, role: "admin" } as Session,
+    }, h(TeamBots, null)), root));
+    await vi.waitFor(() => expect(root.querySelector('[aria-label="Edit Standup bot"]')).not.toBeNull());
+    await act(() => clickNamed("Edit Standup bot"));
+    await act(() => clickNamed("Save bot"));
+    expect(request.mock.calls.filter(([, method]) => method === "PATCH")).toHaveLength(1);
+    await act(() => clickNamed("Cancel"));
+    await act(() => clickNamed("Edit Standup bot"));
+    const input = [...document.querySelectorAll("input")].find(e => e.value === "Standup bot");
+    if (!input) throw new Error("Missing reopened name field");
+    await act(() => {
+      input.value = "Unsaved standup draft";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { finish(); await saved; });
+    await vi.waitFor(() => expect(request.mock.calls.filter(([, method, path]) => method === "GET" && path.endsWith("/bots"))).toHaveLength(2));
+    expect([...document.querySelectorAll("input")].map(e => e.value)).toContain("Unsaved standup draft");
+    expect(request.mock.calls.filter(([, method]) => method === "PATCH")).toHaveLength(1);
+  } finally {
+    finish();
+    await act(() => render(null, root));
+    root.remove(); setAccount(""); request.mockReset();
+  }
+});
