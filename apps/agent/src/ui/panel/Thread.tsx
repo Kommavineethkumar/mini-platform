@@ -1,18 +1,21 @@
 // The side panel's transcript: the chat as turns. Earlier turns fold to one line each (what was asked, how it ended,
 // when); the latest is shown whole: the prompt, one activity line that opens to the steps, then the reply. When a step
-// waits on the person the task is paused and a handoff card at the foot of the thread says so.
+// waits on the person the task is paused and a handoff card at the foot of the thread says so. An ended run leaves its
+// outcome as compact cards (panel/Results.tsx); one still writing shows the reply as it comes.
 import { Button, Icon, LinkButton, Pill, Skeleton, Spinner, ago } from "@mini/kit";
-import { useEffect, useId, useState } from "preact/hooks";
+import { useEffect, useId, useReducer, useState } from "preact/hooks";
 import type { Conversation, Run, Step } from "../../core/types";
 import { AgentFaceStack } from "../agents/AgentFace";
-import { elapsedWords, flatFamily, runFamily } from "../agents/family";
+import { elapsedWords, flatFamily, runFamily, type AgentNode } from "../agents/family";
 import { reviewRequest } from "../askBridge";
 import { BotFace } from "../BotFace";
 import { botName } from "../bots/Thread";
 import type { Controller, UiState } from "../controller";
+import { useFlowedText } from "../flow";
 import { Markdown } from "../markdown";
 import { AskCard, LiveDur, RequestCard, STATUS_LABEL, StepsBlock } from "../parts";
 import { SurfaceCard } from "../SurfaceCard";
+import { ResultCards } from "./Results";
 
 /** One exchange: what the person asked and the runs that answered it. */
 export interface Turn {
@@ -41,7 +44,7 @@ export function turnsOf(conv: Pick<Conversation, "items"> | undefined, runs: Rea
       out.push(cur);
     } else if (it.kind === "run") {
       const own = runs[it.runId]?.prompt?.trim();
-      if (!cur || (cur.runIds.length > 0 && !!own && own !== cur.prompt.trim() && own !== runs[cur.runIds[0]!]?.prompt?.trim())) {
+      if (!cur || (cur.runIds.length > 0 && !!own && own !== cur.prompt.trim() && own !== runs[cur.runIds[0] ?? ""]?.prompt?.trim())) {
         cur = { id: it.id, prompt: "", at: it.at, runIds: [], notes: [] };
         out.push(cur);
       }
@@ -63,7 +66,31 @@ export function turnPrompt(turn: Turn, runs: Readonly<Record<string, Run | undef
 }
 
 const toolsOf = (run: Run): Step[] => run.steps.filter((x) => x.kind === "tool");
-const replyOf = (run: Run): string => run.segments.filter((x) => x.type === "text").map((x) => (x as { text: string }).text).join("\n\n").trim();
+const replyOf = (run: Pick<Run, "segments">): string => run.segments.filter((x) => x.type === "text").map((x) => (x as { text: string }).text).join("\n\n").trim();
+
+/**
+ * What a running run is writing now: the text since its last step (the model turn in hand), or all of it for a run
+ * that has taken no step. Empty between steps, when the activity line alone says what it is doing.
+ */
+export function liveReply(run: Pick<Run, "segments">): string {
+  let from = 0;
+  for (let i = 0; i < run.segments.length; i++) if (run.segments[i]?.type === "step") from = i + 1;
+  return replyOf({ segments: run.segments.slice(from) });
+}
+
+/** How long a turn's runs took together, or nothing while none of them has ended. */
+export function turnElapsed(turn: Pick<Turn, "runIds">, runs: Readonly<Record<string, Pick<Run, "startedAt" | "endedAt"> | undefined>>): string | undefined {
+  let ms = 0;
+  let ended = false;
+  for (const id of turn.runIds) {
+    const run = runs[id];
+    if (run?.endedAt === undefined) continue;
+    ended = true;
+    ms += Math.max(0, run.endedAt - run.startedAt);
+  }
+  return ended ? elapsedWords(ms) : undefined;
+}
+
 const steps = (n: number) => `${n} step${n === 1 ? "" : "s"}`;
 
 const END_WORDS: Record<string, string> = { done: "Worked for", error: "Failed after", stopped: "Stopped after", interrupted: "Interrupted after" };
@@ -140,17 +167,31 @@ export function ReplyBy({ s, conv, live }: { s: UiState; conv: Conversation | un
   );
 }
 
-/** One run of a turn: who answers, the activity line, anything it showed, and the reply. */
+/**
+ * The reply a run is writing, under its activity line. It listens to the run's own tokens (`subscribeRun`), which reach
+ * the rest of the panel only now and then, and lets the text flow in with the caret at its end.
+ */
+export function StreamingReply({ c, run }: { c: Controller; run: Run }) {
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => (typeof c.subscribeRun === "function" ? c.subscribeRun(run.id, () => redraw(undefined)) : undefined), [c, run.id]);
+  const text = liveReply(c.state?.runs?.[run.id] ?? run);
+  const shown = useFlowedText(text, true);
+  if (!text) return null;
+  return <div class="msg-agent pn-reply" data-live=""><Markdown text={shown} caret /></div>;
+}
+
+/** One run of a turn: who answers, the activity line, anything it showed, what it left, and the reply. */
 export function RunBlock({ c, s, run, conv }: { c: Controller; s: UiState; run: Run; conv: Conversation | undefined }) {
   const tools = toolsOf(run);
-  const text = replyOf(run);
   const live = run.status === "running";
+  const text = live ? "" : replyOf(run);
   return (
     <div class="pn-run" data-run={run.id} data-status={run.status}>
       <ReplyBy s={s} conv={conv} live={live || run.status === "waiting"} />
       <Activity c={c} s={s} run={run} />
       {tools.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
-      {text && (!live || !tools.length) && <div class="msg-agent pn-reply"><Markdown text={text} caret={live} /></div>}
+      <ResultCards c={c} s={s} run={run} />
+      {live ? <StreamingReply c={c} run={run} /> : text && <div class="msg-agent pn-reply"><Markdown text={text} /></div>}
       {run.status === "error" && run.error && <div class="pn-error" role="alert">{run.error}</div>}
     </div>
   );
@@ -164,24 +205,40 @@ function TurnRuns({ c, s, turn, conv }: { c: Controller; s: UiState; turn: Turn;
   }, [missing]);
   return (
     <>
-      {turn.runIds.map((id) => (s.runs[id] ? <RunBlock key={id} c={c} s={s} run={s.runs[id]!} conv={conv} /> : <Skeleton key={id} width="50%" />))}
+      {turn.runIds.map((id) => {
+        const run = s.runs[id];
+        return run ? <RunBlock key={id} c={c} s={s} run={run} conv={conv} /> : <Skeleton key={id} width="50%" />;
+      })}
     </>
   );
 }
 
-/** An earlier turn on one line: how it ended, what was asked, when. Pressing it opens the reply underneath. */
+/** Every sub-agent the runs of a turn used. */
+export function turnAgents(s: UiState, turn: Pick<Turn, "runIds">, now = Date.now()): AgentNode[] {
+  return turn.runIds.flatMap((id) => flatFamily(runFamily(s, s.runs[id], now)));
+}
+
+/**
+ * An earlier turn on one line: how it ended, what was asked, who helped, how long it took and when. Pressing it opens
+ * the reply underneath.
+ */
 export function PastTurn({ c, s, turn, conv }: { c: Controller; s: UiState; turn: Turn; conv: Conversation | undefined }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const last = s.runs[turn.runIds[turn.runIds.length - 1] ?? ""];
   const prompt = turnPrompt(turn, s.runs);
   const status = last?.status;
+  const took = turnElapsed(turn, s.runs);
+  const agents = turnAgents(s, turn);
   return (
     <li class="pn-past" data-turn={turn.id} data-open={open ? "" : undefined}>
       <button type="button" class="pn-past-row" aria-expanded={open} aria-controls={id} title={prompt} onClick={() => setOpen(!open)}>
         <StatusMark status={status ?? (turn.runIds.length ? undefined : "stopped")} />
         <span class="pn-past-t">{prompt}</span>
         {status && <span class="visually-hidden">{STATUS_LABEL[status] ?? status}</span>}
+        {agents.length > 0 && <AgentFaceStack s={s} agents={agents} max={2} size="xs" />}
+        {agents.length > 0 && <span class="visually-hidden">{agents.length === 1 ? "Used 1 sub-agent" : `Used ${agents.length} sub-agents`}</span>}
+        {took && <span class="pn-past-dur num"><span class="visually-hidden">Took </span>{took}</span>}
         <time class="pn-past-at num" dateTime={new Date(turn.at).toISOString()}>{ago(turn.at)}</time>
         <Icon name={open ? "down" : "right"} size={10} />
       </button>

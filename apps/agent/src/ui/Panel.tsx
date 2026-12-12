@@ -1,7 +1,7 @@
 // A2 · Side panel: the chat as a calm transcript (earlier turns folded, the latest whole, one activity line per run), a
 // handoff card when the task waits on the person, and a compact composer to steer it. Its header switches between your
 // bots and recent chats without opening the full Agent.
-import { Empty, EmptyPanel, Icon, IconButton, Pill } from "@mini/kit";
+import { Button, Empty, EmptyPanel, Icon, IconButton, Pill } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ConversationSummary } from "../core/types";
 import { AgentsStrip } from "./agents/AgentsStrip";
@@ -14,6 +14,7 @@ import { lazyModule } from "./lazy";
 
 const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.MemorySheet));
 import { inShell } from "./common";
+import { useFollowLatest } from "./panel/follow";
 import { PanelThread } from "./panel/Thread";
 import { AgentBarDryRun } from "./BarDryRun";
 import { Composer, NoModels, openRun, openView, useCtl } from "./parts";
@@ -114,6 +115,17 @@ export function Panel({ c }: { c: Controller }) {
     }
   }, [s.ready, title]);
 
+  // The thread follows what is new while the reader is at its end; one who scrolled up is offered the way back.
+  const chat = s.conv?.id ?? `new-${s.newChatKey}`;
+  const tick = `${s.conv?.items.length ?? 0}:${Object.keys(s.runs).length}:${run ? `${run.id}:${run.status}:${run.steps.length}:${run.segments.length}` : ""}`;
+  const follow = useFollowLatest({ chat, tick, live: run?.status === "running" });
+  const jump = (e: MouseEvent) => {
+    // The button goes away once pressed: a keyboard press hands focus to the composer instead of losing it.
+    const held = e.currentTarget instanceof HTMLElement && e.currentTarget.contains(document.activeElement);
+    follow.jump();
+    if (held) document.getElementById("ag-input")?.focus({ preventScroll: true });
+  };
+
   const openFull = () => openView(c, { view: "main", slot: "full-page", ...(s.conv ? { params: { conversationId: s.conv.id } } : {}) });
 
   return (
@@ -132,7 +144,7 @@ export function Panel({ c }: { c: Controller }) {
         <IconButton icon="popout" label="Open chat" onClick={openFull} />
         <IconButton icon="edit" label="New chat" onClick={() => c.newChat()} />
       </header>
-      <div class="ag-scroll" data-mini-region="thread" data-mini-region-label="Conversation">
+      <div class="ag-scroll" ref={follow.attach} data-mini-region="thread" data-mini-region-label="Conversation">
         <div class="ag-thread">
           {noModels && !run ? (
             <NoModels c={c} />
@@ -143,6 +155,11 @@ export function Panel({ c }: { c: Controller }) {
           )}
         </div>
       </div>
+      {follow.away && (
+        <div class="pn-jump">
+          <Button size="sm" icon="down" onClick={jump}>Jump to latest</Button>
+        </div>
+      )}
       {s.customsLab && run && <CustomsCarryingLine run={run} onOpen={() => openRun(c, run.id)} />}
       <AgentsStrip c={c} s={s} run={run} onOpen={openFull} />
       <Composer key={s.conv?.id ?? `new-${s.newChatKey}`} c={c} s={s} compact placeholder={s.session.running ? (c.followUpDefault() === "steer" ? "Steer the agent" : c.followUpDefault() === "queue" ? "Ask a follow-up (queued)" : "Message while it works (steer or queue)") : s.conv?.bot ? `Message ${s.conv.title}` : "Ask the agent"} />

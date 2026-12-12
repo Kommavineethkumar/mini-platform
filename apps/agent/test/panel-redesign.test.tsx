@@ -12,20 +12,31 @@ import { CrewFace } from "../src/ui/NightCrew";
 import { Panel } from "../src/ui/Panel";
 import { activitySummary, handoffLine, liveLine, turnsOf } from "../src/ui/panel/Thread";
 
+type Listener = (v: unknown) => void;
+interface Slot { present: boolean; value?: unknown }
+interface CasArg { key: string; expected: Slot; replacement: Slot }
+
+/** The value, or a failed test when there is none. */
+function must<T>(v: T | null | undefined, what = "value"): T {
+  if (v === null || v === undefined) throw new Error(`Expected a ${what}, found none`);
+  return v;
+}
+
 function stub() {
   const data = new Map<string, unknown>();
-  const listeners = new Map<string, Set<(v: any) => void>>();
-  const views: any[] = [];
+  const listeners = new Map<string, Set<Listener>>();
+  const views: unknown[] = [];
   const mini = {
     context: { workspace: "test" }, settings: {},
-    on(ev: string, cb: (v: any) => void) {
-      if (!listeners.has(ev)) listeners.set(ev, new Set());
-      listeners.get(ev)!.add(cb);
-      return () => listeners.get(ev)!.delete(cb);
+    on(ev: string, cb: Listener) {
+      const set = listeners.get(ev) ?? new Set<Listener>();
+      listeners.set(ev, set);
+      set.add(cb);
+      return () => set.delete(cb);
     },
     kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
     model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
-    cap: async (cap: string, op: string, arg: any) => {
+    cap: async (cap: string, op: string, arg: CasArg) => {
       if (cap === "storage.kv" && op === "compareExchange") {
         const expected = arg.expected.present ? arg.expected.value : undefined;
         if (JSON.stringify(data.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
@@ -51,7 +62,7 @@ beforeEach(() => { root = document.createElement("div"); document.body.append(ro
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
-  controllers.splice(0).forEach((c) => c.dispose());
+  for (const c of controllers.splice(0)) c.dispose();
   vi.restoreAllMocks();
 });
 
@@ -62,8 +73,11 @@ async function setup() {
   await c.load();
   return { c, ...s };
 }
-const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
-const one = <T extends Element = HTMLElement>(sel: string, within: ParentNode = root) => within.querySelector<T>(sel);
+const click = async (el: Element | null | undefined) => { const target = must(el, "element to press") as HTMLElement; await act(async () => { target.click(); await Promise.resolve(); }); };
+/** The first match, or null: for saying something is not there. */
+const maybe = <T extends Element = HTMLElement>(sel: string, within: ParentNode = root) => within.querySelector<T>(sel);
+/** The first match; the test fails when there is none. */
+const one = <T extends Element = HTMLElement>(sel: string, within: ParentNode = root) => must(within.querySelector<T>(sel), sel);
 const all = <T extends Element = HTMLElement>(sel: string, within: ParentNode = root) => [...within.querySelectorAll<T>(sel)];
 
 const T0 = 1_700_000_000_000;
@@ -89,7 +103,7 @@ const seven = Array.from({ length: 7 }, (_, i) => step(`s${i}`, `Read note ${i +
 describe("the panel's transcript, as words", () => {
   it("sums a finished run up and names the step in hand of a live one", () => {
     expect(activitySummary(run("r"), seven)).toBe("Worked for 2m 05s · 7 steps");
-    expect(activitySummary(run("r", { status: "error", endedAt: T0 + 9000 }), [seven[0]!])).toBe("Failed after 9s · 1 step");
+    expect(activitySummary(run("r", { status: "error", endedAt: T0 + 9000 }), [must(seven[0])])).toBe("Failed after 9s · 1 step");
     expect(liveLine({ status: "running" }, [step("a", "Read the page"), step("b", "Search the notes", { status: "running" })])).toBe("Search the notes");
     expect(liveLine({ status: "running" }, [])).toBe("Thinking");
     expect(liveLine({ status: "waiting" }, [])).toBe("Waiting for you");
@@ -111,36 +125,36 @@ describe("the panel's transcript, drawn", () => {
     const { c } = await setup();
     await seed(c, chat(), [run("r1", { steps: seven })]);
     await show(c);
-    expect(one(".pn-prompt")!.textContent).toBe("Tidy my notes");
-    const line = one<HTMLButtonElement>("button.pn-act-line")!;
+    expect(one(".pn-prompt").textContent).toBe("Tidy my notes");
+    const line = one<HTMLButtonElement>("button.pn-act-line");
     expect(line.textContent).toContain("Worked for 2m 05s · 7 steps");
     expect(line.getAttribute("aria-expanded")).toBe("false");
     expect(all(".step")).toHaveLength(0);
-    expect(one(".pn-act")!.hasAttribute("data-live")).toBe(false);
-    expect(one(".pn-reply")!.textContent).toContain("Reply of r1.");
+    expect(one(".pn-act").hasAttribute("data-live")).toBe(false);
+    expect(one(".pn-reply").textContent).toContain("Reply of r1.");
     await click(line);
     expect(line.getAttribute("aria-expanded")).toBe("true");
-    expect(one(`#${CSS.escape(line.getAttribute("aria-controls")!)}`)).not.toBeNull();
+    expect(one(`#${CSS.escape(must(line.getAttribute("aria-controls")))}`)).not.toBeNull();
     expect(all(".pn-act-steps .step")).toHaveLength(7);
     await click(line);
     expect(all(".step")).toHaveLength(0);
     // The agent's own chat: the reply is the Agent's.
-    expect(one(".pn-by")!.textContent).toBe("Agent");
-    expect(one(".pn-by .mini-bot")).toBeNull();
-    expect(one(".pn-handoff")).toBeNull();
+    expect(one(".pn-by").textContent).toBe("Agent");
+    expect(maybe(".pn-by .mini-bot")).toBeNull();
+    expect(maybe(".pn-handoff")).toBeNull();
   });
 
   it("a run that is working: one live status line with the step in hand and the time so far", async () => {
     const { c } = await setup();
     await seed(c, chat({ lastStatus: "running" }), [run("r1", { status: "running", endedAt: undefined, startedAt: Date.now() - 5000, segments: [], steps: [step("a", "Read the page"), step("b", "Search the notes", { status: "running", endedAt: undefined })] })]);
     await show(c);
-    const act1 = one(".pn-act")!;
+    const act1 = one(".pn-act");
     expect(act1.hasAttribute("data-live")).toBe(true);
-    const line = one<HTMLButtonElement>("button.pn-act-line", act1)!;
-    expect(one(".pn-act-t", line)!.textContent).toBe("Search the notes");
+    const line = one<HTMLButtonElement>("button.pn-act-line", act1);
+    expect(one(".pn-act-t", line).textContent).toBe("Search the notes");
     expect(one('[role="timer"]', line)).not.toBeNull();
     expect(one(".mini-spin, .mini-spinner, [class*=spin]", line)).not.toBeNull();
-    expect(one('[role="status"]', act1)!.textContent).toBe("Search the notes");
+    expect(one('[role="status"]', act1).textContent).toBe("Search the notes");
     // Still one line: the steps stay folded until asked for.
     expect(line.getAttribute("aria-expanded")).toBe("false");
     expect(all(".step")).toHaveLength(0);
@@ -153,41 +167,41 @@ describe("the panel's transcript, drawn", () => {
     const ask = step("q", "Which folder", { status: "waiting", endedAt: undefined, virtual: "ask", request: "req_1", ask: { prompt: "Which folder should I use?", choices: [{ id: "a", label: "Work" }, { id: "b", label: "Home" }] } });
     await seed(c, chat({ lastStatus: "waiting" }), [run("r1", { status: "waiting", endedAt: undefined, segments: [], steps: [step("a", "Read the page"), ask], grantsUsed: ["notes.create.v1"] })]);
     await show(c);
-    const card = one(".pn-handoff")!;
+    const card = one(".pn-handoff");
     expect(card.tagName).toBe("SECTION");
-    const heading = one("h3", card)!;
+    const heading = one("h3", card);
     expect(heading.textContent).toBe("The agent needs you");
     expect(card.getAttribute("aria-labelledby")).toBe(heading.id);
-    expect(one(".pn-handoff-s", card)!.textContent).toBe("It has a question for you before it can go on. The task is paused until you answer.");
-    expect(one(".ask-card", card)!.textContent).toContain("Which folder should I use?");
-    expect(one(".pn-act-t")!.textContent).toBe("Waiting for you");
+    expect(one(".pn-handoff-s", card).textContent).toBe("It has a question for you before it can go on. The task is paused until you answer.");
+    expect(one(".ask-card", card).textContent).toContain("Which folder should I use?");
+    expect(one(".pn-act-t").textContent).toBe("Waiting for you");
     // The handoff card is the last thing in the thread.
-    expect(one(".ag-thread")!.lastElementChild).toBe(card);
+    expect(one(".ag-thread").lastElementChild).toBe(card);
     // Allowed for this task: a line that opens, not a card.
-    const allowed = one<HTMLButtonElement>("button.pn-allowed-line")!;
+    const allowed = one<HTMLButtonElement>("button.pn-allowed-line");
     expect(allowed.textContent).toContain("Allowed for this task");
     expect(allowed.getAttribute("aria-expanded")).toBe("false");
-    expect(one(".pn-allowed-body")).toBeNull();
+    expect(maybe(".pn-allowed-body")).toBeNull();
     await click(allowed);
-    expect(one(".pn-allowed-body")!.textContent).toContain("notes.create");
-    expect(one(".pn-allowed-body")!.textContent).toContain("Review requests");
+    expect(one(".pn-allowed-body").textContent).toContain("notes.create");
+    expect(one(".pn-allowed-body").textContent).toContain("Review requests");
   });
 
   it("a bot's chat: the reply carries the bot's face and name, and the handoff card names the bot", async () => {
     const { c } = await setup();
     await act(async () => { await c.createBot("Atlas"); });
-    const bot = c.state.conv!;
+    const bot = must(c.state.conv);
     const req = step("w", "Send the email", { status: "waiting", endedAt: undefined, request: "req_2" });
     await c.store.saveRun(run("rb", { conversationId: bot.id, status: "waiting", endedAt: undefined, steps: [req] }));
     await c.store.saveConversation({ ...bot, items: [user("m1", "Mail the team"), runItem("i1", "rb")], lastRunId: "rb", lastStatus: "waiting" }, { raw: true });
     await act(async () => { await c.open(bot.id); });
     await show(c);
-    const by = one(".pn-by")!;
+    const by = one(".pn-by");
     expect(by.textContent).toBe("Atlas");
     expect(one(".mini-bot", by)).not.toBeNull();
-    expect(one(".pn-by-mark", by)).toBeNull();
-    expect(one(".pn-handoff h3")!.textContent).toBe("Atlas needs you");
-    expect(one(".pn-handoff-s")!.textContent).toContain("It wants to send the email");
+    expect(maybe(".pn-by-mark", by)).toBeNull();
+    expect(one(".pn-handoff h3").textContent).toBe("Atlas needs you");
+    expect(one(".pn-handoff-s").textContent).toContain("It wants to send the email");
   });
 
   it("earlier turns fold to one line each and open to their reply; the latest is whole", async () => {
@@ -196,23 +210,23 @@ describe("the panel's transcript, drawn", () => {
     await seed(c, chat({ items, lastRunId: "r3" }), [run("r1", { prompt: "First question" }), run("r2", { prompt: "Second question", status: "error", error: "The model refused." }), run("r3", { prompt: "Third question" })]);
     await show(c);
     const rows = all<HTMLButtonElement>(".pn-past-list button.pn-past-row");
-    expect(rows.map((r) => one(".pn-past-t", r)!.textContent)).toEqual(["First question", "Second question"]);
+    expect(rows.map((r) => one(".pn-past-t", r).textContent)).toEqual(["First question", "Second question"]);
     expect(rows.every((r) => r.getAttribute("aria-expanded") === "false")).toBe(true);
-    expect(one("time", rows[0]!)!.textContent).toBe("3 h ago");
-    expect(one("time", rows[1]!)!.textContent).toBe("10 min ago");
-    expect(one(".pn-mark", rows[0]!)!.getAttribute("data-kind")).toBe("ok");
-    expect(one(".pn-mark", rows[1]!)!.getAttribute("data-kind")).toBe("danger");
-    expect(rows[1]!.textContent).toContain("Failed");
+    expect(one("time", must(rows[0])).textContent).toBe("3 h ago");
+    expect(one("time", must(rows[1])).textContent).toBe("10 min ago");
+    expect(one(".pn-mark", must(rows[0])).getAttribute("data-kind")).toBe("ok");
+    expect(one(".pn-mark", must(rows[1])).getAttribute("data-kind")).toBe("danger");
+    expect(must(rows[1]).textContent).toContain("Failed");
     // Only the latest turn's prompt and reply are on show.
     expect(all(".pn-prompt").map((p) => p.textContent)).toEqual(["Third question"]);
     expect(all(".pn-reply").map((p) => p.textContent)).toEqual(["Reply of r3."]);
     await click(rows[0]);
-    expect(rows[0]!.getAttribute("aria-expanded")).toBe("true");
-    expect(one(".pn-past-body .pn-reply")!.textContent).toContain("Reply of r1.");
+    expect(must(rows[0]).getAttribute("aria-expanded")).toBe("true");
+    expect(one(".pn-past-body .pn-reply").textContent).toContain("Reply of r1.");
     await click(rows[1]);
     expect(all(".pn-past-body .pn-error").map((e) => e.textContent)).toEqual(["The model refused."]);
     await click(rows[0]);
-    expect(rows[0]!.getAttribute("aria-expanded")).toBe("false");
+    expect(must(rows[0]).getAttribute("aria-expanded")).toBe("false");
     expect(all(".pn-reply").map((p) => p.textContent)).toEqual(["Reply of r2.", "Reply of r3."]);
     // Every button in the panel is named.
     expect(all<HTMLButtonElement>("button").filter((b) => !(b.getAttribute("aria-label") || b.textContent?.trim()))).toEqual([]);
@@ -222,13 +236,13 @@ describe("the panel's transcript, drawn", () => {
     const { c } = await setup();
     await seed(c, chat(), [run("r1")]);
     await show(c);
-    expect(one<HTMLTextAreaElement>("#ag-input")!.placeholder).toBe("Ask the agent");
+    expect(one<HTMLTextAreaElement>("#ag-input").placeholder).toBe("Ask the agent");
     vi.spyOn(c, "followUpDefault").mockReturnValue("steer");
     await act(() => c.set({ session: { ...c.state.session, running: true } }));
-    expect(one<HTMLTextAreaElement>("#ag-input")!.placeholder).toBe("Steer the agent");
+    expect(one<HTMLTextAreaElement>("#ag-input").placeholder).toBe("Steer the agent");
     vi.spyOn(c, "followUpDefault").mockReturnValue("queue");
     await act(() => c.set({ newChatKey: c.state.newChatKey }));
-    expect(one<HTMLTextAreaElement>("#ag-input")!.placeholder).toBe("Ask a follow-up (queued)");
+    expect(one<HTMLTextAreaElement>("#ag-input").placeholder).toBe("Ask a follow-up (queued)");
   });
 });
 
@@ -237,19 +251,19 @@ describe("faces where rows had none", () => {
 
   it("a fleet row's face is the bot's own look, in the state its record says", async () => {
     await act(() => render(<FleetFace s={{ botPictures: {} }} b={{ ...bot, look: { seed: "scout-seed", hue: 200, glyph: "S" } }} />, root));
-    const face = one(".mini-bot")!;
+    const face = one(".mini-bot");
     expect(face.style.getPropertyValue("--bot-h")).toBe("200");
     expect(face.getAttribute("data-state")).toBe("idle");
     expect(face.getAttribute("aria-hidden")).toBe("true");
-    expect(one(".mini-bot-glyph", face)!.textContent).toBe("S");
+    expect(one(".mini-bot-glyph", face).textContent).toBe("S");
     await act(() => render(<FleetFace s={{ botPictures: {} }} b={{ ...bot, circuitState: "open" as const }} />, root));
-    expect(one(".mini-bot")!.getAttribute("data-state")).toBe("trouble");
+    expect(one(".mini-bot").getAttribute("data-state")).toBe("trouble");
   });
 
   it("a night crew colleague keeps one face, and it works while a card of theirs does", async () => {
     await act(() => render(<><CrewFace id="wren" state="working" /><CrewFace id="wren" state="idle" /><CrewFace id="tally" state="idle" /></>, root));
     const faces = all(".mini-bot");
     expect(faces.map((f) => f.getAttribute("data-state"))).toEqual(["working", "idle", "idle"]);
-    expect(faces[0]!.style.getPropertyValue("--bot-h")).toBe(faces[1]!.style.getPropertyValue("--bot-h"));
+    expect(must(faces[0]).style.getPropertyValue("--bot-h")).toBe(must(faces[1]).style.getPropertyValue("--bot-h"));
   });
 });
