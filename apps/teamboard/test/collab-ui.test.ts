@@ -1454,3 +1454,32 @@ it("opens only the newest chosen task while an older Agent assignment check is p
     expect(sdk.mini.ui.openView).toHaveBeenCalledTimes(1);
   } finally { finish(); }
 });
+
+it.each(["stale data", "stale error"] as const)("does not let an older Board refresh publish %s after a newer response", async (outcome) => {
+  await mount();
+  const portal = must(sdk.mini.portal.request.getMockImplementation());
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let boardReads = 0;
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    const response = await portal(account, method, path, body);
+    if (method === "GET" && /\/board$/.test(path) && ++boardReads === 1) {
+      await held;
+      if (outcome === "stale error") throw new Error("The old request failed");
+    }
+    return response;
+  });
+  const refresh = must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]'), "Refresh board");
+  try {
+    await act(() => refresh.click());
+    await vi.waitFor(() => expect(boardReads).toBe(1));
+    tasks.push(mk("newer", "Teammate's latest task", "todo", 10));
+    await act(() => refresh.click());
+    await vi.waitFor(() => expect(titles()).toContain("Teammate's latest task"));
+    await act(async () => { release(); await held; });
+    await flush();
+    expect(titles()).toContain("Teammate's latest task");
+    expect(host.textContent).not.toContain("The old request failed");
+    expect(boardReads).toBe(2);
+  } finally { release(); }
+});

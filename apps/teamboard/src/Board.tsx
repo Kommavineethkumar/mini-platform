@@ -271,21 +271,31 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // the shell's "My tasks" sidebar lists organisation tasks; a personal board leaves it alone
   const sync = (force = false) => (personal ? Promise.resolve() : syncSidebar(api, ctx, force));
   const dragRef = useRef<string | null>(null);
+  const nextBoardRead = useRef(0);
+  const publishedBoardRead = useRef(0);
 
   const load = useCallback(async (silent = false) => {
+    if (liveBoardApi.current !== api) return;
     // a refresh never lands on top of a drag or a write in flight (the card would jump); it is remembered and done afterwards
     if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return; }
+    const read = ++nextBoardRead.current;
+    const canPublish = () => liveBoardApi.current === api && read > publishedBoardRead.current;
     try {
       // older portals have no milestones: the board still loads without them
       const [d, ms] = await Promise.all([api.board(), api.milestones().catch(() => [] as Milestone[])]);
+      if (!canPublish()) return;
       if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return; }
+      publishedBoardRead.current = read;
       stale.current = false;
       setData(d);
       setMilestones(ms);
       setSyncedAt(Date.now());
       setError(null);
     } catch (e) {
-      if (!silent) setError(explain(e));
+      if (!silent && canPublish()) {
+        publishedBoardRead.current = read;
+        setError(explain(e));
+      }
     }
   }, [api]);
   const flush = () => { if (stale.current && busy.current === 0 && !dragRef.current) void load(true); };
