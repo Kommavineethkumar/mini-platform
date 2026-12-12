@@ -405,3 +405,39 @@ it("does not open a late direct-message reply over a conversation selected after
     expect(fake.created).toHaveLength(1);
   } finally { finish(); held.mockRestore(); }
 });
+
+it("keeps the next earlier Inbox page after repeated clicks on a pending page", async () => {
+  seedTeam();
+  const cid = "c1";
+  const pages = Array.from({ length: 135 }, (_, count) => msg(cid, count + 1, PRIYA, `Fixture message ${count + 1}`));
+  fake.hist[cid] = pages;
+  const open = sdk.mini.messages.open;
+  const earlier = vi.fn();
+  let release = () => {};
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+    const h = open(id);
+    return { ...h, history: async (since, limit) => {
+      if (id === cid && since !== undefined && (limit ?? 0) > 1) { earlier(since, limit); await pending; }
+      return h.history(since, limit);
+    } };
+  });
+  try {
+    await mount(TEAM);
+    await click(need(rows()[0]));
+    const button = need(btn("Show earlier messages"));
+    await act(() => { button.click(); button.click(); });
+    await act(async () => { release(); await pending; });
+    await flush();
+    expect(btn("Show earlier messages")).toBeDefined();
+    expect(earlier).toHaveBeenCalledTimes(1);
+    expect(host.querySelectorAll(".tb-in-item")).toHaveLength(100);
+    await click(btn("Show earlier messages"));
+    expect(earlier).toHaveBeenCalledTimes(2);
+    expect([...host.querySelectorAll(".tb-in-item")]).toHaveLength(pages.length);
+    expect(btn("Show earlier messages")).toBeUndefined();
+  } finally {
+    release();
+    spy.mockRestore();
+  }
+});
