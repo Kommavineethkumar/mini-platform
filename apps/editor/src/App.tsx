@@ -23,6 +23,7 @@ import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { wrapLinesOn } from "./settings";
 import { gravityLab, lightPlace, placeLights } from "./placeLight";
+import { stainLab, stainLineOf, type StainMark } from "./stainMarks";
 import { useGravityPlace } from "./placePane";
 import { useGravityFront } from "./gravityFront";
 import { type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
@@ -42,10 +43,10 @@ const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.F
 const LazyQuickOpen = lazyModule(() => import("./QuickOpen").then((m) => m.QuickOpen));
 const LazyReviewPanel = lazyModule(() => import("./ReviewPanel").then((m) => m.ReviewPanel));
 /** The Markdown renderer serves only Preview and agent answers, so it loads with the first Markdown tab or question, not with the editor. */
-const LazyMarkdown = lazyModule<{ text: string; onLink: (href: string) => void }>(() => import("./markdown").then((m) => function Markdown({ text, onLink }) {
+const LazyMarkdown = lazyModule<{ text: string; onLink: (href: string) => void; stain?: readonly StainMark[] }>(() => import("./markdown").then((m) => function Markdown({ text, onLink, stain }) {
   const link = useRef(onLink);
   link.current = onLink;
-  return <>{useMemo(() => m.renderMarkdown(text, { onLink: (href) => link.current(href) }), [text])}</>;
+  return <>{useMemo(() => m.renderMarkdown(text, { onLink: (href) => link.current(href), ...(stain ? { stain } : {}) }), [text, stain])}</>;
 }));
 interface CursorPosition { line: number; col: number }
 interface CursorTracker {
@@ -1574,6 +1575,11 @@ export function App() {
 
   // The editor is hidden in the other modes, so the buffer cannot change while they show: read it when they open.
   const bufferText = useMemo(() => (isText && shown !== "edit" ? stateOf(tab.path)?.doc.toString() ?? "" : ""), [shown, active, rev, isText]);
+  // Stain (labs, round seventy-nine): the values the Agent wrote into files through the Editor from web pages, as the shell
+  // said (stainMarks.ts). Marks only show. The code view's one line is read when the file opens, loads or saves, not per key.
+  const [stainMarks, setStainMarks] = useState(stainLab.marks);
+  useEffect(() => stainLab.subscribe(setStainMarks), []);
+  const stainHere = useMemo(() => (showEditor && tab && stainMarks.length ? stainLineOf(stateOf(tab.path)?.doc.toString() ?? "", stainMarks) : undefined), [showEditor, active, rev, stainMarks]);
   useEffect(() => { if (isMd) void LazyMarkdown.preload().catch(() => {}); }, [isMd]);
   const unsaved = useMemo(() => (shown === "diff" && tab ? collapse(diffLines(saved.current.get(tab.path)?.toString() ?? "", bufferText)) : []), [shown, bufferText, active]);
 
@@ -1702,6 +1708,10 @@ export function App() {
             Restored unsaved draft from {clock(tab.restored)}. The file on disk is unchanged until you save.
           </Banner>
         )}
+        {/* Stain (labs): one calm line, only while no other notice shows above the file (SIMPLE_FIRST: one notice at a time). */}
+        {stainHere && !error && !draftProblems.size && !review && !tab?.sourceUrl && !tab?.unavailable && !tab?.external && !(tab?.restored !== undefined && tab.dirty) && (
+          <p class="ed-stain-here" role="note" title={isMd ? "The Agent wrote these here from web pages. Switch to Preview to see each one." : "The Agent wrote these here from web pages."}>{stainHere}</p>
+        )}
 
         <div class="body" data-mini-region="editor-area" data-mini-region-label="Editor area">
           <div ref={host} class={`cm-host${showEditor ? "" : " off"}`} data-mini-region="off" />
@@ -1721,7 +1731,7 @@ export function App() {
           {tab && shown === "preview" && (
             <div class="ed-pane">
               <div class="pane-body" role="region" aria-label={`Preview of ${tab.name}`} tabIndex={0}>
-                {bufferText.trim() ? <div class="md"><LazyMarkdown text={bufferText} onLink={(url) => openLink(url, pinsRef.current.has(tab.path) ? tab.path : undefined)} /></div> : <div class="center"><Empty icon="doc" title="Nothing to preview" sub="This file is empty." /></div>}
+                {bufferText.trim() ? <div class="md"><LazyMarkdown text={bufferText} onLink={(url) => openLink(url, pinsRef.current.has(tab.path) ? tab.path : undefined)} stain={stainMarks.length ? stainMarks : undefined} /></div> : <div class="center"><Empty icon="doc" title="Nothing to preview" sub="This file is empty." /></div>}
               </div>
             </div>
           )}

@@ -3,6 +3,7 @@
 // emphasis, code, links, lists (nested, task items), quotes, rules, fenced code and pipe tables.
 
 import { h, type ComponentChildren, type VNode } from "preact";
+import { stainParts, stainWords, type StainMark } from "./stainMarks";
 
 /** `h` for a tag name chosen at run time, with whatever attributes it takes. */
 const el = h as unknown as (type: string, props: Record<string, unknown> | null, ...children: ComponentChildren[]) => VNode;
@@ -249,12 +250,32 @@ export function parseMarkdown(src: string): Block[] {
   return blocks(src.replace(/\r\n?/g, "\n").split("\n"), 0);
 }
 
-export interface RenderOptions { /** Called instead of following the link (the app opens it outside the webview). */ onLink?: (href: string) => void }
+export interface RenderOptions {
+  /** Called instead of following the link (the app opens it outside the webview). */
+  onLink?: (href: string) => void;
+  /**
+   * Stain (Labs, round seventy-nine): values the Agent wrote into this file from web pages. Each whole copy in the text gets
+   * a quiet mark that says where it came from (./stainMarks.ts); the text itself is never changed. Without it nothing is marked.
+   */
+  stain?: readonly StainMark[];
+}
+
+/** Plain text, with each whole copy of a Stain value marked; the text is shown exactly as it is. */
+function marked(text: string, o: RenderOptions): ComponentChildren {
+  if (!o.stain?.length || !text) return text;
+  const parts = stainParts(text, o.stain);
+  if (parts.length === 1 && typeof parts[0] === "string") return text;
+  return parts.map((p) => {
+    if (typeof p === "string") return p;
+    const words = stainWords(p.origin);
+    return el("mark", { class: "md-stain", title: words, "aria-description": words, "data-stain-origin": p.origin }, p.text);
+  });
+}
 
 export function renderInline(nodes: Inline[], o: RenderOptions = {}): ComponentChildren[] {
   return nodes.map((n) => {
-    if (typeof n === "string") return n;
-    if (n.t === "code") return el("code", null, n.text);
+    if (typeof n === "string") return marked(n, o);
+    if (n.t === "code") return el("code", null, marked(n.text, o));
     if (n.t === "link") {
       const { href } = n, { onLink } = o;
       return el("a", { href, target: "_blank", rel: "noopener noreferrer", onClick: onLink ? (e: Event) => { e.preventDefault(); onLink(href); } : undefined }, renderInline(n.children, o));
@@ -273,7 +294,7 @@ export function renderBlock(b: Block, o: RenderOptions = {}): VNode {
   switch (b.t) {
     case "heading": return el(`h${b.level}`, null, renderInline(b.children, o));
     case "para": return el("p", null, renderInline(b.children, o));
-    case "code": return el("pre", b.lang ? { "data-lang": b.lang } : null, el("code", null, b.text));
+    case "code": return el("pre", b.lang ? { "data-lang": b.lang } : null, el("code", null, marked(b.text, o)));
     case "quote": return el("blockquote", null, b.children.map((c) => renderBlock(c, o)));
     case "rule": return el("hr", null);
     case "list": return el(b.ordered ? "ol" : "ul", b.ordered && b.start !== 1 ? { start: b.start } : null, b.items.map((it) => renderItem(it, o)));

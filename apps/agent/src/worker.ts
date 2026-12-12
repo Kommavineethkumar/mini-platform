@@ -101,7 +101,7 @@ import { DEVICE_TZ_KEY } from "./core/run-health-records";
 import { backfillStamps, raiseFloor } from "./core/run-health-store";
 import { HEALTH_ALERT_EVENT, HEALTH_SWEEP_EVENT, syncHealthSweep } from "./core/run-health-sweep";
 import { createWorkerPlatform } from "./platform/worker";
-import { readNotesCarried, type NoteStain } from "./core/stain-notes";
+import { readCarriedFor, stainAppOf, type NoteStain } from "./core/stain-notes";
 import { stainOn } from "./core/stain-wash";
 import { avatarOfLook, botsWidget, needsYouWidget, runsWidget, type AvatarLookup } from "./core/widgets";
 import { botAddress, botPictureSrc, type Address, type BotAddress, type WidgetAvatar } from "@mini/types";
@@ -2839,14 +2839,17 @@ export default {
   },
 
   /**
-   * Stain (labs, round seventy-eight): the values the Agent wrote into Notes from web pages in this workspace, each with its
-   * page's site, for Mini's own window to tell Notes frames (core/stain-notes.ts). Only the person may read it; none while
-   * the lab is off. Reads only.
+   * Stain (labs, round seventy-eight; the Editor, round seventy-nine): the values the Agent wrote into Notes (or, with
+   * `app: "editor"`, into files through the Editor) from web pages in this workspace, each with its page's site, for Mini's
+   * own window to tell that app's frames (core/stain-notes.ts). Only the person may read it; none while the lab is off.
+   * Reads only.
    */
-  async "agent.stain.notes.v1"(_input: Record<string, never>, ctx: WorkerCtx): Promise<{ values: NoteStain[] }> {
+  async "agent.stain.notes.v1"(input: { app?: "notes" | "editor" } | undefined, ctx: WorkerCtx): Promise<{ values: NoteStain[] }> {
     if (ctx.actor?.kind !== "user") throw Object.assign(new Error("Only Mini's own window reads which values in Notes came from web pages."), { code: "forbidden" });
+    const app = stainAppOf(input);
+    if (!app) throw invalid("app must be notes or editor");
     if (!stainOn(ctx.settings)) return { values: [] };
-    return { values: await readNotesCarried(createWorkerPlatform(ctx).store, ctx.context?.workspace ?? "", Date.now()) };
+    return { values: await readCarriedFor(createWorkerPlatform(ctx).store, ctx.context?.workspace ?? "", Date.now(), app) };
   },
 
   async "agent.conversations.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {

@@ -31,14 +31,22 @@ export const MAX_CARRIED = 300;
 export const CARRY_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 /** The longest value kept (the table's values are at most 80 characters on a flag). */
 const MAX_VALUE = 200;
+/** The most apps kept beside an entry's `via`, the newest first. */
+export const MAX_EARLIER = 7;
 
 export interface CarriedStain {
   /** The value as the agent wrote it, normalised. */
   value: string;
   /** The site of the page it came from. */
   origin: string;
-  /** The app it went into ("Notes"). */
+  /** The app it last went into ("Notes"): the card's words name this one. */
   via: string;
+  /**
+   * The other apps it went into before `via` (round seventy-nine), newest first, at most `MAX_EARLIER`; absent when there
+   * are none. A value the Agent wrote into Notes and then into the Editor is still one entry, gone into both, so a mark in
+   * the note does not leave it. An entry kept before this field existed went only into its `via`.
+   */
+  earlier?: string[];
   /** The workspace the write ran in: a value comes back marked only in its own workspace. */
   workspace: string;
   /** When the agent last wrote it into Mini. */
@@ -74,7 +82,31 @@ export function carryable(raw: unknown): string | undefined {
   return v.length >= MIN_ADDRESS || amountOf(v)?.cur ? v : undefined;
 }
 
-/** Keep only well-formed, unexpired entries, one per value, origin and workspace (the newest), newest last, capped. */
+/** Whether a kept value went into the app `via` (its last app, or one before it). */
+export const wentInto = (e: Pick<CarriedStain, "via" | "earlier">, via: string): boolean => e.via === via || !!e.earlier?.includes(via);
+
+/** The well-formed apps an entry went into before `via`, once each, never Memory or the Clipboard (their own entries). */
+function earlierOf(raw: unknown, via: string): string[] {
+  const out: string[] = [];
+  for (const v of Array.isArray(raw) ? raw.slice(0, 50) : []) {
+    if (out.length >= MAX_EARLIER) break;
+    if (typeof v === "string" && VIA.test(v) && v !== via && v !== MEMORY_VIA && v !== CLIPBOARD_VIA && !out.includes(v)) out.push(v);
+  }
+  return out;
+}
+
+/** Two entries of one value and site: the newer one's app and time, with every app either went into. */
+function mergeCarried(older: CarriedStain, newer: CarriedStain): CarriedStain {
+  const earlier = earlierOf([...(newer.earlier ?? []), older.via, ...(older.earlier ?? [])], newer.via);
+  const merged: CarriedStain = { value: newer.value, origin: newer.origin, via: newer.via, workspace: newer.workspace, at: newer.at };
+  if (earlier.length) merged.earlier = earlier;
+  return merged;
+}
+
+/**
+ * Keep only well-formed, unexpired entries, one per value, origin and workspace (the newest app and time, with the apps it
+ * went into before), newest last, capped. An entry kept before round seventy-nine, with a single `via`, reads as is.
+ */
 export function cleanCarried(raw: unknown, now: number): CarriedStain[] {
   const by = new Map<string, CarriedStain>();
   for (const e of Array.isArray(raw) ? raw : []) {
@@ -87,9 +119,11 @@ export function cleanCarried(raw: unknown, now: number): CarriedStain[] {
     if (!value || !ORIGIN.test(origin) || !VIA.test(via) || workspace.length > 200) continue;
     // Ended, or dated in the future (an edited entry must not last longer than a write could make it).
     if (!(at <= now + 60_000) || now - at > CARRY_KEEP_MS) continue;
-    const entry = { value, origin, via, workspace, at };
+    // Memory and the Clipboard are their own entries (`keyOf`): nothing else is kept beside them.
+    const earlier = via === MEMORY_VIA || via === CLIPBOARD_VIA ? [] : earlierOf(e.earlier, via);
+    const entry: CarriedStain = earlier.length ? { value, origin, via, workspace, at, earlier } : { value, origin, via, workspace, at };
     const had = by.get(keyOf(entry));
-    if (!had || had.at <= at) by.set(keyOf(entry), entry);
+    by.set(keyOf(entry), !had ? entry : had.at <= at ? mergeCarried(had, entry) : mergeCarried(entry, had));
   }
   return [...by.values()].sort((a, b) => a.at - b.at).slice(-MAX_CARRIED);
 }
@@ -124,7 +158,8 @@ function markedIn(table: StainTable, input: unknown): { value: string; origin: s
 
 /**
  * Add the values a write carried into Mini (`via`, the app). Returns the new list, or undefined when nothing changed (a value
- * already kept is written again only when its entry is more than a day old, so a run's every write does not touch storage).
+ * already kept is written again only when it last went into another app, or its entry is more than a day old, so a run's
+ * every write does not touch storage). A value written into a second app keeps the first beside it (`earlier`).
  */
 export function rememberCarried(list: readonly CarriedStain[], items: readonly { value: string; origin: string }[], via: string, workspace: string, now: number): CarriedStain[] | undefined {
   if (!items.length || !VIA.test(via)) return undefined;
