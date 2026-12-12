@@ -22,7 +22,8 @@ export function dismissPeek() {
 export async function keepPeek(tab: Tab, split: boolean) {
   const current = activeTab.peek();
   if (!current?.peek || current.id !== tab.id) return;
-  const landing = split && tabs.peek().tabs.find(t => t.id === tab.parentId && !t.snoozedUntil);
+  const landing = split && tabs.peek().tabs.find(t => t.id === current.parentId && !t.snoozedUntil);
+  if (split && (!landing || current.parentId !== tab.parentId)) return;
   await dispatch({ type: "update", id: tab.id, patch: { peek: undefined } },
     { type: "activate", id: landing ? landing.id : tab.id, now: Date.now() });
   const kept = tabs.peek().tabs.find(t => t.id === tab.id);
