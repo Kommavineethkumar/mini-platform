@@ -15,7 +15,9 @@
 // (state/gravitySoon.ts) for the same offer. Dropped from any other app, while the lab is off, and when the frame reloads.
 //
 // The Editor hears it too (apps/editor/src/placeLight.ts): with it on, going back to a pinned file's place lights the line it
-// lands on for a moment.
+// lands on for a moment, and the Editor posts `gravity.front` for the file open in its pane (apps/editor/src/gravityFront.ts:
+// its path, name and the pages it links to), kept like a note's, so a file focused or beside you is a reason too. A file's id
+// must be a folder path and a note's a Notes id; the sending frame, not the message, says which app it is.
 //
 // So does the Reader (apps/reader/src/placeLight.ts): with it on, going back to a pinned PDF's place lights the words the person
 // had selected as they kept it, for a moment.
@@ -26,7 +28,7 @@
 import { effect } from "@preact/signals";
 import { labGravity } from "../state/labSignals";
 import { clearFrontNotes, noteFront } from "../state/gravityFront";
-import { FRONT_NOTES_APP } from "../state/gravityFrontMsg";
+import { FRONT_APPS, FRONT_NOTES_APP, frontIdFits } from "../state/gravityFrontMsg";
 import { clearSoonEvents, scheduleSoon } from "../state/gravitySoon";
 import { SOON_SCHEDULE_APP } from "../state/gravitySoonMsg";
 import { clearPlacePanes, placeShown } from "../state/gravityPlacePane";
@@ -72,14 +74,16 @@ export function wireGravityBrowser(): void {
   // A new Browser, Notes, Schedule, Editor or Reader document (first load or a reload) starts off; it hears only while the lab is on. A reloaded Notes
   // pane has nothing open yet, so what it said before is forgotten until it says again.
   onFrameReady((ctx) => {
-    if (ctx.appId === FRONT_NOTES_APP) noteFront(ctx.itemId, null);
+    if (FRONT_APPS.includes(ctx.appId)) noteFront(ctx.itemId, null, ctx.appId);
     if (ctx.appId === SOON_SCHEDULE_APP) scheduleSoon(ctx.itemId, []);
     if (PLACE_PANE_APPS.includes(ctx.appId)) placeShown(ctx.itemId, ctx.appId, null);
     if (told(ctx.appId) && labGravity.peek()) post(ctx, message(true));
   });
   tapFrameMessages((ctx, msg) => {
     if (!labGravity.peek()) return;
-    if (msg.type === "gravity.front" && ctx.appId === FRONT_NOTES_APP) noteFront(ctx.itemId, msg.note);
+    if (msg.type === "gravity.front" && FRONT_APPS.includes(ctx.appId)) {
+      noteFront(ctx.itemId, msg.note && frontIdFits(ctx.appId, msg.note.id) ? msg.note : null, ctx.appId);
+    }
     else if (msg.type === "gravity.soon" && ctx.appId === SOON_SCHEDULE_APP) scheduleSoon(ctx.itemId, msg.events);
     else if (msg.type === "gravity.place" && PLACE_PANE_APPS.includes(ctx.appId)) placeShown(ctx.itemId, ctx.appId, msg.row);
   });

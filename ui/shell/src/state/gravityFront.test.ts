@@ -3,9 +3,9 @@
 // note open in a Notes pane as the thing in front, and which sunk tabs it makes relevant. Message checks, the per-pane store
 // and the pure relation. The offer itself: frame/sidebar/gravity.frontNote.ui.test.ts; the wiring: frame/gravityNotes.ui.test.ts.
 import { beforeEach, describe, expect, it } from "vitest";
-import { BESIDE_WHEN, clearFrontNotes, frontNotes, noteFront, noteInFront, notesBeside, resurfaceOfNote, resurfaceOfNotesBeside } from "./gravityFront";
+import { BESIDE_WHEN, clearFrontNotes, firstOffer, frontNotes, noteFront, noteInFront, notesBeside, resurfaceOfNote, resurfaceOfNotesBeside } from "./gravityFront";
 import type { ShellLayout } from "./layout";
-import { FRONT_MAX_PAGES, FRONT_MAX_TABS, parseGravityFront, type FrontNote } from "./gravityFrontMsg";
+import { FRONT_MAX_PAGES, FRONT_MAX_TABS, frontIdFits, parseGravityFront, type FrontNote } from "./gravityFrontMsg";
 import { RESURFACE_MAX } from "./gravityResurface";
 import type { SbEntry } from "./sidebarModel";
 
@@ -26,7 +26,7 @@ describe("parseGravityFront", () => {
   it("takes null as nothing open, and refuses a note with no id or no title", () => {
     expect(parseGravityFront({ note: null })).toEqual({ type: "gravity.front", note: null });
     expect(parseGravityFront({ note: { title: "A" } })).toBeNull();
-    expect(parseGravityFront({ note: { id: "bad id with spaces", title: "A" } })).toBeNull();
+    expect(parseGravityFront({ note: { id: " bad id", title: "A" } })).toBeNull();
     expect(parseGravityFront({ note: { id: "n_1", title: "   " } })).toBeNull();
     expect(parseGravityFront({ note: [] })).toBeNull();
     expect(parseGravityFront({})).toBeNull();
@@ -144,5 +144,83 @@ describe("a note open beside the focused pane", () => {
     expect(resurfaceOfNotesBeside([none], [es])).toBeNull();
     expect(resurfaceOfNotesBeside([audit], [es], () => true)).toBeNull();
     expect(resurfaceOfNotesBeside([], [es])).toBeNull();
+  });
+});
+
+// A file open in the Editor (apps/editor/src/gravityFront.ts) counts as a note: its path is its id, and it is saved from no tab.
+describe("a file open in the Editor", () => {
+  const EDITOR = "dev.mini.editor";
+  const file = (extra: Partial<FrontNote> = {}): FrontNote => ({ id: "docs/audit design.md", title: "audit design.md", pages: ["https://elastic.co/guide/bulk"], tabs: [], ...extra });
+
+  it("takes a folder path as an Editor id and a Notes id only from Notes", () => {
+    expect(parseGravityFront({ note: { id: "docs/audit design.md", title: "audit design.md", pages: [] } })?.note?.id).toBe("docs/audit design.md");
+    expect(frontIdFits(EDITOR, "docs/audit design.md")).toBe(true);
+    expect(frontIdFits(NOTES, "docs/audit design.md")).toBe(false);
+    expect(frontIdFits(NOTES, "n_1")).toBe(true);
+    expect(frontIdFits(EDITOR, "draft:1")).toBe(false);
+    expect(frontIdFits(EDITOR, " lead.md")).toBe(false);
+    expect(frontIdFits(BROWSER, "n_1")).toBe(false);
+  });
+
+  it("is kept per pane with the app it is open in, and never with a tab it was saved from", () => {
+    noteFront("ed-1", file({ tabs: ["t1"], app: "dev.mini.agent" }), EDITOR);
+    expect(frontNotes.value.get("ed-1")).toEqual({ id: "docs/audit design.md", title: "audit design.md", pages: ["https://elastic.co/guide/bulk"], tabs: [], app: EDITOR });
+    // Notes' own word never carries an app, whatever the message said.
+    noteFront("n-1", note({ app: EDITOR }));
+    expect(frontNotes.value.get("n-1")?.app).toBeUndefined();
+  });
+
+  it("is in front only while its own Editor pane is focused", () => {
+    noteFront("ed-1", file(), EDITOR);
+    noteFront("n-1", note());
+    expect(noteInFront({ id: "ed-1", appId: EDITOR })?.title).toBe("audit design.md");
+    expect(noteInFront({ id: "ed-1", appId: NOTES })).toBeNull();
+    expect(noteInFront({ id: "n-1", appId: EDITOR })).toBeNull();
+  });
+
+  it("offers what it cites or opened, named by the file, with its own id", () => {
+    noteFront("ed-1", file(), EDITOR);
+    const f = noteInFront({ id: "ed-1", appId: EDITOR });
+    const cited = tab("cited", { url: "https://www.elastic.co/guide/bulk/" });
+    const opened = tab("opened", { from: [{ rel: "opened", id: "docs/audit design.md", appId: EDITOR }] });
+    const notesOpened = tab("notesOpened", { from: [{ rel: "opened", id: "docs/audit design.md", appId: NOTES }] });
+    const r = resurfaceOfNote(f, [cited, opened, notesOpened]);
+    expect(r?.rows.map((x) => [x.entry.id, x.why])).toEqual([["opened", "opened from audit design.md"], ["cited", "cited in audit design.md"]]);
+    expect(r?.id.startsWith(`${EDITOR}\u001f`)).toBe(true);
+    const asNote = resurfaceOfNote({ ...file(), id: "n_1" }, [cited]);
+    expect(asNote?.id).not.toBe(r?.id);
+  });
+
+  it("counts beside you like a note, in the order the panes are shown", () => {
+    const pane = (id: string, appId: string) => ({ id, appId, viewId: "main", slot: "pane" as const });
+    const l: ShellLayout = { mode: 3, items: [pane("b", BROWSER), pane("ed-1", EDITOR), pane("n-1", NOTES)] };
+    noteFront("ed-1", file(), EDITOR);
+    noteFront("n-1", note());
+    expect(notesBeside(l, "b").map((n) => n.title)).toEqual(["audit design.md", "ADMP audit design"]);
+    // A word kept for a pane under another app (the pane was reused) is not read.
+    noteFront("b", file(), EDITOR);
+    expect(notesBeside(l, "ed-1").map((n) => n.title)).toEqual(["ADMP audit design"]);
+  });
+});
+
+describe("firstOffer, the next reason after Not now", () => {
+  const es = tab("es", { url: "https://elastic.co/guide/bulk" });
+  const a = () => resurfaceOfNote(note({ id: "a", title: "First" }), [es]);
+  const b = () => resurfaceOfNote(note({ id: "b", title: "Second", pages: ["https://elastic.co/guide/bulk"] }), [es]);
+  const c = () => resurfaceOfNote(note({ id: "c", title: "Third", pages: ["https://elastic.co/guide/bulk"] }), [es]);
+
+  it("gives the first reason that relates a tab, and the next one once that is set aside", () => {
+    expect(firstOffer([a, b, c], new Set())?.about).toBe("Second");
+    const second = b();
+    expect(firstOffer([a, b, c], new Set([second?.id ?? ""]))?.about).toBe("Third");
+    expect(firstOffer([a, b, c], new Set([second?.id ?? "", c()?.id ?? ""]))).toBeNull();
+    expect(firstOffer([], new Set())).toBeNull();
+  });
+
+  it("asks a later reason only when the ones before give nothing to show", () => {
+    let asked = 0;
+    const counted = () => { asked++; return c(); };
+    firstOffer([b, counted], new Set());
+    expect(asked).toBe(0);
   });
 });
