@@ -340,3 +340,26 @@ it("retires a canceled Editor copy and uses the latest name on a fresh confirmat
   expect(mocks.write).not.toHaveBeenCalled();
   expect(disk["a.txt"]?.text).toBe("different disk version");
 });
+
+it("keeps text entered after requesting a disk reload until a fresh discard", async () => {
+  await click('.trow[title="a.txt"]');
+  act(() => view().dispatch({ changes: { from: 1, insert: " earlier draft" } }));
+  disk["a.txt"] = { text: "teammate disk version", mtime: 2 };
+  await comeBack();
+  await vi.waitFor(() => expect(root.querySelector('.ed-ext[data-tone="warn"]')?.textContent).toContain("changed on disk"));
+  const discard = () => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Discard draft and load disk version");
+  const held = deferred<string>();
+  mocks.read.mockImplementationOnce(() => held.promise);
+  try {
+    await act(() => discard()?.click());
+    await vi.waitFor(() => expect(mocks.read.mock.calls.some(([path]) => path.endsWith("a.txt"))).toBe(true));
+    act(() => view().dispatch({ changes: { from: view().state.doc.length, insert: " + new typing" } }));
+    await act(async () => { held.resolve("teammate disk version"); await held.promise; });
+    await flush();
+    expect(view().state.doc.toString()).toBe("a earlier draft + new typing");
+    expect(discard()).toBeDefined();
+    await act(() => discard()?.click());
+    await vi.waitFor(() => expect(view().state.doc.toString()).toBe("teammate disk version"));
+    expect(mocks.write).not.toHaveBeenCalled();
+  } finally { held.resolve("teammate disk version"); }
+});
