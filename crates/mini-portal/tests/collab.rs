@@ -333,6 +333,87 @@ fn only_scope_managers_drop_a_room_and_scope_deletion_drops_its_rooms() {
 }
 
 #[test]
+fn restore_ops_are_fenced_by_the_room_generation_even_when_the_backup_was_empty() {
+    let p = start();
+    let c = crew(&p);
+    let r = room(&c, "recovery");
+    let other = project_room(&c, "recovery");
+    let before = p.ok(p.get(&r, &c.rahul))["roomGeneration"].clone();
+    let unrelated = p.ok(p.get(&other, &c.rahul))["roomGeneration"].clone();
+    assert!(before.is_string());
+    // Backup before the first write. There are no rows, yet a manager can cancel a pending replay.
+    assert_eq!(p.ok(p.delete(&r, &c.priya))["deleted"], false);
+    let current = p.ok(p.get(&r, &c.rahul))["roomGeneration"].clone();
+    assert_ne!(current, before);
+    assert_eq!(p.ok(p.get(&other, &c.rahul))["roomGeneration"], unrelated);
+    let a = p.ok(ops(&p, &r, &c.rahul, json!([
+        {"op": "restore", "restoreOp": "set", "id": "old", "value": 1, "ifSeq": 0, "roomGeneration": before},
+        {"op": "restore", "restoreOp": "set", "id": "new", "value": 2, "ifSeq": 0, "roomGeneration": current},
+    ])));
+    assert_eq!(a["roomGeneration"], current);
+    assert_eq!(a["rejected"], json!([{"i": 0, "code": "room_changed"}]));
+    assert_eq!(receipts(&a["applied"]), json!([{"i": 1, "seq": 1}]));
+
+    // A racing deletion and a new room with the same name and sequence must still reject old ops.
+    assert_eq!(p.ok(p.delete(&r, &c.priya))["deleted"], true);
+    let fresh = p.ok(ops(&p, &r, &c.rahul, json!([{"op": "set", "id": "new", "value": 3}])));
+    assert_ne!(fresh["roomGeneration"], current);
+    let b = p.ok(ops(&p, &r, &c.rahul, json!([
+        {"op": "restore", "restoreOp": "del", "id": "new", "ifSeq": 1, "roomGeneration": current},
+        {"op": "restore", "restoreOp": "arr", "key": "order", "value": ["old"], "ifSeq": 0, "roomGeneration": current},
+        {"op": "restore", "restoreOp": "set", "id": "old", "value": 1, "ifSeq": 0},
+        {"op": "restore", "restoreOp": "set", "id": "new", "value": 4, "ifSeq": 0, "roomGeneration": fresh["roomGeneration"]},
+        {"op": "set", "id": "stale", "value": "offline", "roomGeneration": current},
+        {"op": "del", "id": "new", "ifSeq": 1, "roomGeneration": current},
+    ])));
+    assert_eq!(b["applied"], json!([]));
+    for i in 0..3 {
+        assert_eq!(b["rejected"][i]["code"], "room_changed");
+    }
+    assert_eq!(b["rejected"][3]["code"], "conflict");
+    assert_eq!(b["rejected"][4]["code"], "room_replaced");
+    assert_eq!(b["rejected"][5]["code"], "room_replaced");
+    let doc = p.ok(p.get(&r, &c.rahul));
+    assert_eq!(doc["head"], 1);
+    assert_eq!(doc["entries"]["new"]["value"], 3);
+    assert_eq!(doc["arrangement"], json!({}));
+}
+
+#[test]
+fn restore_checks_the_exact_revision_even_for_tombstones_and_arrangements() {
+    let p = start();
+    let c = crew(&p);
+    let r = room(&c, "replay-race");
+    let snapshot = p.ok(ops(&p, &r, &c.rahul, json!([{"op": "arr", "key": "order", "value": ["first"]}])));
+    let generation = &snapshot["roomGeneration"];
+    // Another member creates and deletes a card, then arranges the room after the recovering client read it.
+    p.ok(ops(&p, &r, &c.priya, json!([
+        {"op": "set", "id": "card", "value": 1},
+        {"op": "del", "id": "card"},
+        {"op": "arr", "key": "order", "value": ["other"]},
+    ])));
+    let stale = p.ok(ops(&p, &r, &c.rahul, json!([
+        {"op": "restore", "restoreOp": "set", "id": "card", "value": 2, "ifSeq": 0, "roomGeneration": generation},
+        {"op": "restore", "restoreOp": "arr", "key": "order", "value": ["card"], "ifSeq": 1, "roomGeneration": generation},
+        {"op": "restore", "restoreOp": "arr", "key": "order", "value": null, "roomGeneration": generation},
+    ])));
+    assert_eq!(stale["applied"], json!([]));
+    assert_eq!(stale["head"], 4);
+    assert_eq!(stale["rejected"][0]["code"], "conflict");
+    assert_eq!(stale["rejected"][0]["current"]["tomb"], true);
+    assert_eq!(stale["rejected"][1]["code"], "conflict");
+    assert_eq!(stale["rejected"][1]["current"]["value"], json!(["other"]));
+    assert_eq!(stale["rejected"][2]["code"], "invalid");
+
+    // A backup containing these exact revisions still allows later writes to be recovered.
+    let matched = p.ok(ops(&p, &r, &c.rahul, json!([
+        {"op": "restore", "restoreOp": "set", "id": "card", "value": 2, "ifSeq": 3, "roomGeneration": generation},
+        {"op": "restore", "restoreOp": "arr", "key": "order", "value": ["card"], "ifSeq": 4, "roomGeneration": generation},
+    ])));
+    assert_eq!(receipts(&matched["applied"]), json!([{"i": 0, "seq": 5}, {"i": 1, "seq": 6}]));
+}
+
+#[test]
 fn ops_and_presence_reach_the_org_feed_for_people_who_can_see_the_scope() {
     let p = start();
     let c = crew(&p);
@@ -379,7 +460,11 @@ fn ops_and_presence_reach_the_org_feed_for_people_who_can_see_the_scope() {
     let second = got[2].json();
     assert_eq!(second["data"]["head"], 2);
     assert!(second["data"].get("ops").is_none(), "large ops are fetched with ?since=");
-    assert_eq!(p.ok(p.get(&format!("{r}?since=1"), &c.priya))["ops"][0]["id"], "big");
+    let delta = p.ok(p.get(&format!("{r}?since=1"), &c.priya));
+    assert_eq!(delta["ops"][0]["id"], "big");
+    assert!(delta["roomGeneration"].is_string());
+    assert_eq!(first["data"]["roomGeneration"], delta["roomGeneration"]);
+    assert_eq!(second["data"]["roomGeneration"], delta["roomGeneration"]);
 
     // someone outside the workspace gets only the marker
     let other = outside.collect_until("skill.published", WAIT).expect("marker");

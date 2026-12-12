@@ -21,6 +21,7 @@
 //   Add --dashboard-old-host when using a pre-openHere binary, to verify it rejects the new request without opening.
 //   Use a test-only Mini binary with local provider discovery disabled.
 //   Optional --browser-release-test <mini-host test executable> performs the private signed rollout on the same stopped author profile.
+//   Add --browser-candidate <unsigned .minipkg> to exercise a real separate build instead of the synthetic patch.
 //   Add --installed-packet-composer with --managed-packet-closure to run the rendered composer across a lost prepare reply.
 //   Combine it with --packet-check-presence to check Dashboard's private preparation status and Browser's read-only recovery.
 //   Add --restore-before-preparation or --restore-before-publication with --installed-packet-composer
@@ -49,6 +50,10 @@ const portalBinary = resolve(val("--portal-binary",binary));
 const out = val("--out", null);
 const browserPackage = val("--browser-package", null);
 const releaseTest = val("--browser-release-test", null);
+const browserCandidate = val("--browser-candidate", null);
+if (process.argv.includes("--browser-candidate") && (!browserCandidate || !releaseTest || !browserPackage)) {
+  throw new Error("A Browser candidate requires an unsigned package path, --browser-release-test and --browser-package.");
+}
 const managedMissingRollback = process.argv.includes("--managed-missing-through-rollback");
 const managedReceiptRollback = managedMissingRollback || process.argv.includes("--managed-receipt-through-rollback");
 if (managedMissingRollback && process.argv.includes("--managed-receipt-through-rollback")) {
@@ -453,6 +458,7 @@ try {
       return r.json;
     };
     const packageDigest = createHash("sha256").update(readFileSync(resolve(browserPackage))).digest("hex");
+    const candidateDigest = browserCandidate && createHash("sha256").update(readFileSync(resolve(browserCandidate))).digest("hex");
     const verifyBrowser = async (host) => {
       const installed = await adminCall(host, "GET", "/apps/dev.mini.browser");
       must(installed.enabled && installed.sha256 === packageDigest, "the installed Browser did not match the test package");
@@ -550,6 +556,7 @@ try {
       writeFileSync(join(tmpRoot, "release-rehearsal.marker"), marker, { mode: 0o600 });
       const input = join(tmpRoot, "rollout-draft-input.json"), output = join(tmpRoot, "rollout-draft-output.json");
       writeFileSync(input, JSON.stringify({ workspace: aliceDraftScope.workspace, key: draftKey, initial, updated }), { mode: 0o600 });
+      const hostVersion = browserCandidate && (await adminCall(host, "GET", "/status")).version;
       const beforeRolloutPid = host.process.proc.pid;
       await stop(host.process);
       must(host.process.proc.exitCode === 0, "the connected author did not stop cleanly before the signed rehearsal");
@@ -560,12 +567,15 @@ try {
           PATH: "/usr/bin:/bin", HOME: tmpRoot, TMPDIR: tmpRoot, MINI_HOME: tmpRoot, MINI_SHELL_ENV: "0", MINI_KEYSTORE: "keyfile",
           MINI_TEST_BROWSER_PACKAGE: resolve(browserPackage), MINI_TEST_BROWSER_CONNECTED_PROFILE: host.profile,
           MINI_TEST_BROWSER_PROFILE_MARKER: marker, MINI_TEST_BROWSER_DRAFT_INPUT: input, MINI_TEST_BROWSER_DRAFT_OUTPUT: output,
+          ...(browserCandidate && { MINI_TEST_BROWSER_CANDIDATE: resolve(browserCandidate), MINI_TEST_BROWSER_HOST_VERSION: hostVersion }),
         },
       });
       must(checked.status === 0 && checked.stdout.includes(`test ${name} ... ok`), `signed connected-author fixture failed: ${redact(checked.stdout ?? "").slice(-3000)}${redact(checked.stderr ?? "").slice(-1000)}`);
       const rolledBack = JSON.parse(readFileSync(output, "utf8"));
       must(rolledBack.beforeDigest === packageDigest && rolledBack.afterDigest !== packageDigest && rolledBack.beforeVersion !== rolledBack.afterVersion,
         "which packages participated in rollback could not be confirmed");
+      if (browserCandidate) must(rolledBack.unsignedDigest === candidateDigest && rolledBack.fixtureHostVersion === hostVersion,
+        "the fixture did not use the requested candidate and matching host version");
       const authorAfter = await startHost("alice");
       must(authorAfter.process.proc.pid !== beforeRolloutPid, "the connected author process did not reopen");
       authorAfter.acct = account;
@@ -583,6 +593,7 @@ try {
       return { host: authorAfter, evidence: {
         from: rolledBack.beforeVersion, candidate: rolledBack.afterVersion, restored: rolledBack.beforeVersion,
         originalSHA256: rolledBack.beforeDigest, candidateSHA256: rolledBack.afterDigest,
+        ...(browserCandidate && { unsignedSHA256: rolledBack.unsignedDigest, contentSHA256: rolledBack.contentDigest, hostVersion }),
       } };
     }
     const recordDraftKey = (store, onKey) => ({

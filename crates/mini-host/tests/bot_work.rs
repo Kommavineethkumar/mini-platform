@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 struct Portal {
     /// The one task's work: `(state, host)`.
     work: (String, Option<String>),
+    claimed_at: Option<i64>,
     /// Every claim attempt: `(host, status)`.
     claims: Vec<(String, u16)>,
     work_reads: usize,
@@ -38,7 +39,7 @@ fn task(p: &Portal) -> Value {
     json!({
         "id": "t1", "title": "Sort the inbox", "notes": "", "assignee": "bot:u1/b1", "assignedBy": "user:u1", "trust": "owner",
         "workspaceId": "ws_1", "projectId": null, "column": "todo", "depth": 0,
-        "work": {"state": p.work.0, "wait": null, "host": p.work.1, "claimedAt": 1, "error": null, "deferredUntil": p.deferred_until},
+        "work": {"state": p.work.0, "wait": null, "host": p.work.1, "claimedAt": p.claimed_at, "error": null, "deferredUntil": p.deferred_until},
         "bot": {"address": "bot:u1/b1", "name": "Triage", "acceptsFrom": "owner", "workspaceId": "ws_1"},
     })
 }
@@ -48,7 +49,8 @@ async fn move_work(State(p): State<Shared>, AxPath(id): AxPath<String>, Json(b):
     let mut p = p.lock().unwrap();
     let host = b["host"].as_str().unwrap_or_default().to_string();
     let deferred = p.work.0 == "queued" && p.deferred_until.is_some_and(|t| t > now());
-    let ok = p.work.0 == b["from"].as_str().unwrap_or_default() && !(p.work.0 == "claimed" && p.work.1.as_deref() != Some(&host)) && !deferred;
+    let premature = p.work.0 == "running" && b["to"] == "claimed" && p.claimed_at.is_some_and(|at| at >= now() - 15 * 60_000);
+    let ok = p.work.0 == b["from"].as_str().unwrap_or_default() && !(p.work.0 == "claimed" && p.work.1.as_deref() != Some(&host)) && !deferred && !premature;
     if b["to"] == "claimed" {
         p.claims.push((host.clone(), if ok { 200 } else { 409 }));
     }
@@ -56,6 +58,7 @@ async fn move_work(State(p): State<Shared>, AxPath(id): AxPath<String>, Json(b):
         return (StatusCode::CONFLICT, Json(json!({"error": {"code": "conflict", "message": "moved"}}))).into_response();
     }
     p.work = (b["to"].as_str().unwrap().to_string(), Some(host.clone()));
+    p.claimed_at = (b["to"] == "claimed").then(now);
     p.deferred_until = b["deferUntil"].as_i64();
     let seq = p.events.len() + 1;
     p.events.push(json!({"seq": seq, "action": "task.work", "actorId": "u1", "workspaceId": "ws_1",
@@ -78,6 +81,11 @@ async fn fake_portal(p: Shared) -> String {
         .route("/portal/v1/orgs/{org}/work", get(|State(p): State<Shared>| async move {
             let mut p = p.lock().unwrap();
             p.work_reads += 1;
+            // The abandoned-run fixture observes one renewal, then no more heartbeats.
+            // Start the short remaining interval on the read so slow host setup cannot consume it.
+            if p.work.0 == "running" && p.work_reads <= 2 {
+                p.claimed_at = Some(now() - 15 * 60_000 + 500);
+            }
             let open = p.work.0 != "done";
             Json(json!({"tasks": if open { vec![task(&p)] } else { vec![] }}))
         }))
@@ -265,6 +273,22 @@ async fn a_host_that_gives_work_back_does_not_take_it_again_at_once_even_on_its_
     let claims = p.claims.iter().filter(|(_, s)| *s == 200).count();
     assert_eq!(claims, 1, "claimed again after giving it back: {:?}", p.claims);
     assert_eq!(p.work.0, "queued", "left for another device");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_quiet_feed_still_recovers_abandoned_work_after_its_last_renewal() {
+    std::env::set_var("MINI_PORTAL_EVENTS_POLL_MS", "100");
+    let portal: Shared = Arc::new(Mutex::new(Portal { work: ("running".into(), Some("v2:earlier".into())), ..Default::default() }));
+    let url = fake_portal(portal.clone()).await;
+    let log: Log = Default::default();
+    let (_h, _d) = host("recovery", &url, &log, Agentness::Granted).await;
+    until("the abandoned run to be reclaimed with no feed activity", 30, || log.lock().unwrap().iter().any(|(_, _, i)| i["op"] == "run")).await;
+    let p = portal.lock().unwrap();
+    assert!(p.work_reads >= 3, "the renewed attempt must be checked again");
+    assert_eq!(p.claims.len(), 1, "no premature claim: {:?}", p.claims);
+    assert_eq!(p.claims[0].1, 200);
+    assert!(p.claims[0].0.starts_with("v2:"));
+    assert_ne!(p.claims[0].0, "v2:earlier");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

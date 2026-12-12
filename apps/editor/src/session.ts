@@ -55,6 +55,7 @@ export interface SessionStoreOptions { delayMs?: number; log?: (msg: string, err
 export class SessionStore {
   private pending = new Map<string, OpenSession | null>();
   private writes = new Map<string, Promise<void>>();
+  private failed = new Set<string>();
   private reads = new Map<string, Set<SessionRead>>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private delay: number;
@@ -94,12 +95,25 @@ export class SessionStore {
     }
   }
 
+  async confirmed(workspace: string, required: readonly string[] = []): Promise<boolean> {
+    this.flush();
+    while (this.writes.has(workspace)) await this.writes.get(workspace);
+    if (!this.kv || this.failed.has(workspace) || this.pending.has(workspace)) return false;
+    // A different pane can replace the workspace tab list. A draft that cannot be
+    // found on reopen is insufficient evidence for discarding the dirty view.
+    if (!required.length) return true;
+    try {
+      const session = readSession(await this.kv.get(sessionKey(workspace), workspace));
+      return !!session && required.every(path => session.paths.includes(path));
+    } catch { return false; }
+  }
+
   /** Writes for one workspace land in sequence, including an older session's migration. */
   private queueWrite(ws: string, run: () => Promise<void>, message: string): Promise<void> {
     // With nothing in flight, issue the write synchronously so a closing view reaches the host.
     const prev = this.writes.get(ws);
     const next: Promise<void> = (prev ? prev.then(run) : (async () => run())())
-      .catch((e) => this.log(message, e))
+      .then(() => { this.failed.delete(ws); }, (e) => { this.failed.add(ws); this.log(message, e); })
       .finally(() => { if (this.writes.get(ws) === next) this.writes.delete(ws); });
     this.writes.set(ws, next);
     return next;

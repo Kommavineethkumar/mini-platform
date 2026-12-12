@@ -182,14 +182,48 @@ fn my_bot(assignee: &Value, me: &str) -> Option<String> {
     (owner == me && !me.is_empty() && !bot.is_empty() && !bot.contains(['@', '/'])).then(|| bot.to_string())
 }
 
+/// Keep the profile's routing prefix within 36 ASCII bytes even for previously stored ids.
+/// Truncating a long id would confuse devices with a common prefix on the same feed.
+fn claim_prefix(host: &str) -> String {
+    if (1..=36).contains(&host.len()) && host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':')) {
+        format!("v2:{host}:")
+    } else {
+        format!("v2:ext_{}:", &crate::state::sha256_hex(host.as_bytes())[..32])
+    }
+}
+
+/// The suffix is fresh on every claim, including a takeover by the very same device.
+fn claim_id(host: &str) -> String {
+    let id = new_id("attempt");
+    format!("{}{}", claim_prefix(host), &id[id.len() - 24..])
+}
+
+fn our_claim(by: &str, host: &str) -> bool {
+    by == host || by.strip_prefix(claim_prefix(host).as_str()).is_some_and(|tail| {
+        tail.len() == 24 && tail.bytes().all(|b| b.is_ascii_hexdigit())
+    })
+}
+
+fn my_work(e: &OrgEvent, me: &str) -> bool {
+    e.detail["owner"].as_str() == Some(me) && my_bot(&e.detail["assignee"], me).is_some()
+}
+
+/// Portal allows takeover only strictly after the last heartbeat plus its reclaim window.
+fn reclaim_at(at: i64) -> i64 {
+    at.saturating_add(RECLAIM_AFTER_MS + 1)
+}
+
+fn watch_claim(e: &OrgEvent, me: &str) -> bool {
+    e.action == "task.work" && matches!(e.detail["to"].as_str(), Some("claimed" | "running")) && my_work(e, me)
+}
+
 /// What one fresh feed event means for the router: work for one of my bots, or mail that may be. Work this host itself gave
 /// back (`claimed → queued`, `byHost` this host) is not news to it: waking on it would claim the task again at once.
 fn wants(e: &OrgEvent, me: &str, host: &str) -> Option<Kind> {
-    let mine = || e.detail["owner"].as_str() == Some(me) && my_bot(&e.detail["assignee"], me).is_some();
-    let own_give_back = || e.detail["from"].as_str() == Some("claimed") && e.detail["byHost"].as_str() == Some(host);
+    let own_give_back = || e.detail["from"].as_str() == Some("claimed") && e.detail["byHost"].as_str().is_some_and(|by| our_claim(by, host));
     match e.action.as_str() {
-        "task.assigned" if mine() => Some(Kind::Tasks),
-        "task.work" if mine() && e.detail["to"].as_str() == Some("queued") && !own_give_back() => Some(Kind::Tasks),
+        "task.assigned" if my_work(e, me) => Some(Kind::Tasks),
+        "task.work" if my_work(e, me) && e.detail["to"].as_str() == Some("queued") && !own_give_back() => Some(Kind::Tasks),
         "message.created" if e.detail["kind"].as_str() == Some("mail") => Some(Kind::Mail),
         _ => None,
     }
@@ -206,6 +240,10 @@ pub fn on_events(state: &S, acct: &AccountRow, org: &str, events: &[OrgEvent]) {
     let me = acct.user["id"].as_str().unwrap_or_default();
     let host = host_id(state);
     let mut kinds: HashSet<Kind> = events.iter().filter_map(|e| wants(e, me, &host)).collect();
+    // Expiry itself emits no event. Another device may disappear after starting the work.
+    if events.iter().any(|e| watch_claim(e, me)) {
+        wake_at(state, &acct.id, org, reclaim_at(now_ms()));
+    }
     if events.iter().any(may_unblock) && blocked_waits().lock().unwrap().contains(&(acct.id.clone(), org.to_string())) {
         kinds.insert(Kind::Tasks);
     }
@@ -353,7 +391,16 @@ async fn pull_tasks(state: &S, acct: &AccountRow, org: &str) -> MiniResult<()> {
         let work = &t["work"];
         let from = match work["state"].as_str() {
             Some("queued") => "queued",
-            Some(s @ ("claimed" | "running")) if work["claimedAt"].as_i64().is_some_and(|at| at < now - RECLAIM_AFTER_MS) => s,
+            Some(s @ ("claimed" | "running")) => {
+                let Some(at) = work["claimedAt"].as_i64() else { continue };
+                // Renewals are silent too. On each wake use the latest confirmed heartbeat.
+                let due = reclaim_at(at.min(now));
+                if due > now {
+                    later(due);
+                    continue;
+                }
+                s
+            }
             _ => continue,
         };
         // blocked by an unfinished task it depends on: the portal would refuse the claim (an older portal never sends it)
@@ -384,11 +431,14 @@ async fn pull_tasks(state: &S, acct: &AccountRow, org: &str) -> MiniResult<()> {
             break;
         }
         // Another of the owner's devices may claim it first: then this one leaves it.
-        if !move_work(state, acct, id, from, "claimed", &host, None).await? {
+        let attempt = claim_id(&host);
+        if !move_work(state, acct, id, from, "claimed", &attempt, None).await? {
             continue;
         }
+        // A lost renewal may make the worker exit without a terminal transition.
+        wake_at(state, &acct.id, org, reclaim_at(now_ms()));
         tracing::info!(task = id, bot = %bot, "claimed bot work");
-        let (state, acct, id, host, org) = (state.clone(), acct.clone(), id.to_string(), host.clone(), org.to_string());
+        let (state, acct, id, host, org) = (state.clone(), acct.clone(), id.to_string(), attempt, org.to_string());
         tokio::spawn(async move { run(&state, &acct, &org, &ctx, &id, &host).await });
     }
     if let Some(at) = next_look {
@@ -593,7 +643,45 @@ mod tests {
         OrgEvent::parse(&json!({"seq": 1, "action": action, "actorId": "u2", "workspaceId": "w", "detail": detail})).unwrap()
     }
 
-    /// The id is stored once and then served from memory; another profile has its own, and a restart reads the stored one.
+    #[test]
+    fn each_claim_on_the_same_device_gets_a_distinct_portal_identity() {
+        let host = new_id("hst");
+        let first = claim_id(&host);
+        let second = claim_id(&host);
+        assert_ne!(first, second);
+        assert!(first.len() <= 64);
+        assert!(our_claim(&first, &host) && our_claim(&second, &host));
+        assert!(!our_claim(&first, &new_id("hst")));
+    }
+
+    #[test]
+    fn older_profile_ids_keep_a_distinct_bounded_routing_prefix() {
+        let common = "x".repeat(36);
+        for id in [format!("{common}-a"), "profile Δ".to_string()] {
+            let claim = claim_id(&id);
+            assert!(claim.len() <= 64 && claim.is_ascii());
+            assert!(our_claim(&claim, &id));
+            assert!(our_claim(&id, &id));
+            assert!(!our_claim(&claim, &format!("{common}-b")));
+        }
+    }
+
+    #[test]
+    fn only_our_active_claims_need_a_delayed_check() {
+        let moved = |to: &str| ev("task.work", json!({"assignee": "bot:me/b", "owner": "me", "to": to}));
+        for to in ["claimed", "running"] {
+            let e = moved(to);
+            assert!(watch_claim(&e, "me"));
+            assert!(!watch_claim(&e, "someone_else"));
+            assert_eq!(wants(&e, "me", "hst_me"), None);
+        }
+        for to in ["queued", "waiting_owner", "done", "failed"] {
+            assert!(!watch_claim(&moved(to), "me"));
+        }
+        assert_eq!(reclaim_at(42), 42 + RECLAIM_AFTER_MS + 1);
+    }
+
+    /// The id is stored once and then served from memory. Another profile has its own and a restart reads the stored one.
     #[test]
     fn the_host_id_is_made_once_per_profile_and_kept() {
         let build = |p: &std::path::Path| crate::HostBuilder::new(p).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
@@ -625,6 +713,7 @@ mod tests {
         let moved = |from: &str, to: &str, by: &str| ev("task.work", json!({"assignee": "bot:me/b", "owner": "me", "from": from, "to": to, "byHost": by}));
         assert_eq!(w(&moved("failed", "queued", "vw_1")), Some(Kind::Tasks), "the owner's Try again");
         assert_eq!(w(&moved("claimed", "queued", "hst_other")), Some(Kind::Tasks), "another device gave it back: this one may take it");
+        assert_eq!(w(&moved("claimed", "queued", &claim_id("hst_me"))), None);
         assert_eq!(w(&moved("running", "done", "hst_me")), None);
         assert_eq!(w(&ev("message.created", json!({"kind": "mail"}))), Some(Kind::Mail));
         assert_eq!(w(&ev("message.created", json!({"kind": "channel"}))), None);

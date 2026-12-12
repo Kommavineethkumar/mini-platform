@@ -16,6 +16,13 @@ export const MAX_PINNED_KEEP_ALIVE = 8;
 /** How long an app has to save after `lifecycle {state:"discarding"}` before its frame goes. */
 export const DISCARD_GRACE_MS = 300;
 
+/** A missing handler identifies the old Editor. A timeout or a failed handler is never an acknowledgement. */
+export function checkpointDecision(reply: { output?: unknown; handled?: true; error?: { code?: string } }): "drop" | "legacy" | "keep" {
+  if (reply.error?.code === "not_found" && !reply.handled) return "legacy";
+  if (reply.error || !reply.output || typeof reply.output !== "object") return "keep";
+  return "saved" in reply.output && reply.output.saved === true ? "drop" : "keep";
+}
+
 export interface Parked {
   item: ViewItem;
   /** When the frame was last on screen (or parked), ms. */

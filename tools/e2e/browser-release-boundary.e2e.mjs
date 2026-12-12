@@ -3,6 +3,7 @@
 // Needs apps/browser/dist and the same Browser release bundled in the fixture host. No browser window, external service, or production signing key.
 // For the combined packet continuity rehearsal also pass --packet-rehearsal-test /path/to/mini_host-test
 // and --browser-package /path/to/dev.mini.browser.minipkg from the same build.
+// For an independently built Browser, pass --browser-candidate and --candidate-version via tools/release-catalog.py.
 // Add --graceful-reopen to require a clean host shutdown instead of force-stopping the disposable reader.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -25,13 +26,20 @@ const optionalPath = (flag) => {
   return resolve(process.argv[at + 1]);
 };
 const packetRehearsal = optionalPath("--packet-rehearsal-test");
+const boundaryReport = optionalPath("--boundary-report");
 const releasePackage = optionalPath("--browser-package");
+const supplied = optionalPath("--browser-candidate");
+const portalBinary = optionalPath("--portal-binary") ?? binary;
+const versionAt = process.argv.indexOf("--candidate-version");
+const candidateVersion = versionAt > 0 ? process.argv[versionAt + 1] : undefined;
+assert(!supplied || (packetRehearsal && /^\d+\.\d+\.\d+$/.test(candidateVersion)), "Use --candidate-version and the signed rehearsal with a supplied Browser.");
 assert(!!packetRehearsal === !!releasePackage, "Packet rehearsal needs both a compiled host test and the exact Browser package.");
+assert(!boundaryReport || packetRehearsal, "A boundary report needs the signed packet rehearsal.");
 const gracefulReopen = process.argv.includes("--graceful-reopen");
 assert(!gracefulReopen || packetRehearsal, "Graceful reopen is part of the two-client packet rehearsal.");
 
 const dist = resolve(dirname(fileURLToPath(import.meta.url)), "../../apps/browser/dist");
-assert(existsSync(join(dist, "manifest.json")), "Build Browser before running the rehearsal.");
+assert(supplied || existsSync(join(dist, "manifest.json")), "Build Browser before running the rehearsal.");
 const scratch = mkdtempSync(join(tmpdir(), "mini-browser-release-boundary-"));
 const procs = [];
 const app = "dev.mini.browser";
@@ -44,8 +52,8 @@ const port = () => new Promise((ok, no) => {
 });
 const env = (home) => ({ PATH: "/usr/bin:/bin", HOME: home, MINI_HOME: home, MINI_SHELL_ENV: "0",
   MINI_KEYSTORE: "keyfile", XDG_CONFIG_HOME: join(home, "config"), XDG_DATA_HOME: join(home, "data"), XDG_CACHE_HOME: join(home, "cache") });
-function start(args, home) {
-  const child = spawn(binary, args, { cwd: scratch, env: env(home), stdio: ["ignore", "pipe", "pipe"] });
+function start(args, home, executable = binary) {
+  const child = spawn(executable, args, { cwd: scratch, env: env(home), stdio: ["ignore", "pipe", "pipe"] });
   const result = { child, out: "", error: false };
   child.stdout.on("data", part => { result.out = (result.out + part).slice(-64 * 1024); });
   child.stderr.resume();
@@ -110,8 +118,7 @@ async function stopHost({ child }, mode = "cleanup") {
 const profile = join(scratch, "host");
 const portalHome = join(scratch, "portal");
 const login = (who) => ({ email: `${who}@fixture.test`, password: randomBytes(18).toString("hex"), name: who });
-try {
-  mkdirSync(profile); mkdirSync(portalHome);
+function syntheticCandidate() {
   const candidate = join(scratch, "package");
   cpSync(dist, candidate, { recursive: true });
   const manifestFile = join(candidate, "manifest.json");
@@ -125,10 +132,16 @@ try {
   const archive = join(scratch, "browser-test.minipkg");
   const packed = spawnSync(binary, ["app", "pack", candidate, "--out", archive], { env: env(profile), timeout: 15000, stdio: "ignore" });
   assert.equal(packed.status, 0, "pack Browser fixture");
-  const candidateBytes = readFileSync(archive);
+  return { installedVersion, offeredVersion, candidateBytes: readFileSync(archive) };
+}
+try {
+  mkdirSync(profile); mkdirSync(portalHome);
+  const { installedVersion, offeredVersion, candidateBytes } = supplied
+    ? { offeredVersion: candidateVersion, candidateBytes: readFileSync(supplied) }
+    : syntheticCandidate();
 
   const pp = await port();
-  const portal = start(["portal", "--closed", "--data", join(portalHome, "data"), "--listen", `127.0.0.1:${pp}`], portalHome);
+  const portal = start(["portal", "--closed", "--data", join(portalHome, "data"), "--listen", `127.0.0.1:${pp}`], portalHome, portalBinary);
   const setupCode = await wait("Portal", portal, () => portal.out.match(/Setup code:\s*(\S+)/)?.[1]);
   const base = `http://127.0.0.1:${pp}/portal/v1`;
   const operator = login("Operator");
@@ -151,7 +164,8 @@ try {
     await local("POST", "/apps/install/confirm", { reviewId: install.review.id, grants: [] });
   }
   const before = await local("GET", `/apps/${app}`);
-  assert.equal(before.version, installedVersion, "fixture host bundles this Browser version");
+  if (!supplied) assert.equal(before.version, installedVersion, "fixture host bundles this Browser version");
+  else assert.equal(before.sha256, hash(readFileSync(releasePackage)), "the unchanged host must bundle the published Browser");
   assert.equal(before.source, "local");
   assert.equal(before.firstParty, true);
 
@@ -205,19 +219,23 @@ try {
 
     // The update/rollback test uses a separate disposable host profile and test-only signing keys.
     // It has no Portal credentials. The other teammate's connection stays open throughout.
+    const hostVersion = (await local("GET", "/status")).version;
     const cases = [
-      "signed_browser_fixture_activates_and_rolls_back_without_losing_tab_data",
-      "signed_browser_fixture_rolls_back_only_for_current_install_startup_failure",
+      ["explicit", "signed_browser_fixture_activates_and_rolls_back_without_losing_tab_data"],
+      ["startup", "signed_browser_fixture_rolls_back_only_for_current_install_startup_failure"],
     ];
-    for (const test of cases) {
+    const rollbacks = [];
+    for (const [kind, test] of cases) {
       const name = `apps::release_activation_fixture::${test}`;
       const result = spawnSync(packetRehearsal, ["--exact", "--ignored", name], {
-        cwd: scratch, env: { ...env(profile), TMPDIR: scratch, MINI_TEST_BROWSER_PACKAGE: releasePackage },
+        cwd: scratch, env: { ...env(profile), TMPDIR: scratch, MINI_TEST_BROWSER_PACKAGE: releasePackage,
+          ...(supplied && { MINI_TEST_BROWSER_CANDIDATE: supplied, MINI_TEST_BROWSER_HOST_VERSION: hostVersion }) },
         timeout: 30000, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
       });
       assert.equal(result.status, 0, `the signed Browser rehearsal must succeed: ${test}`);
       assert(result.stdout.includes(`test ${name} ... ok`) && result.stdout.includes("1 passed; 0 failed"),
         `the named Browser rehearsal must actually run: ${test}`);
+      rollbacks.push(kind);
     }
     assert.deepEqual(await Promise.all(published.map(open)), savedHashes);
 
@@ -230,11 +248,16 @@ try {
     const stillInstalled = await local("GET", `/apps/${app}`);
     assert.deepEqual([stillInstalled.version, stillInstalled.sha256, stillInstalled.source], [before.version, before.sha256, before.source]);
     const build = await local("GET", "/status");
+    assert.equal(build.version, hostVersion);
     assert.equal((await operatorHost.local("GET", "/status")).version, build.version);
     console.log(`PASS: two independently connected Mini profiles shared and reopened both exact packet revisions after explicit and simulated startup rollback, including after the teammate's Mini host ${gracefulReopen ? "quit cleanly" : "was force-stopped"} and reopened.`);
-    console.log(JSON.stringify({ hostVersion: build.version, hostApi: build.api, shellBuild: build.shellBuild,
+    const evidence = JSON.stringify({ hostVersion: build.version, hostApi: build.api, shellBuild: build.shellBuild,
       fixtureHostSha256: hash(readFileSync(binary)), rehearsalBinarySha256: hash(readFileSync(packetRehearsal)),
-      browserVersion: before.version, browserSha256: before.sha256 }));
+      portalSha256: hash(readFileSync(portalBinary)), refusal: refusal.error.detail.reason, rollbacks,
+      reopen: gracefulReopen ? "graceful" : "abrupt", browserVersion: before.version,
+      browserSha256: before.sha256, offeredVersion, offeredSha256: hash(candidateBytes) });
+    if (boundaryReport) writeFileSync(boundaryReport, evidence, { flag: "wx" });
+    console.log(evidence);
   }
 } finally {
   for (const process of procs.reverse()) await stopHost(process);

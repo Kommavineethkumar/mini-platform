@@ -69,7 +69,7 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
   const write = (before: ReadonlyMap<ShapeId, Shape>, after: ReadonlyMap<ShapeId, Shape>, ops: DocOp[], restore = false) => {
     const r = roomRef.current, generation = openGen.current;
     if (!r || !ops.length) return;
-    r.batch(roomOps(before, after, ops.map((o) => o.id), restore)).catch(e => {
+    r.batch(roomOps(before, after, ops.map((o) => o.id), r)).catch(e => {
       if (generation === openGen.current && roomRef.current === r && !(e instanceof CollabConflictError)) {
         hostRef.current.setToast(hostRef.current.explain(e));
       }

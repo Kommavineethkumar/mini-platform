@@ -25,7 +25,7 @@ export interface WorkUiHost {
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const newHostId = () => `vw_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+const newHostId = () => `v2:vw:${globalThis.crypto.randomUUID().replace(/-/g, "")}`;
 
 export class ControllerWork {
   private loading: { key: string; request: Promise<void>; invalidated?: boolean } | undefined;
@@ -45,16 +45,6 @@ export class ControllerWork {
       if (this.h.disposed || JSON.stringify(this.scope()) !== JSON.stringify(sc)) throw new Error("Team access changed. Check the current work queue.");
       return this.h.mini.portal.request(sc.account, method, path, body);
     };
-  }
-
-  /** This view's name on a claim it takes (the owner pressed Start here). */
-  private async hostId(): Promise<string> {
-    const kv = this.h.platform.store;
-    const id = await kv.get<string>("work:host");
-    if (typeof id === "string" && id) return id;
-    const made = newHostId();
-    await kv.set("work:host", made);
-    return made;
   }
 
   private workHost(sc: TeamScope): WorkHost {
@@ -175,7 +165,8 @@ export class ControllerWork {
   async act(op: "start" | "post" | "decline" | "retry", task: Pick<WorkTask, "id">, text?: string, reviewed?: HeldReportReview): Promise<WorkOutcome | { outcome: "retried" }> {
     const sc = this.scope();
     if (!sc) throw new Error("Bot work needs a team workspace.");
-    const host = await this.hostId();
+    // One identity per decision. A delayed result from a prior Start must lose the portal comparison.
+    const host = newHostId();
     const wh = this.workHost(sc);
     try {
       if (op === "retry") {

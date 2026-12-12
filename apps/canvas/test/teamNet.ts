@@ -30,7 +30,7 @@ type Stored = { value?: unknown; seq: number; by: string; tomb?: true };
 /** Another room in the same workspace (the canvas's comments): its own entries, log and seq. */
 export interface OtherRoom { log: WireOp[]; entries: Map<string, Stored>; driver: (ctx: CollabDriverContext) => CollabDriver; pause(): void; resume(): void; refuseAfter(n: number): void; hold(user: string): void; release(user: string): void; status(status: "live" | "offline"): void; readonly waiting: number }
 export function relay(name = "canvas") {
-  let head = 0, paused = false, allowed = Infinity;
+  let generation = 0, head = 0, paused = false, allowed = Infinity;
   const rooms = new Map<string, OtherRoom>();
   const other = (room: string): OtherRoom => { let r = rooms.get(room); if (!r) { r = relay(room); rooms.set(room, r); } return r; };
   const entries = new Map<string, Stored>();
@@ -42,6 +42,7 @@ export function relay(name = "canvas") {
     log, entries, arrangement,
     /** The relay for another room by name; this one serves only `name`. */
     room: other,
+    replace() { generation++; for (const m of members) m.deliver({ k: "resync" }); },
     /** Hold back what reaches `user` (a slow connection) until `release`. */
     hold(user: string) { for (const m of members) if (m.user === user) m.held = []; },
     release(user: string) { for (const m of members) if (m.user === user && m.held) { const q = m.held; m.held = null; q.forEach(m.deliver); } },
@@ -57,6 +58,7 @@ export function relay(name = "canvas") {
     refuseAfter(n: number) { allowed = n; },
     driver: (ctx: CollabDriverContext): CollabDriver => {
       if (ctx.room !== name) return other(ctx.room).driver(ctx);
+      let seen = generation;
       const listeners = new Set<(m: CollabDriverEvent) => void>();
       const me = { user: ctx.scope.self?.id ?? "", session: ctx.session, deliver: (m: CollabDriverEvent) => { for (const cb of [...listeners]) cb(copy(m)); }, held: null as CollabDriverEvent[] | null };
       members.add(me);
@@ -65,7 +67,9 @@ export function relay(name = "canvas") {
         async load() {
           const doc = Object.fromEntries([...entries].map(([id, e]): [string, CollabDocEntry<unknown>] => [id, e.tomb ? { tomb: true, seq: e.seq, by: e.by, at: 1 } : { value: copy(e.value), seq: e.seq, by: e.by, at: 1 }]));
           const arr = Object.fromEntries([...arrangement].map(([k, a]): [string, CollabDocArrangement<unknown>] => [k, a.tomb ? { tomb: true, seq: a.seq, by: a.by } : { value: copy(a.value), seq: a.seq, by: a.by }]));
-          return { doc: { v: 1, room: ctx.room, head, entries: doc, arrangement: arr }, head };
+          const replaced = seen !== generation;
+          seen = generation;
+          return { ...(replaced ? { generationChanged: true as const } : {}), doc: { v: 1, room: ctx.room, head, entries: doc, arrangement: arr }, head };
         },
         async send(ops) {
           if (paused) await new Promise<void>((go) => waiting.push(go));
