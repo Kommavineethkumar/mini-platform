@@ -16776,3 +16776,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Preserve peer rows when a pane publishes concurrently, keep the last snapshot on read failure, and retry retirement without changing Stop or Remove.
 
 **Verification:** Three focused recovery regressions and full Agent TypeScript passed; compatibility fallback unchanged.
+
+## Prompt 1950: Keep replacement drafts while checking the same partner decision
+
+**Status:** Verified on main (410146eb8). Not deployed.
+
+**Prompt:** During a read-only recheck, retain the selected replacement but disable submission until the exact decision is verified again. Drop the stale selection on a definitive mismatch.
+
+**Verification:** The regression reproduced draft loss before the fix. All 18 synthetic partner-work-orders tests and scoped Portal TypeScript passed; no live Portal request.
