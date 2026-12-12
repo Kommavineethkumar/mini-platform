@@ -597,21 +597,26 @@ export function App() {
   };
   const compareWithDisk = async () => {
     const opened = rawText(preview);
-    if (!selection || opened === undefined) return;
+    if (!selection || opened === undefined || !mounted.current || renderedEditEpoch !== editActionEpoch.current) return;
+    const workspace = openedWorkspace.current;
+    const changed = "The workspace changed. Reopen the file in its original workspace to compare.";
     const request = ++diskReviewRequest.current;
     const view = previewRequest.current;
+    const currentView = () => mounted.current && request === diskReviewRequest.current && view === previewRequest.current;
+    if (workspace !== mini.context?.workspace) { setDiskReview({ text: changed }); return; }
     setDiskReview({ pending: true });
     try {
       const current = await api.read(selection);
-      if (request !== diskReviewRequest.current || view !== previewRequest.current) return;
+      if (!currentView()) return;
+      if (workspace !== mini.context?.workspace) { setDiskReview({ text: changed }); return; }
       const disk = current.revision ? rawText(current.preview) : undefined;
       const text = disk === undefined ? "The current file is not readable as text."
         : disk === opened ? "The current file matches the text you opened."
         : unifiedDiff(opened, disk, 500).replace(/^--- checkpoint\n\+\+\+ current/, "--- Opened version\n+++ Disk version");
       setDiskReview({ text });
     } catch (e) {
-      if (request === diskReviewRequest.current && view === previewRequest.current) {
-        setDiskReview({ text: `Could not read the current file: ${explain(e)}` });
+      if (currentView()) {
+        setDiskReview({ text: workspace === mini.context?.workspace ? `Could not read the current file: ${explain(e)}` : changed });
       }
     }
   };

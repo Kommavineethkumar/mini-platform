@@ -244,6 +244,40 @@ it("keeps a Files draft and refuses the old Save after a workspace switch", asyn
   } finally { await cleanup(); }
 });
 
+it.each(["before the read", "during the read"])("keeps Files disk comparison in its opened workspace (%s)", async phase => {
+  const { f, ctx, rootEl, press, cleanup } = await diskFixture();
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await writeFile(f, "Original workspace file");
+    wired.write.mockRejectedValue(new Error("The file changed since you opened it."));
+    await act(() => { render(<App />, rootEl); });
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("Original workspace file"));
+    await press("Edit");
+    const area = rootEl.querySelector<HTMLTextAreaElement>("textarea");
+    if (!area) throw new Error("Missing file editor");
+    await act(() => {
+      area.value = "Private draft remains";
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Save file");
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("changed since you opened"));
+    await writeFile(f, "Comparison bytes must not appear");
+    if (phase === "before the read") wired.context.workspace = "different-workspace";
+    else wired.read.mockImplementationOnce(async (path: string) => {
+      await held;
+      return worker["files.read.v1"]({ path }, ctx);
+    });
+    await press("Compare with disk");
+    expect(wired.read).toHaveBeenCalledTimes(phase === "before the read" ? 1 : 2);
+    wired.context.workspace = "different-workspace";
+    await act(async () => { release(); await held; });
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("Reopen the file in its original workspace to compare"));
+    expect(rootEl.textContent).not.toContain("Comparison bytes must not appear");
+    expect(area.value).toBe("Private draft remains");
+  } finally { release(); await cleanup(); }
+});
+
 it("protects an immediate unsaved edit and ignores stale discard after Keep editing", async () => {
   const { f, writes, rootEl, press, cleanup } = await diskFixture();
   try {
