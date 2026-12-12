@@ -70,6 +70,9 @@ import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
 import type { ControllerMail } from "./controllerMail";
 import type { ControllerWork } from "./controllerWork";
+import { HealthActions, type NoticeRead } from "./controllerHealth";
+import type { BackgroundActions } from "./controllerBackground";
+import type { IssueChange } from "../core/run-health-issues";
 import { teamScope } from "./workScope";
 import { checkRules, resolveRules, rulesKeptAcrossAudience, type AcceptsFrom, type WorkRules } from "../core/work";
 import type { EffortLevel } from "@mini/kit";
@@ -297,6 +300,9 @@ export class Controller {
   /** Bot Studio, responsibilities, a bot's working state and Save as recipe (controllerBots.ts), once loaded (`loadBots`). */
   private botsLoaded: BotActions | undefined;
   private botsLoading: Promise<BotActions> | undefined;
+  /** Background AI in the Issues tab (controllerBackground.ts), once loaded (`loadBackground`). */
+  private backgroundLoaded: BackgroundActions | undefined;
+  private backgroundLoading: Promise<BackgroundActions> | undefined;
   /** Project playbooks: capture, publish, list, prepare and review (controllerPlaybooks.ts; Prompt 42), once loaded (`loadPlaybooks`). */
   private playbooksLoaded: PlaybookActions | undefined;
   private playbooksLoading: Promise<PlaybookActions> | undefined;
@@ -320,6 +326,8 @@ export class Controller {
   /** Bots' work on team boards: the Work page and "Can take work" (`controllerWork.ts`). */
   private work?: ControllerWork;
   private workLoading?: Promise<ControllerWork>;
+  /** Run health: the Noticed read, the Issue list, the person's choices, Clear and the backfill sweep (`controllerHealth.ts`). */
+  private readonly health: HealthActions;
   private disposed = false;
   private memoryRead?: symbol;
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -489,8 +497,17 @@ export class Controller {
     let wakeLater = readSettings(mini.settings).labsWakeLater;
     let defaultModel = readSettings(mini.settings).model;
     let stainWas = stainOn(mini.settings);
+    let healthWas = readSettings(mini.settings).runHealth;
     if (stainWas) void this.loadStain();
     mini.on("settings", (v) => {
+      // Run health switched on or off by the person: the view's sweep re-arms (a pass that found it off went quiet) and the
+      // host's own `health.sweep` entry is set or removed now, not at the next bot change. Only a deliberate flip syncs it,
+      // so a chat-only person is never asked for the `schedule` grant by loading the app.
+      if (readSettings(v).runHealth !== healthWas) {
+        healthWas = readSettings(v).runHealth;
+        if (healthWas) this.health.start();
+        void registerBotSchedules(this.mini);
+      }
       // Stain (labs) turned on: read the kept lists again.
       if (stainOn(v) !== stainWas) {
         stainWas = stainOn(v);
@@ -527,6 +544,12 @@ export class Controller {
       labHeard((mini as { room?: unknown }).room);
       mini.on("room", labHeard);
     } catch { /* an older SDK, or outside the shell */ }
+    this.health = new HealthActions({
+      store: this.store, kv: platform.store,
+      getState: () => this.state, set: (patch) => this.set(patch),
+      on: () => readSettings(this.mini.settings).runHealth,
+      isDisposed: () => this.disposed,
+    });
   }
 
   /** What each new run starts with: the composer's choices (clamped/pinned by Bot Studio settings on a bot chat) and the app's settings. */
@@ -806,6 +829,7 @@ export class Controller {
     this.scheduler?.stop();
     this.mail?.stop();
     this.work?.stop();
+    this.health.stop();
     this.stopPoll();
     clearTimeout(this.wakeTimer);
     clearTimeout(this.tasksTimer);
@@ -851,6 +875,7 @@ export class Controller {
       if (found.some(Boolean)) convs = await this.store.listConversations().catch(() => convs);
     }
     this.set({ convs, ready: true });
+    this.health.start();
     // Start templates, schedules & bots' mail concurrently so they never block initial conversation display. Mail starts
     // here, as soon as the chats are listed; its watcher is fetched now, apart from the view's own code.
     const bgBoot = Promise.allSettled([
@@ -1593,6 +1618,19 @@ export class Controller {
       return bots;
     }, (e: unknown) => { this.botsLoading = undefined; throw e; });
     return this.botsLoading;
+  }
+  /** The background AI actions, loaded on first use; a failed load is asked again next time. */
+  private loadBackground(): Promise<BackgroundActions> {
+    if (this.backgroundLoaded) return Promise.resolve(this.backgroundLoaded);
+    this.backgroundLoading ??= import("./controllerBackground").then(({ BackgroundActions }) => {
+      const b = new BackgroundActions({
+        mini: this.mini, store: this.store, kv: this.platform.store,
+        getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
+      });
+      this.backgroundLoaded = b;
+      return b;
+    }, (e: unknown) => { this.backgroundLoading = undefined; throw e; });
+    return this.backgroundLoading;
   }
   /** Run a bot action once the actions are loaded. */
   private async bots<R>(act: (b: BotActions) => R): Promise<Awaited<R>> {
@@ -5937,6 +5975,21 @@ export class Controller {
   workTeam(): boolean {
     return !!teamScope(this.mini);
   }
+
+  // ---------------------------------------------------------------- run health (controllerHealth.ts)
+  /** Run health is on (the runHealth setting). The marker shows nothing when it is off; the Issues tab says so and keeps its Clear action. */
+  healthOn(): boolean { return this.health.enabled(); }
+  runNotice(run: Run): Promise<NoticeRead> { return this.health.runNotice(run); }
+  loadIssues(): Promise<void> { return this.health.loadIssues(); }
+  changeIssue(fp: string, change: IssueChange): Promise<"changed" | "unchanged" | "failed"> { return this.health.changeIssue(fp, change); }
+  clearHealthData(): Promise<boolean> { return this.health.clearData(); }
+
+  // ---------------------------------------------------------------- background AI (controllerBackground.ts, loaded on first use)
+  // These reject only when the dynamic import fails; callers add `.catch(() => undefined)`.
+  loadBackgroundAi(): Promise<void> { return this.loadBackground().then((b) => b.load()); }
+  chooseBackgroundModel(key: string): Promise<boolean> { return this.loadBackground().then((b) => b.choose(key)); }
+  setBackgroundAi(on: boolean): Promise<"on" | "off" | "needs_model" | "failed"> { return this.loadBackground().then((b) => b.setOn(on)); }
+  previewBackgroundDigest(): Promise<void> { return this.loadBackground().then((b) => b.previewDigest()); }
 
   /** Bot Studio's "Can take work": registered at the portal with whose work it starts on, and saved on the bot. */
   async setBotTakesWork(botId: string, on: boolean, acceptsFrom: AcceptsFrom) {

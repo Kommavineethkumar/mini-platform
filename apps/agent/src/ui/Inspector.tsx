@@ -17,6 +17,7 @@ import { ledgerParams, markWords, useTrustMarks } from "./trustMark";
 import { chatKinFrom } from "./sidebar";
 import type { Controller, GoalModelReview, InspectorTab, UiState } from "./controller";
 import { BotFace } from "./BotFace";
+import { botHealth, botStanding } from "./bot";
 import { ChangesPane } from "./ChangesPane";
 import { DiffView } from "./DiffView";
 import { TimelinePane } from "./TimelinePane";
@@ -25,6 +26,8 @@ import { ConsumedContextView } from "./ContextReviewPanel";
 import { TaskGraphCard } from "./TaskGraphCard";
 import { GraphProgressPreview } from "./GraphProgressPreview";
 import { SavedAgentProgress } from "./SavedAgentProgress";
+import { IssuesTab } from "./IssuesTab";
+import { issuesTabLabel } from "./runHealth";
 import { GraphProgressSenderReview } from "./GraphProgressSenderReview";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -575,13 +578,14 @@ function HealthTab({ s, run, conv }: { s: UiState; run?: Run; conv?: Conversatio
 
 function BotTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation }) {
   const h = conv.botHealth;
+  const health = botHealth(botStanding(s, conv));
   const fail = (e: unknown) => c.set({ error: errText(e) });
   return (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <BotFace s={s} bot={conv} size="md" />
         <b style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{conv.title}</b>
-        <Pill kind={h?.circuitOpen ? "danger" : "ok"}>{h?.circuitOpen ? "Stopped itself" : "Healthy"}</Pill>
+        <Pill kind={health.tone || "neutral"}>{health.label}</Pill>
       </div>
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{conv.botRole || "Assistant"}</div>
       {h ? (
@@ -664,7 +668,10 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   const conv = s.conv;
   const runId = (s.session.conversationId === conv?.id ? s.session.runId : undefined) ?? conv?.lastRunId;
   const run = runId ? s.runs[runId] : undefined;
-  const tabs: { value: InspectorTab; label: string }[] = [{ value: "run", label: "Run" }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "tree", label: "Files" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, { value: "rules", label: "Rules" }, { value: "health", label: "Health" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
+  // The tab is there whenever the controller has run health, on or off: the off tab carries the Clear action.
+  const hasHealth = typeof c.healthOn === "function";
+  const open = s.health?.on === false ? 0 : (s.health?.issues.filter((i) => i.group === "open").length ?? 0);
+  const tabs: { value: InspectorTab; label: string }[] = [{ value: "run", label: "Run" }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "tree", label: "Files" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, ...(hasHealth ? [{ value: "issues" as const, label: issuesTabLabel(open) }] : []), { value: "rules", label: "Rules" }, { value: "health", label: "Health" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
   const tab = tabs.some((t) => t.value === s.inspectorTab) ? s.inspectorTab : "run";
   return (
     <>
@@ -683,7 +690,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
               {c.mini.git && <div class="ag-changes-sep" aria-hidden="true" />}
               <FilesTab c={c} s={s} run={run} conv={conv} />
             </>
-          ) : tab === "tree" ? <FilesTree c={c} /> : tab === "timeline" ? <TimelinePane c={c} s={s} /> : tab === "context" ? <ContextTab c={c} s={s} conv={conv} /> : tab === "rules" ? <RulesTab c={c} s={s} run={run} conv={conv} /> : tab === "health" ? <HealthTab s={s} run={run} conv={conv} /> : conv ? <BotTab c={c} s={s} conv={conv} /> : null}
+          ) : tab === "tree" ? <FilesTree c={c} /> : tab === "timeline" ? <TimelinePane c={c} s={s} /> : tab === "context" ? <ContextTab c={c} s={s} conv={conv} /> : tab === "rules" ? <RulesTab c={c} s={s} run={run} conv={conv} /> : tab === "health" ? <HealthTab s={s} run={run} conv={conv} /> : tab === "issues" ? <IssuesTab c={c} s={s} /> : conv ? <BotTab c={c} s={s} conv={conv} /> : null}
         </div>
       </aside>
     </>

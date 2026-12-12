@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { RuleHit, RunStamp } from "../src/core/run-health";
-import { ageBook, applyStamp, emptyBook, fingerprint } from "../src/core/run-health-issues";
+import { ageBook, applyBotEvent, applyStamp, changeIssue, closeCircuitIssue, emptyBook, fingerprint, hasOpenCircuitIssue } from "../src/core/run-health-issues";
 import type { Issue, IssueBook } from "../src/core/run-health-issues";
+import { bookOf } from "../src/core/run-health-records";
+import { THRESHOLDS } from "../src/core/run-health";
 import { ringRowOf } from "../src/core/run-health-rules";
 
 const DAY = 86_400_000;
@@ -174,6 +176,23 @@ describe("applyStamp: resolving and coming back", () => {
     expect(applyAll(more).issues[0]).toMatchObject({ cleanSince: 2 });
   });
 
+  it("bringing an Issue back is not undone by the next clean run; five clean runs after it resolve it again", () => {
+    const cleans = [3, 4, 5, 6, 7].map((n) => stampOf(n, [clean]));
+    const resolved = applyAll([...opened, ...cleans]);
+    const reopenAt = T0 + 7_500;
+    const back = changeIssue(resolved, "bot:b1|repeated_tool_error|web.fetch", { kind: "reopen" }, reopenAt);
+    expect(back.issues[0]).toMatchObject({ state: "open", cleanSince: 0 });
+    const after = [8, 9, 10, 11, 12].map((n) => stampOf(n, [clean]));
+    const scope = (k: number) => [...opened, ...cleans, ...after.slice(0, k)].map(ringRowOf);
+    let b = back;
+    after.forEach((s, i) => { b = applyStamp(b, s, scope(i + 1), T0 + DAY); });
+    expect(b.issues[0]).toMatchObject({ state: "resolved", resolvedReason: "clean" });
+    const one = applyStamp(back, at(after, 0), scope(1), T0 + DAY);
+    expect(one.issues[0]).toMatchObject({ state: "open", cleanSince: 1 });
+    const four = after.slice(0, 4).reduce((acc, s, i) => applyStamp(acc, s, scope(i + 1), T0 + DAY), back);
+    expect(four.issues[0]).toMatchObject({ state: "open", cleanSince: 4 });
+  });
+
   it("clean runs of another subject do not count", () => {
     const other = [3, 4, 5, 6, 7].map((n) => stampOf(n, [clean], { subject: "chats" }));
     const book = applyAll(opened);
@@ -253,7 +272,7 @@ describe("ageBook", () => {
   it("drops resolved, muted, snoozed and ignored Issues 31 days old", () => {
     const now = T0 + 100 * DAY;
     const states = ["resolved", "muted", "snoozed", "ignored"] as const;
-    const old = states.map((state) => issue({ fp: state, state, lastSeenAt: now - 31 * DAY }));
+    const old = states.map((state) => issue({ fp: state, state, lastSeenAt: now - 31 * DAY, ...(state === "snoozed" ? { snoozedUntil: now + DAY } : {}) }));
     const fresh = issue({ fp: "fresh", state: "muted", lastSeenAt: now - 29 * DAY });
     expect(ageBook({ v: 1, issues: [...old, fresh] }, now).issues.map((i) => i.fp)).toEqual(["fresh"]);
   });
@@ -285,5 +304,314 @@ describe("cap", () => {
     const out = applyStamp({ v: 1, issues: existing }, s, [ringRowOf(s)], T0 + DAY);
     expect(out.issues).toHaveLength(200);
     expect(out.issues.some((i) => i.fp === "f0")).toBe(false);
+  });
+});
+
+const bookOfOne = (over: Partial<Issue> = {}): IssueBook => ({ v: 1, issues: [issue(over)] });
+const FP = "bot:b1|repeated_tool_error|web.fetch";
+
+describe("changeIssue", () => {
+  it("resolve closes an open or snoozed Issue as the person's doing", () => {
+    const book = bookOfOne();
+    const out = changeIssue(book, FP, { kind: "resolve" }, T0 + DAY);
+    expect(at(out.issues, 0)).toMatchObject({ state: "resolved", resolvedReason: "person", resolvedAt: T0 + DAY });
+    expect(at(out.issues, 0).snoozedUntil).toBeUndefined();
+    expect(at(book.issues, 0).state).toBe("open"); // the input book is not changed
+    const snoozed = bookOfOne({ state: "snoozed", snoozedUntil: T0 + 9 * DAY });
+    expect(at(changeIssue(snoozed, FP, { kind: "resolve" }, T0).issues, 0).snoozedUntil).toBeUndefined();
+  });
+  it("snooze waits THRESHOLDS.snoozeDays, from open or from a snooze that has run out, and from nothing else", () => {
+    const out = changeIssue(bookOfOne(), FP, { kind: "snooze" }, T0 + DAY);
+    expect(at(out.issues, 0)).toMatchObject({ state: "snoozed", snoozedUntil: T0 + DAY + 7 * DAY });
+    const muted = bookOfOne({ state: "muted" });
+    expect(changeIssue(muted, FP, { kind: "snooze" }, T0)).toBe(muted);
+    // a snooze that has run out is shown as Open, so Snooze must work on it again
+    const elapsed = bookOfOne({ state: "snoozed", snoozedUntil: T0 + DAY });
+    expect(at(changeIssue(elapsed, FP, { kind: "snooze" }, T0 + 2 * DAY).issues, 0)).toMatchObject({ state: "snoozed", snoozedUntil: T0 + 2 * DAY + 7 * DAY });
+    const running = bookOfOne({ state: "snoozed", snoozedUntil: T0 + 9 * DAY });
+    expect(changeIssue(running, FP, { kind: "snooze" }, T0 + DAY)).toBe(running); // still snoozed: nothing to do
+  });
+  it("mute and ignore keep the record and drop snooze and resolve stamps", () => {
+    const resolved = bookOfOne({ state: "resolved", resolvedAt: T0, resolvedReason: "clean" });
+    const muted = changeIssue(resolved, FP, { kind: "mute" }, T0 + DAY);
+    expect(at(muted.issues, 0)).toMatchObject({ state: "muted", count: 2 });
+    expect(at(muted.issues, 0).resolvedAt).toBeUndefined();
+    expect(changeIssue(muted, FP, { kind: "mute" }, T0)).toBe(muted); // already muted: the same book
+    const ignored = changeIssue(muted, FP, { kind: "ignore" }, T0);
+    expect(at(ignored.issues, 0).state).toBe("ignored");
+  });
+  it("reopen brings back any closed Issue, clean and not snoozed", () => {
+    const snoozed = bookOfOne({ state: "snoozed", snoozedUntil: T0 + 9 * DAY, cleanSince: 3 });
+    const out = changeIssue(snoozed, FP, { kind: "reopen" }, T0);
+    expect(at(out.issues, 0)).toMatchObject({ state: "open", cleanSince: 0 });
+    expect(at(out.issues, 0).snoozedUntil).toBeUndefined();
+    const open = bookOfOne();
+    expect(changeIssue(open, FP, { kind: "reopen" }, T0)).toBe(open);
+  });
+  it("a brought-back Issue is not aged out the next day", () => {
+    // last hit 28 days ago, resolved 5 days ago, brought back now: ageBook must leave it open
+    const old = bookOfOne({ state: "resolved", resolvedAt: T0 + 23 * DAY, resolvedReason: "person", lastSeenAt: T0 });
+    const back = changeIssue(old, FP, { kind: "reopen" }, T0 + 28 * DAY);
+    expect(at(back.issues, 0)).toMatchObject({ state: "open", reopenedAt: T0 + 28 * DAY });
+    expect(at(ageBook(back, T0 + 31 * DAY).issues, 0).state).toBe("open");
+    expect(at(ageBook(back, T0 + 59 * DAY).issues, 0)).toMatchObject({ state: "resolved", resolvedReason: "aged_out" }); // and it still ages out after a quiet month
+  });
+  it("an unknown fingerprint changes nothing", () => {
+    const book = bookOfOne();
+    expect(changeIssue(book, "bot:b1|run_failed|", { kind: "resolve" }, T0)).toBe(book);
+  });
+  it("an Issue the person resolved comes back marked when it recurs", () => {
+    const resolved = bookOfOne({ state: "resolved", resolvedAt: T0, resolvedReason: "person" });
+    const out = applyAll([stampOf(3, [fetchErr]), stampOf(4, [fetchErr])], resolved);
+    expect(at(out.issues, 0)).toMatchObject({ state: "open", cameBack: true });
+    expect(at(out.issues, 0).resolvedAt).toBeUndefined();
+    expect(at(out.issues, 0).resolvedReason).toBeUndefined();
+  });
+});
+
+describe("snooze clean-up", () => {
+  it("an auto-resolve drops a snoozedUntil left on the Issue", () => {
+    const book = bookOfOne({ snoozedUntil: T0 + 10 * DAY });
+    const out = applyAll([3, 4, 5, 6, 7].map((n) => stampOf(n, [clean])), book);
+    expect(at(out.issues, 0)).toMatchObject({ state: "resolved", resolvedReason: "clean" });
+    expect(at(out.issues, 0).snoozedUntil).toBeUndefined();
+  });
+  it("an Issue whose snooze has run out auto-resolves after clean runs like an open one, and a running snooze stays", () => {
+    const clean5 = [3, 4, 5, 6, 7].map((n) => stampOf(n, [clean]));
+    const lapsed = applyAll(clean5, bookOfOne({ state: "snoozed", snoozedUntil: 0 }));
+    expect(at(lapsed.issues, 0)).toMatchObject({ state: "resolved", resolvedReason: "clean" });
+    expect(at(lapsed.issues, 0).snoozedUntil).toBeUndefined();
+    const running = applyAll(clean5, bookOfOne({ state: "snoozed", snoozedUntil: 9e15 }));
+    expect(at(running.issues, 0)).toMatchObject({ state: "snoozed", snoozedUntil: 9e15 });
+  });
+  it("ageBook drops it too when an open Issue ages out", () => {
+    const out = ageBook(bookOfOne({ snoozedUntil: T0 + 99 * DAY }), T0 + 31 * DAY);
+    expect(at(out.issues, 0)).toMatchObject({ state: "resolved", resolvedReason: "aged_out" });
+    expect(at(out.issues, 0).snoozedUntil).toBeUndefined();
+  });
+});
+
+describe("applyStamp: a restamp is not counted again", () => {
+  it("a run that fell out of the Issue's last five ids is not added twice when it is stamped again", () => {
+    const first = stampOf(1, [fetchErr]);
+    const book = bookOfOne({ count: 7, runIds: ["r3", "r4", "r5", "r6", "r7"], lastSeenAt: first.startedAt + 1 }); // the Issue has seen a run as late as this one
+    const scope = [ringRowOf(first)];
+    expect(at(applyStamp(book, first, scope, T0 + DAY).issues, 0).count).toBe(8); // before: counted again
+    expect(at(applyStamp(book, first, scope, T0 + DAY, ringRowOf(first)).issues, 0).count).toBe(7);
+  });
+  it("a hit the ring has but the book never counted is counted when the run is stamped again", () => {
+    // the ring write landed and the book write failed: the Issue has not seen this run (its lastSeenAt is older)
+    const first = stampOf(1, [fetchErr]);
+    const book = bookOfOne({ count: 7, runIds: ["r3", "r4", "r5", "r6", "r7"], lastSeenAt: first.startedAt - 1 });
+    expect(at(applyStamp(book, first, [ringRowOf(first)], T0 + DAY, ringRowOf(first)).issues, 0).count).toBe(8);
+  });
+});
+
+// Versions: "900|aa" is the version that hit the Issue, "1500|bb" the one that came after.
+const OLD_VER = { botVersionAt: 900, instrHash: "aa" };
+const NEW_VER = { botVersionAt: 1500, instrHash: "bb" };
+const slow: RuleHit = { id: "slow_run", level: "info" };
+
+describe("applyStamp: a bot version change plus clean runs closes an Issue", () => {
+  const opened = (): RunStamp[] => [stampOf(1, [fetchErr], OLD_VER), stampOf(2, [fetchErr], OLD_VER)];
+
+  it("two clean runs on a new version resolve it; one leaves it open with cleanSince 1", () => {
+    const one = applyAll([...opened(), stampOf(3, [clean], NEW_VER)]);
+    expect(at(one.issues, 0)).toMatchObject({ state: "open", cleanSince: 1 });
+    const two = applyAll([...opened(), stampOf(3, [clean], NEW_VER), stampOf(4, [clean], NEW_VER)]);
+    expect(at(two.issues, 0)).toMatchObject({ state: "resolved", resolvedReason: "clean", cleanSince: 2 });
+  });
+  it("two clean runs on the same version do not", () => {
+    const out = applyAll([...opened(), stampOf(3, [clean], OLD_VER), stampOf(4, [clean], OLD_VER)]);
+    expect(at(out.issues, 0)).toMatchObject({ state: "open", cleanSince: 2 });
+  });
+  it("a run on the new version with a bad hit breaks the streak; an info-level hit does not", () => {
+    const broken = applyAll([...opened(), stampOf(3, [clean], NEW_VER), stampOf(4, [bad("run_failed", "rate_limit")], NEW_VER), stampOf(5, [clean], NEW_VER)]);
+    expect(at(broken.issues, 0).state).toBe("open");
+    const info = applyAll([...opened(), stampOf(3, [clean, slow], NEW_VER), stampOf(4, [clean], NEW_VER)]);
+    expect(at(info.issues, 0)).toMatchObject({ state: "resolved", resolvedReason: "clean" });
+  });
+  it("a clean run of unknown version between two on the new version breaks the streak", () => {
+    const out = applyAll([...opened(), stampOf(3, [clean], NEW_VER), stampOf(4, [clean]), stampOf(5, [clean], NEW_VER)]);
+    expect(at(out.issues, 0)).toMatchObject({ state: "open", cleanSince: 3 });
+  });
+  it("an Issue from before stage 3 (no hitVer) closes only at five clean runs", () => {
+    const book = bookOfOne({ runIds: ["r1", "r2"] });
+    const four = [3, 4, 5, 6].map((n) => stampOf(n, [clean], NEW_VER));
+    expect(at(applyAll(four.slice(0, 2), book).issues, 0).state).toBe("open");
+    expect(at(applyAll(four, book).issues, 0).state).toBe("open");
+    expect(at(applyAll([...four, stampOf(7, [clean], NEW_VER)], book).issues, 0).state).toBe("resolved");
+  });
+  it("hitVer follows the latest hit: set on opening, replaced by a known version, removed by an unknown one", () => {
+    const stamps = opened();
+    expect(at(applyAll(stamps).issues, 0).hitVer).toBe("900|aa");
+    const moved = applyAll([...stamps, stampOf(3, [fetchErr], NEW_VER)]);
+    expect(at(moved.issues, 0).hitVer).toBe("1500|bb");
+    const unknown = applyAll([...stamps, stampOf(3, [fetchErr], NEW_VER), stampOf(4, [fetchErr])]);
+    expect(at(unknown.issues, 0).hitVer).toBeUndefined();
+    expect("hitVer" in at(unknown.issues, 0)).toBe(false);
+  });
+  it("a late stamp of an older run leaves hitVer on the latest hit's version", () => {
+    const hits = [stampOf(5, [fetchErr], NEW_VER), stampOf(6, [fetchErr], NEW_VER), stampOf(1, [fetchErr], OLD_VER)];
+    const late = applyAll(hits);
+    expect(at(late.issues, 0)).toMatchObject({ hitVer: "1500|bb", lastSeenAt: at(hits, 1).startedAt });
+    const out = applyAll([...hits, stampOf(7, [clean], NEW_VER), stampOf(8, [clean], NEW_VER)]);
+    expect(at(out.issues, 0).state).toBe("open");
+  });
+  it("clean runs from before a person brought it back do not count towards the version path", () => {
+    const stamps = [...opened(), stampOf(3, [clean], NEW_VER)];
+    const book = bookOfOne({ hitVer: "900|aa", reopenedAt: at(stamps, 2).startedAt + 1, runIds: ["r1", "r2"] });
+    const out = applyAll([...stamps, stampOf(4, [clean], NEW_VER)], book);
+    expect(at(out.issues, 0)).toMatchObject({ state: "open" });
+  });
+  it("applying the same stamp twice leaves the book unchanged", () => {
+    const stamps = [...opened(), stampOf(3, [clean], NEW_VER)];
+    const once = applyAll(stamps);
+    const last = at(stamps, 2);
+    const twice = applyStamp(once, last, stamps.map(ringRowOf), T0 + DAY, ringRowOf(last));
+    expect(twice).toEqual(once);
+  });
+  it("a hit after it resolved by version reopens it with cameBack", () => {
+    const resolved = [...opened(), stampOf(3, [clean], NEW_VER), stampOf(4, [clean], NEW_VER)];
+    const out = applyAll([...resolved, stampOf(5, [fetchErr], NEW_VER)]);
+    expect(at(out.issues, 0)).toMatchObject({ state: "open", cameBack: true, hitVer: "1500|bb" });
+    expect(at(out.issues, 0).resolvedReason).toBeUndefined();
+  });
+});
+
+describe("a lapsed snooze is open everywhere", () => {
+  it("ageBook ages a lapsed snooze out, and leaves a running one to the plain drop", () => {
+    const now = T0 + 100 * DAY;
+    const lapsed = ageBook(bookOfOne({ state: "snoozed", snoozedUntil: 100, lastSeenAt: now - 31 * DAY }), now);
+    expect(at(lapsed.issues, 0)).toMatchObject({ state: "resolved", resolvedReason: "aged_out" });
+    expect(at(lapsed.issues, 0).snoozedUntil).toBeUndefined();
+    expect(ageBook(bookOfOne({ state: "snoozed", snoozedUntil: now + DAY, lastSeenAt: now - 31 * DAY }), now).issues).toHaveLength(0);
+  });
+  it("the cap keeps a lapsed snooze in preference to a muted Issue of the same age, and a running snooze goes first", () => {
+    const now = T0 + DAY;
+    const filler = Array.from({ length: THRESHOLDS.issueMax - 2 }, (_, i) => issue({ fp: `o${i}`, key: `o${i}`, lastSeenAt: T0 + 1000 + i }));
+    const mk = (fp: string, over: Partial<Issue>) => issue({ fp, key: fp, lastSeenAt: T0 + 5, ...over });
+    const s = stampOf(1, [bad("circuit_opened")], { startedAt: T0 + 10_000 });
+    const lapsedFirst = applyStamp({ v: 1, issues: [...filler, mk("lapsed", { state: "snoozed", snoozedUntil: now - 1 }), mk("muted", { state: "muted" })] }, s, [ringRowOf(s)], now);
+    expect(lapsedFirst.issues.map((i) => i.fp)).toContain("lapsed");
+    expect(lapsedFirst.issues.map((i) => i.fp)).not.toContain("muted");
+    const running = applyStamp({ v: 1, issues: [...filler, mk("running", { state: "snoozed", snoozedUntil: now + DAY }), mk("muted", { state: "muted", lastSeenAt: T0 + 6 })] }, s, [ringRowOf(s)], now);
+    expect(running.issues.map((i) => i.fp)).not.toContain("running");
+  });
+  it("a hit at exactly snoozedUntil reopens the snoozed Issue", () => {
+    const now = T0 + DAY;
+    const stamps = [stampOf(1, [fetchErr]), stampOf(2, [fetchErr])];
+    const book = bookOfOne({ state: "snoozed", snoozedUntil: now, runIds: ["r1"] });
+    const out = applyStamp(book, at(stamps, 1), stamps.map(ringRowOf), now);
+    expect(at(out.issues, 0).state).toBe("open");
+    expect(at(out.issues, 0).snoozedUntil).toBeUndefined();
+  });
+});
+
+describe("bookOf", () => {
+  it("drops an Issue whose numbers, state or ids are the wrong type", () => {
+    const good = issue();
+    const wrong = [
+      { ...issue({ fp: "a" }), count: "9" }, { ...issue({ fp: "b" }), lastSeenAt: Number.NaN },
+      { ...issue({ fp: "c" }), state: "bogus" }, { ...issue({ fp: "d" }), runIds: [1] }, { ...issue({ fp: "e" }), cleanSince: Infinity }, { ...issue({ fp: "f" }), hitVer: 900 },
+    ];
+    expect(bookOf({ v: 1, issues: [good, ...wrong] }).issues.map((i) => i.fp)).toEqual([good.fp]);
+  });
+  it("keeps the optional fields when they are the right type", () => {
+    const withAll = issue({ snoozedUntil: T0, resolvedAt: T0, cameBack: true, resolvedReason: "person", state: "snoozed", reopenedAt: T0, hitVer: "900|aa" });
+    expect(bookOf({ v: 1, issues: [withAll] }).issues).toEqual([withAll]);
+  });
+});
+
+describe("circuit Issues", () => {
+  const FP = "bot:b1|circuit_opened|";
+  const NOW = T0 + DAY;
+  const opened = (over: Partial<Issue> = {}): Issue => issue({ fp: FP, signal: "circuit_opened", key: undefined, openedAt: 500, lastSeenAt: 500, count: 1, runIds: [], ...over });
+  const bookWith = (...issues: Issue[]): IssueBook => ({ v: 1, issues });
+  const event = (at: number, subject = "bot:b1") => ({ subject, signal: "circuit_opened" as const, at });
+
+  describe("applyBotEvent", () => {
+    it("opens an Issue at once on an empty book, with no run ids", () => {
+      const out = applyBotEvent(emptyBook(), event(500), NOW);
+      expect(out.issues).toEqual([{ fp: FP, subject: "bot:b1", signal: "circuit_opened", state: "open", openedAt: 500, lastSeenAt: 500, count: 1, cleanSince: 0, runIds: [] }]);
+    });
+    it("returns the same book for the same event and for an older one", () => {
+      const once = applyBotEvent(emptyBook(), event(500), NOW);
+      expect(applyBotEvent(once, event(500), NOW)).toBe(once);
+      expect(applyBotEvent(once, event(400), NOW)).toBe(once);
+    });
+    it("counts a later opening", () => {
+      const out = applyBotEvent(bookWith(opened()), event(900), NOW);
+      expect(out.issues[0]).toMatchObject({ count: 2, lastSeenAt: 900, state: "open" });
+    });
+    it("reopens a resolved Issue as came-back, without its resolution", () => {
+      const out = applyBotEvent(bookWith(opened({ state: "resolved", resolvedReason: "clean", resolvedAt: 600 })), event(900), NOW);
+      const got = out.issues[0];
+      expect(got).toMatchObject({ state: "open", cameBack: true, lastSeenAt: 900 });
+      expect(got).not.toHaveProperty("resolvedReason");
+      expect(got).not.toHaveProperty("resolvedAt");
+    });
+    it("reopens a lapsed snooze, keeps a running one snoozed", () => {
+      const lapsed = applyBotEvent(bookWith(opened({ state: "snoozed", snoozedUntil: NOW - 1 })), event(900), NOW).issues[0];
+      expect(lapsed).toMatchObject({ state: "open", count: 2 });
+      expect(lapsed).not.toHaveProperty("snoozedUntil");
+      const running = applyBotEvent(bookWith(opened({ state: "snoozed", snoozedUntil: NOW + 1 })), event(900), NOW).issues[0];
+      expect(running).toMatchObject({ state: "snoozed", snoozedUntil: NOW + 1, count: 2, lastSeenAt: 900 });
+    });
+    it("keeps a muted or ignored Issue's state but takes the count and time", () => {
+      for (const state of ["muted", "ignored"] as const) {
+        expect(applyBotEvent(bookWith(opened({ state })), event(900), NOW).issues[0]).toMatchObject({ state, count: 2, lastSeenAt: 900 });
+      }
+    });
+    it("leaves another bot's Issue alone and stays within the cap", () => {
+      const other = opened({ fp: "bot:b2|circuit_opened|", subject: "bot:b2" });
+      const out = applyBotEvent(bookWith(other), event(900), NOW);
+      expect(out.issues.find((i) => i.fp === other.fp)).toEqual(other);
+      expect(out.issues).toHaveLength(2);
+      const full = bookWith(...Array.from({ length: THRESHOLDS.issueMax }, (_, n) => opened({ fp: `bot:x${n}|circuit_opened|`, subject: `bot:x${n}`, lastSeenAt: T0 + n })));
+      expect(applyBotEvent(full, event(T0 + 5000), NOW).issues).toHaveLength(THRESHOLDS.issueMax);
+    });
+  });
+
+  describe("closeCircuitIssue / hasOpenCircuitIssue", () => {
+    it("resolves an open Issue as clean and keeps the rest", () => {
+      const out = closeCircuitIssue(bookWith(opened({ count: 3 })), "bot:b1", NOW);
+      expect(out.issues[0]).toEqual({ ...opened({ count: 3 }), state: "resolved", resolvedReason: "clean", resolvedAt: NOW });
+      expect(hasOpenCircuitIssue(bookWith(opened()), "b1", NOW)).toBe(true);
+    });
+    it("resolves a lapsed snooze", () => {
+      const book = bookWith(opened({ state: "snoozed", snoozedUntil: NOW - 1 }));
+      const out = closeCircuitIssue(book, "bot:b1", NOW);
+      expect(out.issues[0]).toMatchObject({ state: "resolved", resolvedReason: "clean" });
+      expect(out.issues[0]).not.toHaveProperty("snoozedUntil");
+      expect(hasOpenCircuitIssue(book, "b1", NOW)).toBe(true);
+    });
+    it("returns the same book when nothing fits", () => {
+      const cases: IssueBook[] = [
+        emptyBook(),
+        bookWith(opened({ state: "muted" })), bookWith(opened({ state: "ignored" })),
+        bookWith(opened({ state: "resolved", resolvedReason: "person", resolvedAt: 1 })),
+        bookWith(opened({ state: "snoozed", snoozedUntil: NOW + 1 })),
+        bookWith(opened({ fp: "bot:b2|circuit_opened|", subject: "bot:b2" })),
+        bookWith(issue()),
+      ];
+      for (const b of cases) {
+        expect(closeCircuitIssue(b, "bot:b1", NOW)).toBe(b);
+        expect(hasOpenCircuitIssue(b, "b1", NOW)).toBe(false);
+      }
+    });
+  });
+
+  describe("clean runs never close one", () => {
+    const cleanStamps = (from: number) => Array.from({ length: 5 }, (_, n) => stampOf(from + n, [clean], { botVersionAt: T0 + 99 }));
+    it("keeps it open after five clean runs that came after the opening", () => {
+      const out = applyAll(cleanStamps(1), bookWith(opened({ openedAt: 5000, lastSeenAt: 5000 })));
+      expect(out.issues[0]).toMatchObject({ state: "open", cleanSince: 0 });
+    });
+    it("keeps it open after five clean runs from before the opening", () => {
+      const stamps = Array.from({ length: 5 }, (_, n) => stampOf(n + 1, [clean], { startedAt: 1000 + n }));
+      const out = applyAll(stamps, bookWith(opened({ openedAt: 5000, lastSeenAt: 5000 })));
+      expect(out.issues[0]).toMatchObject({ state: "open", cleanSince: 0 });
+    });
   });
 });

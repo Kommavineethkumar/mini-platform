@@ -109,7 +109,7 @@ describe("bot schedules are host schedules the Agent registers", () => {
   it("registers a bot's schedules when it is made, and a second sync writes nothing; a removed trigger's entry goes", async () => {
     const f = fakeCtx();
     const id = await makeBot(f.ctx, { triggers: [sched("t-daily", "Every day at 07:00", { missedPolicy: "each", missedCap: 3 }), sched("t-hourly", "every 2 hours"), { kind: "webhook", label: "PR" }] });
-    expect([...f.host.values()].map((e) => [e.id, e.input, e.missed, e.missedCap, e.spec])).toEqual([
+    expect([...f.host.values()].filter((e) => e.id.startsWith("bt.")).map((e) => [e.id, e.input, e.missed, e.missedCap, e.spec])).toEqual([
       [botScheduleId(id, "t-daily"), { conversationId: id, triggerId: "t-daily" }, "each", 3, { kind: "cron", expr: "0 7 * * *" }],
       [botScheduleId(id, "t-hourly"), { conversationId: id, triggerId: "t-hourly" }, "once", undefined, { kind: "cron", expr: "0 0,2,4,6,8,10,12,14,16,18,20,22 * * *" }],
     ]);
@@ -119,13 +119,13 @@ describe("bot schedules are host schedules the Agent registers", () => {
     expect(await work(f.ctx, { op: "schedules", tzOffsetMinutes: offset })).toMatchObject({ set: 2, removed: 0 });
     expect(await work(f.ctx, { op: "schedules" })).toMatchObject({ set: 0, removed: 0, kept: 2 });
     expect(f.writes().length).toBe(before + 2);
-    expect([...f.host.values()].every((e) => e.tzOffsetMinutes === offset)).toBe(true);
+    expect([...f.host.values()].filter((e) => e.id.startsWith("bt.")).every((e) => e.tzOffsetMinutes === offset)).toBe(true);
     // the trigger is gone: its host entry goes too
     const kv = f.store;
     const c = (await kv.get<Conversation>(`conv:${id}`))!;
     await kv.set(`conv:${id}`, { ...c, botTriggers: c.botTriggers!.filter((t) => t.id !== "t-hourly") });
     expect(await work(f.ctx, { op: "schedules" })).toMatchObject({ set: 0, removed: 1, kept: 1 });
-    expect([...f.host.keys()]).toEqual([botScheduleId(id, "t-daily")]);
+    expect([...f.host.keys()].filter((k) => k.startsWith("bt."))).toEqual([botScheduleId(id, "t-daily")]);
   });
 
   it("leaves alone the entry of a bot made while it reconciles (it lists the host's entries before it reads the bots)", async () => {
@@ -523,7 +523,7 @@ describe("a bot's triggers made by anyone but the person", () => {
     const stored = (await f.store.get<Conversation>(`conv:${id}`))!;
     expect(stored.botTriggers?.[0]).toMatchObject({ id: "t", createdBy: "app:dev.acme.other" });
     // registered all the same: it is the host that fires it, under the app's rule (the default app row: ask first)
-    expect([...f.host.keys()]).toEqual([botScheduleId(id, "t")]);
+    expect([...f.host.keys()].filter((k) => k.startsWith("bt."))).toEqual([botScheduleId(id, "t")]);
     const at = hoursAgo(1);
     const fired = await fire(f.ctx, id, { triggerId: "t", scheduledFor: at });
     expect(fired).toMatchObject({ fired: false, queued: true, queuedId: `t@${at}` });

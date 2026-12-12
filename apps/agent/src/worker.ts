@@ -24,6 +24,7 @@ import {
   evaluateBotHandoffs,
   isBotLockExpired,
   listDeadLetters,
+  MAX_DEAD_LETTERS,
   MAX_IDEMPOTENCY_KEY,
   parseTriggerPayload,
   previewScheduleRuns,
@@ -88,6 +89,12 @@ import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, swa
 import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
 import { buildPrintout } from "./core/run-health-printout";
+import { THRESHOLDS } from "./core/run-health";
+import { alertScheduleEntry, observeBots, pendingDeadLettersOf, type AlertDeps, type Observed } from "./core/run-health-alerts";
+import { boundedHook } from "./core/hooks";
+import { DEVICE_TZ_KEY } from "./core/run-health-records";
+import { backfillStamps, raiseFloor } from "./core/run-health-store";
+import { HEALTH_ALERT_EVENT, HEALTH_SWEEP_EVENT, syncHealthSweep } from "./core/run-health-sweep";
 import { createWorkerPlatform } from "./platform/worker";
 import { avatarOfLook, botsWidget, needsYouWidget, runsWidget, type AvatarLookup } from "./core/widgets";
 import { botAddress, botPictureSrc, type Address, type BotAddress, type WidgetAvatar } from "@mini/types";
@@ -101,6 +108,7 @@ import { entriesFrom, NOTES_LIST_LIMIT } from "./core/stream/entries";
 import { streamOn } from "./core/stream/gate";
 import { sweepWanted, syncSweepSchedule, wakeCompanions } from "./core/stream/wake";
 import { MailWatcher } from "./core/mail-watch";
+import { workSteps } from "./core/work-step";
 import { checkRules, resolveRules, startsNow, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
 import { declineWaiting, heldReport, postHeld, runTask, startWaiting, type HeldReportReview, type WorkHost } from "./core/work-run";
 import { assignPort, mirrorColleagues, portalMail, registerBot, workerPortal, workPortal, type PortalCall } from "./platform/work";
@@ -740,6 +748,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
         healthWarning = "Bot health could not be confirmed saved; the bot stays held until it is checked in Bot Studio, where releasing it counts the run.";
         ctx.log("bot health update failed after run", bot.id, r.run.id, errMessage(lastError));
       }
+      if (recordSaved) await boundedLook(ctx, THRESHOLDS.alertBudgetMs, () => observeBots(alertDeps(ctx, platform.store), [{ bot: saved ?? bot, run: r.run }]));
       // Handoffs run while this bot's claim is held (a chain never comes back to a bot in it, `evaluateBotHandoffs`).
       const handed = await runHandoffs(ctx, saved ?? bot, r, handoffDepth, [...(o.handoffChain ?? []), bot.id], o.payload, o.trust);
       handoffs.push(...handed.outcomes);
@@ -967,7 +976,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       ...(bot?.botAllowedActions?.length ? { allowedActions: [...bot.botAllowedActions] } : {}),
     },
   }).finally(async () => { control.dispose(); retained = await isolated.finish(); });
-  return { report: r.text + retained, runId: r.run.id, status: r.run.status, steps: r.run.steps.filter((x) => x.kind === "tool").length, ...(roleSpec ? { role: roleSpec.id } : {}), ...(r.run.status === "error" ? { error: r.run.error ?? "The sub-agent failed." } : {}) };
+  return { report: r.text + retained, runId: r.run.id, status: r.run.status, steps: workSteps(r.run), ...(roleSpec ? { role: roleSpec.id } : {}), ...(r.run.status === "error" ? { error: r.run.error ?? "The sub-agent failed." } : {}) };
 }
 
 /** Write a steer into a run's `ctl:` record without dropping a pause or steer still waiting there. */
@@ -1457,8 +1466,6 @@ interface BotWorkInput {
 }
 
 const WORK_OPS = ["run", "start", "held", "post", "decline", "mail", "personal", "rules", "schedules", "queued", "queue_start", "queue_dismiss", "personal_stop"] as const;
-/** The device's offset from UTC as a view last said it (a worker's clock may be UTC). */
-const DEVICE_TZ_KEY = "device-tz";
 
 /**
  * Wake the Stream companions (core/stream/wake.ts): with `payload` (the Stream view, right after its composer posted) for that
@@ -1493,6 +1500,65 @@ async function streamWake(input: BotTriggerInput, ctx: WorkerCtx): Promise<Await
   return { ...out, fired: fired > 0, conversationId: "" };
 }
 
+function alertDeps(ctx: WorkerCtx, kv: KvStore): AlertDeps {
+  const store = new AgentStore(kv);
+  return {
+    kv,
+    now: () => Date.now(),
+    enabled: async () => {
+      const s = readSettings(ctx.settings);
+      return { health: s.runHealth, alerts: s.failureAlerts };
+    },
+    // The in-app island is not gated by do-not-disturb; a declared top-bar activity is. So the alert is the host's own schedule
+    // entry for this key (declared in the manifest, written disabled, run once, removed): the host's engine decides, and the
+    // worker neither reads do-not-disturb nor shows anything itself.
+    fire: async (key) => {
+      const entry = alertScheduleEntry(key);
+      await ctx.cap("schedule", "set", entry); // rejects at the host's schedule cap: nothing below runs
+      try {
+        const r = await ctx.cap("schedule", "run", { id: entry.id, wait: false });
+        // `started: false` is the same alert still on its way
+        return !(typeof r === "object" && r !== null && (r as { started?: unknown }).started === false);
+      } finally {
+        await ctx.cap("schedule", "remove", { id: entry.id }).catch(() => undefined); // the entry never stays
+      }
+    },
+    pendingDeadLetters: pendingDeadLettersOf(() => listDeadLetters(kv, { limit: MAX_DEAD_LETTERS })),
+    // A deletion writes its tombstone first, so the tombstone covers the window in which the record still exists. A read error rejects: "do not know".
+    botExists: async (id) => !(await store.isDeleted(id)) && (await store.getConversation(id)) !== undefined,
+  };
+}
+
+/** A look at run health never delays or breaks what it watches: it is time-limited (and gives way to the run's own deadline, keeping its last `lookMarginMs`) and never throws. */
+async function boundedLook(ctx: WorkerCtx, ms: number, look: () => Promise<unknown>): Promise<void> {
+  const room = ctx.deadlineAt === undefined ? ms : Math.min(ms, ctx.deadlineAt - Date.now() - THRESHOLDS.lookMarginMs);
+  if (room <= 0) return;
+  try { await boundedHook(look, undefined, room); } catch { /* a look that fails or runs out of time changes nothing; the next sweep looks again */ }
+}
+
+/** Runs this worker process could not stamp, and when to try each again (in memory; a new process starts clean). Same shape as the view's. */
+const stampFailed = new Map<string, number>();
+
+/** The Agent's own host schedule firing: stamp what nobody stamped, one bounded pass. With the switch off it writes nothing and removes its own entry. */
+async function healthSweep(ctx: WorkerCtx): Promise<Awaited<ReturnType<typeof fireBotTrigger>> & { stamped?: number; more?: true }> {
+  const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
+  if (!(actor?.kind === "app" && actor.appId === AGENT_APP_ID)) throw Object.assign(new Error("Only the Agent runs its own health sweep."), { code: "forbidden" });
+  if (!readSettings(ctx.settings).runHealth) {
+    // "Off" means not recorded: what ended while the switch was off is never stamped when it is turned back on.
+    await raiseFloor(createWorkerPlatform(ctx).store, Date.now());
+    await syncHealthSweep((op, args) => ctx.cap("schedule", op, args), false).catch(() => undefined);
+    return { fired: false, conversationId: "", reason: "run_health_off" };
+  }
+  const p = createWorkerPlatform(ctx);
+  const store = new AgentStore(p.store);
+  const out = await backfillStamps(store, p.store, { batch: THRESHOLDS.sweepBatch, failed: stampFailed });
+  await boundedLook(ctx, THRESHOLDS.alertSweepBudgetMs, async () => {
+    const looked: Observed[] = (await store.listConversations()).filter((s) => s.bot).map((s) => ({ bot: { id: s.id, title: s.title, ...(s.botHealth ? { botHealth: s.botHealth } : {}) } }));
+    return observeBots(alertDeps(ctx, p.store), looked);
+  });
+  return { fired: false, conversationId: "", stamped: out.stamped, ...(out.more ? { more: true as const } : {}) };
+}
+
 /** The bots on this device, read in full. */
 async function allBots(store: AgentStore): Promise<Conversation[]> {
   const list = (await store.listConversations()).filter((s) => s.bot);
@@ -1519,7 +1585,14 @@ async function syncSchedules(ctx: WorkerCtx, store: AgentStore, tzOffsetMinutes?
     ctx.log("stream sweep not registered with the host", errMessage(e));
     return "failed" as const;
   });
-  return { schedules: r.entries, set: r.set.length, removed: r.removed.length, kept: r.kept, streamSweep: stream, ...(r.failed.length ? { failed: r.failed } : {}) };
+  // Run health's sweep: one entry of the Agent's own, while the switch is on (core/run-health-sweep.ts)
+  const healthOn = readSettings(ctx.settings).runHealth;
+  if (!healthOn) await raiseFloor(kv, Date.now()); // the floor is raised when the switch is seen off (never throws)
+  const health = await syncHealthSweep(cap, healthOn).catch((e) => {
+    ctx.log("run health sweep not registered with the host", errMessage(e));
+    return "failed" as const;
+  });
+  return { schedules: r.entries, set: r.set.length, removed: r.removed.length, kept: r.kept, streamSweep: stream, healthSweep: health, ...(r.failed.length ? { failed: r.failed } : {}) };
 }
 
 /** The same after a bot's triggers changed in the worker: a host without the scheduler (or a refused grant) only says so. */
@@ -2118,6 +2191,10 @@ export default {
     // the Agent itself waking its Stream companions (its own schedule, or the Stream view right after a post)
     // (it names no bot: a firing aimed at one bot with that event name is an ordinary event firing)
     if (typeof input?.event === "string" && input.event.trim() === STREAM_SWEEP_EVENT && !input.conversationId && !input.botId) return streamWake(input, ctx);
+    // the Agent's own schedule repairing run health stamps (names no bot either)
+    if (typeof input?.event === "string" && input.event.trim() === HEALTH_SWEEP_EVENT && !input.conversationId && !input.botId) return healthSweep(ctx);
+    // the declared failure alert, run by the host once its gates allow: the activity is the whole effect, so this is a ping
+    if (typeof input?.event === "string" && input.event.trim() === HEALTH_ALERT_EVENT && !input.conversationId && !input.botId) return { fired: false, conversationId: "", reason: "alert ping" };
     return fireBotTrigger(input, ctx);
   },
 
@@ -2520,7 +2597,7 @@ export default {
       runId: r.run.id,
       conversationId: r.conversation.id,
       status: r.run.status,
-      steps: r.run.steps.filter((x) => x.kind === "tool").length,
+      steps: workSteps(r.run),
       // what it wrote goes where its text goes: held results name no files
       ...(gate.withhold ? {} : askFiles(r.run.files)),
       ...(input.dryRun === true ? { dryRun: true as const } : {}),
@@ -2662,7 +2739,7 @@ export default {
       ...(held ? { resultsHeld: true as const } : {}),
       ...(over && !held && text ? { text: text.length > 8000 ? `${text.slice(0, 8000)}…` : text } : {}),
       ...(run.error ? { error: run.error } : {}),
-      steps: run.steps.filter((x) => x.kind === "tool").length,
+      steps: workSteps(run),
       // What it wrote, once it has finished: with its text, not before (D63).
       ...(over && !held ? askFiles(run.files) : {}),
       // The run on the phone (labs.runcard): its title, plan step titles and progress only (core/run-card.ts).
@@ -2675,10 +2752,10 @@ export default {
     return { runs: (await store.listRuns()).slice(0, clampInt(input?.limit, 1, 200, 50)) };
   },
 
-  // sideEffect "none" although backfill writes stamps: those are the app's own derived, text-free, idempotent records; nothing the person made changes.
+  // sideEffect "none" although backfill writes stamps: those are the app's own derived, text-free, idempotent records; nothing the person made changes; and nothing at all when run health is off.
   async "agent.health.printout.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const p = createWorkerPlatform(ctx);
-    return buildPrintout(new AgentStore(p.store), p.store, { limit: clampInt(input?.limit, 1, 200, 200) });
+    return buildPrintout(new AgentStore(p.store), p.store, { limit: clampInt(input?.limit, 1, 200, 200), off: !readSettings(ctx.settings).runHealth });
   },
 
   async "agent.widget.runs.v1"(input: { limit?: number }, ctx: WorkerCtx) {

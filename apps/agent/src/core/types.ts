@@ -147,8 +147,8 @@ export interface Step {
    * person a surface in the chat (Labs: generative UI).
    */
   virtual?: "ask" | "delegate" | "plan" | "review" | "handoff" | "surface";
-  /** Sub-classification for loop steps (`"fanout"` for `delegate_parallel`, `"escalate"` for `escalate_model`). */
-  virtualKind?: "fanout" | "escalate";
+  /** Sub-classification for loop steps (`"fanout"` for `delegate_parallel`, `"escalate"` for `escalate_model`, `"report"` for `report_issue`). */
+  virtualKind?: "fanout" | "escalate" | "report";
   /** The sub-agent run of a delegate step; its steps are grouped under this one. */
   subRunId?: string;
   /** Child sub-agent runs of a parallel `fanout` step (`delegate_parallel`). */
@@ -1392,6 +1392,10 @@ export interface AgentPlatform {
   hookSettings?: () => Promise<unknown>;
   fileAgentSettings?: () => Promise<unknown>;
   fileCommandSettings?: () => Promise<unknown>;
+  /** The run-health setting as stored (`true`/`false`/unset). Only an explicit `false` means off. Run health asks at each settle. */
+  runHealthSetting?: () => Promise<unknown>;
+  /** Who may call report_issue: "off" | "bots" | "all" (see core/run-health-reports reportScopeOf). Absent means not offered. */
+  selfReportScope?: () => Promise<unknown>;
   runHookCommand?: (input: { command: string; args?: string[]; stdin: string; timeoutMs: number; cwd?: string }, scope?: RunContext) => Promise<unknown>;
 }
 

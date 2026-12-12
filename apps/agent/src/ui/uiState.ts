@@ -8,6 +8,10 @@ import type { Commit, MemoryContext, MemoryFile, MemoryItem } from "../core/memo
 import type { ActionInfo, BotPastChatSummary, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
 import type { TaskGraph } from "../core/task-graph";
+import type { IssueView } from "../core/run-health-view";
+import type { DigestDropped } from "../core/background-digest";
+import type { NoModelReason } from "../core/background-model";
+import type { BackgroundModelView } from "./backgroundWords";
 import type { SkillDraft } from "../core/skillDraft";
 import type { BotRoutine, BotStatus } from "./bot";
 
@@ -25,6 +29,31 @@ export interface MailViewState { loading: boolean; bots: MailBotView[] }
 export interface WorkBotView { id: string; title: string; address?: string; /** AGT-50 · its owner's tag for board tasks. */ tag?: string; registered?: boolean; acceptsFrom?: AcceptsFrom; tasks: WorkTask[]; held?: Record<string, string>; details?: Record<string, string> }
 /** The Work page, once opened. `team`: in a team workspace (a personal one has no portal queue). */
 export interface WorkViewState { loading: boolean; team?: boolean; bots: WorkBotView[]; error?: string }
+/** Run health's Issues as last read. `unread` is set only when the first read of the book failed: the tab then shows no list text. */
+export interface HealthViewState { loading: boolean; on: boolean; issues: IssueView[]; unread?: true }
+
+/** What the Issues tab shows of the digest a background read would send. */
+export type BackgroundPreview =
+  | { state: "ready"; text: string; approxTokens: number; dropped: DigestDropped }
+  | { state: "none"; reason: "no_run" | "not_shareable" | "not_finished" | "not_eligible" }
+  | { state: "failed" };
+/** The Issues tab's Background AI block as last read. */
+export interface BackgroundViewState {
+  loading: boolean;
+  /** The switch is saved on, run health is on, and the person has confirmed the saved model with its price (a model typed in Settings reads as off until then). */
+  on: boolean;
+  /** USD a day; 0 is off. */
+  capUsd: number;
+  /** USD settled plus held today; absent when the ledger could not be read. */
+  usedUsd?: number;
+  chosen?: BackgroundModelView;
+  /** The saved model cannot be used, and why. */
+  chosenProblem?: NoModelReason;
+  /** What Mini would suggest, cheapest first. */
+  options: BackgroundModelView[];
+  preview?: BackgroundPreview;
+  failed?: "save";
+}
 
 /**
  * The card above the composer that offers to save a task typed again and again as a skill (`Controller.acceptSkillOffer`).
@@ -218,7 +247,7 @@ export type BotCancelState = "cancelling" | "cancelled" | "unknown" | "kept";
 /** Which chats the navigator lists. */
 export type ChatFilter = "all" | "bots" | "running" | "needs" | "unread";
 /** The inspector's tabs: the open run, the plan, changed files, what is in the context, the open bot. */
-export type InspectorTab = "run" | "plan" | "files" | "tree" | "timeline" | "context" | "rules" | "health" | "bot";
+export type InspectorTab = "run" | "plan" | "files" | "tree" | "timeline" | "context" | "rules" | "health" | "issues" | "bot";
 /** Bot Studio's tabs. */
 export type BotStudioTab = "overview" | "builder" | "triggers" | "playground" | "runs" | "memory";
 
@@ -458,6 +487,10 @@ export interface UiState {
   mail?: MailViewState;
   /** The Work page, once opened: each bot's tasks and where their work is. */
   work?: WorkViewState;
+  /** Run health's Issues, as last read. Absent until the Issues tab (or the inspector) first asks. */
+  health?: HealthViewState;
+  /** The Background AI block of the Issues tab, as last read. Absent until the tab first asks. */
+  background?: BackgroundViewState;
   /**
    * Dead letters an older version kept and not yet imported, over the whole workspace (every bot), counted on their own:
    * `deadLetters` is capped and may be one bot's, so it cannot say whether there is anything to import.

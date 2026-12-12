@@ -94,6 +94,7 @@ describe("choosing a pack file that cannot be read", () => {
 
 it("issues one ledger replay when actions are pressed before repaint", async () => {
   const data: actions.BotLedger = {
+    stamps: new Map(), versions: [],
     entries: [{ runId: "fixture-run", conversationId: bot.id, at: Date.now(), source: "Fixture", status: "done", steps: 1,
       tokens: { inputTokens: 2, outputTokens: 3 } }],
     health: { consecutiveFailures: 0, totalRuns: 1, successRuns: 1, failedRuns: 0 },
@@ -120,6 +121,7 @@ it("issues one ledger replay when actions are pressed before repaint", async () 
 
 it("retires the old replay button during an explicit ledger refresh", async () => {
   const fixture = (runId: string): actions.BotLedger => ({
+    stamps: new Map(), versions: [],
     entries: [{ runId, conversationId: bot.id, at: 1, source: "Fixture", status: "done", steps: 1,
       tokens: { inputTokens: 2, outputTokens: 3 } }],
     health: { consecutiveFailures: 0, totalRuns: 1, successRuns: 1, failedRuns: 0 },
@@ -152,6 +154,7 @@ it("retires the old replay button during an explicit ledger refresh", async () =
 
 it("does not load a replay payload after the original bot ledger closes", async () => {
   const makeLedger = (id: string): actions.BotLedger => ({
+    stamps: new Map(), versions: [],
     entries: [{ runId: `run-${id}`, conversationId: id, at: Date.now(), source: "Fixture", status: "done", steps: 1,
       tokens: { inputTokens: 2, outputTokens: 3 } }],
     health: { consecutiveFailures: 0, totalRuns: 1, successRuns: 1, failedRuns: 0 },

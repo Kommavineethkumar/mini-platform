@@ -50,6 +50,8 @@ import { matchesRunSkillRead, noteSkill, skillFromReadOutput, verifiedResumeSkil
 import { parseGraph, saveGraph } from "./task-graph";
 import { takeFileNotes } from "./rewind-files";
 import { SNAPSHOT_SINKS, SnapshotRecorder, contentOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
+import { THRESHOLDS } from "./run-health";
+import { REPORT_KINDS, REPORT_KIND_WORDS, cleanNote, isReportKind, reportsOf } from "./run-health-reports";
 import { stampRun } from "./run-health-store";
 import { fingerprint, recordRun, toolActions, type HintStore, type SkillOffer } from "./skillHints";
 import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, METADATA_CLAIM_WAIT_MS, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, updateKv, waitForMetadataClaim, type BotClaim, type ClaimSealReason } from "./store";
@@ -67,6 +69,7 @@ import { MAX_SUBTASK_DEPTH } from "./work";
 import { echoesOwnTask, hasOwnToolWork } from "./task-echo";
 import { extractToolImages, imageAttachment, userContent } from "./vision";
 import { chatKinOfRun } from "./kinFound";
+import { workSteps } from "./work-step";
 import {
   ACTIVATE_TOOLS,
   ASK_TOOL,
@@ -85,6 +88,7 @@ import {
   MAX_HANDOFF_DEPTH,
   READ_ONLY_VIRTUAL,
   READ_OUTPUT_TOOL,
+  REPORT_ISSUE,
   SELF_NOTE_TOOLS,
   SHOW_UI_TOOL,
   SUBMIT_PLAN,
@@ -260,7 +264,7 @@ const MAX_CLAIM_REQUESTS = 50;
 /** The loop's own tools that change state or wait for the person: never part of a parallel wave. */
 const SEQUENTIAL_TOOLS = new Set([
   ...BG_NAMES,
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, MAIL_SEND_TOOL,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, MAIL_SEND_TOOL,
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
   WAKE_SET, WAKE_LIST, WAKE_CANCEL,
 ]);
@@ -283,6 +287,8 @@ const STEP_DIFF_CHARS = 12_000;
 const MAX_MODEL_ATTEMPTS = 6;
 /** The most `runTurn` waits for the run-health stamp at settle; a missed stamp is repaired later by `backfillStamps`. */
 const STAMP_BUDGET_MS = 2_000;
+/** The most `runTurn` waits to learn who may call `report_issue`: a read budget, not a rule threshold. */
+const SELF_REPORT_BUDGET_MS = 500;
 
 function errorCode(error: unknown): string | undefined {
   if (!error || typeof error !== "object") return undefined;
@@ -506,13 +512,23 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
       // a hook never changes how the run ended
     }
     // After the hook, so storage latency never delays it. Own try/catch: neither can affect the other, or the run's end.
-    // The stamp is time-limited and gives way to the deadline; backfill repairs a missed one. No signal: a stopped run is stamped too.
+    // The stamp is time-limited and gives way to the deadline; backfill repairs a missed one. The person's off switch (`runHealthSetting`) is read inside the same limit. No signal: a stopped run is stamped too.
     if (!input.options.ephemeral && !input.options.dryRun && !result.run.ephemeral && !result.run.dryRun) {
       const budget = p.deadlineAt === undefined ? STAMP_BUDGET_MS : Math.min(STAMP_BUDGET_MS, p.deadlineAt - Date.now());
       try {
         // The platform's clock, the one the run's times were taken on, so the ring's age limit agrees with them.
         const clock = () => (p.now ? p.now() : Date.now());
-        if (budget > 0) await boundedHook(() => stampRun(new AgentStore(p.store), p.store, result.run, { now: clock }), undefined, budget);
+        if (budget > 0) {
+          await boundedHook(
+            async () => {
+              // Asked here, inside the time limit: a slow or failing settings read costs at most the budget and is skipped (never stamped).
+              if ((await p.runHealthSetting?.()) === false) return;
+              return stampRun(new AgentStore(p.store), p.store, result.run, { now: clock });
+            },
+            undefined,
+            budget,
+          );
+        }
       } catch {
         // run health never changes how the run ended
       }
@@ -1010,7 +1026,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   const stainChat = stainTable ? await nameStainChat(p, runId, run) : undefined;
   // Resume preflight occurs before claiming the run. Check again before loading execution context.
   const resumeSkills = input.resume ? await verifiedResumeSkills(p, input.resume, chatScope(conv, opts)) : undefined;
-  if (!isSub) {
+  // Configured hook commands run on the host, outside the sandbox’s simulated writes.
+  if (!isSub && !(dryRun && ephemeral)) {
     opts.hooks = await loadHooksForRun(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: chatScope(conv, opts) ?? opts.context, signal }, opts.hooks);
   }
   // Lifecycle events observe and steer; a hook that fails or times out never breaks the run.
@@ -1411,7 +1428,20 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   const mailFrom = conv.bot && !isSub && p.mail ? p.mail.address(mailBot) : undefined;
   // Labs (generative UI, off by default): only a run a person started in a view has someone to look at a surface.
   const surfaceUi = opts.labsGenUi === true && !!p.surfaceAction && !isSub && !conv.bot && !workRun && !opts.triggerSource && !dryRun && !ephemeral;
-  const virtualBase = { surface: surfaceUi, ask: !!p.ask, background: !!p.bgStart, delegate: (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
+  // Who may call `report_issue`, asked once, time-limited and never throwing: a throw, a timeout, an abort or an unknown value is "off".
+  const readScope = async (): Promise<"off" | "bots" | "all"> => {
+    const room = p.deadlineAt === undefined ? SELF_REPORT_BUDGET_MS : Math.min(SELF_REPORT_BUDGET_MS, p.deadlineAt - Date.now());
+    if (!p.selfReportScope || room <= 0) return "off";
+    try {
+      const v = await boundedHook(() => p.selfReportScope?.(), signal, room);
+      return v === "bots" || v === "all" ? v : "off";
+    } catch {
+      return "off";
+    }
+  };
+  const reportScope = isSub || dryRun || ephemeral ? "off" : await readScope();
+  const reportOffered = reportScope === "all" || (reportScope === "bots" && !!conv.bot);
+  const virtualBase = { surface: surfaceUi, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, the ones earlier turns of the chat showed it, and
@@ -1947,6 +1977,26 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       overhead = estimateTokens([], system, specs);
       return res(loaded.length ? `Loaded ${loaded.length} tool schema${loaded.length === 1 ? "" : "s"}: ${loaded.join(", ")}.` : "No new tools matched those namespaces.");
     }
+    if (tu.name === REPORT_ISSUE) {
+      if (!reportOffered) return res("report_issue is not available in this run.", true);
+      const reported = isPlain(tu.input) ? tu.input : {};
+      if (!isReportKind(reported.kind)) return res(`kind must be one of: ${REPORT_KINDS.join(", ")}.`, true);
+      const note = cleanNote(reported.note);
+      if (!note) return res("note is required: one or two plain sentences.", true);
+      const made = reportsOf(run);
+      // An error result, so the loop's own failure bounds apply to a model that keeps calling this past the limit (carry-in a).
+      if (made.length >= THRESHOLDS.reportsPerRun) return res(`Already reported ${THRESHOLDS.reportsPerRun} things in this run, which is the limit. Carry on with the task.`, true);
+      if (made.some((r) => r.kind === reported.kind && r.note === note)) return res("Already noted. Carry on with the task.", true);
+      const t = now();
+      // The summary is a closed word, never the note. A note is not work: it never uses the step budget.
+      const step: Step = { id: newId("step"), kind: "tool", action: REPORT_ISSUE, virtualKind: "report", toolUseId: tu.id, title: "Reported an issue", summary: REPORT_KIND_WORDS[reported.kind], input: { kind: reported.kind, note }, status: "ok", countsTowardLimit: false, startedAt: t, endedAt: t };
+      run.steps.push(step);
+      run.segments.push({ type: "step", stepId: step.id });
+      textSeg = undefined;
+      thinkSeg = undefined;
+      await saveRun();
+      return res("Noted. Carry on with the task.");
+    }
     if (tu.name === ESCALATE_MODEL) {
       if (!escalationAvailable || !primary?.model) return res("No primary model is configured for escalation.", true);
       const reason = isPlain(tu.input) && typeof tu.input.reason === "string" ? tu.input.reason.trim().slice(0, 500) : "";
@@ -2198,7 +2248,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       }
       step.status = "ok";
       const report = (sub.text || `(${spec.virtual === "handoff" ? "The bot" : "The sub-agent"} ended without a report.)`).slice(0, MAX_REPORT_CHARS);
-      step.summary = `${sub.run.steps.filter((x) => x.kind === "tool").length} steps · ${reportSummary(report, 80)}`;
+      step.summary = `${workSteps(sub.run)} steps · ${reportSummary(report, 80)}`;
       step.output = storable({ report: report.slice(0, 4000) });
       deliver(step.id, sub.run.id, spec, sub.run.status, report);
       await saveRun();
@@ -2676,7 +2726,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       if (v) {
         const step = run.steps.find((s) => s.toolUseId === tu.id) ?? { id: tu.id, kind: "tool" as const, title: tu.name, status: "ok" as const, startedAt: now() };
         step.cause = stepCause;
-        if (stepCause && !run.steps.includes(step)) { run.steps.push(step); run.segments.push({ type: "step", stepId: step.id }); }
+        // A refused or repeated report leaves no step of its own (a note is not work), so it gets no stand-in step either.
+        if (stepCause && tu.name !== REPORT_ISSUE && !run.steps.includes(step)) { run.steps.push(step); run.segments.push({ type: "step", stepId: step.id }); }
         await afterResult(gated.call.action, input, { status: "ok", invocation: tu.id, output: v }, step);
         return v;
       }

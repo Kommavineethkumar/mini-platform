@@ -44,7 +44,7 @@
     "lint/correctness/noUnsafeFinally": 2,
     "lint/correctness/noUnsafeOptionalChaining": 3,
     "lint/correctness/noUnusedFunctionParameters": 21,
-    "lint/correctness/noUnusedImports": 46,
+    "lint/correctness/noUnusedImports": 45,
     "lint/correctness/noUnusedPrivateClassMembers": 2,
     "lint/correctness/noUnusedVariables": 35,
     "lint/correctness/useYield": 2,

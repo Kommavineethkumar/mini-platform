@@ -117,6 +117,11 @@ async function boot() {
     await c.load();
     return;
   }
+  if (view === "background-ai") {
+    const { BackgroundSettingsPage } = await import("./ui/BackgroundAi");
+    render(<BackgroundSettingsPage c={c} />, root);
+    return;
+  }
   if (view === "panel") {
     const { Panel } = await import("./ui/Panel");
     render(<Panel c={c} />, root);

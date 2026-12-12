@@ -37,6 +37,12 @@ export function estimatedPrice(model: string | undefined): ModelPrice {
   const [input, output] = FAMILY_PRICES.find(([needle]) => matchesFamily(m, needle))?.slice(1) as [number, number] | undefined ?? FALLBACK_PRICE;
   return { input, output, cachedInput: m.includes("claude") ? input / 10 : input / 2 };
 }
+/** The family rate `[input, output]` (USD per 1M tokens) of a model, or `undefined` when no family matches. Never the fallback: an unknown price is never "cheap". */
+export function familyPriceOf(model: string | undefined): readonly [number, number] | undefined {
+  const m = (model ?? "").toLowerCase();
+  const row = FAMILY_PRICES.find(([needle]) => matchesFamily(m, needle));
+  return row ? [row[1], row[2]] : undefined;
+}
 function priceOf(model: string | undefined, table: PriceTable): { price: ModelPrice; estimated: boolean } {
   return model && Object.hasOwn(table, model) ? { price: table[model], estimated: false } : { price: estimatedPrice(model), estimated: true };
 }

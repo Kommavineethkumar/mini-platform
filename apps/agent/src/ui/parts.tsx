@@ -31,6 +31,7 @@ import { ReplayRunContext, ReplayStepActions, useReplayStep } from "./ReplayStep
 import { StepCallLine } from "./copyCall";
 import { imageFromOutput } from "./images";
 import { Markdown } from "./markdown";
+import { AgentSaid, Noticed } from "./Noticed";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
@@ -804,6 +805,8 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
           {acts.latest && run.status === "done" && <IconButton icon="refresh" size={14} label="Retry: send this message again" onClick={retry} />}
         </div>
       )}
+      {!compact && !live && <Noticed run={run} c={c} />}
+      {!compact && !live && <AgentSaid run={run} c={c} />}
       {!compact && !live && <RunFooter run={run} c={c} menu={menu?.(run, reply)} />}
       {!compact && (isResearchReport(run, reply) ? <ResearchReport run={run} reply={reply} c={c} /> : <Sources sources={run.sources} />)}
     </>
