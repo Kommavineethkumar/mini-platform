@@ -260,6 +260,21 @@ it("Add another part picks again on the draft's tab, steps aside meanwhile, and 
   expect(toasts.quiet).not.toHaveBeenCalled();
 });
 
+it("cannot start a new pick from a stale Add another part button", async () => {
+  await show(draftOf(part(1, "Reviewed note")));
+  const stale = button("Add another part");
+  if (!stale) throw new Error("Missing Add another part");
+  const replacement = { ...draftOf(part(1, "Keep these newer notes")), tabId: "t2", url: "https://fixture.invalid/new" };
+  await act(async () => {
+    designDraft.value = replacement;
+    stale.click();
+  });
+  expect(flow.pointOutElement).not.toHaveBeenCalled();
+  expect(designDraft.value).toBe(replacement);
+  await click("Add another part");
+  expect(flow.pointOutElement).toHaveBeenCalledExactlyOnceWith("t2");
+});
+
 it("a pick that throws reads like a page that cannot be pointed at", async () => {
   flow.pointOutElement.mockRejectedValueOnce(new Error("gone"));
   await show(draftOf(part(1)));
