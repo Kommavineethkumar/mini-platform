@@ -169,8 +169,14 @@ export function usePins(host: PinsHost): PinsApi {
     const was = pinnedKeys.has(board.key);
     try {
       const spot = was ? null : spotHere();
-      if (!await changePlaces((p) => (was ? withoutPin(p, board.key) : withPin(p, board, spot))) || roomRef.current !== r) return;
-      tell(was ? `Unpinned ${board.title}` : `Pinned ${board.title} to the sidebar`);
+      let alreadyPinned = false;
+      if (!await changePlaces((p) => {
+        if (was) return withoutPin(p, board.key);
+        // A pin made in another pane already has its own spot; changing that spot is a separate action.
+        alreadyPinned = p.pins.some(pin => pin.key === board.key);
+        return alreadyPinned ? p : withPin(p, board, spot);
+      }) || roomRef.current !== r) return;
+      tell(was ? `Unpinned ${board.title}` : alreadyPinned ? "This board was already pinned. Nothing was changed." : `Pinned ${board.title} to the sidebar`);
     } catch (e) {
       if (workspaceNow() === ws && roomRef.current === r) setToast(`Could not ${was ? "unpin" : "pin"} this board: ${explain(e)}`);
     } finally { pinFlight.current.delete(intent); }
