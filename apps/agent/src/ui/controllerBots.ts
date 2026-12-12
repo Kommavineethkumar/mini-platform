@@ -542,12 +542,12 @@ export class BotActions {
    * Set the check of one of a bot's saved schedules, or remove it (a blank command). Only this writes a check: it is the
    * person's own act in Bot Studio. Throws with the reason when the check is not valid.
    */
-  async setBotPrecheck(convId: string, triggerId: string, value: unknown): Promise<void> {
+  async setBotPrecheck(convId: string, triggerId: string, value: unknown, reviewed: BotPrecheck | null): Promise<void> {
     const parsed = parsePrecheck(value);
     if (!parsed.ok) throw new Error(parsed.error);
     const triggers = (await this.h.store.getConversation(convId))?.botTriggers ?? [];
     if (!triggers.some((t) => t.id === triggerId && t.kind === "schedule")) throw new Error("Save the schedule first.");
-    await setPrecheck(this.h.kv, convId, triggerId, parsed.value, triggers.map((t) => t.id));
+    await setPrecheck(this.h.kv, convId, triggerId, parsed.value, triggers.map((t) => t.id), Date.now(), reviewed);
   }
 
   /** Run a check now, as the bot's schedule would (same command, time limit and rules). Nothing is recorded. */

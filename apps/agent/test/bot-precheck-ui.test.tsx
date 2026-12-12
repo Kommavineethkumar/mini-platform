@@ -124,6 +124,27 @@ describe("check first, in Bot Studio", () => {
     expect(procs).toEqual([]);
   });
 
+  it("preserves a newer saved check and keeps the open editor's draft for explicit review", async () => {
+    const { data, id, procs } = await setup((kv, bot) => {
+      kv.set(botPrecheckKey(bot), { trg_hourly: { command: "test -f former.fixture", timeoutSec: 10, setAt: 1 } });
+    });
+    await click("Edit check");
+    await type("test -f private-draft.fixture");
+    const newer = { command: "test -f newer.fixture", timeoutSec: 15, setAt: 2 };
+    data.set(botPrecheckKey(id), { trg_hourly: newer });
+    await click("Save check");
+    expect(data.get(botPrecheckKey(id))).toEqual({ trg_hourly: newer });
+    expect(row()?.querySelector<HTMLInputElement>("input")?.value).toBe("test -f private-draft.fixture");
+    expect(row()?.querySelector("code")?.textContent).toBe(newer.command);
+    expect(button("Save check")?.disabled).toBe(true);
+    await click("Review saved check");
+    expect(row()?.querySelector<HTMLInputElement>("input")?.value).toBe("test -f private-draft.fixture");
+    expect(data.get(botPrecheckKey(id))).toEqual({ trg_hourly: newer });
+    await click("Save check");
+    expect(data.get(botPrecheckKey(id))).toMatchObject({ trg_hourly: { command: "test -f private-draft.fixture", timeoutSec: 10 } });
+    expect(procs).toEqual([]);
+  });
+
   it("saves a command at once and shows it; Remove takes it out of storage", async () => {
     const { data, id } = await setup();
     await click("Add a check");
@@ -282,8 +303,8 @@ describe("check first, in Bot Studio", () => {
 
   it("refuses a check for a trigger that is not one of the bot's saved schedules", async () => {
     const { c, data, id } = await setup();
-    await expect(c.setBotPrecheck(id, "trg_event", { command: "x" })).rejects.toThrow("Save the schedule first.");
-    await expect(c.setBotPrecheck(id, "trg_new", { command: "x" })).rejects.toThrow("Save the schedule first.");
+    await expect(c.setBotPrecheck(id, "trg_event", { command: "x" }, null)).rejects.toThrow("Save the schedule first.");
+    await expect(c.setBotPrecheck(id, "trg_new", { command: "x" }, null)).rejects.toThrow("Save the schedule first.");
     expect(data.has(botPrecheckKey(id))).toBe(false);
   });
 

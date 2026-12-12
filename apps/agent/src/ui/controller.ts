@@ -5,6 +5,7 @@ import { registerBotSchedules, startControllerScheduler } from "./controllerSche
 import type * as reviews from "./controllerContextReview";
 import type { ContextDraft } from "../core/context-preview";
 import type { ContextReview } from "../core/context-review";
+import type { BotPrecheck } from "../core/bot-precheck";
 import { BOT_STUDIO_FIELDS } from "../core/bot-fields";
 import { scheduleTriggerOf } from "../core/bot-schedules";
 import { scheduledRuns, type ScheduledRun } from "../core/schedule-queue";
@@ -6995,7 +6996,7 @@ export class Controller {
   getBotWakes(convId: string) { return this.bots((b) => b.getBotWakes(convId)); }
   cancelBotWake(convId: string, id: string) { return this.bots((b) => b.cancelBotWake(convId, id)); }
   getBotPrechecks(convId: string) { return this.bots((b) => b.getBotPrechecks(convId)); }
-  setBotPrecheck(convId: string, triggerId: string, value: unknown) { return this.bots((b) => b.setBotPrecheck(convId, triggerId, value)); }
+  setBotPrecheck(convId: string, triggerId: string, value: unknown, reviewed: BotPrecheck | null) { return this.bots((b) => b.setBotPrecheck(convId, triggerId, value, reviewed)); }
   testBotPrecheck(convId: string, value: unknown) { return this.bots((b) => b.testBotPrecheck(convId, value)); }
   saveRecipe(...a: Parameters<BotActions["saveRecipe"]>) { return this.bots((b) => b.saveRecipe(...a)); }
 
