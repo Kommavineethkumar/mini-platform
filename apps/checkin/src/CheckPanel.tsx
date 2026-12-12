@@ -163,8 +163,9 @@ function ScopedCheckPanel({ project }: { project: string }) {
               result = await call("checkin.check.approve.v1", { checkId: c.id, period: r.period, reviewedScopeHash: r.scopeHash });
             } catch (error) {
               const code = (error as { code?: string } | null)?.code;
-              if (code === "approval_stale" || code === "scope_changed") await reload();
-              throw error;
+              await reload();
+              if (code === "approval_stale" || code === "scope_changed") throw error;
+              throw new Error(`Could not confirm publication from the approval reply. ${explain(error)}`);
             }
             const saved = result?.run;
             if (saved?.period === r.period) {
