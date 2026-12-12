@@ -1,10 +1,10 @@
 // Prompt 28: the gateway's decision log and run reconciliation, inside the Gateway page.
 // A member sees only their own calls; an org owner/admin also sees who spent the budget. The portal decides
 // what each role gets; this view renders exactly that and never shows prompts, replies or keys (none are stored).
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Pill, Section, Table } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, run, useBusy, useResource } from "../kitx";
+import { Async, EmptyState, Note, run, useResource } from "../kitx";
 import { useSession } from "../session";
 import { GatewayEstimateReview } from "./GatewayEstimateReview";
 import { useGatewayHoldRelease, validHoldCase } from "../useGatewayHoldRelease";
@@ -60,7 +60,7 @@ function RequestLog({ account, person, org, log, onRefresh }: { account: string;
         <div class="hint">{log.canSeeEveryone ? "Only decisions, models and token counts are kept — never prompts, replies or provider keys." : "Only your own requests are shown. Prompts, replies and provider keys are never stored."}</div>
       </Section>
 
-      <Reconcile org={org} />
+      <Reconcile org={org} account={account} />
     </>
   );
 }
@@ -179,30 +179,42 @@ function HoldReview({ account, person, org, request, close, onRefresh }: {
 }
 
 /** Compare what the Portal booked for an Agent run with the run's own outcome (the numbers the run reports). */
-function Reconcile({ org }: { org: string }) {
+function Reconcile({ org, account }: { org: string; account: string }) {
   const [draft, setDraft] = useState({ runId: "", inputTokens: "", outputTokens: "", requests: "" });
   const latest = useRef(draft);
-  const inFlight = useRef(false);
+  const inFlight = useRef<AbortController>();
+  const [lifetime] = useState(() => new AbortController());
+  const [result, setResult] = useState<GatewayReconcile | null>(null);
+  const [busy, setBusy] = useState(false);
+  const retire = () => { inFlight.current?.abort(); inFlight.current = undefined; };
+  useLayoutEffect(() => () => { lifetime.abort(); retire(); }, [lifetime]);
   const enter = (key: keyof typeof draft, value: string) => {
+    if (latest.current[key] === value || lifetime.signal.aborted) return;
+    retire();
+    setBusy(false);
+    setResult(null);
     latest.current = { ...latest.current, [key]: value };
     setDraft(latest.current);
   };
-  const [result, setResult] = useState<GatewayReconcile | null>(null);
-  const [busy, wrap] = useBusy();
   const num = (s: string) => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : undefined);
   const check = () => {
     const current = latest.current;
     const runId = current.runId.trim();
-    if (!runId || inFlight.current) return;
-    inFlight.current = true;
-    return wrap(async () => {
+    if (!runId || inFlight.current || lifetime.signal.aborted || api.getAccount() !== account) return;
+    const check = new AbortController();
+    inFlight.current = check;
+    setBusy(true);
+    setResult(null);
+    return run({ signal: check.signal, done: (r: GatewayReconcile) => verdictView(r.verdict).label }, async () => {
       try {
-        await run({ done: (r: GatewayReconcile) => verdictView(r.verdict).label }, async () => {
-          const r = await api.reconcileRun(org, { runId, inputTokens: num(current.inputTokens), outputTokens: num(current.outputTokens), requests: num(current.requests) });
-          setResult(r);
-          return r;
-        });
-      } finally { inFlight.current = false; }
+        const r = await api.reconcileRun(org, { runId, inputTokens: num(current.inputTokens), outputTokens: num(current.outputTokens), requests: num(current.requests) });
+        if (!check.signal.aborted && api.getAccount() === account) setResult(r);
+        return r;
+      } finally { if (api.getAccount() !== account) check.abort(); }
+    }).finally(() => {
+      if (inFlight.current !== check) return;
+      inFlight.current = undefined;
+      setBusy(false);
     });
   };
   return (

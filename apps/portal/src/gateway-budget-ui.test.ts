@@ -325,6 +325,41 @@ it("compares one exact Gateway run and its latest reported counts", async () => 
   await vi.waitFor(() => expect(root.textContent).toContain("Compared fixture run"));
 });
 
+it("does not show a delayed Gateway comparison beside a changed run draft", async () => {
+  const original = need(fx.request.getMockImplementation(), "Gateway mock");
+  const path = "/orgs/org-1/gateway/reconcile";
+  const reply = (runId: string, explain: string) => ({ runId, verdict: "match", explain });
+  let finish = () => {};
+  const held = new Promise(resolve => { finish = () => resolve(reply("pending-run", "Old comparison receipt")); });
+  fx.request.mockImplementation(async (account, method, url, body) => {
+    if (url === path) return body.runId === "pending-run" ? held : reply(body.runId, "Current comparison receipt");
+    return original(account, method, url, body);
+  });
+  await mount();
+  const field = () => need(root.querySelector<HTMLInputElement>('input[aria-label="Run id"]'), "Run id");
+  const change = (value: string) => act(() => {
+    const input = field();
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const compare = () => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Compare"), "Compare");
+  await vi.waitFor(() => expect(field()).toBeTruthy());
+  await change("pending-run");
+  await act(() => { compare().click(); });
+  await change("latest-run");
+  await act(async () => {
+    finish();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(root.textContent).not.toContain("Old comparison receipt");
+  await act(() => { compare().click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Current comparison receipt"));
+  expect(root.textContent).not.toContain("Old comparison receipt");
+  await change("next-run");
+  expect(root.textContent).not.toContain("Current comparison receipt");
+  expect(fx.request.mock.calls.filter(([, , url]) => url === path).map(x => x[3]?.runId)).toEqual(["pending-run", "latest-run"]);
+});
+
 it("does not show a Gateway save from the previous organization", async () => {
   const original = need(fx.request.getMockImplementation(), "Gateway mock");
   let finish = () => {};
