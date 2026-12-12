@@ -85,10 +85,12 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
     setBusy(true);
     try {
       const out = confirmed?.length ? await api.run(recipe.id, reviewed, backgroundChoice.current, confirmed) : await api.run(recipe.id, reviewed, backgroundChoice.current);
+      if (!visible.current) return;
       setResult(out);
       if (out.handoff) { handOff(out); mini.ui.toast("Sent to the agent"); }
       else if (out.status === "ok") mini.ui.toast(`${recipe.title}: ${out.summary}`);
-    } catch (e) { setError(explain(e)); } finally { running.current = false; setBusy(false); }
+    } catch (e) { if (visible.current) setError(explain(e)); }
+    finally { running.current = false; if (visible.current) setBusy(false); }
   };
 
   return (
