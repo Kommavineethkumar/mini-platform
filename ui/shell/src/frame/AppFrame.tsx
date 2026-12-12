@@ -43,6 +43,7 @@ import { clearLassoSelection, runLassoOn, setLassoSelection, toShellRect } from 
 import { selectionSeamPlace } from "../state/seamQuote";
 import { BROWSER_APP } from "../state/layoutEditSites";
 import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
+import { isTeamFrameReader } from "../state/teamFrameRoute";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
 import { appReloads, wireAppReloads } from "../state/appReloads";
 import { readSettings } from "./settingsPush";
@@ -114,7 +115,7 @@ export function AppFrame(props: AppFrameProps) {
   if (!layered || mountedFrames.value.get(item.id)?.kind !== "parked") {
     binding.current = { app, context: activeContext.value };
   }
-  if (!binding.current) return null;
+  if (!binding.current || isTeamFrameReader(app.id, item.viewId)) return null;
   const bound = binding.current;
   const key = JSON.stringify([item.id, item.viewId, surface, frameIdentity(bound.context, bound.app)]);
   return <BoundAppFrame key={key} {...props} {...bound} />;
@@ -136,7 +137,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   const lastStop = useRef<LastStop | undefined>(undefined);
   // Apps that never say hello (no SDK) still lose the boot placeholder a moment after their page loaded.
   const [loaded, setLoaded] = useState(false);
-  const view = app.manifest.views.find((v) => v.id === item.viewId) ?? app.manifest.views[0];
+  const view = app.manifest.views.find((v) => v.id === item.viewId) ?? app.manifest.views.find(v => !isTeamFrameReader(app.id, v.id));
   const src = view ? frameSrc(app, view.id, item.id) : null;
   // Fixed for this document: a theme change reaches an open frame as messages, and must not navigate it.
   const bootSrc = useMemo(() => (src ? withBoot(src, app.id) : undefined), [src, attempt]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -20,6 +20,7 @@ import { getPages } from "../state/pages";
 import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, focusView, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed,  resolvedTheme, failToast, toast, apps, phoneMode, winH, winW } from "../state/store";
 import { leftOutLine, offeredHere } from "../state/phoneShell";
 import { CORE } from "../state/layout";
+import { isTeamFrameReader } from "../state/teamFrameRoute";
 import { labBar, labBarAnswers, labCairn, labCopyCall, labRecall, labReel, labSayIt } from "../state/labs";
 import { sectionEntries, type NavFlags } from "../pages/settings/nav";
 import { openSayIt } from "../state/sayItStore";
@@ -225,8 +226,9 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
   }
   for (const a of offeredHere(launcherApps.value, (x) => x.id, needs, phone)) {
     out.push({ id: `app:${a.id}`, kind: "app", title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? ""], data: { appId: a.id } });
-    for (const v of a.manifest.views) {
-      if (v.title === a.manifest.name && a.manifest.views.length === 1) continue;
+    const views = a.manifest.views.filter(v => !isTeamFrameReader(a.id, v.id));
+    for (const v of views) {
+      if (v.title === a.manifest.name && views.length === 1) continue;
       out.push({ id: `view:${a.id}/${v.id}`, kind: "view", title: `${a.manifest.name} · ${v.title}`, sub: `${a.id}/${v.id}`, data: { appId: a.id, viewId: v.id } });
     }
   }
