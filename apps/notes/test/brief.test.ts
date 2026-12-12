@@ -2,7 +2,7 @@
 // The rooms are the SDK's real `mini.collab` rooms; only the portal is a stand-in (`brief-portal.ts`) that keeps the
 // portal's compare-and-set, merge and permission rules.
 import { describe, expect, it } from "vitest";
-import { briefSession, diffLines, draftStore, joinSections, orderedSections, shareAsBrief, splitSections, validSection, type BriefRoom } from "../src/brief";
+import { briefSession, diffLines, MAX_SECTIONS, draftStore, joinSections, orderedSections, shareAsBrief, splitSections, validSection, type BriefRoom } from "../src/brief";
 import { briefPortal } from "./brief-portal";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -52,6 +52,17 @@ describe("making a note shared", () => {
     const { roomA, roomB } = await twoWriters();
     expect(orderedSections(roomB).map((s) => s.heading)).toEqual(["Goal", "Risks"]);
     await expect(shareAsBrief(roomA, "# Other")).rejects.toThrow(/already has a brief/);
+  });
+
+  it("refuses a personal note with too many sections without publishing a prefix", async () => {
+    const portal = briefPortal();
+    const room = await portal.user("usr_ada", "Ada", "member").open();
+    const long = Array.from({ length: MAX_SECTIONS + 1 }, (_, i) => "# Section " + i + "\nText.").join("\n");
+    try {
+      await expect(shareAsBrief(room, long)).rejects.toThrow(/too many sections/);
+      expect(portal.log).toEqual([]);
+      expect(orderedSections(room)).toEqual([]);
+    } finally { room.close(); }
   });
 
   it("is refused for someone who can only read", async () => {

@@ -300,11 +300,18 @@ export function briefSession(room: BriefRoom, drafts: DraftStore, now = () => Da
 export type BriefSession = ReturnType<typeof briefSession>;
 
 /** Make a personal note's text the project brief. Only on an empty brief: sharing never overwrites shared text. */
+export function briefShareProblem(count: number): string | null {
+  if (!count) return "The note is empty.";
+  if (count > MAX_SECTIONS) return `This note has too many sections (${count}). A project brief supports up to ${MAX_SECTIONS}. Nothing will be shared.`;
+  return null;
+}
+
 export async function shareAsBrief(room: BriefRoom, text: string, now = () => Date.now()): Promise<{ count: number; confirmed: boolean }> {
   if (!room.capabilities.canWrite) throw new Error("You cannot write to this project's brief.");
   if (room.entries().length) throw new Error("This project already has a brief. Open it and add your text there.");
-  const parts = splitSections(text).slice(0, MAX_SECTIONS);
-  if (!parts.length) throw new Error("The note is empty.");
+  const parts = splitSections(text);
+  const problem = briefShareProblem(parts.length);
+  if (problem) throw new Error(problem);
   let t = now();
   const ids = parts.map(() => sectionId(t++));
   await room.batch([

@@ -3,7 +3,7 @@
 // keyboard-reachable: ↑/↓ choose a section, Enter edits it, Ctrl/⌘+Enter saves, Escape cancels.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, PresenceStack, Spinner, useCollabRoom } from "@mini/kit";
-import { briefSession, diffLines, draftStore, editorsOf, MAX_HEADING, orderedSections, shareAsBrief, type BriefArrangement, type BriefRoom, type BriefSession, type Draft, type DraftKv, type Section } from "./brief";
+import { briefSession, briefShareProblem, diffLines, draftStore, editorsOf, MAX_HEADING, orderedSections, shareAsBrief, splitSections, type BriefArrangement, type BriefRoom, type BriefSession, type Draft, type DraftKv, type Section } from "./brief";
 
 export interface BriefPanelProps {
   /** Opens the brief room for the current team scope. The panel closes the room when it goes away. */
@@ -214,6 +214,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
     } catch (e) { setError(msg(e)); } finally { recovering.current = false; setBusy(false); }
   }
 
+  const shareProblem = useMemo(() => share ? briefShareProblem(splitSections(share.text).length) : null, [share]);
   const activeShare = useRef(share);
   const shareReviewGeneration = useRef(0);
   useLayoutEffect(() => {
@@ -226,7 +227,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
     onShareDone?.("cancelled");
   };
   async function confirmShare() {
-    if (closed.current || !room || !share || activeShare.current !== share || busy || sharing.current) return;
+    if (closed.current || !room || !share || shareProblem || activeShare.current !== share || busy || sharing.current) return;
     const generation = shareReviewGeneration.current;
     const reviewedHere = () => !closed.current && activeShare.current === share && shareReviewGeneration.current === generation;
     sharing.current = true;
@@ -399,9 +400,10 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
         <Dialog title="Share this note as the project brief?" label="Share as brief" onClose={keepPersonal} width={480}
           footer={<>
             <Button disabled={sharing.current} onClick={keepPersonal}>Keep it personal</Button>
-            <Button kind="primary" disabled={busy || readOnly || sections.length > 0} onClick={() => void confirmShare()}>Share with {scopeLabel}</Button>
+            <Button kind="primary" disabled={!!shareProblem || busy || readOnly || sections.length > 0} onClick={() => void confirmShare()}>Share with {scopeLabel}</Button>
           </>}>
           <p>“{share.title}” is a personal note: only you can see it. Sharing copies it into the brief, where everyone in {scopeLabel} can read it{readOnly ? "" : " and members can edit it"}. Your personal note stays as it is.</p>
+          {shareProblem && <p role="alert">{shareProblem}</p>}
           {sharing.current && <p role="status">Sharing this note. Wait for the result before closing.</p>}
           {sections.length && !sharing.current ? <p class="brief-note" role="note">This project already has a brief, so nothing will be overwritten. Copy what you need into a section instead.</p> : null}
           {readOnly ? <p class="brief-note" role="note">You have view-only access here, so you cannot share into this brief.</p> : null}

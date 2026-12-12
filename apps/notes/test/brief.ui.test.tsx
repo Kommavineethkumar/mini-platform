@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import { createCollabRoom, MiniApiError, type CollabHost } from "@mini/sdk";
 import { capabilitiesFor, collabScopeKey, type CollabScope } from "@mini/types";
 import { BriefPanel } from "../src/BriefPanel";
-import { BRIEF_ROOM, orderedSections, shareAsBrief, type BriefRoom, type BriefArrangement, type Section } from "../src/brief";
+import { BRIEF_ROOM, MAX_SECTIONS, orderedSections, shareAsBrief, type BriefRoom, type BriefArrangement, type Section } from "../src/brief";
 import { briefPortal } from "./brief-portal";
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
@@ -636,6 +636,18 @@ describe("brief screen", () => {
     const goal = need(host.querySelector<HTMLElement>("[data-section]"), "host.querySelector<HTMLElement>('[data-section]')");
     await key(goal, "Enter");
     expect(host.querySelector(".brief-editor")).toBeNull();
+  });
+
+  it("explains an oversized Notes brief rather than silently dropping its last section", async () => {
+    const portal = briefPortal(), ada = portal.user("usr_ada", "Ada", "member");
+    const body = Array.from({ length: MAX_SECTIONS + 1 }, (_, i) => "# Section " + i + "\nText.").join("\n");
+    const done = vi.fn();
+    const { host } = await mount(ada, { share: { title: "Too many sections", text: body }, onShareDone: done });
+    expect(button(host, "Share with Launch").disabled).toBe(true);
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Nothing will be shared");
+    await act(() => button(host, "Keep it personal").click());
+    expect(done).toHaveBeenCalledExactlyOnceWith("cancelled");
+    expect(portal.log).toEqual([]);
   });
 
   it("keeps a replacement share review open after an earlier Notes brief share finishes", async () => {
