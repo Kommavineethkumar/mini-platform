@@ -14,6 +14,7 @@
 // Pure apart from `mini.seam`, which is optional: an older shell without it changes nothing.
 import { mini, type SeamPlace, type SeamUi } from "@mini/sdk";
 import type { Context } from "@mini/types";
+import { SEAM_QUOTE_TITLE_MAX as CITE_MAX } from "@mini/types/seam";
 
 /** Prefix of every PDF id this frame makes. */
 export const DOC_REF_PREFIX = "d-";
@@ -147,4 +148,54 @@ export function blockOrdinal(model: BlocksOf | null | undefined, blockId: string
 export function blockIdAt(model: BlocksOf | null | undefined, page: number, ord: number | undefined): string | undefined {
   if (!model || ord === undefined) return undefined;
   return model.blocks.find((x) => x.page === page && x.ordinal === ord)?.id;
+}
+
+// ---------------------------------------------------------------- the paper and page a quote names (round seventy-two)
+//
+// A quote out of a PDF (the Lasso card's "Quote into Notes on the right") landed as "From Reader", since a selection in the
+// Reader's own page carries no title or address. On the person's press of that row, and only with the lab on, the shell
+// asks this pane `seam.cite { place }`, the place a selection here gave itself, and the Reader answers one plain line:
+// the PDF's title (its file name when it has none) and the page the selection starts on, by the page's own label when the
+// PDF gives one ("Deep-sea vents, p. 12", "Deep-sea vents, p. xii"). Only for a PDF this frame named in this workspace
+// that is still the one open here, since the title and labels are read from it. The line passes through the shell for
+// that press only; it never opens, edits or keeps anything.
+export { SEAM_CITE } from "@mini/types/seam";
+
+/** What the cite reads of the PDF open here. */
+export interface CiteDoc {
+  status: string; path: string; name: string; title: string; pages: number;
+  model?: { pages: readonly { pageNumber: number; label?: string }[] } | null;
+  preview?: { pages: readonly { pageNumber: number; label?: string }[] } | null;
+}
+
+export type ReaderCite = { ok: true; title: string } | { ok: false; reason: string };
+
+/** `name` cut at a word so that it and `tail` fit in `max` characters together. */
+function fitName(name: string, tail: string, max: number): string {
+  const room = max - tail.length;
+  if (name.length <= room) return name;
+  const cut = name.slice(0, Math.max(0, room - 3));
+  const at = cut.lastIndexOf(" ");
+  return `${(at > cut.length / 3 ? cut.slice(0, at) : cut).replace(/[\s.,;:]+$/, "")}...`;
+}
+
+const oneLine = (s: string | undefined): string => (s ?? "").replace(/\s+/g, " ").trim();
+
+/**
+ * The Reader's answer to `seam.cite { place }`: "Title, p. 12" for a place this frame made in workspace `context`, while
+ * that PDF is the one open (`doc`); a reason otherwise.
+ */
+export function readerCite(input: unknown, refs: DocRefs, context: Context | undefined, same: SameWorkspace, doc: CiteDoc): ReaderCite {
+  const place = input && typeof input === "object" && !Array.isArray(input) ? (input as { place?: unknown }).place : undefined;
+  const back = seamTarget(place, refs, context, same);
+  if (back === "gone") return { ok: false, reason: "The Reader no longer knows which PDF that came from." };
+  if (!back) return { ok: false, reason: "That is not a place in the Reader." };
+  if (doc.status !== "ready" || doc.path !== back.path) return { ok: false, reason: "That PDF is not open in this pane now." };
+  if (back.page > doc.pages) return { ok: false, reason: "That page is not in this PDF now." };
+  const pages = (doc.model ?? doc.preview)?.pages;
+  const label = oneLine(pages?.find((p) => p.pageNumber === back.page)?.label).slice(0, 16) || String(back.page);
+  const tail = `, p. ${label}`;
+  const name = oneLine(doc.title) || oneLine(doc.name.replace(/\.pdf$/i, ""));
+  if (!name) return { ok: true, title: `Page ${label}` };
+  return { ok: true, title: `${fitName(name, tail, CITE_MAX)}${tail}` };
 }
