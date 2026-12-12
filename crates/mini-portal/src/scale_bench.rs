@@ -11,6 +11,15 @@ use futures_util::StreamExt;
 use serde_json::json;
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "macos")]
+fn rss_kib() -> Option<u64> {
+    let out = std::process::Command::new("/bin/ps")
+        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+        .output().ok()?;
+    std::str::from_utf8(&out.stdout).ok()?.trim().parse().ok()
+}
+
+#[cfg(not(target_os = "macos"))]
 fn rss_kib() -> Option<u64> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
     for line in status.lines() {
@@ -430,20 +439,19 @@ fn bench_stream_fanout_latency() {
         }
         out
     });
+    let open_elapsed = t_open.elapsed();
     let rss_after = rss_kib().unwrap_or(0);
     let bytes_per_stream = (rss_after.saturating_sub(rss_before) * 1024) / people.max(1) as u64;
     println!(
-        "BENCH stream_open (people={people}, teams={teams}): elapsed={:?} rss_delta={}KiB (~{} bytes/stream)",
-        t_open.elapsed(),
+        "BENCH stream_open (people={people}, teams={teams}): elapsed={open_elapsed:?} rss_delta={}KiB (~{} bytes/stream)",
         rss_after.saturating_sub(rss_before),
         bytes_per_stream
     );
 
-    // Warm up caches with 1 event per team (or 1 event to team 0), then measure 20 targeted events to team 0 (only 1/50th of users!).
+    // Only the owner and the members assigned to team zero may see these events.
     let target_ws = ws_ids[0].clone();
-    // Spawn receivers for all 2,000 streams so non-members must also wake up and filter (realistic server load!).
-    let (delivered_tx, mut delivered_rx) = tokio::sync::mpsc::unbounded_channel::<(usize, Instant)>();
-    let target_count = (0..people).filter(|&i| i == 0 || i % teams == 0).count();
+    let (delivered_tx, mut delivered_rx) = tokio::sync::mpsc::unbounded_channel();
+    let target_count = people.div_ceil(teams);
     let handles: Vec<_> = feeds
         .drain(..)
         .enumerate()
@@ -452,7 +460,7 @@ fn bench_stream_fanout_latency() {
             rt.spawn(async move {
                 while let Some(Ok(frame)) = f.next().await {
                     if frame.starts_with(b"event: collab.presence") {
-                        let _ = tx.send((i, Instant::now()));
+                        let _ = tx.send((i, Instant::now(), frame));
                     }
                 }
             })
@@ -460,29 +468,11 @@ fn bench_stream_fanout_latency() {
         .collect();
     drop(delivered_tx);
 
-    // Warm up once
-    w.store.events().publish_collab_presence(CollabDraft {
-        org_id: "o".into(),
-        actor_id: "u0".into(),
-        workspace_id: target_ws.clone(),
-        project_id: None,
-        target_id: "dev.mini.canvas/board".into(),
-        data: json!({"session": "s0", "peer": {"x": 0}}),
-    });
-    rt.block_on(async {
-        for _ in 0..target_count {
-            let _ = tokio::time::timeout(Duration::from_secs(10), delivered_rx.recv())
-                .await
-                .unwrap();
-        }
-    });
-    // Wait briefly for all non-members to finish warming up their visibility cache.
-    std::thread::sleep(Duration::from_millis(250));
-
-    let reads_before = w.store.read_count();
+    // Round zero warms the visibility cache. Check that round too, but exclude it from timings.
+    let mut reads_before = w.store.read_count();
     let mut delivery_p50 = Vec::with_capacity(20);
     let mut delivery_max = Vec::with_capacity(20);
-    for round in 0..20 {
+    for round in 0..=20 {
         let t0 = Instant::now();
         w.store.events().publish_collab_presence(CollabDraft {
             org_id: "o".into(),
@@ -492,16 +482,31 @@ fn bench_stream_fanout_latency() {
             target_id: "dev.mini.canvas/board".into(),
             data: json!({"session": "s0", "peer": {"x": round}}),
         });
-        let mut lats = Vec::with_capacity(target_count);
+        let mut deliveries = Vec::with_capacity(target_count);
         rt.block_on(async {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
             for _ in 0..target_count {
-                let (_, at) = tokio::time::timeout(Duration::from_secs(10), delivered_rx.recv())
-                    .await
-                    .unwrap()
-                    .unwrap();
-                lats.push(at.duration_since(t0).as_micros());
+                deliveries.push(tokio::time::timeout_at(deadline, delivered_rx.recv()).await.unwrap().unwrap());
             }
         });
+        // Validate after collecting timestamps so decoding does not distort delivery latency.
+        let mut seen = vec![false; target_count];
+        let mut lats = Vec::with_capacity(target_count);
+        for (user, at, frame) in deliveries {
+            assert_eq!(user % teams, 0, "round {round} reached non-member {user}");
+            assert!(!seen[user / teams], "duplicate delivery to {user} in round {round}");
+            seen[user / teams] = true;
+            let data = frame.strip_prefix(b"event: collab.presence\ndata: ").unwrap();
+            let event: serde_json::Value = serde_json::from_slice(data).unwrap();
+            assert_eq!(event["scope"]["workspaceId"], target_ws);
+            assert_eq!(event["data"]["peer"]["x"], round);
+            lats.push(at.duration_since(t0).as_micros());
+        }
+        if round == 0 {
+            std::thread::sleep(Duration::from_millis(250));
+            reads_before = w.store.read_count();
+            continue;
+        }
         lats.sort_unstable();
         delivery_p50.push(percentile_us(&lats, 0.50));
         delivery_max.push(*lats.last().unwrap_or(&0));
@@ -517,8 +522,9 @@ fn bench_stream_fanout_latency() {
     );
     w.store.events().shutdown();
     for h in handles {
-        let _ = rt.block_on(h);
+        rt.block_on(h).unwrap();
     }
+    assert!(delivered_rx.try_recv().is_err(), "unexpected extra presence delivery");
 }
 
 /// Proves 10L (1,000,000) concurrent topic-routed connections fit comfortably inside a 16 GB RAM machine
