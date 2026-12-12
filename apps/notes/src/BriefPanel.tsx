@@ -249,14 +249,14 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   }
 
   function onListKey(e: KeyboardEvent) {
-    if (closed.current || edit || e.isComposing || e.keyCode === 229 || !(e.target instanceof HTMLElement)) return;
+    if (closed.current || currentEdit.current || e.isComposing || e.keyCode === 229 || !(e.target instanceof HTMLElement)) return;
     const sectionId = e.target.dataset.section;
     const i = sections.findIndex((s) => s.id === sectionId);
     if (i < 0) return;
     let next = i;
     if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && session && room?.capabilities.canArrange) {
       e.preventDefault();
-      if (e.repeat || moving.current) return;
+      if (e.repeat || moving.current || adding.current || deleting.current || activeDelete.current) return;
       const by = e.key === "ArrowUp" ? -1 : 1;
       const section = sections[i];
       moving.current = true;
