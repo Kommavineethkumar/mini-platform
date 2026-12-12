@@ -13,6 +13,8 @@ import { rect } from "./fixtures/boards";
 
 const A = "a:1" as ShapeId;
 const KEY = "ws:1";
+/** The workspace the host reports, and the one the open board's scope belongs to (a real host gives both the same id). */
+const WS = "w1";
 type Handler = (args: { id: string; action?: string }) => unknown;
 
 let api: PinsApi;
@@ -31,7 +33,7 @@ const settle = async () => { for (let i = 0; i < 5; i++) await act(async () => {
 
 const room = (over: { key?: string; status?: string; name?: string } = {}) => ({
   name: over.name ?? CANVAS_ROOM, status: over.status ?? "live", readonly: false,
-  scope: { key: over.key ?? KEY, kind: "personal", label: { workspace: "My space" } },
+  scope: { key: over.key ?? KEY, kind: "personal", workspaceId: WS, label: { workspace: "My space" } },
 }) as unknown as CanvasRoom;
 
 const mount = async (over: Partial<PinsHost> = {}) => {
@@ -44,7 +46,7 @@ const mount = async (over: Partial<PinsHost> = {}) => {
   host = {
     room: r, entries: [], roomRef: { current: r }, store: { current: store }, mode: { current: { kind: "idle" } as Mode },
     vpRef: { current: { x: 0, y: 0, zoom: 1 } }, selRef: { current: [] }, canvasRef: { current: null }, stageRef: { current: stage },
-    kvApi: () => kv, workspaceNow: () => "w1", sidebarApi: () => sidebar,
+    kvApi: () => kv, workspaceNow: () => WS, sidebarApi: () => sidebar,
     fit: vi.fn(), setViewport: vi.fn(), setSelection: vi.fn(), setToast: vi.fn(), tell: vi.fn(), explain: (e) => String(e),
     ...over,
   };
