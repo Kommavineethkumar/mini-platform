@@ -20,7 +20,7 @@ import { liftGroups, liftLens, liftRows } from "../../state/attention";
 import { attendedEntries, attentionLookup } from "../../state/attentionStore";
 import { floated, lastVisit, liftTabs, notNowResurface, resurfaceNotNow, setTabsSort, tabsSort, weightOf } from "../../state/gravity";
 import { resurfaceOf, resurfaceSentence, type Resurface } from "../../state/gravityResurface";
-import { noteInFront, resurfaceOfNote } from "../../state/gravityFront";
+import { noteInFront, notesBeside, resurfaceOfNote, resurfaceOfNotesBeside } from "../../state/gravityFront";
 import { eventsNow, resurfaceOfEvents } from "../../state/gravitySoon";
 import { frameById } from "../bridge";
 import { labGravity, labKin } from "../../state/labs";
@@ -385,12 +385,14 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   // Gravity (lab): sunk tabs related to the row in front are offered back, only on the person's press.
   const rowPrivate = (e: SbEntry) => e.private ?? sidebarRowsPrivate(appById.value.get(e.appId)?.manifest);
   // The note open in the focused Notes pane comes first (state/gravityFront.ts: what it links to, saved from or opened), then an
-  // event on now or soon in Schedule (state/gravitySoon.ts: the pages it links to), then the row in front.
+  // event on now or soon in Schedule (state/gravitySoon.ts: the pages it links to), then the row in front, then a note open in a
+  // Notes pane on screen beside the focused one ("which is open in another pane").
   const sunkRows = tabs && byWeight && gravity ? tabs.sunk.map((r) => r.entry) : null;
   const offer = sunkRows
     ? resurfaceOfNote(noteInFront(focused.value), sunkRows, rowPrivate)
       ?? resurfaceOfEvents(eventsNow(t, (id) => !!frameById(id)), sunkRows, t, rowPrivate)
       ?? resurfaceOf(selected, sunkRows, list, rowPrivate)
+      ?? resurfaceOfNotesBeside(notesBeside(layout.value, focused.value?.id), sunkRows, rowPrivate)
     : null;
   const shownOffer = offer && !resurfaceNotNow.value.has(offer.id) ? offer : null;
   // Gravity (lab): tabs that sank since the person last looked are named once, with why, when no related offer is up.
