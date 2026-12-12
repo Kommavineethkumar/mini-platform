@@ -1295,6 +1295,10 @@ export const policyImpactFor = (targetAccount: string) => impactApi((method, pat
 export async function agentRequests(o: string, status?: string): Promise<AgentRequest[]> {
   return asList<AgentRequest>(await req("GET", `/orgs/${enc(o)}/agent-requests${qs({ status })}`), "requests");
 }
+export async function readAgentRequest(targetAccount: string, id: string): Promise<(AgentRequest & { orgId?: string }) | undefined> {
+  const result = await req<{ request?: AgentRequest & { orgId?: string } }>("GET", `/agent-requests/${enc(id)}`, undefined, targetAccount);
+  return result?.request;
+}
 export const decideAgentRequest = (id: string, body: { decision: "allow" | "allow_task" | "deny"; note?: string }) => req("POST", `/agent-requests/${enc(id)}/decide`, body);
 
 // Control room for shared Agent runs (Prompt 56). Pausing stops new dispatch only; it never undoes work already claimed, running or finished.
