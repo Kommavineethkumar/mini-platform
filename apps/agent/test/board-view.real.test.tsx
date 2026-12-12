@@ -181,17 +181,24 @@ describe("Live board: the Agent's view against a real run", () => {
       async () => { reached.open(); await release.wait; return say("Carrying on."); },
     ]);
     canvas.answer = () => ({ applied: false });
-    await c.send("Plan the launch");
-    await reached.wait;
-    await until(() => bd(c)?.lastApply?.applied === false);
-    await until(() => shownText(el).includes("The board is not being drawn"));
-    expect(persisted(data).liveBoard?.lastApply).toMatchObject({ applied: false, reason: "unavailable" });
-    expect(shownText(el)).toContain("The board is not being drawn: its Canvas pane is closed, or Canvas is not installed. The task carries on; opening the board catches it up.");
-    expect(shownText(el)).toContain(boardLine(stripRun(c.state), c.state.contexts));
-    // nothing was drawn, so there is no pane to open for it
-    expect(views).toEqual([]);
-    release.open();
-    await c.session.idle();
+    try {
+      c.setBoardChoice({ board: { ws: "test" } });
+      await c.send("Plan the launch");
+      await reached.wait;
+      await until(() => bd(c)?.lastApply?.applied === false);
+      await until(() => shownText(el).includes("The board is not being drawn"));
+      expect(persisted(data).liveBoard?.lastApply).toMatchObject({ applied: false, reason: "unavailable" });
+      expect(shownText(el)).toContain("Open the board to let the Agent draw when it next updates the plan.");
+      expect(shownText(el)).toContain(boardLine(stripRun(c.state), c.state.contexts));
+      expect(views).toEqual([]);
+      const open = [...el.querySelectorAll("button")].find(button => button.textContent === "Open board");
+      expect(open).toBeDefined();
+      await act(async () => { open?.click(); });
+      expect(views).toEqual([{ app: "dev.mini.canvas", view: "main", slot: "pane", params: { ws: "test" } }]);
+    } finally {
+      release.open();
+      await c.session.idle();
+    }
   }, 60000);
 
   it("does not open the pane again after Close board, however many updates follow", async () => {
