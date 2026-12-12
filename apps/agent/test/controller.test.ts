@@ -2688,6 +2688,29 @@ describe("sends are reserved in storage before they go out, and kept unsent mess
 });
 
 describe("opening run history", () => {
+  it("opens a chat with the readable runs when one history read rejects", async () => {
+    const { c, data, done, mini } = await make();
+    const toast = vi.fn();
+    Object.assign(mini.ui, { toast });
+    const chat = "history-read";
+    const items = [
+      { kind: "run", id: "broken-item", runId: "broken" },
+      { kind: "run", id: "good-item", runId: "good" },
+    ];
+    data.set(`conv:${chat}`, { id: chat, title: "History", history: [], items, createdAt: 1, updatedAt: 2 });
+    data.set("run:good", { id: "good", conversationId: chat, status: "done", steps: [], segments: [] });
+    const getRun = c.store.getRun.bind(c.store);
+    const read = vi.spyOn(c.store, "getRun").mockImplementation((id) =>
+      id === "broken" ? Promise.reject(new Error("History read failed")) : getRun(id));
+    try {
+      expect(await c.open(chat)).toBe(true);
+      expect(c.state.conv?.id).toBe(chat);
+      expect(c.state.runs.good?.id).toBe("good");
+      expect(toast).toHaveBeenCalledOnce();
+      expect(toast).toHaveBeenCalledWith(expect.stringContaining("Some run history could not be read"));
+    } finally { read.mockRestore(); await done(); }
+  });
+
   it("bounds concurrent reads, drops old chats, and keeps updates made while loading", async () => {
     const { c, data, done } = await make();
     await c.send("seed");
