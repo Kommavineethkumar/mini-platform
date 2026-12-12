@@ -379,3 +379,18 @@ body { overflow: hidden; }
 .term .askpill.start { transform: none; } /* no room on the left: the left edge sits at the selection's end */
 .term .askpill:hover { background: var(--fill2); }
 .term .askpill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* The agent bar (agentBar.ts): one row under the terminal while a coding agent runs in the focused pane. */
+.term .agentbar { flex: none; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: var(--sp-15) var(--sp-2); background: var(--side); border-top: 1px solid var(--hair); }
+.term .agentbar .abmark { flex: none; font: 600 9.5px/1 var(--mono); letter-spacing: .02em; color: var(--ink2); padding: var(--sp-05) var(--sp-1); border-radius: var(--c-chip-r, var(--r-xs)); background: var(--c-chip-c, var(--fill2)); }
+.term .agentbar .abstat { flex: 0 1 auto; display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: 40%; font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.term .agentbar .abstat.waiting { color: var(--ink); font-weight: var(--fw-medium); }
+.term .agentbar .abdot { flex: none; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--faint); }
+.term .agentbar .abstat.working .abdot { background: var(--accent, #3b82f6); animation: term-pulse var(--dur-loop-fast) ease-in-out infinite; }
+.term .agentbar .abstat.waiting .abdot { background: var(--warn, #e5a00d); }
+.term .agentbar .abstat.done .abdot { background: var(--ok, #30a46c); }
+.term .agentbar .abstat.failed .abdot { background: var(--bad, #e5484d); }
+.term .agentbar .abinp { flex: 1 1 120px; min-width: 60px; height: 26px; font-size: var(--fs-sm); border-radius: var(--c-field-r, var(--r-sm)); }
+.term .agentbar .btn { flex: none; }
+@media (prefers-reduced-motion: reduce) { .term .agentbar .abstat.working .abdot { animation: none; } }
+@media (forced-colors: active) { .term .agentbar { border-top: 1px solid CanvasText; } .term .agentbar .abdot { background: Highlight; } }

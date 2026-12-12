@@ -4,7 +4,7 @@ import type { OsKind } from "./settings";
 export type Shortcut =
   | "copy" | "paste" | "find" | "clear" | "zoomIn" | "zoomOut" | "zoomReset" | "askAgent" | "findNext" | "findPrev" | "history"
   | "newTab" | "splitRight" | "splitDown" | "closePane" | "nextPane" | "prevPane" | "nextTab" | "prevTab"
-  | "prevPrompt" | "nextPrompt" | "broadcast" | "export" | "snippets" | "focusLeft" | "focusRight" | "focusUp" | "focusDown"
+  | "prevPrompt" | "nextPrompt" | "broadcast" | "export" | "snippets" | "focusLeft" | "focusRight" | "focusUp" | "focusDown" | "agentBar"
   | `tab${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
 export interface KeyLike { type?: string; key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }
@@ -17,7 +17,7 @@ export function shortcutLabel(sc: Shortcut, os: OsKind): string {
     nextPane: ["⌘]", "Ctrl+Shift+]"], prevPane: ["⌘[", "Ctrl+Shift+["], nextTab: ["⌘⇧]", "Ctrl+PgDn"], prevTab: ["⌘⇧[", "Ctrl+PgUp"],
     prevPrompt: ["⌘↑", "Ctrl+Shift+↑"], nextPrompt: ["⌘↓", "Ctrl+Shift+↓"], broadcast: ["⌘⇧B", "Ctrl+Shift+B"], export: ["⌘⇧S", "Ctrl+Shift+S"],
     snippets: ["⌘⇧P", "Ctrl+Shift+P"], history: ["Ctrl+Alt+R", "Ctrl+Alt+R"], find: ["⌘F", "Ctrl+Shift+F"], clear: ["⌘K", "Ctrl+Shift+K"],
-    askAgent: ["⌘⇧A", "Ctrl+Shift+A"],
+    askAgent: ["⌘⇧A", "Ctrl+Shift+A"], agentBar: ["⌘L", "Ctrl+Shift+L"],
   };
   const v = L[sc];
   return v ? v[m ? 0 : 1] : "";
@@ -74,6 +74,7 @@ export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean): Shor
     case "f": return "find";
     case "g": return "findNext";
     case "k": return "clear";
+    case "l": return "agentBar";
     case "=": case "+": return "zoomIn";
     case "-": case "_": return "zoomOut";
     case "0": return "zoomReset";

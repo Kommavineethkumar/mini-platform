@@ -15,6 +15,24 @@ Nothing here is installed into any agent's configuration by Mini. The examples b
 The host side lives in `crates/mini-caps/src/agent_cli.rs` (detection), `agent_status.rs` (the state machine) and
 `shell_integration.rs` (the shell bootstraps and the emitter).
 
+## The agent bar
+
+While an agent runs in the terminal you are in, Terminal shows one row under it: the agent's mark, what it is doing in
+a few words, a field to send it a message, and the buttons that fit its state. It can be turned off with the **Agent
+bar** setting, and Cmd+L (Ctrl+Shift+L on Windows and Linux) puts the keyboard in its field; Esc gives it back to the
+terminal.
+
+Everything the bar does is typed into that terminal's session, the same keys you would press:
+
+| Control | When | What is typed |
+|---|---|---|
+| Send | any time except during a permission request | your message, then Enter a moment later. Several lines go in as one bracketed paste when the agent asked for that mode, otherwise joined with spaces. Control characters are removed |
+| Stop | the agent is working | Esc for Claude Code, Codex, Gemini CLI, OpenCode, Amp, Copilot, Cursor, Droid and Pi; Ctrl+C for any other agent |
+| Allow, Deny | Claude Code asks for permission, and it reported that through the protocol | `1` (Yes, once) or Esc |
+
+Another agent's permission request is answered in the terminal, where its own choices are shown: the bar offers no
+button it cannot be sure of. The rules live in `apps/terminal/src/agentBar.ts`.
+
 ## Environment
 
 Every terminal Mini starts has:

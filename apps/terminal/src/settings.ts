@@ -40,6 +40,8 @@ export interface TermSettings {
   agentNotifyWaiting: boolean;
   /** Alert when an agent finishes or fails. */
   agentNotifyDone: boolean;
+  /** Show the agent bar under the terminal while a coding agent runs in the focused pane. */
+  agentBar: boolean;
   /** Do shells outlive Mini quitting: `off` ends them with it, `on` keeps them running, `ask` asks at each quit. */
   keepShells: "off" | "ask" | "on";
 }
@@ -72,6 +74,7 @@ export const DEFAULTS: TermSettings = {
   agentDetect: true,
   agentNotifyWaiting: true,
   agentNotifyDone: true,
+  agentBar: true,
   keepShells: "off",
 };
 
@@ -165,6 +168,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
     agentDetect: typeof r.agentDetect === "boolean" ? r.agentDetect : DEFAULTS.agentDetect,
     agentNotifyWaiting: typeof r.agentNotifyWaiting === "boolean" ? r.agentNotifyWaiting : DEFAULTS.agentNotifyWaiting,
     agentNotifyDone: typeof r.agentNotifyDone === "boolean" ? r.agentNotifyDone : DEFAULTS.agentNotifyDone,
+    agentBar: typeof r.agentBar === "boolean" ? r.agentBar : DEFAULTS.agentBar,
     keepShells: pick(r.keepShells, ["off", "ask", "on"] as const, DEFAULTS.keepShells),
   };
 }

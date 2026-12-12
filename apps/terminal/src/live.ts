@@ -17,6 +17,7 @@ import { attachRenderer, probeGl, type GlProbe, type RendererDeps, type Renderer
 import { lastLines } from "./sessions";
 import { xtermOptions, type OsKind, type TermSettings } from "./settings";
 import type { Rect } from "./layout";
+import { ENTER, SUBMIT_DELAY_MS, messageKeys } from "./agentBar";
 import { AskPill, pillPlace } from "./askPill";
 import { CommandMarks, findFileLinks, jumpTarget, parseOsc133, parseOsc7, type FileLink } from "./shellint";
 import { findColors, schemeIsDark, schemeTheme, type SchemeId } from "./theme";
@@ -454,6 +455,21 @@ export class LiveSession {
 
   /** Write raw input as if typed (broadcast from another pane, snippets). */
   type(data: string): void { if (!this.ended && !this.offline && data && this.conn?.send(data)) this.sent++; }
+
+  /**
+   * The agent bar (agentBar.ts): type a message to the coding agent in this session, then press Enter a moment later.
+   * False when the session cannot take input or nothing is left of the message.
+   */
+  sendMessage(text: string): boolean {
+    if (!this.accepting) return false;
+    const keys = messageKeys(text, this.term.modes.bracketedPasteMode);
+    const conn = this.conn;
+    if (!keys || !conn) return false;
+    this.type(keys);
+    setTimeout(() => { if (this.conn === conn) this.type(ENTER); }, SUBMIT_DELAY_MS);
+    this.o.hooks.onActivity?.(this.id);
+    return true;
+  }
 
   // ---- Living seams (labs; seams.ts). A paste into this shell can be taken back out with Backspace on the person's press.
 

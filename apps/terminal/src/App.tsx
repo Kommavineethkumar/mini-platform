@@ -23,6 +23,7 @@ import { useBarFill } from "./barFill";
 import { textLines } from "./barPreview";
 import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, sameAgent, sidebarEntries, subline, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
+import type { BarAction } from "./agentBar";
 import { syncKeepShells } from "./keepShells";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
@@ -51,6 +52,7 @@ const FindBar = lazyComponent(() => import("./FindBar").then((m) => m.FindBar));
 const HistoryPicker = lazyComponent(() => import("./HistoryPicker").then((m) => m.HistoryPicker));
 const SnippetPicker = lazyComponent(() => import("./SnippetPicker").then((m) => m.SnippetPicker));
 const ProfileDialog = lazyComponent(() => import("./ProfileDialog").then((m) => m.ProfileDialog));
+const AgentBar = lazyComponent(() => import("./AgentBar").then((m) => m.AgentBar));
 const AgentCommandsDialog = lazyComponent(() => import("./AgentCommandsDialog").then((m) => m.AgentCommandsDialog));
 
 const AGENT_APP = "dev.mini.agent";
@@ -254,6 +256,9 @@ export function App() {
   const [patternsState, setPatternsState] = useState<"loading" | "ready" | "unavailable">("loading");
   const [patternsRead, setPatternsRead] = useState(0);
   const [agentsOpen, setAgentsOpen] = useState(false);
+  // The agent bar (agentBar.ts): one row under the terminal while a coding agent runs in the focused pane.
+  const [agentBarOn, setAgentBarOn] = useState(() => settingsRef.current.agentBar);
+  const [barFocus, setBarFocus] = useState(0);
   useEffect(() => {
     let active = true;
     setPatternsState("loading");
@@ -820,6 +825,13 @@ export function App() {
       case "broadcast": toggleBroadcast(); break;
       case "export": void exportSession(); break;
       case "snippets": openSnippets(); break;
+      case "agentBar": {
+        const v = sessionsRef.current.find((x) => x.id === activeRef.current);
+        if (!settingsRef.current.agentBar) mini.ui.toast("The agent bar is turned off in Terminal's settings");
+        else if (!v?.agent || v.ended) mini.ui.toast("No coding agent is running in this terminal");
+        else setBarFocus((n) => n + 1);
+        break;
+      }
       default:
         if (sc.startsWith("tab")) { const k = tabsRef.current[Number(sc.slice(3)) - 1]; if (k) setTabs(tabsRef.current, k.key); }
         break;
@@ -977,6 +989,7 @@ export function App() {
       if (prev.keepShells !== next.keepShells) syncKeep(next.keepShells);
       // Recognition turned on or off: read the sessions again so agents appear or go at once.
       if (prev.agentDetect !== next.agentDetect) { agentEvents.current.clear(); void refresh(); }
+      setAgentBarOn(next.agentBar);
     });
     // The host says at once when an agent changes state; the poll only catches up on what an older host never sends.
     const offAgent = mini.on("pty.agent", (e) => {
@@ -1098,6 +1111,7 @@ export function App() {
 
   const active = sessions?.find((s) => s.id === activeId);
   const tab = tabs.find((t) => t.key === activeTab);
+  const barAgent = agentBarOn && active && !active.ended && !ended.has(active.id) ? active.agent : undefined;
   // The bar knows the pane: a dry run of one of Terminal's actions, drawn while the person arrows onto it in the command bar.
   const dryRun = useBarDryRun(() => ({
     sessions: sessions === null ? null : sessionsRef.current, tabs: tabsRef.current, activeTab: activeTabRef.current, activeId: activeRef.current, profiles: profilesRef.current,
@@ -1154,6 +1168,22 @@ export function App() {
     if (current) activeLive()?.focus();
   };
   const sk = (sc: Shortcut) => shortcutLabel(sc, OS);
+
+  // ---- the agent bar: both go to the session the bar was drawn for, and only while it is still the one in front.
+  const barSession = (id: string) => (activeRef.current === id && lookingRef.current ? live.current.get(id) : undefined);
+  const sendToAgent = (id: string, text: string): boolean => {
+    const s = barSession(id);
+    if (s?.sendMessage(text)) return true;
+    mini.ui.toast(!s || s.ended ? "This terminal has ended: nothing was sent" : "Not connected to this terminal: nothing was sent");
+    return false;
+  };
+  const agentAction = (id: string, action: BarAction) => {
+    const s = barSession(id);
+    if (!s?.accepting) { mini.ui.toast("Not connected to this terminal: nothing was sent"); return; }
+    s.type(action.keys);
+    activityRefresh();
+    if (action.id !== "stop") s.focus();
+  };
 
   const empty = sessions !== null && sessions.length === 0;
   const actions = (
@@ -1289,6 +1319,10 @@ export function App() {
               </div>
             )}
           </div>
+          {barAgent && active && (
+            <AgentBar key={active.id} agent={barAgent} focusTick={barFocus} shortcut={sk("agentBar")}
+              onSend={(text) => sendToAgent(active.id, text)} onAction={(action) => agentAction(active.id, action)} onLeave={() => activeLive()?.focus()} />
+          )}
         </div>
       </div>
 
