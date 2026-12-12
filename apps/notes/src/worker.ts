@@ -2,7 +2,7 @@
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
-import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoRestore, undoText, undoTrash } from "./core";
+import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoRestore, undoText, undoTrash } from "./core";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
 import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf } from "@mini/types";
@@ -103,6 +103,8 @@ async function listKeys(ctx: WorkerCtx): Promise<string[]> {
 }
 
 const isNote = (n: unknown): n is Note => !!n;
+/** Whether a note passes a `kind` filter: any note when none was asked for. */
+const ofKind = (n: Note, kind: NoteKind | undefined): boolean => kind === undefined || kindOf(n) === kind;
 
 /** Where a read of the library starts: every key in order, and the values the first reply already carried. */
 type Opening = { keys: string[]; have: Map<string, unknown>; whole: boolean };
@@ -207,9 +209,10 @@ async function newestLive(ctx: WorkerCtx, limit: number, pinnedOnly: boolean): P
  * The reply is not capped here. `limit` notes with more text than the worker or its result may hold still fail
  * with the host's own error, as they always did; no note outside the reply is held on the way to it.
  */
-async function listNotes(ctx: WorkerCtx, listing: Listing, limit: number, pinnedOnly = false): Promise<Note[]> {
+async function listNotes(ctx: WorkerCtx, listing: Listing, limit: number, pinnedOnly = false, kind?: NoteKind): Promise<Note[]> {
   const read = manyReader(ctx);
-  const shown = (v: unknown): v is Note => isNote(v) && isTrashed(v) === (listing === "trash") && (!pinnedOnly || v.pinned);
+  // `kind` is part of what is shown, so `limit` counts only notes of that kind, on every path below.
+  const shown = (v: unknown): v is Note => isNote(v) && isTrashed(v) === (listing === "trash") && (!pinnedOnly || v.pinned) && ofKind(v, kind);
   const sorted = (notes: Note[]) => (listing === "trash" ? trashedNotes(notes) : sortNotes(notes, listing)).slice(0, limit);
   const order = rankOrder(listing);
   const rank = (key: string, at: number, n: Note): Rank => ({
@@ -254,26 +257,30 @@ async function listNotes(ctx: WorkerCtx, listing: Listing, limit: number, pinned
  * Rank and verify native candidates, or use the same rule over the whole library while the index is unavailable.
  * A blank query reads nothing. When input takes more than a window, keep ranks for the best matches and fetch only
  * those notes for the reply. If a selected note changed between the reads, retry from the full set of keys.
+ *
+ * `kind` narrows the notes before they are ranked, so `limit` counts only matches of that kind on every path. The
+ * index knows nothing of kinds: its candidates are read and checked here like the rest.
  */
-async function search(ctx: WorkerCtx, query: string, limit: number): Promise<SearchHit[]> {
+async function search(ctx: WorkerCtx, query: string, limit: number, kind?: NoteKind): Promise<SearchHit[]> {
   const terms = words(query);
   if (!terms.length) return [];
   const read = manyReader(ctx);
+  const among = (values: unknown[]) => searchNotes(liveNotes(values.filter(isNote)).filter((n) => ofKind(n, kind)), query, limit);
   let keys = await indexedSearchKeys(ctx, "notes", terms);
   const have = new Map<string, unknown>();
   if (keys !== undefined) {
     keys = keys.filter((key) => key.startsWith(KEY_PREFIX));
     if (keys.length <= SEARCH_WINDOW) {
       const values = await read(keys);
-      return searchNotes(liveNotes(keys.map((key) => values.get(key)).filter(isNote)), query, limit);
+      return among(keys.map((key) => values.get(key)));
     }
   } else {
     const first = await firstPage(ctx, SEARCH_WINDOW);
-    if (first.whole) return searchNotes(liveNotes(first.rows.map((e) => e.value).filter(isNote)), query, limit);
+    if (first.whole) return among(first.rows.map((e) => e.value));
     keys = await listKeys(ctx);
     for (const { key, value } of first.rows) have.set(key, value);
     // A host that ignores `limit`, or a library of exactly one window: nothing is left to read.
-    if (keys.every((key) => have.has(key))) return searchNotes(liveNotes(keys.map((key) => have.get(key)).filter(isNote)), query, limit);
+    if (keys.every((key) => have.has(key))) return among(keys.map((key) => have.get(key)));
   }
   for (let attempt = 1; ; attempt++) {
     const ranker = searchRanker(terms, limit);
@@ -283,7 +290,7 @@ async function search(ctx: WorkerCtx, query: string, limit: number): Promise<Sea
       for (const k of window) {
         const n = have.has(k) ? have.get(k) : got.get(k);
         have.delete(k);
-        if (isNote(n) && !isTrashed(n)) ranker.offer(k, n);
+        if (isNote(n) && !isTrashed(n) && ofKind(n, kind)) ranker.offer(k, n);
       }
     }
     have.clear();
@@ -294,7 +301,8 @@ async function search(ctx: WorkerCtx, query: string, limit: number): Promise<Sea
       const got = await read(picks.map((p) => p.key));
       for (const p of picks) {
         const hit = ranker.confirm(p, got.get(p.key) as Note | undefined);
-        if (!hit) { changed = true; break; }
+        // A note reclassified between the reads no longer belongs: rank again, as for any other change.
+        if (!hit || !ofKind(hit, kind)) { changed = true; break; }
         hits.push(hit);
       }
     }
@@ -376,10 +384,15 @@ export function makerOf(kinFrom: unknown, actor: unknown): NoteSource | undefine
  * is not there is dropped, so a create never fails over it.
  */
 export async function forkedFromOf(ctx: WorkerCtx, forkOf: unknown, expectedWorkspace?: string): Promise<string | undefined> {
+  return (await forkOriginal(ctx, forkOf, expectedWorkspace))?.id;
+}
+
+/** The note `forkedFromOf` names, as stored: a copy also keeps its `kind`. */
+async function forkOriginal(ctx: WorkerCtx, forkOf: unknown, expectedWorkspace?: string): Promise<Note | undefined> {
   const a = ctx.actor as { kind?: unknown; appId?: unknown } | null | undefined;
   if (a?.kind !== "app" || a.appId !== APP_ID || typeof forkOf !== "string" || !/^n_[a-z0-9]{1,40}$/.test(forkOf)) return undefined;
   const original = await kv.get(ctx, forkOf, expectedWorkspace).catch(() => null);
-  return original && original.id === forkOf && !isTrashed(original) ? forkOf : undefined;
+  return original && original.id === forkOf && !isTrashed(original) ? original : undefined;
 }
 
 const IN_TRASH = "That note is in Trash. Restore it to change it.";
@@ -425,14 +438,19 @@ export default defineWorker<NotesActions>({
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
     // A capture (an intent with a source) keeps where it came from as a citation footer.
     const text = requireText(captureText(requireText(input?.text), { url: input.url, title: input.sourceTitle, app: input.app }));
+    const asked = optionalKind(input?.kind);
     const now = Date.now();
     // Kin: a capture from another app keeps the entry it was saved from (ids only), when that app named one.
     const source = captureSource(input?.kinFrom, ctx.actor, input?.kinPage);
     // Kin: a note an agent run created keeps the chat that made it (ids only), when the run's guard named one.
     const madeBy = makerOf(input?.kinFrom, ctx.actor);
     // Kin: a copy Notes made for Passing paper keeps the note it was copied from (Notes' own id, only from Notes itself).
-    const forkedFrom = await forkedFromOf(ctx, input?.forkOf, input.expectedWorkspace);
-    const note: Note = { id: newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(madeBy ? { madeBy } : {}), ...(forkedFrom ? { forkedFrom } : {}) };
+    const original = await forkOriginal(ctx, input?.forkOf, input.expectedWorkspace);
+    const forkedFrom = original?.id;
+    // What it is: the kind asked for; else a copy is what its original is; else a capture that names a web page (its
+    // `url`, or the Browser tab it was saved from) is a clip; else a plain note, which stores no `kind` at all.
+    const kind = asked ?? (original ? kindOf(original) : source || /^https?:/i.test(safeUrl(input.url) ?? "") ? "clip" : "note");
+    const note = withKind<Note>({ id: newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(madeBy ? { madeBy } : {}), ...(forkedFrom ? { forkedFrom } : {}) }, kind);
     await kv.set(ctx, note, input.expectedWorkspace);
     ctx.log("created", note.id);
     await publishSidebar(ctx);
@@ -443,19 +461,22 @@ export default defineWorker<NotesActions>({
     const limit = clampLimit(input?.limit, 200, 500);
     const by = ctx.settings?.sort === "title" ? "title" : "recent";
     const pinnedOnly = input?.pinned === true;
-    // The index orders by recency only; a title sort ranks the library itself.
-    const indexed = by === "recent" ? await indexedLive(ctx, pinnedOnly ? "pinnedOnly" : "pinnedFirst", limit, true) : undefined;
-    return { notes: (indexed?.notes ?? (await listNotes(ctx, by, limit, pinnedOnly))).map(view) };
+    const kind = optionalKind(input?.kind);
+    // The index orders by recency only and knows nothing of kinds: a title sort or a kind filter ranks the library
+    // itself, so `limit` counts the notes of that kind and not the newest notes of any kind.
+    const indexed = by === "recent" && kind === undefined ? await indexedLive(ctx, pinnedOnly ? "pinnedOnly" : "pinnedFirst", limit, true) : undefined;
+    return { notes: (indexed?.notes ?? (await listNotes(ctx, by, limit, pinnedOnly, kind))).map(view) };
   },
 
   async "notes.search.v1"(input, ctx) {
     if (typeof input?.query !== "string") throw new Error('"query" must be a string');
-    return { notes: await search(ctx, input.query, clampLimit(input.limit, 50, 200)) };
+    return { notes: await search(ctx, input.query, clampLimit(input.limit, 50, 200), optionalKind(input.kind)) };
   },
 
   async "notes.update.v1"(input, ctx) {
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
     const id = requireId(input?.id);
+    const kind = optionalKind(input?.kind);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
     if (!cur) throw new Error(`No note with id ${id}`);
     if (isTrashed(cur)) throw new Error(IN_TRASH);
@@ -464,7 +485,10 @@ export default defineWorker<NotesActions>({
     let next: Note = { ...cur };
     if (input.text !== undefined) next.text = requireText(input.text);
     if (input.pinned !== undefined) next.pinned = input.pinned === true;
-    if (next.text !== cur.text || next.pinned !== cur.pinned) {
+    // Reclassifying: only when the kind asked for is not what the note already is, so a stored note is not rewritten for nothing.
+    const rekind = kind !== undefined && kind !== kindOf(cur);
+    if (rekind) next = withKind(next, kind);
+    if (next.text !== cur.text || next.pinned !== cur.pinned || rekind) {
       // Baton (labs): who wrote the text last, so an open pane can hold an agent's edit; and an agent's text that anyone
       // else writes over is always kept in History, so an edit a pane held and never took is not lost.
       const agent = byAgent(ctx.actor);
@@ -476,7 +500,7 @@ export default defineWorker<NotesActions>({
       if (cur.pinned && !next.pinned) await forgetSpot(ctx, id);
       await publishSidebar(ctx);
       // A change to the text alone can be taken back from the bar, when a kept version holds the text before it.
-      const undo = kept && next.pinned === cur.pinned ? undoText(kept, cur.text, next) : null;
+      const undo = kept && next.pinned === cur.pinned && !rekind ? undoText(kept, cur.text, next) : null;
       if (undo) return { note: view(next), undo };
     }
     return { note: view(next) };
@@ -577,6 +601,6 @@ export default defineWorker<NotesActions>({
   },
 
   async "notes.trash.list.v1"(input, ctx) {
-    return { notes: (await listNotes(ctx, "trash", clampLimit(input?.limit, 200, 500))).map(view) };
+    return { notes: (await listNotes(ctx, "trash", clampLimit(input?.limit, 200, 500), false, optionalKind(input?.kind))).map(view) };
   },
 });

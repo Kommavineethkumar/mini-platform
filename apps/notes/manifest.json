@@ -30,7 +30,7 @@
     {
       "id": "notes.create.v1",
       "title": "Create a note",
-      "description": "Adds a note. The first line becomes its title. Give url, sourceTitle or app to keep where a capture came from as a citation under the note.",
+      "description": "Adds a note. The first line becomes its title. Give url, sourceTitle or app to keep where a capture came from as a citation under the note. Give kind to say what it is; a capture from a web page is a clip unless you say otherwise.",
       "input": {
         "type": "object",
         "properties": {
@@ -40,6 +40,18 @@
           },
           "pinned": {
             "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "clip",
+              "bookmark",
+              "transcript",
+              "recipe",
+              "notebook"
+            ],
+            "description": "What this is: note, clip, bookmark, transcript, recipe or notebook. Left out, a capture with a web url or from a Browser tab is a clip, and anything else a plain note"
           },
           "expectedWorkspace": {
             "type": "string",
@@ -109,13 +121,25 @@
     {
       "id": "notes.list.v1",
       "title": "List notes",
-      "description": "Lists notes, pinned first, then most recently edited. Notes in Trash are left out.",
+      "description": "Lists notes, pinned first, then most recently edited. Notes in Trash are left out. Give kind to list only clips, recipes and so on. Each note says its kind.",
       "input": {
         "type": "object",
         "properties": {
           "pinned": {
             "type": "boolean",
             "description": "Only pinned notes"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "clip",
+              "bookmark",
+              "transcript",
+              "recipe",
+              "notebook"
+            ],
+            "description": "Only notes of this kind. note means plain notes"
           },
           "limit": {
             "type": "integer",
@@ -144,12 +168,24 @@
     {
       "id": "notes.search.v1",
       "title": "Search notes",
-      "description": "Finds notes whose title or text contains every word of the query. Notes in Trash are left out.",
+      "description": "Finds notes whose title or text contains every word of the query. Notes in Trash are left out. Give kind to search only clips, recipes and so on.",
       "input": {
         "type": "object",
         "properties": {
           "query": {
             "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "clip",
+              "bookmark",
+              "transcript",
+              "recipe",
+              "notebook"
+            ],
+            "description": "Only notes of this kind. note means plain notes"
           },
           "limit": {
             "type": "integer",
@@ -185,7 +221,7 @@
     {
       "id": "notes.update.v1",
       "title": "Update a note",
-      "description": "Changes a note's text and/or pinned state.",
+      "description": "Changes a note's text, pinned state and/or kind.",
       "input": {
         "type": "object",
         "properties": {
@@ -197,6 +233,18 @@
           },
           "pinned": {
             "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "clip",
+              "bookmark",
+              "transcript",
+              "recipe",
+              "notebook"
+            ],
+            "description": "Change what the note is: note, clip, bookmark, transcript, recipe or notebook"
           },
           "expectedWorkspace": {
             "type": "string",
@@ -350,10 +398,22 @@
     {
       "id": "notes.trash.list.v1",
       "title": "List notes in Trash",
-      "description": "Lists the notes in Trash, most recently deleted first.",
+      "description": "Lists the notes in Trash, most recently deleted first. Give kind to list only clips, recipes and so on.",
       "input": {
         "type": "object",
         "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "clip",
+              "bookmark",
+              "transcript",
+              "recipe",
+              "notebook"
+            ],
+            "description": "Only notes of this kind. note means plain notes"
+          },
           "limit": {
             "type": "integer",
             "minimum": 1,
