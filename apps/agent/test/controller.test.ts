@@ -2868,8 +2868,8 @@ describe("Sending before the model list arrives", () => {
     const { c, mini, requests, data } = fresh();
     const stream = mini.capStream;
     mini.model.models = async () => [
-      { id:"first",provider:"fixture-a",default:true },
-      { id:"second",provider:"fixture-b",default:false },
+      { id:"first",provider:"fixture-a",default:true,contextWindow:32000 },
+      { id:"second",provider:"fixture-b",default:false,contextWindow:128000 },
     ];
     let release!: () => void;
     const held = new Promise<void>(resolve => { release=resolve; });
@@ -2896,7 +2896,7 @@ describe("Sending before the model list arrives", () => {
       ]));
       c.setModel("fixture-b::second");
       if (route === "removed") {
-        mini.model.models = async () => [{ id:"second",provider:"fixture-b",default:true }];
+        mini.model.models = async () => [{ id:"second",provider:"fixture-b",default:true,contextWindow:128000 }];
         await c.loadModels();
       }
       release();
@@ -2905,6 +2905,12 @@ describe("Sending before the model list arrives", () => {
         expect(requests).toHaveLength(2);
         expect(lastUser(requests[1]!)).toContain("Queued with provider A");
         expect(requests[1]?.provider).toBe("fixture-a");
+        // The actual completion request uses the pinned model's output cap, not the open picker's window.
+        expect(requests[0]?.maxTokens).toBe(4096);
+        expect(requests[1]?.maxTokens).toBe(4096);
+        await c.send("A new message uses the current model");
+        await c.session.idle();
+        expect(requests[2]).toMatchObject({ provider:"fixture-b", maxTokens:8192 });
       } else {
         expect(requests).toHaveLength(1);
         const kept = () => c.state.recovered.find(r=>r.text==="Queued with provider A");
@@ -2928,7 +2934,7 @@ describe("Sending before the model list arrives", () => {
           reopened.c.chooseRecoveredDraftModel("fixture-b::second", reopened.c.state.recoveredDraftModel);
           expect(await reopened.c.send("Queued with provider A",{ fromDraft:true })).toBe(true);
           await reopened.c.session.idle();
-          expect(reopened.requests.map(r => r.provider)).toEqual(["fixture-b"]);
+          expect(reopened.requests).toEqual([expect.objectContaining({ provider:"fixture-b", maxTokens:8192 })]);
         } finally { await reopened.c.dispose(); }
         await c.restoreRecovered(kept()!.id);
         expect(c.state.prefill?.text).toBe("Queued with provider A");

@@ -164,7 +164,7 @@ export class AgentSession {
 
   constructor(
     private p: AgentPlatform,
-    private options: () => RunOptions,
+    private options: (reviewedModelRoute?: string) => RunOptions,
     conversationId?: string,
     private onState: (s: SessionState) => void = () => {},
     private slots?: RunSlots,
@@ -444,7 +444,7 @@ export class AgentSession {
 
   /** The run options for one message: the session's, with the message's own mode and, for a bot, that bot's role. */
   private async optionsFor(q: Queued): Promise<RunOptions> {
-    const base = this.options();
+    const base = this.options(q.reviewedModelRoute);
     let o: RunOptions = q.interactionMode ? { ...base, interactionMode: q.interactionMode } : base;
     if (q.liveBoard) o = { ...o, liveBoard: q.liveBoard };
     // a message to a bot runs under that bot's role and actions, so it is not the person's own work

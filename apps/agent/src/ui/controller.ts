@@ -566,7 +566,7 @@ export class Controller {
   }
 
   /** What each new run starts with: the composer's choices (clamped/pinned by Bot Studio settings on a bot chat) and the app's settings. */
-  private runOptions(conversationId?: string) {
+  private runOptions(conversationId?: string, reviewedModelRoute?: string) {
     const conv = conversationId
       ? (this.state.conv?.id === conversationId ? this.state.conv : this.state.convs.find((c) => c.id === conversationId))
       : this.state.conv;
@@ -593,7 +593,9 @@ export class Controller {
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: this.maxSteps(),
       thinking: this.state.thinking,
-      contextWindow: windowFor(this.state.models, pm.provider, pm.model),
+      contextWindow: reviewedModelRoute
+        ? this.state.models.find(m => modelKey(m) === reviewedModelRoute)?.contextWindow
+        : windowFor(this.state.models, pm.provider, pm.model),
       costBudgetUsd: cfg.costBudgetUsd,
       modelPrices: cfg.modelPrices,
       tokenBudget: cfg.tokenBudget,
@@ -653,7 +655,7 @@ export class Controller {
   private makeSession(conversationId?: string): AgentSession {
     const sess: AgentSession = new AgentSession(
       this.platform,
-      () => this.runOptions(conversationId),
+      (reviewedModelRoute) => this.runOptions(conversationId, reviewedModelRoute),
       conversationId,
       (st) => this.onSession(sess, st),
       this.slots,
