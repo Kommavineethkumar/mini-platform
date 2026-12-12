@@ -55,6 +55,10 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
   const canSend = writable && receiptReady && !receiptError && receiptStore !== null;
   const candidates = people.filter(p => p.id !== meId && p.id !== defaultReviewer && p.role !== "guest");
   const recipient = candidates.find(p => p.id === recipientId);
+  const sendScope = useRef({ canSend: false, recipientId: recipient?.id, receiptStore });
+  useLayoutEffect(() => {
+    sendScope.current = { canSend: canSend && canOffer, recipientId: recipient?.id, receiptStore };
+  });
   useEffect(() => {
     if (!receiptStore) return;
     let current = true, reading = false, failed = false;
@@ -176,6 +180,18 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
       }
     }
     if (!open.current) return;
+    const current = sendScope.current;
+    if (!current.canSend || current.recipientId !== body.toUserId || current.receiptStore !== receiptStore) {
+      let pendingCheck: CoverageSubmission | undefined;
+      try {
+        if (receiptStore && !await receiptStore.clear(body)) pendingCheck = await receiptStore.read();
+      } catch { pendingCheck = body; }
+      if (open.current) {
+        if (sendScope.current.receiptStore === receiptStore) setUncertainSend(pendingCheck);
+        setNote("The task or your ability to send changed. Nothing was sent.");
+      }
+      return;
+    }
     try {
       const row = await controls.offer(taskId, body);
       if (!open.current) return;
