@@ -133,7 +133,7 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       mini.ui.openView({ app: launch.app, view: launch.view, slot: launch.slot, ...(launch.instance ? { instance: launch.instance } : {}), params: launch.params });
     },
     notify: (text) => mini.ui.toast(text),
-    allowMic: () => mini.ui.openView({ app: "core", view: "library", params: { app: "dev.mini.voice", section: "permissions" } }),
+    allowMic: () => mini.ui.openView({ app: "core", view: "library", params: { appId: "dev.mini.voice", section: "granted" } }),
     tts: createRoutedTts({
       browser: browserTts,
       fetchClip: async (text, o) => {

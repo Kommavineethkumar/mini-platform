@@ -13,6 +13,7 @@ import { useBarFill } from "./barFill";
 import { premendedOn, usePremended } from "./premended";
 import { filesSaveFailureCard, UNVERIFIED_SAVE, type FilesSaveFailureCard } from "./saveFailure";
 import { chooseFolderTarget, FOLDER_SEEN_KEY, NO_FOLDER_RETRY_MS, noFolderReason, noFolderView, type NoFolderReason, type NoFolderView } from "./noFolder";
+import { FOLDER_CAP, folderCameBack, folderTakenView, libraryTarget, nextTaken, storageTakenLine, type AccessWord } from "./accessTaken";
 
 // Keep path labels and actions in one small local helper set.
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
@@ -110,6 +111,11 @@ export function App() {
   const folderSeen = useRef(false);
   const seenLookup = useRef<{ workspace: string | undefined; seen: boolean }>();
   const noFolderLookup = useRef(0);
+  // What it can touch (Labs): what the person took back from Files on Mini's map, as the shell told it (accessTaken.ts).
+  const [taken, paintTaken] = useState<string[]>([]);
+  const takenRef = useRef<string[]>([]);
+  const setTaken = useCallback((next: string[]) => { takenRef.current = next; paintTaken(next); }, []);
+  const folderGone = taken.includes(FOLDER_CAP);
   const [queryState, renderQuery] = useState({ text: "" });
   const query = queryState.text;
   const currentQuery = useRef(queryState);
@@ -333,15 +339,15 @@ export function App() {
   // Another program changing the folder on screen shows here without a refresh. Unsaved edits are never disturbed: a listing
   // is not read over them, the next navigation reads it fresh anyway.
   useEffect(() => {
-    if (noFolder) return;
+    if (noFolder || folderGone) return; // a folder taken back on the map is not watched any more (accessTaken.ts)
     return followFolder(path, {
       watch: (hostPath, onChange) => mini.fs.watch(hostPath, onChange),
       refresh: () => { if (mounted.current && !dirtyRef.current) void loadFolder(path, true, true); },
       listing: () => folderListing.current,
     });
-  }, [path, noFolder, loadFolder]);
+  }, [path, noFolder, folderGone, loadFolder]);
   useEffect(() => {
-    if (!showingNoFolder) return;
+    if (!showingNoFolder || folderGone) return;
     let flight = false, live = true;
     const retry = () => {
       if (flight || !live || dirtyRef.current) return;
@@ -356,7 +362,32 @@ export function App() {
     const offActive = mini.activeInterval?.(retry, NO_FOLDER_RETRY_MS, { resume: "always" });
     window.addEventListener("focus", retry);
     return () => { live = false; offActive?.(); window.removeEventListener("focus", retry); };
-  }, [showingNoFolder, loadFolder, openFirstFile]);
+  }, [showingNoFolder, folderGone, loadFolder, openFirstFile]);
+  // The person took Files' folder or storage back on Mini's map, or put it back (the shell says so only with What it can
+  // touch on). Files follows: it stops watching and showing the folder, and reads it again once it is put back. It never asks
+  // for the access itself. A word for another workspace does not carry over: on a switch Files starts from what it hears.
+  const pathRef = useRef(path);
+  pathRef.current = path;
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+  useEffect(() => {
+    let workspace = mini.context?.workspace;
+    const offAccess = mini.on("access", (c: AccessWord) => {
+      const prev = takenRef.current;
+      setTaken(nextTaken(prev, c));
+      if (!folderCameBack(prev, c)) return;
+      void loadFolder(pathRef.current, true);
+      // The file on screen is read again too, so nothing shown was read before the revoke. Unsaved changes stay as they are.
+      const file = selectionRef.current;
+      if (file && !dirtyRef.current) void openFile(file, true);
+    });
+    const offContext = mini.on("context", () => {
+      if (workspace === mini.context?.workspace) return;
+      workspace = mini.context?.workspace;
+      setTaken([]);
+    });
+    return () => { offAccess(); offContext(); };
+  }, [loadFolder, openFile, setTaken]);
   const loadCheckpointList = useCallback(async (filePath?: string, relevant: () => boolean = () => true) => {
     const request = ++checkpointListRequest.current;
     const workspace = mini.context?.workspace, preview = previewRequest.current;
@@ -864,6 +895,16 @@ export function App() {
   };
 
   const shell = inShell();
+  const takenView = folderTakenView(taken, dirty);
+  const storageLine = storageTakenLine(taken);
+  const openLibrary = () => { if (mounted.current) mini.ui.openView(libraryTarget()); };
+  if (takenView?.kind === "panel") {
+    return <main class={`files no-folder${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>
+      <EmptyPanel fill level={2} announce focusAction icon="lock" title={takenView.title} body={takenView.body}
+        attrs={{ role: "region", "data-access-taken": "folder", "data-mini-region": "access-taken", "data-mini-region-label": "Access taken back" }}
+        action={{ label: "Open in Library", icon: "lock", onClick: openLibrary }} />
+    </main>;
+  }
   if (noFolder) {
     const workspace = mini.context?.workspace;
     return <main class={`files no-folder${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>
@@ -900,6 +941,8 @@ export function App() {
             if (read.kind === "error" && read.workspace === mini.context?.workspace) void loadRecent();
           }}>Retry recent files</Button>
         </Banner>}
+        {takenView && <Banner class="access-taken" tone="warn" role="status" icon="lock" title={`${takenView.title}.`} attrs={{ "data-access-taken": "folder" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>{takenView.body}</Banner>}
+        {storageLine && <Banner class="access-taken" tone="warn" role="status" icon="lock" attrs={{ "data-access-taken": "storage" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>{storageLine}</Banner>}
         {error && <Banner class="error-note" tone="danger" dismissLabel="Dismiss message" onDismiss={() => setError("")}>{error}</Banner>}
         {listLoading ? <div class="loading"><Spinner/> {searching ? "Loading folder…" : "Loading workspace"}</div> : <div class="file-list mini-scroll-fade" ref={listRef} role="listbox" aria-label="Files and folders" data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onKeyDown={onListKey}>
           {dryMark?.ghost && dryMark.name && <div class="file-row dry-ghost" aria-hidden="true" data-dry-row="new"><span class={`ficon tone-${fileTone({ kind: "file", name: dryMark.name })}`}><Icon name={fileIcon({ kind: "file", name: dryMark.name })} size={14}/></span><span class="file-name">{dryMark.name}</span><span class="row-meta">New</span></div>}
