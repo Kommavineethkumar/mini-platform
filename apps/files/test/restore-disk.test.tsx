@@ -133,7 +133,7 @@ it("refuses a stale restore and accepts a fresh comparison on disposable bytes",
   }
 });
 
-it("keeps the current file when a canceled checkpoint confirmation fires again", async () => {
+it.each(["Cancel", "Switch workspace"])("keeps the current file when a checkpoint confirmation fires after %s", async action => {
   const { f, ctx, rootEl, press, cleanup } = await diskFixture();
   try {
     await writeFile(f, "Saved checkpoint contents");
@@ -152,9 +152,14 @@ it("keeps the current file when a canceled checkpoint confirmation fires again",
     const cancel = buttons.find(b => b.textContent?.trim() === "Cancel");
     const stale = buttons.find(b => b.textContent?.trim() === "Restore file");
     if (!cancel || !stale) throw new Error("Checkpoint confirmation controls missing");
-    await act(() => { cancel.click(); stale.click(); });
+    await act(() => {
+      if (action === "Cancel") cancel.click();
+      else wired.context.workspace = "replacement-workspace";
+      stale.click();
+    });
     expect(wired.restore).not.toHaveBeenCalled();
     expect(await readFile(f, "utf8")).toBe("Current fixture contents");
+    wired.context.workspace = "fixture-workspace";
     await press("Restore");
     await vi.waitFor(() => expect(rootEl.querySelector('[aria-label="Reviewed checkpoint comparison"]')).not.toBeNull());
     await press("Restore file");

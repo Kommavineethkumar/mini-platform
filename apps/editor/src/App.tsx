@@ -20,6 +20,7 @@ import { Reviews, parseReview, wrongProject, type Review } from "./review";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { wrapLinesOn } from "./settings";
+import { gravityLab, lightPlace, placeLights } from "./placeLight";
 import { type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
 import { type DirState, Tree } from "./Tree";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
@@ -853,8 +854,11 @@ export function App() {
     if (activeRef.current !== path || !v) return null;
     const m = v.state.selection.main;
     let from = m.from, to = m.to;
-    if (m.empty && from === 0 && !v.hasFocus && v.scrollDOM.scrollTop > 0) { try { from = to = v.lineBlockAtHeight(v.scrollDOM.scrollTop).from; } catch { /* not laid out */ } }
-    return spotAt(v.state.doc.toString(), from, to);
+    // Nothing pointed at (the caret never put anywhere): the spot is only where the view is, so going back never lights it.
+    const unpointed = m.empty && from === 0 && !v.hasFocus;
+    if (unpointed && v.scrollDOM.scrollTop > 0) { try { from = to = v.lineBlockAtHeight(v.scrollDOM.scrollTop).from; } catch { /* not laid out */ } }
+    const spot = spotAt(v.state.doc.toString(), from, to);
+    return unpointed ? { ...spot, view: true } : spot;
   };
 
   /**
@@ -952,7 +956,7 @@ export function App() {
   };
 
   /** Put the person at `pos` (selecting to `end`) in the open file `path`, in the editor. */
-  const showSpot = (path: string, pos: number, end: number) => {
+  const showSpot = (path: string, pos: number, end: number, lit = false) => {
     const core = loadedEditorCore(), v = view.current;
     if (!core || !v || activeRef.current !== path) return;
     const go = () => {
@@ -960,6 +964,8 @@ export function App() {
       const len = v.state.doc.length, a = Math.min(pos, len), b = Math.min(end, len);
       v.dispatch({ selection: core.EditorSelection.range(a, b), effects: core.EditorView.scrollIntoView(a, { y: a === 0 ? "start" : "center" }) });
       v.focus();
+      // Gravity (labs, placeLight.ts): "you land exactly there, with the paragraph lit". It only shows, in this view.
+      if (lit && gravityLab.on) lightPlace(a, b, (l) => v.dispatch({ effects: core.placeLitEffect.of(l) }), () => activeRef.current === path && view.current === v);
     };
     if (modeRef.current === "edit") go(); else { setMode("edit"); requestAnimationFrame(go); }
   };
@@ -990,8 +996,9 @@ export function App() {
         if (moreId) mini.ui.toast("This place is no longer kept in this file.");
         return { done: true, found: "none" };
       }
-      const r = resolveSpot(view.current.state.doc.toString(), spot);
-      showSpot(id, r.pos, r.end);
+      const text = view.current.state.doc.toString();
+      const r = resolveSpot(text, spot);
+      showSpot(id, r.pos, r.end, placeLights(text, r, spot));
       const note = spotNote(r);
       if (note) mini.ui.toast(note);
       if (r.found === "moved") void refreshPlaces();

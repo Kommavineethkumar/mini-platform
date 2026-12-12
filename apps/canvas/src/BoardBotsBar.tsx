@@ -18,7 +18,7 @@ export function BoardBotsBar({ view, readOnly }: { view: BoardBotsView; readOnly
   const editing = useRef(false);
   const bot = useRef<HTMLSelectElement>(null);
   const reason = useRef<HTMLInputElement>(null);
-  const open = () => { if (currentReadOnly.current) return; editing.current = true; setAdding(true); setProblem(null); if (view.mine === null) view.listMine(); };
+  const open = () => { if (currentReadOnly.current || writing.current) return; editing.current = true; setAdding(true); setProblem(null); if (view.mine === null) view.listMine(); };
   const close = () => { editing.current = false; setAdding(false); setProblem(null); };
   const chosen = view.mine?.find((b) => b.id === pick) ?? view.mine?.find((b) => !botUnavailable(b));
   const add = async () => {
@@ -36,6 +36,14 @@ export function BoardBotsBar({ view, readOnly }: { view: BoardBotsView; readOnly
       setProblem(error instanceof Error ? error.message : String(error));
     } finally { writing.current = false; setPending(false); }
   };
+  const remove = async (key: string) => {
+    if (currentReadOnly.current || writing.current) return;
+    writing.current = true;
+    setPending(true); setProblem(null);
+    try { await view.remove(key); }
+    catch (error) { setProblem(error instanceof Error ? error.message : String(error)); }
+    finally { writing.current = false; setPending(false); }
+  };
   return (
     <section class="fb-bots" aria-label="Bots on this board">
       <div class="fb-bots-row">
@@ -43,10 +51,10 @@ export function BoardBotsBar({ view, readOnly }: { view: BoardBotsView; readOnly
         {view.bots.map((b) => (
           <span key={b.key} class="fb-bot" title={`Type @${botLabel(b)} in a comment to tag it`}>
             @{botLabel(b)}
-            {!readOnly && <IconButton icon="x" label={`Remove ${botLabel(b)} from this board`} disabled={pending} onClick={() => { if (!currentReadOnly.current && !writing.current) void view.remove(b.key); }} />}
+            {!readOnly && <IconButton icon="x" label={`Remove ${botLabel(b)} from this board`} disabled={pending} onClick={() => void remove(b.key)} />}
           </span>
         ))}
-        {!readOnly && !adding && <Button size="sm" kind="ghost" icon="plus" onClick={open}>Add a bot</Button>}
+        {!readOnly && !adding && <Button size="sm" kind="ghost" icon="plus" disabled={pending} onClick={open}>Add a bot</Button>}
       </div>
       {!readOnly && adding && (
         <form class="fb-bots-add" aria-label="Add a bot to this board" onSubmit={(e) => { e.preventDefault(); void add(); }}>
@@ -66,11 +74,12 @@ export function BoardBotsBar({ view, readOnly }: { view: BoardBotsView; readOnly
                 onInput={(e) => setPurpose((e.currentTarget as HTMLInputElement).value)} />
             </label>
           </>}
-          <ErrorNote error={view.mineError ?? problem} />
+          <ErrorNote error={view.mineError} />
           <Button size="sm" kind="ghost" disabled={pending} onClick={() => { if (!writing.current) close(); }}>Cancel</Button>
           <Button type="submit" size="sm" kind="primary" disabled={!chosen || pending}>{pending ? "Adding…" : "Add"}</Button>
         </form>
       )}
+      {!readOnly && <ErrorNote error={problem} />}
       <p class="chat-note">{readOnly
         ? "Your access to this canvas is view only, so you can't tag bots here."
         : view.bots.length

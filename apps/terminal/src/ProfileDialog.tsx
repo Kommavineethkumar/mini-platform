@@ -26,7 +26,9 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
   };
   const [edit, showEdit] = useState<Draft | null>(null);
   const draft = useRef<Draft | null>(null);
+  const composing = useRef(false);
   const setEdit = (next: Draft | null) => {
+    if (next === null) composing.current = false;
     draft.current = next;
     showEdit(next);
   };
@@ -50,7 +52,7 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
   };
   const commit = () => {
     const reviewed = draft.current;
-    if (!reviewed) return;
+    if (!reviewed || composing.current) return;
     const { host } = reviewed;
     const target = host === null ? { shell: reviewed.shell, args: splitArgs(reviewed.args), cwd: reviewed.cwd } : { shell: "ssh", args: sshArgs(host.trim(), props.os), cwd: "" };
     const p = readProfile({ ...reviewed, ...target, id: reviewed.id || `p${Date.now().toString(36)}`, env: parseEnv(reviewed.env) });
@@ -74,7 +76,8 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
         : <><Button onClick={() => beginEdit()}>New profile</Button><Button onClick={() => beginEdit(undefined, true)}>New SSH host</Button><span style={{ flex: 1 }} /><Button onClick={() => finish(false)}>Cancel</Button><Button kind="primary" onClick={() => finish(true)}>Save</Button></>}
     >
       {edit ? (
-        <div class="pform">
+        <div class="pform" onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={() => { composing.current = false; }}>
           {field("name", "Name", edit.host === null ? "Node REPL" : "Build server")}
           {edit.host === null ? (
             <>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { endPopupFroms, MAX_POPUP_FROMS, notePopupIn, popupFromLine, popupNote } from "./askPopup";
+import { endPopupFroms, MAX_POPUP_FROMS, notePopupIn, popupFromLine, popupMarkLabel, popupMarkShort, popupMarkShows, popupNote } from "./askPopup";
 
 const used = (name: string) => ({ kind: "element" as const, name });
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
@@ -59,5 +59,34 @@ describe("where a pop-up tab came from", () => {
     const a = notePopupIn([], { tabId: "t2", opener: "news.example", anchor: null, agent: false, private: false }, 1);
     expect(endPopupFroms(a, [{ id: "t2" }])).toBe(a);
     expect(endPopupFroms(a, [{ id: "t1" }])).toEqual([]);
+  });
+});
+
+describe("the pop-up's mark in the address (round fifty-four)", () => {
+  it("keeps the origin the pop-up opened, and nothing for an address that is not a web page", () => {
+    const a = notePopupIn([], { tabId: "t2", opener: "news.example", anchor: null, agent: false, private: false, url: "https://maps.example/route?x=1" }, 5);
+    expect(must(a[0]).origin).toBe("https://maps.example");
+    const b = notePopupIn([], { tabId: "t2", opener: "news.example", anchor: null, agent: false, private: false, url: "about:blank" }, 5);
+    expect(must(b[0]).origin).toBeUndefined();
+  });
+  it("shows only while the tab is on the site the pop-up opened", () => {
+    const p = { origin: "https://maps.example" };
+    expect(popupMarkShows(p, "https://maps.example/other")).toBe(true);
+    expect(popupMarkShows(p, "https://elsewhere.example/")).toBe(false);
+    expect(popupMarkShows(p, "http://maps.example/")).toBe(false);
+    expect(popupMarkShows({}, "https://maps.example/")).toBe(false);
+    expect(popupMarkShows(undefined, "https://maps.example/")).toBe(false);
+    expect(popupMarkShows(p, "not a url")).toBe(false);
+  });
+  it("names the opener, the control and who used it", () => {
+    expect(popupMarkShort({ opener: "news.example" })).toBe("from news.example");
+    expect(popupMarkLabel({ opener: "news.example", from: { kind: "control", name: "Directions" } }))
+      .toBe("A pop-up from news.example, opened when you used “Directions”. Opens site information.");
+    expect(popupMarkLabel({ opener: "shop.example", from: { kind: "control", name: "Checkout", agent: true } }))
+      .toBe("A pop-up from shop.example, opened when the agent used “Checkout”. Opens site information.");
+  });
+  it("falls back to the address when nothing was found, and says so", () => {
+    expect(popupMarkLabel({ opener: "news.example" }))
+      .toBe("A pop-up from news.example. Mini couldn't tell which part of the page opened it. Opens site information.");
   });
 });
