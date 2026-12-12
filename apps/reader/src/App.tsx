@@ -575,6 +575,7 @@ export function App() {
     }
   }, [findOpen, presenting]);
   const found = useMemo(() => (model && query ? searchModel(model, query, 200) : { hits: [] as SearchHit[], total: 0, truncated: false }), [model, query]);
+  const reflowMatchCount = found.truncated ? `${found.hits.length} shown` : String(found.total);
   const [cursor, setCursor] = useState(0);
   const liveCursor = useRef(0);
   useEffect(() => { liveCursor.current = 0; setCursor(0); }, [model, query]);
@@ -584,7 +585,7 @@ export function App() {
     const next = (liveCursor.current + dir + found.hits.length) % found.hits.length;
     liveCursor.current = next;
     setCursor(next); jumpHit(found.hits[next]!);
-    say(`Match ${next + 1} of ${found.total}, page ${found.hits[next]!.label}`);
+    say(`Match ${next + 1} of ${reflowMatchCount}, page ${found.hits[next]!.label}`);
   };
   // Another document starts with no query.
   useEffect(() => { markFindComposition(false); setFindText(""); setQuery(""); }, [s.generation]);
@@ -899,7 +900,7 @@ export function App() {
               }} />
             {view === "page"
               ? <span class="count" aria-live="polite" aria-busy={findPending || pf.searching ? "true" : undefined}>{pf.count}</span>
-              : <span class="count" aria-live="polite">{query && model ? (found.total ? `${cursor + 1} of ${found.total}` : "No matches") : ""}</span>}
+              : <span class="count" aria-live="polite">{query && model ? (found.total ? `${cursor + 1} of ${reflowMatchCount}` : "No matches") : ""}</span>}
             <button type="button" class="tool plain" aria-label="Previous match" onClick={() => stepFind(-1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="up" size={14} /></button>
             <button type="button" class="tool plain" aria-label="Next match" onClick={() => stepFind(1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="down" size={14} /></button>
             <button type="button" class="tool plain" aria-label="Close find" onClick={() => { setFindOpen(false); setFindText(""); }}><Icon name="x" size={14} /></button>
