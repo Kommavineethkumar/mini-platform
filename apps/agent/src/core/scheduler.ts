@@ -104,7 +104,11 @@ export class Scheduler {
           delay = Math.min(delay, next.nextRunAt - now);
         } else delay = Math.min(delay, s.nextRunAt - now);
       }
-    } catch (e) { this.host.error(e); }
+    } catch (e) {
+      // A temporary read or claim failure must not stop polling for due schedules.
+      delay = Math.min(delay, 60000);
+      this.host.error(e);
+    }
     finally { this.ticking = false; if (!this.stopped && Number.isFinite(delay)) this.timer = setTimeout(() => void this.tick(), Math.min(60000, Math.max(1, delay))); }
   }
 }
