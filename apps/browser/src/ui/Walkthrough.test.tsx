@@ -1739,6 +1739,21 @@ describe("teammate", () => {
     expect(openTab).toHaveBeenCalledTimes(2);
   });
 
+  it("opens another walkthrough tab instead of overwriting one the follower navigated away in", async () => {
+    await join();
+    follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" });
+    follower.apply({ type: "step", step: step(1, "https://docs.example/a") });
+    await flush();
+    expect(follower.opened).toHaveBeenCalledWith(1);
+    tabs.value = { tabs: tabs.value.tabs.map(t => t.id === "w" ? { ...t, url: "https://docs.example/personal-work" } : t) };
+    follower.apply({ type: "step", step: step(2, "https://docs.example/a#next") });
+    await flush();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(openTab).toHaveBeenCalledTimes(2);
+    expect(openTab).toHaveBeenLastCalledWith("https://docs.example/a#next", { private: false });
+    expect(tabs.value.tabs.find(t => t.id === "w")?.url).toBe("https://docs.example/personal-work");
+  });
+
   it("shows a page it cannot open, never retries it on its own, and lets the teammate explore and rejoin", async () => {
     await join();
     follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" });
@@ -1818,7 +1833,12 @@ describe("teammate", () => {
         await act(async () => { press("Try again"); });
         await flush();
         expect(follower.opened).toHaveBeenCalledExactlyOnceWith(1);
-        expect(findIn).toHaveBeenCalledExactlyOnceWith("w", "Find the installation step");
+        const retried = need(tabs.value.tabs.find(t => t.id.startsWith("w") && t.url === expected), "walkthrough after retry");
+        expect(findIn).toHaveBeenCalledExactlyOnceWith(retried.id, "Find the installation step");
+        if (change === "another page") {
+          expect(retried.id).not.toBe("w");
+          expect(tabs.value.tabs.find(t => t.id === "w")?.url).toBe("https://docs.example/my-own-page");
+        } else expect(retried.id).toBe("w");
       } finally { reply({ entries: [], next: 0, complete: true }); }
     },
   );
