@@ -212,6 +212,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .bar-dry-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notes .bar-dry .bar-dry-row { width: auto; margin: 0; }
 .notes .bar-dry-more { padding: 0 var(--sp-25); font-size: var(--fs-meta); color: var(--muted); }
+.notes .bar-dry-sub { padding: 0 var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-motion="reduced"]) .notes .bar-dry { animation: mini-fade var(--dur-base) var(--ease); }
 }

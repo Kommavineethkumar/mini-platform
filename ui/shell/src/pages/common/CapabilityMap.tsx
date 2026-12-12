@@ -75,6 +75,8 @@ export function CapabilityMap(props: CapabilityMapProps) {
   const anyLit = tiles.some((t) => t.state === "lit");
   const anyNew = tiles.some((t) => t.isNew && !t.wider);
   const anyWider = tiles.some((t) => t.wider);
+  // Round sixty-one: on an installed app's page, the access its recent update added (library/trialTouch.ts).
+  const sinceVersion = tiles.find((t) => t.since)?.since;
   const who = (id: string) => { const n = props.holders?.[id]; return n?.length ? holdersText(n) : undefined; };
   const says = plainWords(areas, mode, props.appName, mode === "across" ? who : undefined);
   const off = mode === "review" ? switchedOff(areas) : [];
@@ -100,6 +102,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
           <span><i class="cmap-key" data-k="amber" />Sensitive</span>
           {anyNew && <span><i class="cmap-key" data-k="new" />New</span>}
           {anyWider && <span><i class="cmap-key" data-k="wider" />Wider</span>}
+          {sinceVersion && <span><i class="cmap-key" data-k="new" />{`Added in ${sinceVersion}`}</span>}
           {usage && usage.quiet.length > 0 && <span><i class="cmap-key" data-k="quiet" />{`No agent use in ${USE_WINDOW_DAYS} days`}</span>}
           <span><i class="cmap-key" data-k="dim" />Out of reach</span>
         </span>
@@ -181,6 +184,7 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
         <Icon name={t.info.sensitive && t.state === "lit" ? "warn" : t.icon} size={14} />
         <span class="cmap-name">{t.name}</span>
         {t.isNew && <span class="cmap-tag" data-k={t.wider ? "wider" : "new"} aria-hidden="true">{t.wider ? "Wider" : "New"}</span>}
+        {t.since && <span class="cmap-tag" data-k="new" aria-hidden="true">Added</span>}
       </span>
       {t.state !== "dim" && <span class="cmap-sentence">{t.info.sentence}</span>}
       {t.dropped && <span class="cmap-tags" aria-hidden="true"><span class="cmap-tag" data-k="dropped">No longer asks</span></span>}
@@ -203,6 +207,7 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
     "data-amber": t.amber ? "" : undefined,
     "data-new": t.isNew ? "" : undefined,
     "data-wider": t.wider ? "" : undefined,
+    "data-since": t.since,
     "data-dropped": t.dropped ? "" : undefined,
     "data-cap": t.id,
     "data-current": current ? "" : undefined,

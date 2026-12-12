@@ -3,6 +3,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Template } from "./types";
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
 const world = vi.hoisted(() => ({ save: vi.fn(), remove: vi.fn(), guardedSave: vi.fn(), guardedRemove: vi.fn(), confirm: vi.fn(), toast: vi.fn() }));
 vi.mock("./session", () => ({ useSession: () => ({ org: { id: "org/fixture", name: "Fixture" } }) }));
@@ -32,18 +33,18 @@ it("adds the latest Catalog app once when a team template selection changes befo
   const catalog = [{ id: "dev.fixture.reader", name: "Reader" }, { id: "dev.fixture.files", name: "Files" }];
   const existing = { id: "template-org", updatedAt: 17, items: [] } as unknown as Template;
   await act(() => render(h(TemplateEditor, { target: "org", targetName: "Fixture", existing, catalog, onSaved: async () => {} }), root));
-  const menu = root.querySelector("select")!;
+  const menu = root.querySelector("select") as HTMLSelectElement;
   const choose = (value: string) => { menu.value = value; menu.dispatchEvent(new Event("change", { bubbles: true })); };
-  await act(() => choose(catalog[0]!.id));
+  await act(() => choose(must(catalog[0]).id));
   const add = button("Add");
-  await act(() => { choose(catalog[1]!.id); add.click(); add.click(); });
+  await act(() => { choose(must(catalog[1]).id); add.click(); add.click(); });
   const preview = root.querySelector('[aria-label="A new member gets"]');
   expect(preview?.textContent).toContain("Files");
   expect(preview?.textContent).not.toContain("Reader");
   expect(preview?.querySelectorAll("li")).toHaveLength(1);
   await act(async () => button("Save template").click());
   expect(world.guardedSave).toHaveBeenCalledExactlyOnceWith("fixture", "template-org", 17,
-    expect.objectContaining({ items: [{ packageId: catalog[1]!.id, required: false, version: undefined }] }));
+    expect.objectContaining({ items: [{ packageId: must(catalog[1]).id, required: false, version: undefined }] }));
 });
 
 it("does not save the old requested apps after the onboarding draft changes before repaint", async () => {

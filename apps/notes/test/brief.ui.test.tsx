@@ -640,7 +640,7 @@ describe("brief screen", () => {
 
   it("identifies the section with an overlong heading before a Notes share", async () => {
     const portal = briefPortal(), ada = portal.user("usr_ada", "Ada", "member");
-    const text = "# Valid\nText.\n# " + "z".repeat(MAX_HEADING + 1) + "\nSecond section.";
+    const text = `# Valid\nText.\n# ${"z".repeat(MAX_HEADING + 1)}\nSecond section.`;
     const { host } = await mount(ada, { share: { title: "Keep this personal note whole", text } });
     expect(button(host, "Share with Launch").disabled).toBe(true);
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("Section 2’s heading is too long");
@@ -649,7 +649,7 @@ describe("brief screen", () => {
 
   it("explains an oversized Notes brief rather than silently dropping its last section", async () => {
     const portal = briefPortal(), ada = portal.user("usr_ada", "Ada", "member");
-    const body = Array.from({ length: MAX_SECTIONS + 1 }, (_, i) => "# Section " + i + "\nText.").join("\n");
+    const body = Array.from({ length: MAX_SECTIONS + 1 }, (_, i) => `# Section ${i}\nText.`).join("\n");
     const done = vi.fn();
     const { host } = await mount(ada, { share: { title: "Too many sections", text: body }, onShareDone: done });
     expect(button(host, "Share with Launch").disabled).toBe(true);

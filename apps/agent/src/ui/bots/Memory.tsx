@@ -67,6 +67,8 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
               <div class="bsx-mem-head">
                 <code class="bsx-mem-key">{k}</code>
                 {e.kind && <Chip>{KINDS.find((x) => x.value === e.kind)?.label ?? e.kind}</Chip>}
+                {/* Customs (labs), round sixty-one: written in a Room, so runs elsewhere never read it. An edit keeps it there. */}
+                {e.room && <Chip>{e.roomName ? `Kept in ${e.roomName}` : "Kept in one room"}</Chip>}
                 <span class="muted bsx-mem-when">{when(e.updatedAt)}</span>
                 <IconButton icon="edit" label={named(`Edit memory key: ${k}`)} disabled={lock} onClick={() => { setEditing(k); setDraft(show(e.value)); setNote(undefined); }} />
                 <IconButton icon="trash" label={named(`Delete memory key: ${k}`)} disabled={lock} onClick={() => setAsking({ botId: conv.id, key: k, entry: JSON.stringify(e) })} />

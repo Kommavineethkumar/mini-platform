@@ -19,8 +19,12 @@ export interface ReviewCellsInput {
   /** The scope it installs for, as the review dialog names it ("Just me", "Atlas Platform"). */
   where: string;
   scopeKind: string;
-  /** An update: the version it moves from, when known. */
-  updating?: { from?: string };
+  /**
+   * An update: the version it moves from, when known. `keptReady`: the host keeps that version ready for 24 hours and puts
+   * it back if the new one fails to start (flow LIB-10; every update but a linked dev folder's). `rollBack`: Roll back
+   * shows in the Library while it does (labs.librollback).
+   */
+  updating?: { from?: string; keptReady?: boolean; rollBack?: boolean };
   /** Installing takes over another app's id: the app it removes. */
   replaces?: { name: string };
 }
@@ -78,7 +82,8 @@ export function reviewCells(i: ReviewCellsInput): ReviewCells {
 
 /**
  * The Undo cell, only as far as Mini can really take it back. A replace removes the other app for good. An update can't be
- * stepped back from here, though its new access can be revoked. An install can be uninstalled, keeping its data 30 days, but
+ * stepped back from here, though its new access can be revoked; for 24 hours Mini keeps the version before it ready and
+ * goes back to it if the new one fails to start (round sixty-one), which the cell says only when the host does that. An install can be uninstalled, keeping its data 30 days, but
  * what it does with access beyond its own space (a file it writes, a message it sends) stays done.
  */
 function undoCell(i: ReviewCellsInput, lit: readonly TouchTile[]): ReviewUndoCell {
@@ -86,6 +91,14 @@ function undoCell(i: ReviewCellsInput, lit: readonly TouchTile[]): ReviewUndoCel
   if (i.updating) {
     const from = i.updating.from?.trim();
     const added = lit.some((t) => t.isNew);
+    if (i.updating.keptReady) {
+      const before = from || "the version before";
+      return {
+        state: "partly",
+        text: `Keeps ${before} for 24 hours`,
+        sub: `If ${i.version} fails to start, Mini goes back to ${before} with the access it had then${i.updating.rollBack ? ", or when you press Roll back in the Library" : ""}. ${added ? "Revoke the new access any time on its Library page" : "Revoke any access any time on its Library page"}`,
+      };
+    }
     return {
       state: "partly",
       text: from ? `Can't go back to ${from}` : "Can't go back from here",

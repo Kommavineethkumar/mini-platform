@@ -11,6 +11,7 @@ import { AppIcon } from "../common/ui";
 import { CapabilityMap } from "../common/CapabilityMap";
 import { AUTO_GRANTED, diffSentences, keepCurrentText, reachSentence, updateDiff, withDropped, type TouchLine } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
+import { labLibRollBack } from "../../state/labSignals";
 import { appById } from "../../state/store";
 import { openApp } from "../../state/launcher";
 import { noteUpdated } from "../../state/updates";
@@ -358,7 +359,7 @@ export function ReviewDialog(props: {
       )}
       {lab && <FourCells cells={reviewCells({
         lines: mapLines, name: review.app.name, version: review.app.version, where, scopeKind: scope.kind,
-        updating: props.updating ? { from } : undefined, replaces: replaces ? { name: replaces.name } : undefined,
+        updating: props.updating ? { from, keptReady: Boolean(props.target.updating) && props.target.updating?.source !== "dev", rollBack: labLibRollBack.value } : undefined, replaces: replaces ? { name: replaces.name } : undefined,
       })} />}
       {review.background && (
         <div data-testid="background-review">

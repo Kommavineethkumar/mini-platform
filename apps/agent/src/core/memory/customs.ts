@@ -39,9 +39,10 @@ export interface CustomsStop {
    * (round forty-seven, core/customs-terminal.ts): `count` Terminal sessions a run used in that Room, `itemId` "session"
    * (never a session id); never brought across. `stores` (round fifty-three, core/customs-stores.ts): `count` items in
    * another app (a Board task, a Capital backlog item, a recipe) that a run wrote in that Room, `itemId` the app's short id
-   * (never an item's id) and `appName` its name; never brought across.
+   * (never an item's id) and `appName` its name; never brought across. `botmem` (round sixty-one, core/customs-botmem.ts):
+   * `count` keys of a bot's working memory a run wrote in that Room, `itemId` "botmem" (never a key); never brought across.
    */
-  kind?: "results" | "notes" | "files" | "panes" | "terminal" | "stores";
+  kind?: "results" | "notes" | "files" | "panes" | "terminal" | "stores" | "botmem";
   /** For `stores`: the app that keeps the items, by its name ("Board"). */
   appName?: string;
   count?: number;
@@ -67,7 +68,7 @@ function keptTotal(stop: Pick<CustomsStop, "count" | "replies" | "messages">): n
 
 /** One stop per note, one per other Room's results, and one per other Room and app for what the person put there, in a run. */
 export function stopKey(stop: Pick<CustomsStop, "kind" | "room" | "itemId">): string {
-  return stop.kind === "results" ? `results:${stop.room}` : stop.kind === "notes" ? `notes:${stop.room}` : stop.kind === "files" ? `files:${stop.room}` : stop.kind === "panes" ? `panes:${stop.room}:${stop.itemId}` : stop.kind === "terminal" ? `terminal:${stop.room}` : stop.kind === "stores" ? `stores:${stop.room}:${stop.itemId}` : stop.itemId;
+  return stop.kind === "results" ? `results:${stop.room}` : stop.kind === "notes" ? `notes:${stop.room}` : stop.kind === "files" ? `files:${stop.room}` : stop.kind === "panes" ? `panes:${stop.room}:${stop.itemId}` : stop.kind === "terminal" ? `terminal:${stop.room}` : stop.kind === "stores" ? `stores:${stop.room}:${stop.itemId}` : stop.kind === "botmem" ? `botmem:${stop.room}` : stop.itemId;
 }
 
 /**
@@ -128,6 +129,10 @@ export function customsChipText(stop: Pick<CustomsStop, "roomName" | "kind" | "c
     const n = Math.max(1, stop.count ?? 1);
     return `${n === 1 ? "1 workspace file" : `${n} workspace files`} written in ${stop.roomName ?? "another room"} ${n === 1 ? "stays" : "stay"} there. The agent did not see ${n === 1 ? "it" : "them"}.`;
   }
+  if (stop.kind === "botmem") {
+    const n = Math.max(1, stop.count ?? 1);
+    return `${n === 1 ? "1 key of the bot's memory" : `${n} keys of the bot's memory`} written in ${stop.roomName ?? "another room"} ${n === 1 ? "stays" : "stay"} there. The agent did not see ${n === 1 ? "it" : "them"}.`;
+  }
   if (stop.kind === "terminal") {
     const n = Math.max(1, stop.count ?? 1);
     return `${n === 1 ? "1 terminal session" : `${n} terminal sessions`} used in ${stop.roomName ?? "another room"} ${n === 1 ? "stays" : "stay"} there. The agent did not see ${n === 1 ? "it" : "them"}.`;
@@ -169,7 +174,7 @@ export function cleanStop(raw: unknown): CustomsStop | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const r = raw as { room?: unknown; roomName?: unknown; itemId?: unknown; kind?: unknown; count?: unknown; replies?: unknown; messages?: unknown; appName?: unknown };
   if (typeof r.room !== "string" || !NOTE_ID.test(r.room) || typeof r.itemId !== "string" || !NOTE_ID.test(r.itemId)) return undefined;
-  if (r.kind !== undefined && r.kind !== "results" && r.kind !== "notes" && r.kind !== "files" && r.kind !== "panes" && r.kind !== "terminal" && r.kind !== "stores") return undefined;
+  if (r.kind !== undefined && r.kind !== "results" && r.kind !== "notes" && r.kind !== "files" && r.kind !== "panes" && r.kind !== "terminal" && r.kind !== "stores" && r.kind !== "botmem") return undefined;
   // eslint-disable-next-line no-control-regex
   const name = typeof r.roomName === "string" ? r.roomName.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_ROOM_NAME) : "";
   const base = { room: r.room, ...(name ? { roomName: name } : {}), itemId: r.itemId };
@@ -178,7 +183,7 @@ export function cleanStop(raw: unknown): CustomsStop | undefined {
     const app = typeof r.appName === "string" ? r.appName.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40) : "";
     return { ...base, kind: "stores", ...(app ? { appName: app } : {}), count: typeof r.count === "number" && Number.isInteger(r.count) && r.count > 0 ? Math.min(r.count, 9999) : 1 };
   }
-  if (r.kind === "notes" || r.kind === "files" || r.kind === "panes" || r.kind === "terminal") return { ...base, kind: r.kind, count: typeof r.count === "number" && Number.isInteger(r.count) && r.count > 0 ? Math.min(r.count, 9999) : 1 };
+  if (r.kind === "notes" || r.kind === "files" || r.kind === "panes" || r.kind === "terminal" || r.kind === "botmem") return { ...base, kind: r.kind, count: typeof r.count === "number" && Number.isInteger(r.count) && r.count > 0 ? Math.min(r.count, 9999) : 1 };
   if (r.kind !== "results") return base;
   const some = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? Math.min(v, 9999) : 0);
   const replies = some(r.replies);

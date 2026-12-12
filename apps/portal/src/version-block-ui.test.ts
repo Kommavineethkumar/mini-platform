@@ -5,6 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Listing } from "./types";
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
 const world = vi.hoisted(() => ({ operator: true, confirm: true, fail: false, calls: [] as string[], decisions: [] as unknown[], holdReview: undefined as Promise<boolean> | undefined, holdDecision: undefined as Promise<unknown> | undefined }));
 
@@ -106,8 +107,8 @@ it("sends only one Catalog decision when Approve and Reject are pressed before r
 
 it("does not send a Catalog listing decision until the optional note is finished", async () => {
   await open(listing({ status: "pending", versionBlockedAt: null }));
-  const note = root.querySelector("textarea")!;
-  const approval = () => [...root.querySelectorAll("button")].find(b => b.textContent?.startsWith("Approve for "))!;
+  const note = root.querySelector("textarea") as HTMLTextAreaElement;
+  const approval = () => must([...root.querySelectorAll("button")].find(b => b.textContent?.startsWith("Approve for ")));
   const fire = (name: string) => note.dispatchEvent(new Event(name, { bubbles: true }));
   await act(() => {
     fire("compositionstart");
@@ -123,8 +124,8 @@ it("does not send a Catalog listing decision until the optional note is finished
 
 it("uses the latest suggested choice and note in a Catalog approval before repaint", async () => {
   await open(listing({ status: "pending", versionBlockedAt: null, availability: "required" }));
-  const menu = root.querySelector("select")!, note = root.querySelector("textarea")!;
-  const approve = [...root.querySelectorAll("button")].find(b => b.textContent?.startsWith("Approve for "))!;
+  const menu = root.querySelector("select") as HTMLSelectElement, note = root.querySelector("textarea") as HTMLTextAreaElement;
+  const approve = must([...root.querySelectorAll("button")].find(b => b.textContent?.startsWith("Approve for ")));
   expect(menu.value).toBe("required");
   await act(async () => {
     menu.value = "available"; menu.dispatchEvent(new Event("change", { bubbles: true }));
@@ -139,9 +140,9 @@ it("retires Catalog approvals immediately after the listing sheet closes", async
   const l = listing({ status: "pending", versionBlockedAt: null });
   const close = vi.fn(), decided = vi.fn();
   const show = () => act(async () => { render(h(ReviewSheet, { listing: l, onClose: close, onDecided: decided }), root); });
-  const approve = () => [...root.querySelectorAll("button")].find(b => b.textContent?.startsWith("Approve for "))!;
+  const approve = () => must([...root.querySelectorAll("button")].find(b => b.textContent?.startsWith("Approve for ")));
   await show();
-  const x = root.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!;
+  const x = root.querySelector<HTMLButtonElement>('button[aria-label="Close"]') as HTMLButtonElement;
   const stale = approve();
   await act(() => { x.click(); stale.click(); x.click(); });
   expect(world.calls).toEqual([]);

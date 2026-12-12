@@ -33,6 +33,7 @@ import {
   type Sketch, type SketchCell, type SketchHit, type SketchKind, type SketchLoosening, type SketchPlaceChoice,
 } from "../state/recallSketch";
 import { whoChoices, whoLabel } from "../state/recallWho";
+import { sketchWhy, withWhy } from "../state/recallWhy";
 import { ChipGroup } from "./RecallClue";
 import { RECALL_HERE } from "./recallCommands";
 
@@ -210,7 +211,8 @@ export function RecallSketch({ seed, onOpen, onForget }: { seed: string; onOpen:
   };
 
   // Return (or a press on the row) opens it beside the pane you are in; Shift+Return or "Open here" in that pane's place.
-  const open = (h: SketchHit, here = false) => onOpen(`${h.entry.id}/${h.index}${here ? RECALL_HERE : ""}`);
+  // The pick carries what its result said it fit and missed (state/recallWhy.ts), for the toast that says it opened.
+  const open = (h: SketchHit, here = false) => onOpen(withWhy(`${h.entry.id}/${h.index}${here ? RECALL_HERE : ""}`, sketchWhy(h, now)));
   const onListKey = (e: KeyboardEvent) => {
     if (!results.length) return;
     if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(results.length - 1, a + 1)); }

@@ -1593,6 +1593,13 @@ export interface BotMemoryEntry {
   updatedAt: number;
   kind?: "cursor" | "seen" | "summary" | "note";
   ttlMs?: number;
+  /**
+   * Customs (labs), round sixty-one: the Room a run wrote this value in (`core/customs-botmem.ts`). A run elsewhere never
+   * reads it. Absent for a value written with no Room, in the hallway, or by the person.
+   */
+  room?: string;
+  /** That Room's name when the value was written. */
+  roomName?: string;
 }
 
 export interface BotMemoryDoc {

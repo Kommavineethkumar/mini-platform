@@ -341,7 +341,11 @@
         ]
       },
       "sideEffect": "local",
-      "handler": "worker"
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Takes note {id} out of Trash, with its text, pin and versions as they were"
+      }
     },
     {
       "id": "notes.trash.list.v1",
@@ -466,7 +470,11 @@
         ]
       },
       "sideEffect": "local",
-      "handler": "worker"
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Puts back version {revisionId} of note {id}; the text it replaces is kept as a version first"
+      }
     },
     {
       "id": "notes.widget.pinned.v1",

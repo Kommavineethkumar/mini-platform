@@ -27,6 +27,8 @@
 // "Keep on in this tab" (xrayKeep.ts, the hub's "Keep on (for touch and switch control)") keeps the outlines after the
 // panel closes and asks for them again on each new page in this tab, until unticked, the tab closes or the switch goes
 // off; never stored, and not offered in an Agent tab, so nothing the Agent sees changes.
+// "Cuts on other sites" (ui/XrayAllCuts.tsx, core/xrayAllCuts.ts) lists, from any page, the cuts kept for every other
+// page site and the every-site cuts this page doesn't list, each lifted (or a let-through cut again) on a press, with Undo.
 // "Copy report" (core/xrayReport.ts, the hub's "evidence rather than a blocked count") copies, on the person's press,
 // what this panel shows as plain text: sites, counts and sizes, never an address or what the page holds. Nothing is kept
 // or sent; it goes only to this computer's clipboard, and nothing reaches the Agent.
@@ -44,7 +46,9 @@ import { keepXray, xrayKept } from "../xrayKeepState";
 import { stoppedLine, stoppedOf, stoppedTitle, type Stopped } from "../core/xrayStopped";
 import { ownerDetail, ownerNote, ownerOf, ownersLine, ownersOf, type OwnerRow } from "../core/xrayOwners";
 import { TRACKERS_EVERYWHERE, trackersButton, trackersDone, trackersDoneEverywhere, trackersEverywhereTitle, trackersLine, trackersNote, trackersOf, trackersTitle } from "../core/xrayTrackers";
-import { blockedHostsFor, cuts, cutsForPage, cutUnsupported, noteStopped, everywhere, letThrough, paused, privateCuts, privateEverywhere, privateLetThrough, privatePaused, reloadPage, setCut, setCuts, setEverywhere, setEverywhereFromHere, setEverywhereSites, setLetThrough, setPaused } from "../xrayCuts";
+import { blockedHostsFor, cuts, cutsForPage, cutUnsupported, liftEverywhere, noteStopped, everywhere, letThrough, paused, privateCuts, privateEverywhere, privateLetThrough, privatePaused, reloadPage, setCut, setCuts, setCutsOn, setEverywhere, setEverywhereFromHere, setEverywhereSites, setLetThrough, setLetThroughOn, setPaused } from "../xrayCuts";
+import { XrayAllCuts } from "./XrayAllCuts";
+import { allCutsOf } from "../core/xrayAllCuts";
 
 /** Rows shown before "Show all". */
 export const XRAY_FIRST = 5;
@@ -138,6 +142,8 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
       {raw && <XrayLayers wvId={wvId} top={raw.top} since={raw.since} onRead={setLayers} cutting={page && !isPaused && !cannotCut ? { page, here, cut, letThrough: allowed, onCut: (sites, on) => setCuts(wvId, sites, on), onReload: () => { void reloadPage(wvId).catch(() => {}); }, widen } : undefined} />}
       {(cut.length > 0 || spared.length > 0 || allowed.length > 0) && <CutPart page={page} isPrivate={isPrivate} stops={stops} cut={here} everywhere={cutAll} everywhereOutside={everywhereOutside} spared={spared} letThrough={allowed} letThroughOutside={letThroughOutside} paused={isPaused} pausedOutside={pausedOutside} onUncut={(site) => setCut(wvId, site, false)} onEverywhere={(site, on) => setEverywhere(wvId, site, on)} onLetThrough={(site, on) => setLetThrough(wvId, site, on)} onPause={(on) => setPaused(wvId, on)} onReload={() => { void reloadPage(wvId).catch(() => {}); }} />}
       {cannotCut && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>This computer's engine can't cut sites yet.</div>}
+      {page && <XrayAllCuts key={page} isPrivate={isPrivate} data={allCutsOf({ here: page, isPrivate, cuts: cuts.value, privateCuts: privateCuts.value, letThrough: letThrough.value, privateLetThrough: privateLetThrough.value, paused: paused.value, privatePaused: privatePaused.value, everywhere: everywhere.value, privateEverywhere: privateEverywhere.value, shownAbove: [...cutAll, ...allowed] })}
+        actions={{ onCuts: (p, sites, on) => setCutsOn(p, sites, on, isPrivate), onLetThrough: (p, sites, on) => setLetThroughOn(p, sites, on, isPrivate), onLift: (site) => liftEverywhere(site, isPrivate) }} />}
       <StoredPart stored={stored} />
       {x && <div class="xray-report" style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)", paddingTop: "var(--sp-1)" }}>
         <Button size="sm" kind="ghost" title={REPORT_TITLE} onClick={() => { void copyReport(); }}>{REPORT_BUTTON}</Button>
