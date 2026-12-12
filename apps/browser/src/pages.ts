@@ -1381,6 +1381,8 @@ function lifeView(): LifeView {
     audible: audible.value,
     // Pages only this module knows are busy: inspected, internal, mid hand-off, being made or closed, or held by a profile wait.
     protect: ({ id, url }) => {
+      // A sandboxed preview cannot prove a form is clean. Keep it without scheduling a doomed probe per frame.
+      if (frames[id] && !p[id]?.wvId && window.origin === "null") return true;
       if (!canPlace(owners.value, id, viewInstance(), Date.now()) || owners.value[id]?.transferring) return true;
       return isInternal(url) || (activeTab.value?.peek && activeTab.value.parentId === id) || inspectedTabs.has(id) || creating.has(id) || closing.has(id) || taking.has(id)
         || pendingCommits.has(id) || pendingTransferOwners.has(id) || !!p[id]?.starting;

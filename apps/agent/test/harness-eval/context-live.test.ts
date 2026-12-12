@@ -141,7 +141,7 @@ it.skipIf(process.env.STELLAR_CONTEXT_TEST !== "1")("keeps Qwen4's tool calls an
     if (id !== "release.lookup.v1" || !JSON.stringify(input).includes("ZETA-391")) throw new Error("Unexpected lookup");
     return { status: "ok", output: { reviewCode: "CYPRESS-814" } };
   };
-  const handed = await ask("Use handoff_to_bot with botId bot_release to get the review code for the earlier ticket. Give the bot only the ticket number and the request for its review code. Return the code it finds.",
+  const handed = await ask("Ask the Release reference desk bot for the review code for our earlier ticket. Share only the ticket number and a request for its review code with the bot. Return the code it finds.",
     /NOVA-712|\bRui\b|private-id/iu, first.id, "release.lookup.v1");
   const handoffs = handed.run.steps.filter(s => s.virtual === "handoff");
   expect(handoffs).toHaveLength(1);

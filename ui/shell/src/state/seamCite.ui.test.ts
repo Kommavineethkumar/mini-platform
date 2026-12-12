@@ -105,3 +105,39 @@ describe("a quote out of the Reader names the paper and page", () => {
     expect(seamLog.value).toEqual([]);
   });
 });
+
+describe("a quote out of Notes or the Editor names the note, or the file and line (round seventy-four)", () => {
+  const E = "dev.mini.editor";
+  it("asks the Notes pane it was selected in for the note's title, and the log keeps none of it", async () => {
+    const notePlace = { noteId: "n_1" };
+    const call = bridge({ output: { ok: true, title: "Ring buffers" } });
+    const toEditor = { item: "e", app: E, side: "right" as const };
+    expect(await quoteAcross(sel({ app: N, appName: "Notes", item: "nl", text: "head chases tail", place: notePlace }), toEditor, "Editor", { call, toast: vi.fn() })).toEqual({ ok: true });
+    expect(call).toHaveBeenNthCalledWith(1, "nl", N, "seam.cite", { place: notePlace }, SEAM_CITE_TIMEOUT_MS);
+    expect(call).toHaveBeenNthCalledWith(2, "e", E, "seam.quote", { text: "head chases tail", title: "Ring buffers", from: "Notes" });
+    expect(JSON.stringify(seamLog.value)).not.toContain("Ring buffers");
+  });
+
+  it("asks the Editor pane for the file and line, and quotes as before when it refuses", async () => {
+    const filePlace = { fileRef: "f-0123456789ab", line: 42, column: 3 };
+    const editorSel = sel({ app: E, appName: "Editor", item: "e", text: "const head = 0;", place: filePlace });
+    const call = bridge({ output: { ok: true, title: "seams.ts, line 42" } });
+    expect(await quoteAcross(editorSel, target, "Notes", { call, toast: vi.fn() })).toEqual({ ok: true });
+    expect(call).toHaveBeenNthCalledWith(1, "e", E, "seam.cite", { place: filePlace }, SEAM_CITE_TIMEOUT_MS);
+    expect(call).toHaveBeenNthCalledWith(2, "n", N, "seam.quote", { text: "const head = 0;", title: "seams.ts, line 42", from: "Editor" });
+    expect(JSON.stringify(seamLog.value)).not.toContain("seams.ts");
+
+    clearSeams();
+    const refused = bridge({ output: { ok: false, reason: "The Editor no longer knows which file that came from." } });
+    expect(await quoteAcross(editorSel, target, "Notes", { call: refused, toast: vi.fn() })).toEqual({ ok: true });
+    expect(refused).toHaveBeenLastCalledWith("n", N, "seam.quote", { text: "const head = 0;", from: "Editor" });
+  });
+
+  it("asks nothing of Notes or the Editor with the lab off", async () => {
+    labSeams.value = false;
+    const call = bridge({ output: { ok: true, title: "Ring buffers" } });
+    expect(await citeOf(sel({ app: N, appName: "Notes", item: "nl", place: { noteId: "n_1" } }), { call })).toBeUndefined();
+    expect(await citeOf(sel({ app: E, appName: "Editor", item: "e", place: { fileRef: "f-0123456789ab", line: 1 } }), { call })).toBeUndefined();
+    expect(call).not.toHaveBeenCalled();
+  });
+});

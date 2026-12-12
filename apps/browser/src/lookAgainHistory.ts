@@ -5,12 +5,17 @@
 //
 // Nothing is read with the switch off, when History is shown in a private or Agent tab, or for a page Look again may not keep.
 // Nothing is fetched and nothing leaves the device. What was looked up is dropped each time the page is shown again.
+//
+// A row whose page Mini keeps text of (one read of the index per showing, `keptKeys`) also gets a button that forgets that page's
+// text in the profile it was visited in, without opening it: a first press asks (it can't be undone, and names unseen changes that
+// go with it), a second forgets (src/lookAgain.ts `forgetKeptPageAt`). The visit stays in History.
 import { signal } from "@preact/signals";
+import { snapshotKey } from "./core/lookAgain";
 import { barCount, barKey, type BarChange } from "./core/lookAgainBar";
 import { historyLookups, type HistoryLookup } from "./core/lookAgainHistory";
 import type { HistoryEntry, Tab } from "./core/types";
 import { readChange } from "./lookAgainBar";
-import { lookAgainOn, neverHosts } from "./lookAgain";
+import { forgetKeptPageAt, lookAgainOn, neverHosts, snapshots } from "./lookAgain";
 
 /** The tab the History page is shown in. */
 export type HistoryViewer = Pick<Tab, "private" | "agent"> | null | undefined;
@@ -21,15 +26,46 @@ let round = 0;
 
 const viewerMay = (v: HistoryViewer): boolean => !v || (!v.private && !v.agent);
 
+/** The pages Mini keeps text of (`snapshotKey`s), read once per showing; null until read. */
+const kept = signal<ReadonlySet<string> | null>(null);
+let keptRound = -1;
+
+/** A row's forget, while asked, under way or just answered: only one row at a time. */
+export interface HistoryForget {
+  /** `barKey` of the page (its normalised address and profile). */
+  key: string;
+  /** The row pressed: a page visited several times has several rows, and the question goes under this one. */
+  rowKey: string;
+  url: string;
+  profile?: string;
+  /** Changes not looked at yet when the question was asked; they go with the page. */
+  unseen: number;
+  state: "ask" | "busy" | "done" | "problem";
+}
+export const historyForget = signal<HistoryForget | null>(null);
+
 /** Start again: forget what was looked up (the page is shown afresh, or a row was opened at its change). */
 export function resetHistoryChanges(): void {
   round++;
   if (Object.keys(found.peek()).length) found.value = {};
+  if (kept.peek()) kept.value = null;
+  if (historyForget.peek()?.state !== "busy") historyForget.value = null;
+}
+
+/** One read of the index: which pages Mini keeps text of now. */
+async function lookUpKept(): Promise<void> {
+  if (keptRound === round) return;
+  keptRound = round;
+  const r = round;
+  const keys = await snapshots().keptKeys().catch(() => null);
+  if (r !== round || !keys || !lookAgainOn.peek()) return;
+  kept.value = keys;
 }
 
 /** Look up the unseen changes of the pages behind `rows` (the newest first), one local read each. Answers when all are in. */
 export async function lookUpHistoryChanges(rows: readonly Pick<HistoryEntry, "url" | "by" | "profile">[], viewer: HistoryViewer): Promise<void> {
   if (!lookAgainOn.peek() || !viewerMay(viewer)) return;
+  void lookUpKept();
   const r = round;
   const have = found.peek();
   const todo: HistoryLookup[] = historyLookups(rows, neverHosts.peek()).filter((p) => !(barKey(p.url, p.profile) in have));
@@ -50,7 +86,68 @@ export function historyChangeFor(row: Pick<HistoryEntry, "url" | "by" | "profile
   return c && barCount(c) > 0 ? c : undefined;
 }
 
+/** The page a row may forget: the person's own visit, a page Look again may keep, in the profile it was visited in. */
+function rowPage(row: Pick<HistoryEntry, "url" | "by" | "profile">, viewer: HistoryViewer): { url: string; profile?: string } | undefined {
+  if (!lookAgainOn.value || !viewerMay(viewer) || row.by !== "you") return undefined;
+  return historyLookups([row], neverHosts.value, 1)[0];
+}
+
+/** Whether the row's page has text Mini keeps, so its forget button shows. */
+export function historyKeptFor(row: Pick<HistoryEntry, "url" | "by" | "profile">, viewer: HistoryViewer): boolean {
+  const page = rowPage(row, viewer);
+  const keys = kept.value;
+  return !!page && !!keys && keys.has(snapshotKey(page.url, page.profile));
+}
+
+/** The forget that belongs to this row (asked, under way or answered), if any. */
+export function historyForgetFor(row: Pick<HistoryEntry, "url" | "by" | "profile">, viewer: HistoryViewer): HistoryForget | undefined {
+  const f = historyForget.value;
+  const page = rowPage(row, viewer);
+  return f && page && f.key === barKey(page.url, page.profile) ? f : undefined;
+}
+
+/** First press: ask about this row's page, under the row `rowKey`. Does nothing while another forget is under way. */
+export function askForgetHistoryRow(row: Pick<HistoryEntry, "url" | "by" | "profile">, viewer: HistoryViewer, rowKey: string): void {
+  if (historyForget.peek()?.state === "busy") return;
+  const page = rowPage(row, viewer);
+  if (!page || !historyKeptFor(row, viewer)) return;
+  const c = historyChangeFor(row, viewer);
+  historyForget.value = { key: barKey(page.url, page.profile), rowKey, ...page, unseen: c ? barCount(c) : 0, state: "ask" };
+}
+
+/** Cancel the question. */
+export function cancelForgetHistoryRow(): void {
+  if (historyForget.peek()?.state === "ask") historyForget.value = null;
+}
+
+/**
+ * Second press: forget what Mini kept of the asked page, in its profile, with its chips, offer, marks and notes. Checked again at
+ * the press: the switch, the tab History is shown in, and that the site may still be kept (a site put on the never-store list
+ * meanwhile was already forgotten). Answers whether it was forgotten.
+ */
+export async function forgetHistoryRow(viewer: HistoryViewer): Promise<boolean> {
+  const f = historyForget.peek();
+  if (f?.state !== "ask") return false;
+  const page = lookAgainOn.peek() && viewerMay(viewer) ? historyLookups([{ url: f.url, by: "you", ...(f.profile ? { profile: f.profile } : {}) }], neverHosts.peek(), 1)[0] : undefined;
+  if (!page) { historyForget.value = null; return false; }
+  historyForget.value = { ...f, state: "busy" };
+  try {
+    await forgetKeptPageAt(f.url, f.profile);
+  } catch {
+    if (historyForget.peek()?.key === f.key) historyForget.value = { ...f, state: "problem" };
+    return false;
+  }
+  const k = snapshotKey(page.url, page.profile);
+  const keys = kept.peek();
+  if (keys?.has(k)) { const next = new Set(keys); next.delete(k); kept.value = next; }
+  if (f.key in found.peek()) found.value = Object.fromEntries(Object.entries(found.peek()).filter(([k2]) => k2 !== f.key));
+  historyForget.value = { ...f, state: "done" };
+  return true;
+}
+
 /** Tests: start again. */
 export function resetHistoryForTests(): void {
+  historyForget.value = null;
+  keptRound = -1;
   resetHistoryChanges();
 }

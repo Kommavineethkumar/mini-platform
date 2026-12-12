@@ -8,7 +8,7 @@ import { openPdf, PdfPasswordError, type PageItems, type PdfDocument } from "./p
 import { openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "./ranged";
 import { extractModel, loadInfo, loadOutline } from "./reading/extract";
 import type { ReadingModel } from "./reading/model";
-import { buildOutline, guessTitle, usableTitle, type OutlineItem, type PdfOutlineNode } from "./reading/queries";
+import { buildOutline, guessTitle, usableTitle, type OutlineItem } from "./reading/queries";
 import { basename, hostPath, requirePdfPath } from "./policy";
 import { docProperties, type DocProperties } from "./view/docinfo";
 import { findInItems, type FindOptions } from "./view/find";
@@ -82,7 +82,6 @@ export class ReaderSession {
   private saveTo: { context?: Context } | null = null;
   /** Saves leave one after another in the order they were taken, so one still on its way cannot land after a later one. */
   private saving: Promise<void> = Promise.resolve();
-  private pdfOutline: PdfOutlineNode[] = [];
   /** True once this document's saved rotation was read, or the person set one: only then does a save carry `rotation`. */
   private rotationKnown = false;
   /** The open document's text items per page, recorded as extraction reads them (in reading order, not 1..n). */
@@ -233,7 +232,7 @@ export class ReaderSession {
     this.flushSave(); // first: the state is still the document being left
     this.saveTo = null;
     this.release(this.doc);
-    this.doc = null; this.whole = null; this.source = null; this.pdfOutline = [];
+    this.doc = null; this.whole = null; this.source = null;
     this.pageItems = new Map(); this.findMemo = null; this.stamp = null;
     this.flushModelWaiters(null);
     this.set({ ...EMPTY, status: "loading", path, name, title: name.replace(/\.pdf$/i, ""), generation: this.state.generation + 1 });
@@ -322,13 +321,14 @@ export class ReaderSession {
       this.set({ extracted: done });
     };
     try {
-      this.pdfOutline = await loadOutline(doc);
+      const pdfOutline = await loadOutline(doc);
+      if (stale()) return;
       const model = await extractModel(doc, { isCancelled: stale, startPage, onPreview: (preview) => { if (!stale()) this.set({ preview }); }, onItems: (page, items) => { if (!stale()) this.pageItems.set(page, items); }, onProgress });
       if (stale() || !model) return;
       const textless = model.textLength < 20;
       // Metadata gave no usable title (it is still the file name): use the first heading.
       const title = this.state.title === this.state.name.replace(/\.pdf$/i, "") ? guessTitle(model, this.state.title) : this.state.title;
-      this.set({ model: textless ? null : model, preview: null, textless, extracted: doc.numPages, outline: buildOutline(textless ? null : model, this.pdfOutline), title });
+      this.set({ model: textless ? null : model, preview: null, textless, extracted: doc.numPages, outline: buildOutline(textless ? null : model, pdfOutline), title });
       this.flushModelWaiters(textless ? null : model);
     } catch (e) {
       if (!stale()) { this.set({ textless: true, extracted: doc.numPages }); this.flushModelWaiters(null); }

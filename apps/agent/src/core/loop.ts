@@ -64,7 +64,7 @@ import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K,
 import { clampConcurrency } from "./crew";
 import { cleanArrival, readArrival, recordArrival } from "./customs-arrival";
 import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, Slots, childProgressLine, fenceReport, reportSummary, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
-import { handoffPayload } from "./handoff";
+import { handoffPayload, namedHandoffBot } from "./handoff";
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
 import { repairToolName } from "./tool-repair";
@@ -1466,8 +1466,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // Hand-offs to bots: from a top-level run or a run that is itself a hand-off, while the chain is short, when there is
   // another bot to hand to.
   const handoffDepth = opts.handoffDepth ?? 0;
-  const handoffAllowed = (!isSub || opts.handoffDepth !== undefined) && handoffDepth < MAX_HANDOFF_DEPTH
-    && (!!conv.bot || (await store.listConversations().then((list) => list.some((c) => c.bot && c.id !== conv!.id), () => false)));
+  const canHandOff = (!isSub || opts.handoffDepth !== undefined) && handoffDepth < MAX_HANDOFF_DEPTH;
+  const directory = canHandOff && !conv.bot ? await store.listConversations().catch(() => []) : [];
+  const handoffAllowed = canHandOff && (!!conv.bot || directory.some(c => c.bot && c.id !== conv.id));
+  const requestedBotId = !isSub && !conv.bot && opts.typed && !opts.triggerSource
+    ? namedHandoffBot(run.prompt, sameWorkspace ? directory : [], reviewScope) : undefined;
   // Parallel sub-agents pay off when there is more than one source to read.
   const fanout = !isSub && offered.filter((a) => a.sideEffect === "none" && a.appId !== AGENT_APP_ID).length >= 2;
   // A bot's own mail, where this platform reaches the portal and the bot has an address there.
@@ -1489,7 +1492,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   const reportScope = isSub || dryRun || ephemeral ? "off" : await readScope();
   const reportOffered = reportScope === "all" || (reportScope === "bots" && !!conv.bot);
-  const virtualBase = { surface: surfaceUi, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
+  const virtualBase = { surface: surfaceUi, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, the ones earlier turns of the chat showed it, and
@@ -2424,7 +2427,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   /** A bot the run may hand work to, or the reason it may not. */
   const loadBot = async (botId: string): Promise<Conversation | string> => {
     if (botId === conv!.id || opts.roleSpec?.id === `bot:${botId}`) return "A bot cannot hand a task to itself.";
+    const mismatch = "No handoff. Ask the person to confirm the intended bot recipient.";
+    if (requestedBotId !== undefined && botId !== requestedBotId) return mismatch;
     const target = await store.getConversation(botId).catch(() => undefined);
+    if (requestedBotId && (!target || namedHandoffBot(run.prompt, [target], reviewScope) !== botId)) return mismatch;
     return target?.bot ? target : `No bot with id ${botId} exists.`;
   };
 

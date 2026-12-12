@@ -143,6 +143,21 @@ it("does not create an invitation from a dismissed Portal composer", async () =>
   expect(fx.saved.size).toBe(0);
 });
 
+it("uses the latest invitation expiry when Create is clicked before repaint", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) =>
+    method === "POST" ? { invite: invite("fixture", "one@acme.test") } : fallback(route));
+  await act(() => render(el(), root));
+  await fill("one@acme.test");
+  const expiry = need([...root.querySelectorAll("select")].find(s => s.value === "7"), "invitation expiry");
+  await act(() => {
+    expiry.value = "1";
+    expiry.dispatchEvent(new Event("change", { bubbles: true }));
+    need(button("Create invite"), "Create invite").click();
+  });
+  await vi.waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.[3]).toMatchObject({ email: "one@acme.test", expiresInDays: 1 });
+});
+
 it("uses the current Portal invitation role if Create is clicked before repaint", async () => {
   fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) =>
     method === "POST" ? { invite: { ...invite("fixture", "one@acme.test"), role: body?.role } } : fallback(route));

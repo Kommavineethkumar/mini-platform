@@ -14938,3 +14938,7 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Verify the source tab and account/workspace/project are unchanged after reading the comparison baseline, whether the old baseline exists or not. Do not override a newer URL or changed privacy role.
 
 **Verification:** 85 focused mock tests, Browser TypeScript and no new scoped lint diagnostics. No live navigation.
+
+### Prompt 1717 verification: concurrent local Check-ins saves
+
+**Status:** Fixed upstream by `fd712f11c` with follow-up `13b1a6bed`. Independently verified at `cb574c36b`: 152 synthetic tests passed and Check-ins TypeScript passed; four live Host/Portal checks were skipped. Two independent clients retain both posts; ambiguous acknowledgments are not automatically resent. The old scratch candidate was not applied or counted as another fix. No deployment or native verification.

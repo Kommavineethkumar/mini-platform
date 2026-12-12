@@ -446,12 +446,20 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // search covers organisation and personal boards alike: title, notes, labels and the assignee's name
   const msSel = milestones.find((m) => m.id === msFilter);
   const effMs = msFilter === "none" || msSel ? msFilter : ""; // a milestone that was deleted stops filtering
+  const fieldMatched = useMemo(
+    () => applyFieldFilter(applyKind(applyFilter(tasks, filter, meId), kind), ffDef, fieldFilter?.value ?? "", people),
+    [tasks, filter, kind, meId, ffDef, fieldFilter?.value, people],
+  );
   const searched = useMemo(
-    () => applyMilestone(searchTasks(applyFieldFilter(applyKind(applyFilter(tasks, filter, meId), kind), ffDef, fieldFilter?.value ?? "", people), effectiveQuery), effMs),
-    [tasks, filter, kind, meId, ffDef, fieldFilter?.value, people, effectiveQuery, effMs],
+    () => applyMilestone(searchTasks(fieldMatched, effectiveQuery), effMs),
+    [fieldMatched, effectiveQuery, effMs],
   );
   const counts = useMemo(() => quickCounts(searched, today, doneColumn), [searched, today, doneColumn]);
   const shown = useMemo(() => applyQuick(searched, quick, today, doneColumn), [searched, quick, today, doneColumn]);
+  // A share preview should match the typed query, even while the visible board is waiting for search to settle.
+  const snapshotTasks = shareOpen && query !== effectiveQuery
+    ? applyQuick(applyMilestone(searchTasks(fieldMatched, query), effMs), quick, today, doneColumn)
+    : shown;
   const totalByColumn = useMemo(() => groupByColumn(columns, tasks), [columns, tasks]);
   const allAgents = useMemo(() => agentNames(tasks, defs), [tasks, defs]);
   const orderedMilestones = useMemo(() => orderMilestones(milestones), [milestones]);
@@ -1207,7 +1215,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
       {helpOpen && <ShortcutsDialog canWrite={can.write} onClose={() => setHelpOpen(false)} />}
       {data && shareOpen && !personal && (
-        <ShareDialog api={api} board={data.board} shown={shown} total={tasks.length} view={view === "table" ? "table" : "board"} onClose={() => setShareOpen(false)}
+        <ShareDialog api={api} board={data.board} shown={snapshotTasks} total={tasks.length} view={view === "table" ? "table" : "board"} onClose={() => setShareOpen(false)}
           scope={{ workspaceId: data.board.workspaceId || bare(ctx.workspace), projectId: data.board.projectId || bare(ctx.project) || undefined }}
           filter={{ who: filter, query, quick, field: ffDef && fieldFilter?.value ? { name: ffDef.name, value: fieldChoices(ffDef, tasks, people).find((c) => c.value === fieldFilter.value)?.label ?? fieldFilter.value } : null }} />
       )}

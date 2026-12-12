@@ -8,6 +8,7 @@ import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml, type BookmarkImport
 import { ImportPreviewDialog } from "./ImportPreview";
 import { RenameField } from "./RenameField";
 import { createPortal } from "preact/compat";
+import { Fragment } from "preact";
 import { HISTORY_RANGES, countSince, groupByDay, rangeConfirm, rangeDone, rangeStart, searchHistory, type HistoryRange } from "../core/history";
 import type { HistoryEntry, SearchEngine } from "../core/types";
 import { bookmarkUrlKey, findBookmark } from "../core/bookmarks";
@@ -17,6 +18,7 @@ import { peekLink } from "../peekLink";
 import { activeTab, allHistory, bm, bookmarks, clearHistory, clearHistorySince, history, hostHistory, loadHostHistory, mutateBookmarks, restoreHistory, settings, uid } from "../state";
 import { SiteBadge, SiteTile } from "./common";
 import { LookAgainForget } from "./LookAgainForget";
+import { LookAgainRowAsk, LookAgainRowForget } from "./LookAgainHistoryForget";
 import { lookAgainOn, snapshots } from "../lookAgain";
 import { historyChipText, historyOpensAtChange, historyRowTitle } from "../core/lookAgainHistory";
 import { historyChangeFor, lookUpHistoryChanges, resetHistoryChanges, type HistoryViewer } from "../lookAgainHistory";
@@ -415,7 +417,8 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
         <section key={g.label} aria-label={g.label}>
           <div class="start-sec" style={{ margin: "var(--sp-15) 0" }}>{g.label}</div>
           {g.entries.map((h) => { const ch = lookOn ? historyChangeFor(h, viewer) : undefined; return (
-            <div class="hist-row" key={h.id ?? h.url + h.visitedAt}>
+            <Fragment key={h.id ?? h.url + h.visitedAt}>
+            <div class="hist-row">
               <span class="time num">{time(h.visitedAt)}</span>
               <SiteTile url={h.url} title={h.title} />
               <button type="button" class="lnk" onClick={(e) => {
@@ -426,8 +429,11 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
               }} title={historyRowTitle(h.url, ch, now)}><span class="ti">{h.title || hostOf(h.url)}</span><span class="ho">{hostOf(h.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
               {h.profile && h.by === "you" && <Pill><span title="Visited in this project profile; opens there again">{labelOf(identityOf({ private: false, agent: false, profile: h.profile }), profiles.value).label}</span></Pill>}
               {h.by === "agent" && <Pill kind="agent"><span title={h.run ? `Run ${h.run}` : undefined}>{agentMarker(h)}</span></Pill>}
+              {lookOn && <LookAgainRowForget row={h} rowKey={h.id ?? h.url + h.visitedAt} viewer={viewer} title={h.title || hostOf(h.url)} disabled={busy} />}
               <IconButton icon="x" label={`Remove ${h.title || h.url} from history`} size={13} disabled={busy} onClick={() => { void remove(x => sameVisit(x, h)); if (h.by === "you") void snapshots().forgetPage(h.url, h.profile).catch(() => {}); }} />
             </div>
+            {lookOn && <LookAgainRowAsk row={h} rowKey={h.id ?? h.url + h.visitedAt} viewer={viewer} />}
+            </Fragment>
           ); })}
         </section>
       ))}

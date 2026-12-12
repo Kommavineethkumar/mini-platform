@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { applyDownload, canOpenInReader, downloadOpenData, statusLine, type Download } from "./downloads";
+import { applyDownload, MAX_DOWNLOADS, canOpenInReader, downloadOpenData, statusLine, type Download } from "./downloads";
 
 it("updates one Chromium download through progress and completion with its PDF filename", () => {
   let list: Download[] = [];
@@ -48,4 +48,30 @@ it("does not associate a WebKit completion at a different known path with a pend
     ["fixture-2", "/Downloads/report-copy.pdf", "completed"],
     ["fixture-1", "/Downloads/report.pdf", "started"],
   ]);
+});
+
+it("keeps an older active download visible and controllable when newer downloads fill the list", () => {
+  const active = { downloadId: "still-running", suggestedFilename: "large.bin" };
+  const ctx = { now: 1, id: () => "active-row", wvId: "fixture-page" };
+  let list = applyDownload([], { ...active, state: "started" }, ctx);
+  for (let i = 0; i < MAX_DOWNLOADS; i++) {
+    const downloadId = `finished-${i}`;
+    list = applyDownload(list, { downloadId, state: "completed" }, { ...ctx, id: () => downloadId });
+  }
+  expect(list).toHaveLength(MAX_DOWNLOADS);
+  expect(list.at(-1)).toMatchObject({ id: "active-row", state: "started" });
+  expect(list.some(row => row.id === "finished-0")).toBe(false);
+  list = applyDownload(list, { ...active, state: "progress", receivedBytes: 500 }, ctx);
+  expect(list.filter(row => row.downloadId === active.downloadId)).toEqual([
+    expect.objectContaining({ id: "active-row", state: "started", receivedBytes: 500 }),
+  ]);
+});
+
+it("still returns a newly reported completion first when the bounded list only had running rows", () => {
+  const list: Download[] = Array.from({ length: MAX_DOWNLOADS }, (_, i) => ({
+    id: `active-${i}`, name: `active-${i}`, url: "", startedAt: 1, state: "started",
+  }));
+  const next = applyDownload(list, { downloadId: "new-completion", state: "completed" }, { now: 2, id: () => "new-row" });
+  expect(next).toHaveLength(MAX_DOWNLOADS);
+  expect(next[0]).toMatchObject({ id: "new-row", state: "completed" });
 });

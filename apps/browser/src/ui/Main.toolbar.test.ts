@@ -60,6 +60,33 @@ it("a press from the band does what the same button in the pane does", async () 
   expect(tabs.value.tabs.some((t) => t.private)).toBe(true);
 });
 
+it.each(["untouched", "edited", "other pane"])("checks an %s background blank before Cmd+T", async kind => {
+  const { activate, openTab } = await import("../tabActions");
+  const { owners } = await import("../pages");
+  const before = owners.peek();
+  await call("toolbar.hosted", { on: true, tabs: false });
+  try {
+    await act(async () => { await openTab("https://fixture.example/page"); });
+    const page = must(tabs.value.activeId);
+    await call("browser.tab.new.v1", {});
+    const blank = must(tabs.value.activeId);
+    const ids = tabs.value.tabs.map(t => t.id);
+    if (kind === "edited") await call("toolbar.item", { id: "addressEdited", tabId: blank });
+    await act(async () => { await activate(page); });
+    if (kind === "other pane") owners.value = { ...before, [blank]: { instance: "other", at: Date.now() } };
+    posted.length = 0;
+    await call("browser.tab.new.v1", {});
+    if (kind === "untouched") {
+      expect(tabs.value.activeId).toBe(blank);
+      expect(tabs.value.tabs.map(t => t.id)).toEqual(ids);
+    } else {
+      expect(tabs.value.activeId).not.toBe(blank);
+      expect(tabs.value.tabs).toHaveLength(ids.length + 1);
+    }
+    expect(posted).toContainEqual({ type: "toolbar.omnibox", op: "focus" });
+  } finally { owners.value = before; await call("toolbar.hosted", { on: false, tabs: false }); }
+});
+
 it("reuses the active untouched new tab on repeated Cmd+T without reusing private tabs", async () => {
   await call("toolbar.hosted", { on: true, tabs: false });
   try {

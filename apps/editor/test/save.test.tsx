@@ -164,8 +164,7 @@ it("keeps a dirty tab open when save fails, and after edits during save", async 
   expect(root.textContent).toContain("Unsaved");
 });
 
-// The real host refuses to hand back bytes that are not UTF-8 as text (mini-caps fs.rs: invalid_input, HTTP 400); the dev
-// host decodes them lossily instead. Either way the file opens as a "binary file" note: no error, no editor, nothing to save.
+// Both hosts refuse invalid UTF-8 when read as text. Editor shows a binary note instead of an editable buffer.
 it("opens a file the host refuses as non-UTF-8 text as a binary note, not an error", async () => {
   mocks.read.mockRejectedValueOnce(Object.assign(new Error('file is not valid UTF-8 text; read it with encoding "base64"'), { code: "invalid_input" }));
   await click('.trow[title="a.txt"]');
@@ -173,6 +172,15 @@ it("opens a file the host refuses as non-UTF-8 text as a binary note, not an err
   expect(root.textContent).toContain("binary file");
   expect(root.textContent).not.toContain("not valid UTF-8");
   expect(root.querySelector(".cm-host")?.classList.contains("off")).toBe(true); // the editor stays mounted, hidden
+  expect(mocks.write).not.toHaveBeenCalled();
+});
+
+it("opens saved UTF-8 that contains literal replacement characters as editable text", async () => {
+  const saved = "Decoded log: \uFFFD\uFFFD\uFFFD";
+  mocks.read.mockResolvedValueOnce(saved);
+  await click('.trow[title="a.txt"]');
+  expect(root.textContent).not.toContain("binary file");
+  expect((await editorView()).state.doc.toString()).toBe(saved);
   expect(mocks.write).not.toHaveBeenCalled();
 });
 

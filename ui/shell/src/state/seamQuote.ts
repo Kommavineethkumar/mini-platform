@@ -34,10 +34,12 @@ export const QUOTE_TAKERS: readonly string[] = ["dev.mini.notes", "dev.mini.agen
 /** How long the receiving app has to answer. */
 export const SEAM_QUOTE_TIMEOUT_MS = 5000;
 /**
- * The apps whose panes name a quote's source when asked (`seam.cite`, round seventy-two): the Reader names the PDF and the
- * page a selection starts on ("Deep-sea vents, p. 12"), which its selection report cannot carry.
+ * The apps whose panes name a quote's source when asked (`seam.cite`), which their selection reports cannot carry: the
+ * Reader names the PDF and the page a selection starts on ("Deep-sea vents, p. 12", round seventy-two); Notes names the
+ * note ("Ring buffers") and the Editor the file and line ("seams.ts, line 42", round seventy-four), so a quote out of them
+ * no longer lands as only "From Notes" or "From Editor".
  */
-export const CITE_GIVERS: readonly string[] = ["dev.mini.reader"];
+export const CITE_GIVERS: readonly string[] = ["dev.mini.reader", "dev.mini.notes", "dev.mini.editor"];
 /** How long the source pane has to name its source; past it the quote goes as it would have, without that line. */
 export const SEAM_CITE_TIMEOUT_MS = 1500;
 

@@ -125,6 +125,19 @@ describe("the chat timeline", () => {
     expect(ev.find((e) => e.kind === "checkpoint")).toMatchObject({ itemId: "i1", detail: "1 file" });
     expect(waitingEvents(ev).map((e) => e.kind)).toEqual(["approval"]);
   });
+  it("keeps interrupted requests in history without counting them as needing action now", () => {
+    const interrupted = run({
+      status: "interrupted", endedAt: undefined,
+      steps: [
+        { id: "s1", kind: "tool", title: "Save draft", status: "waiting", request: "req_1", startedAt: 400 },
+        { id: "s2", kind: "tool", title: "Which label?", status: "waiting", virtual: "ask", startedAt: 450 },
+      ],
+    });
+    const ev = chatTimeline(conv, { r1: interrupted });
+    expect(waitingEvents(ev)).toEqual([]);
+    expect(ev.find((e) => e.kind === "approval")).toMatchObject({ label: "Approval interrupted: Save draft", live: false });
+    expect(ev.find((e) => e.kind === "question")).toMatchObject({ label: "Question interrupted: Which label?", live: false });
+  });
   it("labels days", () => {
     const now = new Date(2026, 10, 16, 12).getTime();
     expect(dayLabel(now - 3600_000, now)).toBe("Today");

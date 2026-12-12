@@ -159,6 +159,21 @@ body { overflow: hidden; background: var(--ground); }
 .notes .conflict-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .notes .conflict .btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
+/* Replay (Agent labs): a take-back drawn over the open note (RewindLookPanel.tsx). Lines that would go are struck, lines
+   that would come back are marked; read only. */
+.notes .rewind-look { margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--wash); color: var(--ink); display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.notes .rewind-look-head { display: flex; align-items: center; gap: var(--sp-15); justify-content: space-between; }
+.notes .rewind-look-title { font-weight: var(--fw-semibold); font-size: var(--fs-body); min-width: 0; }
+.notes .rewind-look-help { font-size: var(--fs-sm); color: var(--muted); }
+.notes .rewind-look-rows { display: flex; flex-direction: column; font-family: var(--mono, monospace); font-size: var(--fs-sm); max-height: 16em; overflow: auto; border-radius: var(--r-sm); }
+.notes .rewind-look-rows:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.notes .rewind-look-row { display: flex; gap: var(--sp-1); padding: 0 var(--sp-1); white-space: pre-wrap; overflow-wrap: anywhere; }
+.notes .rewind-look-gone { background: var(--danger-wash); text-decoration: line-through; text-decoration-color: var(--danger-ink); }
+.notes .rewind-look-back { background: var(--ok-wash); color: var(--ok-ink); }
+.notes .rewind-look-tag { font-family: var(--font); font-size: var(--fs-meta); flex: none; }
+.notes .rewind-look-text { min-width: 0; }
+.notes .rewind-look-fold { padding: 0 var(--sp-1); color: var(--muted); font-family: var(--font); font-size: var(--fs-meta); }
+
 /* The project brief (Prompt 31) */
 .notes .brief { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3) var(--sp-4); overflow: auto; min-height: 0; }
 .notes .brief-head { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
