@@ -69,7 +69,7 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
 
       <Section title="Pinned evidence" right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "snapshots" })}>All shared</Button>}>
         <Async res={shared} rows={2}>
-          {(list) => <Pinned row={row} list={list} pinned={home.pinned.map((p) => p.snapshot)} pinsKnown={home.pinned.every((p) => p.pinned)} onChanged={shared.reload} />}
+          {(list) => <Pinned row={row} list={list} pinned={home.pinned.map((p) => p.snapshot)} pinsKnown={!shared.loading && !shared.error && home.pinned.every((p) => p.pinned)} onChanged={shared.reload} />}
         </Async>
       </Section>
     </div>
