@@ -1568,6 +1568,13 @@ export interface RewindPlanStep {
   reason?: string;
 }
 
+export interface RewindReviewedFile {
+  path: string;
+  action: string;
+  /** Digest of the current bytes; null means the file was known to be missing. */
+  sha256: string | null;
+}
+
 export interface RewindFilesResult {
   checkpointId: string;
   plan: RewindPlanStep[];
@@ -1575,6 +1582,7 @@ export interface RewindFilesResult {
   deleted: number;
   skipped: number;
   conflicts: RewindConflict[];
+  reviewedFiles?: RewindReviewedFile[];
   errors: string[];
   /** Labels (path, or note title) whose restore or delete action returned ok, in the order they ran. */
   changed: string[];

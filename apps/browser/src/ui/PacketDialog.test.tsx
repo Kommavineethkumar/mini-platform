@@ -198,6 +198,45 @@ it("shows the exact excerpt and URL before POST, and posts the previewed content
   expect(packet.entries).toMatchObject([{ url: "https://fixture.invalid/a", title: "Fixture A", excerpt: "Current article text" }]);
 });
 
+it("does not send a Browser packet while its title or note is still composing", async () => {
+  const titleLabel = need([...root.querySelectorAll("label")].find(label => label.textContent === "Title"), "title label");
+  const title = need(document.getElementById(titleLabel.htmlFor) as HTMLInputElement | null, "title");
+  const note = need(root.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]'), "page note");
+  const action = () => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Send"), "Send");
+  await vi.waitFor(() => expect(action().disabled).toBe(false));
+  const before = request.mock.calls.length;
+  const fire = (field: HTMLInputElement, event: string) => field.dispatchEvent(new Event(event, { bubbles: true }));
+  await act(() => { fire(title, "compositionstart"); action().click(); });
+  expect(request.mock.calls).toHaveLength(before);
+  await act(() => { title.value = "最初の調査"; fire(title, "compositionend"); });
+  await act(() => { fire(note, "compositionstart"); action().click(); });
+  expect(request.mock.calls).toHaveLength(before);
+  expect(posts()).toEqual([]);
+  await act(() => { note.value = "このページを確認"; fire(note, "compositionend"); action().click(); });
+  expect(posts()).toEqual([]);
+  await send();
+  expect(posts()).toHaveLength(1);
+  const packet: ResearchPacket = JSON.parse(posts()[0]?.[3]?.content ?? "");
+  expect(packet.title).toBe("最初の調査");
+  expect(packet.entries[0]?.note).toBe("このページを確認");
+});
+
+it("keeps the last checked state when a Browser packet page is toggled twice before repaint", async () => {
+  await openDialog(false);
+  const page = need(root.querySelector<HTMLInputElement>('[aria-label="Pages to include"] input[type="checkbox"]'), "page choice");
+  await act(() => { page.click(); page.click(); });
+  expect(page.checked).toBe(false);
+  expect(preview()).toBeNull();
+  expect(posts()).toEqual([]);
+  await act(() => page.click());
+  expect(page.checked).toBe(true);
+  expect(preview()?.textContent).toContain("Nothing was left out.");
+  await send();
+  expect(posts()).toHaveLength(1);
+  const packet: ResearchPacket = JSON.parse(posts()[0]?.[3]?.content ?? "");
+  expect(packet.entries).toHaveLength(1);
+});
+
 it("does not share the old packet preview after the author turns off excerpts before repaint", async () => {
   const option = need([...root.querySelectorAll("label")].find(label => label.textContent?.includes("Save a short excerpt"))?.querySelector<HTMLInputElement>('input[type="checkbox"]'), "excerpt toggle");
   const note = need(root.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]'), "page note");
@@ -224,6 +263,27 @@ it("does not share the old packet preview after the author turns off excerpts be
   const packet: ResearchPacket = JSON.parse(posts()[0]?.[3]?.content ?? "");
   expect(packet.entries[0]).not.toHaveProperty("excerpt");
   expect(packet.entries[0]?.note).toBe("Links and latest notes only");
+});
+
+it("saves a private Browser draft only after the note has finished composing", async () => {
+  const label = "Save draft on this device";
+  const save = await vi.waitFor(() => {
+    const button = [...document.querySelectorAll("button")].find(b => b.textContent === label);
+    expect(button?.disabled).toBe(false);
+    return need(button, label);
+  });
+  const note = need(root.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]'), "page note");
+  const before = request.mock.calls.length;
+  const fire = (name: string) => note.dispatchEvent(new Event(name, { bubbles: true }));
+  await act(async () => { fire("compositionstart"); save.click(); });
+  expect(request.mock.calls).toHaveLength(before);
+  expect(stored.size).toBe(0);
+  await act(() => { note.value = "プライベートノート"; fire("compositionend"); save.click(); });
+  expect(stored.size).toBe(0);
+  await click(label);
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Draft saved on this device"));
+  expect([...stored.values()]).toEqual([expect.objectContaining({ pages: [expect.objectContaining({ note: "プライベートノート" })] })]);
+  expect(posts()).toEqual([]);
 });
 
 it("does not save an old private packet draft when the note changes before repaint", async () => {
@@ -587,6 +647,17 @@ it("copies only the reviewed notes and their page references after a newer revis
   await vi.waitFor(() => expect(document.body.textContent).toContain("Draft notes copied"));
   const reviewed = "Original pricing\nhttps://old.example/pricing\nKeep this review detail";
   expect(copyText.mock.calls).toEqual([[reviewed], [reviewed]]);
+  const copy = need([...document.querySelectorAll("button")].find(b => b.textContent === "Copy draft notes"), "copy notes");
+  await act(async () => {
+    note.value = "Keep the newest note";
+    note.dispatchEvent(new Event("input", { bubbles: true }));
+    copy.click();
+  });
+  expect(copyText).toHaveBeenCalledTimes(2);
+  expect(document.body.textContent).not.toContain("Draft notes copied");
+  await click("Copy draft notes");
+  expect(copyText).toHaveBeenLastCalledWith("Original pricing\nhttps://old.example/pricing\nKeep the newest note");
+
   expect(posts()).toHaveLength(1);
   expect(stored.size).toBe(0);
   expect([...document.querySelectorAll("button")].find((b) => b.textContent === "Send revised packet")?.disabled).toBe(true);
@@ -1169,6 +1240,14 @@ it("P121 never publishes newer notes with an older preparation and can discard o
   await vi.waitFor(() => expect(root.textContent).toContain("The preparation or saved draft changed."));
   expect(posts()).toHaveLength(1);
   expect(await readDraftPreparation(client.kv, scope)).toEqual(marker);
+  await click("Review discarding preparation");
+  const old = need([...root.querySelectorAll("button")].find(button => button.textContent === "Discard preparation only"), "old discard");
+  const keep = [...root.querySelectorAll("button")].find(button => button.textContent === "Keep preparation");
+  const calls = request.mock.calls.length;
+  await act(async () => { keep?.click(); old.click(); });
+  expect(request.mock.calls).toHaveLength(calls);
+  expect(await readDraftPreparation(client.kv, scope)).toEqual(marker);
+  expect(await readPacketDraft(client.kv, scope)).toEqual(updated);
   await click("Review discarding preparation");
   await click("Discard preparation only");
   expect(await readDraftPreparation(client.kv, scope)).toBeUndefined();

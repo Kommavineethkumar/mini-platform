@@ -5297,10 +5297,10 @@ export class Controller {
 
   /**
    * Put the files and notes a run changed back to how its checkpoint has them, from the full copies kept out of band.
-   * A file changed since the run is a conflict and is left alone unless `force`; `dryRun` only plans and checks;
+   * A file changed since the run is left alone unless its current state matches the review; `dryRun` only plans and checks;
    * `paths` narrows it to some files. `restored` counts everything put back (files rewritten and new files removed).
    */
-  async restoreCheckpointFiles(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "force" | "paths"> = {}): Promise<RestoreFilesResult> {
+  async restoreCheckpointFiles(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed"> = {}): Promise<RestoreFilesResult> {
     const none = (error: string): RestoreFilesResult => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] });
     const conv = this.state.conv;
     if (!conv?.checkpoints?.some((c) => c.id === checkpointId)) return none("That checkpoint is no longer kept.");

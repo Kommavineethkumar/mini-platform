@@ -51,6 +51,35 @@ it("does not undo receipt files after Keep changes, and confirms a fresh review 
   }
 });
 
+it("does not restore files from a dismissed Agent receipt review", async () => {
+  const el = document.createElement("div");
+  document.body.append(el);
+  const restore = vi.fn(async (_id: string, opts?: { dryRun?: boolean }) => opts?.dryRun ?
+    { restored: 0, errors: [], steps: [{ op: "restore", path: "fixture.txt" }] } : { restored: 1, errors: [] });
+  const controller = { restoreCheckpointFiles: restore } as unknown as Controller;
+  const checkpoint = { id: "receipt-review", runId: "fixture", label: "Fixture review", itemCount: 0, historyLength: 0, createdAt: 0,
+    files: [{ action: "editor.write.v1", app: "editor", path: "fixture.txt", existed: true, beforeContent: "", afterContent: "changed", at: 1 }] };
+  const review = () => must(el.querySelector<HTMLButtonElement>('button[aria-label^="Review what undoing"]'), "review undo");
+  const button = () => [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === "Restore files");
+  const writes = () => restore.mock.calls.filter(([, opts]) => !opts?.dryRun);
+  try {
+    await act(() => render(<Rewind c={controller} cp={checkpoint} locked={false} />, el));
+    await act(async () => { review().click(); });
+    await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+    const old = must(button(), "old restore button");
+    await act(() => { review().click(); old.click(); });
+    expect(writes()).toEqual([]);
+    await act(async () => { review().click(); });
+    await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+    const fresh = must(button(), "fresh restore button");
+    await act(async () => { fresh.click(); fresh.click(); });
+    expect(writes()).toEqual([["receipt-review", {}]]);
+  } finally {
+    await act(() => render(null, el));
+    el.remove();
+  }
+});
+
 const ACTIONS = [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }];
 
 function stub(settings: Record<string, unknown>, beforeWrite?: () => Promise<void>) {

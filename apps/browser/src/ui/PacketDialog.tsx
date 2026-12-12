@@ -68,7 +68,12 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   const [prepareReady, setPrepareReady] = useState(false);
   const [otherPreparation, setOtherPreparation] = useState(false);
   const [prepareReceipt, setPrepareReceipt] = useState<PreparedPacketReservation>();
-  const [confirmDiscardPreparation, setConfirmDiscardPreparation] = useState(false);
+  const [discardReview, setDiscardReview] = useState<{ key: string }>();
+  const currentDiscardReview = useRef<typeof discardReview>();
+  const reviewDiscard = (key?: string) => {
+    currentDiscardReview.current = key ? { key } : undefined;
+    setDiscardReview(currentDiscardReview.current);
+  };
   const [notFound, setNotFound] = useState(false);
   const [confirmForget, paintConfirmForget] = useState<symbol>();
   const activeForget = useRef<symbol>();
@@ -78,9 +83,13 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   };
   const submitting = useRef(false);
   const draftRevision = useRef(0);
+  const inComposition = useRef(false);
+  const [composing, setComposing] = useState(false);
+  const compose = (next: boolean) => { inComposition.current = next; setComposing(next); };
   const editPacket = (apply: () => void) => {
     if (submitting.current || !isCurrent()) return;
     draftRevision.current++;
+    setCopyStatus("");
     apply();
   };
   const [draft, setDraft] = useState<{ key: string; record: PacketDraft }>();
@@ -163,11 +172,12 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   const activePreparation = preparation && draftScope && draftPreparationMatchesScope(preparation, draftScope) ? preparation : undefined;
   const receiptForActive = activePreparation && prepareReceipt?.prepareKey === activePreparation.request.prepareKey ? prepareReceipt : undefined;
 
-  async function recoverPreparation(action: "check" | "discard") {
+  async function recoverPreparation(action: "check" | "discard", reviewed?: typeof discardReview) {
     if (!activePreparation || !draftScope || submitting.current || !isCurrent()) return;
+    if (action === "discard" && (!reviewed || reviewed !== currentDiscardReview.current || reviewed.key !== activePreparation.request.prepareKey)) return;
     const owning = activePreparation;
     const stillHere = () => isCurrent() && currentDraftScope.current === draftKey;
-    submitting.current = true; setBusy(true); setError(null); setPrepareReceipt(undefined); setConfirmDiscardPreparation(false);
+    submitting.current = true; setBusy(true); setError(null); setPrepareReceipt(undefined); reviewDiscard();
     try {
       const latest = await projectChoices(mini.portal, draftScope.account);
       if (!stillHere()) return;
@@ -189,7 +199,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   }
 
   async function draftAction(fn: (binding: PacketDraftScope, current: () => boolean) => Promise<void>) {
-    if (!draftScope || !draftAllowed || submitting.current || !isCurrent()) return;
+    if (inComposition.current || !draftScope || !draftAllowed || submitting.current || !isCurrent()) return;
     if (draftRevision.current !== renderedDraftRevision) {
       setDraftStatus({ key: draftKey, message: "The draft just changed. Choose the draft action again." });
       return;
@@ -291,7 +301,11 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       return rest;
     });
   };
-  const toggle = (row: Row) => isPicked(row) ? removePage(row) : setPicked(previous => [...previous, pinPage(row)]);
+  const choosePage = (row: Row, checked: boolean) => {
+    if (!checked) { removePage(row); return; }
+    const key = pageKey(row);
+    setPicked(previous => previous.some(page => pageKey(page) === key) ? previous : [...previous, pinPage(row)]);
+  };
 
   const updateDestinations = (c: ProjectChoice[]) => {
     if (!account) return;
@@ -312,9 +326,9 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   }
 
   async function send() {
-    if (!plan || !target || !scope || !journalReady || !prepareReady || otherPreparation || (preparation && !receiptForActive) || stale || submitting.current || checking) return;
+    if (inComposition.current || !plan || !target || !scope || !journalReady || !prepareReady || otherPreparation || (preparation && !receiptForActive) || stale || submitting.current || checking) return;
     // Recheck the reviewed selection at the click and again after the local reservation.
-    const unchanged = () => isCurrent() && draftRevision.current === renderedDraftRevision
+    const unchanged = () => !inComposition.current && isCurrent() && draftRevision.current === renderedDraftRevision
       && currentDraftScope.current === draftKey && planFor(readRows())?.request.content === plan.request.content;
     const changed = "A source or workspace changed. Review the updated preview before sending.";
     if (!unchanged()) { setError(changed); return; }
@@ -590,9 +604,10 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   const draftNotes = stale ? plan?.packet.entries.flatMap(entry => entry.note
     ? [[entry.title, entry.url, entry.note].join("\n")] : []).join("\n\n") : undefined;
   async function copyDraftNotes() {
-    if (!draftNotes || !isCurrent()) return;
+    const reviewed = () => !inComposition.current && isCurrent() && draftRevision.current === renderedDraftRevision;
+    if (!draftNotes || !reviewed()) return;
     const copied = await copyText(draftNotes);
-    if (isCurrent()) setCopyStatus(copied ? "Draft notes copied. Open the latest revision in Portal Shared to apply them."
+    if (reviewed()) setCopyStatus(copied ? "Draft notes copied. Open the latest revision in Portal Shared to apply them."
       : "Couldn’t copy the draft notes. Your notes are still visible below.");
   }
 
@@ -604,20 +619,21 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   };
   return (
     <Dialog title={revisionLink ? "Revise research packet" : "Send research packet"} sub="A reading list for a Portal project: links, with your notes." width={560} {...(busy ? {} : { onClose: dismiss })}
-      footer={<><Button onClick={dismiss} disabled={busy}>Cancel</Button><Button kind="primary" disabled={!plan || !journalReady || !prepareReady || busy || stale || otherPreparation || (!!preparation && !receiptForActive)} onClick={() => void send()}>{busy ? "Sending…" : receiptForActive ? "Send reviewed packet" : target?.recoverablePacketPrepare && savedDraft ? "Prepare saved packet"
+      footer={<><Button onClick={dismiss} disabled={busy}>Cancel</Button><Button kind="primary" disabled={composing || !plan || !journalReady || !prepareReady || busy || stale || otherPreparation || (!!preparation && !receiptForActive)} onClick={() => void send()}>{busy ? "Sending…" : receiptForActive ? "Send reviewed packet" : target?.recoverablePacketPrepare && savedDraft ? "Prepare saved packet"
         : revisionLink ? "Send revised packet" : target?.versionedPackets ? "Send new packet" : "Send"}</Button></>}>
       {(otherPreparation || (preparation && !activePreparation)) && <p role="status">A previous packet preparation needs to be checked in its original account and project.</p>}
       {activePreparation && <div>
         <p role="status">{receiptForActive ? "Preparation confirmed. Review the saved draft before sending." : "A saved preparation needs a check. Checking Portal will not send the packet."}</p>
         <Button disabled={busy} onClick={() => void recoverPreparation("check")}>Check preparation</Button>
-        <Button disabled={busy} onClick={() => confirmDiscardPreparation ? void recoverPreparation("discard") : setConfirmDiscardPreparation(true)}>
-          {confirmDiscardPreparation ? "Discard preparation only" : "Review discarding preparation"}
-        </Button>
-        {confirmDiscardPreparation && <p role="status">This removes only the local preparation. Your saved draft stays on this device.</p>}
+        {discardReview && discardReview.key === activePreparation.request.prepareKey ? <>
+          <Button disabled={busy} onClick={() => reviewDiscard()}>Keep preparation</Button>
+          <Button disabled={busy} onClick={() => void recoverPreparation("discard", discardReview)}>Discard preparation only</Button>
+          <p role="status">This removes only the local preparation. Your saved draft stays on this device.</p>
+        </> : <Button disabled={busy} onClick={() => reviewDiscard(activePreparation.request.prepareKey)}>Review discarding preparation</Button>}
       </div>}
       {stale && draftNotes && <div style={{ marginBottom: "var(--sp-2)" }}>
         <p>Copy the notes and page links before you close this draft. This won’t copy excerpts or send anything to Portal.</p>
-        <Button onClick={() => void copyDraftNotes()}>Copy draft notes</Button>
+        <Button disabled={composing} onClick={() => void copyDraftNotes()}>Copy draft notes</Button>
         {copyStatus && <div role="status">{copyStatus}</div>}
       </div>}
       {!account && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>Sign in to a Portal account (Portal app) to send a packet.</div>}
@@ -633,19 +649,20 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
         <Select label="Project" value={project} disabled={busy} options={[...(!project ? [{ value: "", label: "Choose a project" }] : []), ...choices.map((c) => ({ value: c.projectId, label: `${c.projectName} · ${c.orgName} / ${c.workspaceName}` }))]} onChange={value => editPacket(() => setProject(value))} />
       )}
       {draftAllowed && <section aria-label="Private packet draft" style={{ marginBlock: "var(--sp-2)" }}>
-        <Button size="sm" disabled={busy || stale || (!!revisionLink && !base)} onClick={() => void draftAction(saveDraft)}>Save draft on this device</Button>{" "}
-        <Button size="sm" disabled={busy} onClick={() => void draftAction(findDraft)}>Find saved draft</Button>{" "}
+        <Button size="sm" disabled={composing || busy || stale || (!!revisionLink && !base)} onClick={() => void draftAction(saveDraft)}>Save draft on this device</Button>{" "}
+        <Button size="sm" disabled={composing || busy} onClick={() => void draftAction(findDraft)}>Find saved draft</Button>{" "}
         {savedDraft && <>
-          <Button size="sm" disabled={busy || stale || (!!revisionLink && !base)} onClick={() => void draftAction(restoreDraft)}>Restore saved draft</Button>{" "}
-          <Button size="sm" disabled={busy} onClick={() => void draftAction(removeSavedDraft)}>Remove saved copy</Button>{" "}
-          <Button size="sm" disabled={busy || !savedDraft.pages.some(p => !!p.note)} onClick={() => void draftAction(async (_binding, current) => {
+          <Button size="sm" disabled={composing || busy || stale || (!!revisionLink && !base)} onClick={() => void draftAction(restoreDraft)}>Restore saved draft</Button>{" "}
+          <Button size="sm" disabled={composing || busy} onClick={() => void draftAction(removeSavedDraft)}>Remove saved copy</Button>{" "}
+          <Button size="sm" disabled={composing || busy || !savedDraft.pages.some(p => !!p.note)} onClick={() => void draftAction(async (_binding, current) => {
             const copied = await copyText(savedDraft.pages.map(p => p.note).filter(Boolean).join("\n\n"));
             if (current()) setDraftStatus({ key: draftKey, message: copied ? "Private notes copied." : "Could not copy private notes." });
           })}>Copy saved notes</Button>
         </>}
         {draftStatus?.key === draftKey && <div role="status">{draftStatus.message}</div>}
       </section>}
-      <Field label="Title" value={title} disabled={editingDisabled} onInput={value => editPacket(() => setTitle(value))} />
+      <Field label="Title" value={title} disabled={editingDisabled} onInput={value => editPacket(() => setTitle(value))} onCompositionStart={() => compose(true)}
+        onCompositionEnd={value => { compose(false); editPacket(() => setTitle(value)); }} />
       <Checkbox checked={excerpts} disabled={editingDisabled} onChange={value => editPacket(() => setExcerpts(value))} label="Save a short excerpt from each page" sub="Off: links and your notes only. The pages themselves are never copied." />
       {missing.length > 0 && <section aria-label="Selected pages that changed">
         <p role="status">A selected page changed, closed, or has a different excerpt. To send, remove it or return to what you picked.</p>
@@ -658,8 +675,9 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       <fieldset aria-label="Pages to include" style={{ maxHeight: 220, overflow: "auto", margin: "var(--sp-2) 0", padding: 0, border: 0, minWidth: 0 }}>
         {rows.filter((r) => r.url).map((r) => (
           <div key={pageKey(r)} style={{ padding: "3px 0" }}>
-            <Checkbox checked={isPicked(r)} disabled={editingDisabled} onChange={() => editPacket(() => toggle(r))} label={`${r.title || r.url}`} sub={`${r.source === "tab" ? (r.private ? "Private tab" : "Open tab") : r.source === "saved" ? "From the saved packet" : "Bookmark"} · ${r.url}`} />
-            {isPicked(r) && !missing.some(page => pageKey(page) === pageKey(r)) && <Field ariaLabel={`Note for ${r.title || r.url}`} value={notes[pageKey(r)] ?? r.note ?? ""} disabled={editingDisabled} onInput={(v) => editPacket(() => setNotes((n) => ({ ...n, [pageKey(r)]: v })))} placeholder="Why it matters (optional)" />}
+            <Checkbox checked={isPicked(r)} disabled={editingDisabled} onChange={checked => editPacket(() => choosePage(r, checked))} label={`${r.title || r.url}`} sub={`${r.source === "tab" ? (r.private ? "Private tab" : "Open tab") : r.source === "saved" ? "From the saved packet" : "Bookmark"} · ${r.url}`} />
+            {isPicked(r) && !missing.some(page => pageKey(page) === pageKey(r)) && <Field ariaLabel={`Note for ${r.title || r.url}`} value={notes[pageKey(r)] ?? r.note ?? ""} disabled={editingDisabled} onInput={(v) => editPacket(() => setNotes((n) => ({ ...n, [pageKey(r)]: v })))}
+              onCompositionStart={() => compose(true)} onCompositionEnd={v => { compose(false); editPacket(() => setNotes(n => ({ ...n, [pageKey(r)]: v }))); }} placeholder="Why it matters (optional)" />}
           </div>
         ))}
       </fieldset>
