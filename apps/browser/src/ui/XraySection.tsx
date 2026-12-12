@@ -25,11 +25,17 @@
 // "Keep on in this tab" (xrayKeep.ts, the hub's "Keep on (for touch and switch control)") keeps the outlines after the
 // panel closes and asks for them again on each new page in this tab, until unticked, the tab closes or the switch goes
 // off; never stored, and not offered in an Agent tab, so nothing the Agent sees changes.
+// "Copy report" (core/xrayReport.ts, the hub's "evidence rather than a blocked count") copies, on the person's press,
+// what this panel shows as plain text: sites, counts and sizes, never an address or what the page holds. Nothing is kept
+// or sent; it goes only to this computer's clipboard, and nothing reaches the Agent.
 import { useEffect, useState } from "preact/hooks";
 import { Button, Checkbox } from "@mini/kit";
 import { dataLines, lastsWords, siteDetail, storedLines, storedSites, xrayOf, xraySummary, type SiteRow, type Xray } from "../core/xray";
 import { wv, type OriginsResult, type StoredResult } from "../webview";
 import { XrayLayers } from "./XrayLayers";
+import type { Layers } from "../core/xrayLayers";
+import { REPORT_BUTTON, REPORT_COPIED, REPORT_FAILED, REPORT_TITLE, xrayReport } from "../core/xrayReport";
+import { copyText } from "../clipboard";
 import { XrayThreads } from "./XrayThreads";
 import { signal } from "@preact/signals";
 import { keepXray, xrayKept } from "../xrayKeepState";
@@ -55,6 +61,8 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
   const [onPage, setOnPage] = useState(false);
   const [drawFailed, setDrawFailed] = useState(false);
   const [stored, setStored] = useState<StoredResult | "unsupported" | "failed" | null>(null);
+  const [layers, setLayers] = useState<Layers | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     wv.origins(wvId).then(
@@ -98,6 +106,10 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
   const shown = all ? owners : owners.slice(0, XRAY_FIRST);
   const grouped = ownersLine(owners);
   const cannotCut = cutUnsupported.value.has(wvId);
+  const copyReport = async () => {
+    const text = xrayReport({ page, now: new Date(), x, layers, cuts: { here, everywhere: cutAll, letThrough: allowed, paused: isPaused }, stops, stored: typeof stored === "string" ? null : stored });
+    setCopied((await copyText(text)) ? REPORT_COPIED : REPORT_FAILED);
+  };
   return (
     <div class="xray" style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) var(--sp-2) var(--sp-15)" }} aria-live="polite">
       <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>Other sites this page reached</div>
@@ -119,10 +131,14 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
       {x && x.sites.length > 0 && <Button size="sm" kind="ghost" pressed={shownOnPage} onClick={toggleOnPage}>Show on the page</Button>}
       {x && x.sites.length > 0 && canKeep && <div class="xray-keep" style={{ padding: "var(--sp-05) 0 var(--sp-05) var(--sp-1)" }}><Checkbox checked={kept} onChange={toggleKeep} label={KEEP_LABEL} sub={KEEP_SUB} /></div>}
       {drawFailed && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>This page can't show outlines right now.</div>}
-      {raw && <XrayLayers wvId={wvId} top={raw.top} since={raw.since} cutting={page && !isPaused && !cannotCut ? { page, here, cut, letThrough: allowed, onCut: (sites, on) => setCuts(wvId, sites, on), onReload: () => { void reloadPage(wvId).catch(() => {}); } } : undefined} />}
+      {raw && <XrayLayers wvId={wvId} top={raw.top} since={raw.since} onRead={setLayers} cutting={page && !isPaused && !cannotCut ? { page, here, cut, letThrough: allowed, onCut: (sites, on) => setCuts(wvId, sites, on), onReload: () => { void reloadPage(wvId).catch(() => {}); } } : undefined} />}
       {(cut.length > 0 || spared.length > 0 || allowed.length > 0) && <CutPart page={page} isPrivate={isPrivate} stops={stops} cut={here} everywhere={cutAll} everywhereOutside={everywhereOutside} spared={spared} letThrough={allowed} letThroughOutside={letThroughOutside} paused={isPaused} pausedOutside={pausedOutside} onUncut={(site) => setCut(wvId, site, false)} onEverywhere={(site, on) => setEverywhere(wvId, site, on)} onLetThrough={(site, on) => setLetThrough(wvId, site, on)} onPause={(on) => setPaused(wvId, on)} onReload={() => { void reloadPage(wvId).catch(() => {}); }} />}
       {cannotCut && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>This computer's engine can't cut sites yet.</div>}
       <StoredPart stored={stored} />
+      {x && <div class="xray-report" style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)", paddingTop: "var(--sp-1)" }}>
+        <Button size="sm" kind="ghost" title={REPORT_TITLE} onClick={() => { void copyReport(); }}>{REPORT_BUTTON}</Button>
+        {copied && <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{copied}</span>}
+      </div>}
       {x && !x.complete && <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-1)" }}>This computer's engine may miss some requests.</div>}
       <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-1)" }}>Counted since this page loaded. Only sites and counts, gone when the page closes. Hold Option (Alt) on the page to see the outlines there.</div>
     </div>
