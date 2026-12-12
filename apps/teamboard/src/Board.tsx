@@ -636,7 +636,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
     try {
       const made = await write(() => api.createTask({ title: t, column, assignee: filter === "me" && meId ? userAddress(meId) ?? undefined : undefined, fields: Object.keys(fields).length ? fields : undefined, milestoneId }));
       if (!made || liveBoardApi.current !== api) return false;
-      setData((d) => (d ? { ...d, tasks: [...d.tasks, made] } : d));
+      // A refresh may already show this card, including changes made after creation.
+      setData((d) => d && !d.tasks.some(task => task.id === made.id) ? { ...d, tasks: [...d.tasks, made] } : d);
       void sync(true);
       return true;
     } finally { quickAddFlight.current = false; }
