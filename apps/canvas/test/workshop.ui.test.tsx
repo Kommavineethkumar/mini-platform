@@ -2219,3 +2219,33 @@ it("hides stale shared workshop details while opening or after access ends", asy
   expect(a.text()).toContain(session.title);
   expect(a.button(label)).not.toBeNull();
 });
+
+it("keeps a private counted-ballot check from starting after Workshop closes", async () => {
+  const net = relay();
+  const { a } = await startWorkshop(net);
+  const session = must(sessionIn(net), "the workshop");
+  const seal = "voteclose_" + "a".repeat(32);
+  await act(async () => {
+    await a.room.update(sessionId(asha.id), { ...session, stage: "decide", opened: { ...session.opened, decide: 2 },
+      results: [], voters: 0, voteCloseSeal: seal } satisfies Session);
+  });
+  const route = vi.fn();
+  const request: PortalRequest = async <T,>(method: string, path: string) => {
+    route(method, path);
+    return { workshopId: session.id, seal, countedBallotSeq: null } as T;
+  };
+  const mountReceipt = () => mountWorkshop(a.room, a.kv, asha, undefined, undefined, undefined, request);
+  const view = await mountReceipt();
+  const check = must(view.button("Check counted ballot"));
+  await act(() => {
+    must(view.button("Close workshop")).click();
+    check.click();
+  });
+  expect(route).not.toHaveBeenCalled();
+
+  await act(() => render(null, view.host));
+  const reopened = await mountReceipt();
+  await reopened.click("Check counted ballot");
+  expect(route).toHaveBeenCalledExactlyOnceWith("GET", expect.stringContaining("/workshop-ballot-receipt?"));
+  expect(reopened.text()).toContain("Portal did not count a ballot from you");
+});
