@@ -13,9 +13,14 @@ const o = (origin: string, count: number) => ({ origin, count, failed: 0, kinds:
 const rowsFor = (page: string, list: [string, number][]) => ownersOf(xrayOf({ top: `https://${page}`, other: 0, since: 1, complete: true, origins: list.map(([host, n]) => o(`https://${host}`, n)) }), page);
 
 let root: HTMLElement;
-let state: { here: string[]; calls: [string[], boolean][]; reloads: number };
-const cutting = (): ThreadCutting => ({
+let state: { here: string[]; every: string[]; calls: [string[], boolean][]; widens: [string[], boolean][]; reloads: number };
+const cutting = (widen = false): ThreadCutting => ({
   here: state.here, letThrough: [],
+  ...(widen ? { widen: { everywhere: state.every, isPrivate: false, onEverywhere: (sites: string[], on: boolean) => {
+    state.widens.push([[...sites], on]);
+    state.every = on ? [...state.every, ...sites] : state.every.filter((s) => !sites.includes(s));
+    state.here = on ? state.here.filter((s) => !sites.includes(s)) : [...state.here, ...sites];
+  } } } : {}),
   onCut: (sites, on) => { state.calls.push([[...sites], on]); state.here = on ? [...new Set([...state.here, ...sites])] : state.here.filter((s) => !sites.includes(s)); },
   onReload: () => { state.reloads++; },
 });
@@ -26,7 +31,7 @@ const show = async (props: Partial<Parameters<typeof XrayThreads>[0]> = {}) => {
 const ends = () => [...root.querySelectorAll(".xray-thread")] as HTMLElement[];
 const btn = (el: Element, text: string) => [...el.querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement | undefined;
 
-beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); state = { here: [], calls: [], reloads: 0 }; });
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); state = { here: [], every: [], calls: [], widens: [], reloads: 0 }; });
 afterEach(() => { render(null, root); root.remove(); });
 
 describe("X-ray threads in site information", () => {
@@ -64,6 +69,42 @@ describe("X-ray threads in site information", () => {
     await show({ cutting: cutting(), cut: state.here });
     await act(async () => { (btn(root.querySelector(".xray-threads-done") as HTMLElement, "Undo") as HTMLButtonElement).click(); });
     expect(state.calls.at(-1), "only what is still cut here").toEqual([["doubleclick.net"], false]);
+  });
+
+  it("offers no Cut everywhere unless site information can cut on every site from this tab", async () => {
+    await show({ cutting: cutting() });
+    await act(async () => { (btn(ends()[0], "Cut") as HTMLButtonElement).click(); });
+    await show({ cutting: cutting(), cut: state.here });
+    expect(btn(root.querySelector(".xray-threads-done") as HTMLElement, "Cut everywhere")).toBeUndefined();
+  });
+
+  it("widens a thread's cut to every site on a second press, and Undo steps back one press at a time", async () => {
+    await show({ cutting: cutting(true) });
+    await act(async () => { (btn(ends()[0], "Cut") as HTMLButtonElement).click(); });
+    expect(state.widens, "the first press cuts here only").toEqual([]);
+    await show({ cutting: cutting(true), cut: [...state.here, ...state.every] });
+    let done = root.querySelector(".xray-threads-done") as HTMLElement;
+    const widen = btn(done, "Cut everywhere") as HTMLButtonElement;
+    expect(widen.getAttribute("title")).toBe("Cut doubleclick.net and google-analytics.com on every site, not just news.test. Pages the same company runs still load them.");
+    await act(async () => { widen.click(); });
+    expect(state.widens).toEqual([[["doubleclick.net", "google-analytics.com"], true]]);
+    await show({ cutting: cutting(true), cut: [...state.here, ...state.every] });
+    done = root.querySelector(".xray-threads-done") as HTMLElement;
+    expect(done.textContent).toContain("Cut 2 sites on every site. Reload to see this page without them.");
+    expect(btn(done, "Cut everywhere"), "once on every site, no second widen").toBeUndefined();
+    expect(btn(done, "Undo")?.getAttribute("title")).toBe("Let every other site load from them again, and keep them cut on news.test");
+    await act(async () => { (btn(done, "Undo") as HTMLButtonElement).click(); });
+    expect(state.widens.at(-1), "Undo narrows back to this site").toEqual([["doubleclick.net", "google-analytics.com"], false]);
+    expect(state.calls, "and lifts nothing here").toEqual([[["doubleclick.net", "google-analytics.com"], true]]);
+    await show({ cutting: cutting(true), cut: [...state.here, ...state.every] });
+    done = root.querySelector(".xray-threads-done") as HTMLElement;
+    expect(done.textContent).toContain("Cut 2 sites on news.test.");
+    expect(btn(done, "Cut everywhere")).toBeDefined();
+    await act(async () => { (btn(done, "Undo") as HTMLButtonElement).click(); });
+    expect(state.calls.at(-1)).toEqual([["doubleclick.net", "google-analytics.com"], false]);
+    await show({ cutting: cutting(true), cut: [...state.here, ...state.every] });
+    expect(root.querySelector(".xray-threads-done")).toBeNull();
+    expect(btn(ends()[0], "Cut")).toBeDefined();
   });
 
   it("never offers Cut on the page's own company", async () => {

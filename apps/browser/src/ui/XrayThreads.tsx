@@ -3,12 +3,14 @@
 // cut. The drawing is only a picture (hidden from screen readers); the ends are a list, each read in words. With
 // `cutting` (site information passes it when this page can cut and its cuts aren't paused), each live thread's end has
 // Cut: one press cuts that thread's sites on this site through the existing cut path (BRW-20, "cut a thread"), then the
-// map says so, with Reload and Undo, which lifts only what the latest press cut and still holds here. Nothing is cut until the
-// press, and nothing touches the Agent.
+// map says so, with Reload and Undo, which lifts only what the latest press cut and still holds here. With `widen`, that row
+// also has Cut everywhere, which cuts the same sites on every site on a second press (ui/XrayCutDone.tsx); its Undo puts
+// them back to this site only. Nothing is cut until the press, and nothing touches the Agent.
 import { useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import type { OwnerRow } from "../core/xrayOwners";
-import { trackersDone } from "../core/xrayTrackers";
+import { stepUndoable, type CutStep } from "../core/xrayCutDone";
+import { XrayCutDone, type WidenCutting } from "./XrayCutDone";
 import { THREAD_ROW, THREAD_SPAN, THREADS_FIRST, threadCutSites, threadCutTitle, threadLabel, threadPath, threadsLine, threadsMore, threadsOf, type Thread } from "../core/xrayThreads";
 
 /** What a thread's Cut needs, as for a layer's (ui/XrayLayers.tsx). */
@@ -17,6 +19,8 @@ export interface ThreadCutting {
   letThrough: readonly string[];
   onCut: (sites: string[], on: boolean) => void;
   onReload: () => void;
+  /** Cut everywhere after a thread's Cut, when this tab can cut on every site. */
+  widen?: WidenCutting;
 }
 
 const STROKE: Record<Thread["tone"], string> = { tracker: "var(--warn)", other: "var(--muted)", own: "var(--hair3)" };
@@ -25,12 +29,12 @@ const nameStyle = { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", w
 /** `rows` are site information's company rows; `cut` is every site cut on this page (here and on every site). */
 export function XrayThreads({ rows, page, cut, paused, cutting }: { rows: readonly OwnerRow[]; page: string; cut: readonly string[]; paused: boolean; cutting?: ThreadCutting }) {
   const [all, setAll] = useState(false);
-  const [done, setDone] = useState<string[] | null>(null);
+  const [done, setDone] = useState<CutStep | null>(null);
   const t = threadsOf(rows, cut, all);
   const more = threadsMore(t);
   const n = t.threads.length + (more ? 1 : 0);
   const height = n * THREAD_ROW;
-  const undoable = done && cutting ? done.filter((s) => cutting.here.includes(s)) : [];
+  const undoable = cutting ? stepUndoable(done, cutting.here, cutting.widen?.everywhere) : [];
   if (!t.total) return null;
   return (
     <div class="xray-threads" style={{ paddingTop: "var(--sp-1)" }}>
@@ -46,7 +50,7 @@ export function XrayThreads({ rows, page, cut, paused, cutting }: { rows: readon
           {more && <path data-state="more" d={threadPath(n - 1, n)} fill="none" stroke-width={1} stroke-dasharray="1 4" style={{ stroke: "var(--hair3)" }} />}
         </svg>
         <ul aria-label="Threads to other sites" style={{ listStyle: "none", margin: 0, padding: 0 }}>
-          {t.threads.map((th) => <ThreadEnd key={th.key} thread={th} page={page} cut={cut} cutting={cutting} onCut={(sites) => { cutting?.onCut(sites, true); setDone(sites); }} />)}
+          {t.threads.map((th) => <ThreadEnd key={th.key} thread={th} page={page} cut={cut} cutting={cutting} onCut={(sites) => { cutting?.onCut(sites, true); setDone({ sites, everywhere: false }); }} />)}
           {more && (
             <li class="xray-thread-more" style={{ height: THREAD_ROW, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-1)", fontSize: "var(--fs-meta)" }}>
               <span class="muted" style={nameStyle}>{more}</span>
@@ -56,15 +60,7 @@ export function XrayThreads({ rows, page, cut, paused, cutting }: { rows: readon
         </ul>
       </div>
       {all && t.threads.length > THREADS_FIRST && <Button size="sm" kind="ghost" onClick={() => setAll(false)}>Show fewer</Button>}
-      {cutting && undoable.length > 0 && (
-        <div class="xray-threads-done" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-sm)", paddingTop: "var(--sp-1)" }}>
-          <span style={{ minWidth: 0 }}>{trackersDone(undoable.length, page)}</span>
-          <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
-            <Button size="sm" kind="ghost" title="Reload this page" onClick={cutting.onReload}>Reload</Button>
-            <Button size="sm" kind="ghost" title={`Let pages of ${page} load from ${undoable.length === 1 ? undoable[0] : "them"} again`} onClick={() => { cutting.onCut(undoable, false); setDone(null); }}>Undo</Button>
-          </span>
-        </div>
-      )}
+      {cutting && done && <XrayCutDone cls="xray-threads-done" pad step={done} undoable={undoable} page={page} widen={cutting.widen} onCut={cutting.onCut} onReload={cutting.onReload} onStep={setDone} />}
     </div>
   );
 }
