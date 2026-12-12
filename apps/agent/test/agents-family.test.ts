@@ -236,7 +236,7 @@ describe("counts, order and time", () => {
   it("counts the whole tree and says it in a line", () => {
     const counts = familyCounts(tree);
     expect(counts).toMatchObject({ total: 7, going: 2, done: 2, failed: 2, other: 1 });
-    expect(familyLine(counts)).toBe("2 working · 2 done · 2 failed · 1 stopped");
+    expect(familyLine(counts)).toBe("1 waiting for you · 1 working · 2 done · 2 failed · 1 stopped");
     expect(familyLine(familyCounts([node({ state: "done" })]))).toBe("1 done");
     expect(familyLine(familyCounts([]))).toBe("");
   });
