@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ASK_ANCHOR_FRESH_MS } from "./askAnchor";
-import { DOWNLOAD_FROMS_PER_PAGE, DOWNLOAD_PRESS_MS, MAX_DOWNLOAD_FROMS, downloadFromLine, downloadLookFrom, downloadNote, downloadsStartedFrom, endDownloadFroms, noteDownloadIn, MAX_DOWNLOAD_ORIGINS, downloadOriginLine, endDownloadOrigins, noteDownloadOriginIn } from "./askDownload";
+import { DOWNLOAD_GLYPH, downloadButtonHolds, downloadButtonRequest, sameControlBox, DOWNLOAD_FROMS_PER_PAGE, DOWNLOAD_PRESS_MS, MAX_DOWNLOAD_FROMS, downloadFromLine, downloadLookFrom, downloadNote, downloadsStartedFrom, endDownloadFroms, noteDownloadIn, MAX_DOWNLOAD_ORIGINS, downloadOriginLine, endDownloadOrigins, noteDownloadOriginIn } from "./askDownload";
 
 const used = (name: string) => ({ kind: "element" as const, name });
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
@@ -118,5 +118,29 @@ describe("round sixty: the from line in the Downloads list", () => {
     expect(downloadOriginLine({ page: "files.example", from: { kind: "control", name: "Export", agent: true } })).toBe("From files.example, when the agent used “Export”");
     expect(downloadOriginLine({ page: "files.example" })).toBe("From files.example. Mini couldn't tell what started it.");
     expect(downloadOriginLine({ page: "files.example", from: { kind: "control", name: "" } })).toBe("From a control on files.example");
+  });
+});
+
+describe("the mark on the control that started a download (round sixty-two)", () => {
+  const entry = { rowId: "d1", tabId: "t1", name: "report.pdf", pageUrl: "https://files.example/q3", at: 1 };
+
+  it("keeps the chip only while site information lists the download on that tab and page", () => {
+    expect(downloadButtonHolds([entry], { rowId: "d1", tabId: "t1", pageUrl: "https://files.example/q3" })).toBe(true);
+    expect(downloadButtonHolds([entry], { rowId: "d1", tabId: "t1", pageUrl: "https://files.example/q4" })).toBe(false);
+    expect(downloadButtonHolds([entry], { rowId: "d1", tabId: "t2", pageUrl: "https://files.example/q3" })).toBe(false);
+    expect(downloadButtonHolds([entry], { rowId: "d2", tabId: "t1", pageUrl: "https://files.example/q3" })).toBe(false);
+    expect(downloadButtonHolds([], { rowId: "d1", tabId: "t1", pageUrl: "https://files.example/q3" })).toBe(false);
+  });
+
+  it("names the chip by the row, and draws Mini's download glyph", () => {
+    expect(downloadButtonRequest("d1")).toBe("download:d1");
+    expect(DOWNLOAD_GLYPH).toBe("M8 2.4v8M4.6 7.4L8 10.8l3.4-3.4M2.8 13.4h10.4");
+  });
+
+  it("counts two boxes as one control only when they sit within a few pixels", () => {
+    const b = { x: 10, y: 10, w: 80, h: 24 };
+    expect(sameControlBox(b, { x: 12, y: 9, w: 81, h: 24 })).toBe(true);
+    expect(sameControlBox(b, { x: 10, y: 50, w: 80, h: 24 })).toBe(false);
+    expect(sameControlBox(b, undefined)).toBe(false);
   });
 });
