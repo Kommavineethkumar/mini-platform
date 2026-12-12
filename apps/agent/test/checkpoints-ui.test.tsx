@@ -53,7 +53,7 @@ it("does not undo receipt files after Keep changes, and confirms a fresh review 
 
 const ACTIONS = [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }];
 
-function stub(settings: Record<string, unknown>) {
+function stub(settings: Record<string, unknown>, beforeWrite?: () => Promise<void>) {
   const files = new Map<string, string>();
   const data = new Map<string, unknown>();
   const invoked: string[] = [];
@@ -61,7 +61,7 @@ function stub(settings: Record<string, unknown>) {
   const invoke = async (action: string, input: { path: string; content?: string }) => {
     invoked.push(action);
     if (action === "editor.read.v1") return files.has(input.path) ? { status: "ok", output: { content: files.get(input.path) } } : { status: "denied", error: { code: "not_found", message: "no such file" } };
-    if (action === "editor.write.v1") { files.set(input.path, input.content ?? ""); return { status: "ok", output: {} }; }
+    if (action === "editor.write.v1") { await beforeWrite?.(); files.set(input.path, input.content ?? ""); return { status: "ok", output: {} }; }
     return { status: "ok", output: {} };
   };
   const mini = {
@@ -129,8 +129,8 @@ const chat = (o: Partial<Conversation> = {}): Conversation => ({
   ...o,
 });
 
-async function setup(opts: { settings?: Record<string, unknown>; conv?: Conversation } = {}) {
-  const s = stub(opts.settings ?? {});
+async function setup(opts: { settings?: Record<string, unknown>; conv?: Conversation; beforeWrite?: () => Promise<void> } = {}) {
+  const s = stub(opts.settings ?? {}, opts.beforeWrite);
   s.files.set("q3.csv", "q2");
   s.files.set("budgets.md", "b2");
   const c = new Controller(s.mini as never, init);
@@ -156,6 +156,25 @@ const openPicker = async () => {
   await click(root.querySelector('button[aria-label="Checkpoints: rewind to a turn, or add a checkpoint"]'));
   expect(picker()).toBeTruthy();
 };
+
+it("records a completed file restore in its original Agent chat after switching threads", async () => {
+  let writing = false;
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const { c, files } = await setup({ beforeWrite: async () => { writing = true; await hold; } });
+  const other = chat({ id: "conv_other", title: "Unrelated fixture", items: [], checkpoints: [], history: [] });
+  await c.store.saveConversation(other, { raw: true });
+  const pending = c.restoreCheckpointFiles("cp_2");
+  try {
+    await vi.waitFor(() => expect(writing).toBe(true));
+    await act(async () => { await c.open(other.id); });
+    await act(async () => { release(); expect(await pending).toMatchObject({ restored: 1, errors: [] }); });
+    expect(files.get("q3.csv")).toBe("q1");
+    expect(c.state.conv?.id).toBe(other.id);
+    expect((await c.store.getConversation(other.id))?.fileNotes).toBeUndefined();
+    expect((await c.store.getConversation("conv_1"))?.fileNotes).toEqual([expect.stringContaining("q3.csv")]);
+  } finally { release(); await pending; }
+});
 
 describe("checkpoints: the turn picker", () => {
   it("is on with the Replay lab off: the header opens it, listing each turn with the files it changed", async () => {
