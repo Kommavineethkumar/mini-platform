@@ -5,13 +5,13 @@ import { isNoWorkspaceError, projectWidget, scanChanged, type FsListEntry } from
 import { readSession, sessionKey } from "./session";
 import { madeKey, readMade, withMade } from "./place";
 import { KIN_SOURCE_FIELD, kinSourceOf } from "@mini/types";
-import { keepable, readKept, textHash, undoHint, undoKey, withKept, withoutKept, UNDO_CHANGED, UNDO_GONE, UNDO_MISSING, UNDO_NOT_YOU, UNDO_TEXT_MAX, type EditorUndo, type KeptWrite } from "./undo";
+import { keepable, readKept, sha256Hex, textHash, undoHint, undoKey, withKept, withoutKept, UNDO_CHANGED, UNDO_GONE, UNDO_MISSING, UNDO_NOT_YOU, UNDO_TEXT_MAX, WRITE_CHANGED, WRITE_MISSING, type EditorUndo, type KeptWrite } from "./undo";
 
 export interface RecentFile { path: string; active?: boolean; line?: number; exists?: boolean }
 
 export type EditorActions = {
-  "editor.read.v1": { input: { path: string; maxBytes?: number }; output: { path: string; content: string; size: number } };
-  "editor.write.v1": { input: { path: string; content: string; createDirs?: boolean; kinFrom?: string }; output: { path: string; bytes: number; undo?: EditorUndo } };
+  "editor.read.v1": { input: { path: string; maxBytes?: number }; output: { path: string; content: string; size: number; sha256?: string } };
+  "editor.write.v1": { input: { path: string; content: string; createDirs?: boolean; kinFrom?: string; expectedSha256?: string }; output: { path: string; bytes: number; undo?: EditorUndo } };
   "editor.write.undo.v1": { input: { id: string; path: string; writtenHash: string }; output: { path: string; bytes: number; restored: true; undo?: EditorUndo } };
   "editor.files.recent.v1": { input: { path?: string } | undefined; output: { workspace: string; files: RecentFile[] } };
   "editor.widget.project.v1": { input: Record<string, never>; output: ReturnType<typeof projectWidget> };
@@ -102,8 +102,34 @@ async function keepForUndo(ctx: WorkerCtx, rel: string, before: string | undefin
   return (await changeKept(ctx, (list) => withKept(list, entry))) ? undoHint(entry) : undefined;
 }
 
-const isPerson = (actor: unknown) => (actor as { kind?: unknown } | null | undefined)?.kind === "user";
 const refuse = (message: string, code = "conflict") => Object.assign(new Error(message), { code });
+const SHA256 = /^[0-9a-f]{64}$/;
+
+/**
+ * A guarded write (`expectedSha256`): refuse (`conflict`) unless `rel` is a file that holds exactly the text whose SHA-256 is
+ * `expected` now, so a write that read the file first never writes over an edit made since, and never makes a file that is
+ * not there. Without `expected`, nothing is checked, as before.
+ */
+async function checkExpected(ctx: WorkerCtx, rel: string, expected: unknown): Promise<void> {
+  if (expected === undefined) return;
+  const want = typeof expected === "string" ? expected.toLowerCase() : "";
+  if (!SHA256.test(want)) throw new Error('"expectedSha256" must be the hex SHA-256 of the file\'s current text');
+  let held: string;
+  try {
+    const st = await ctx.cap<{ kind?: string; size?: number }>("host.fs", "stat", { path: toHostPath(rel) });
+    if (st?.kind === "dir") throw refuse(WRITE_MISSING);
+    if (typeof st?.size === "number" && st.size > HARD_MAX) throw refuse(WRITE_CHANGED);
+    const content = (await ctx.cap<{ content?: unknown }>("host.fs", "read", { path: toHostPath(rel) }))?.content;
+    if (typeof content !== "string") throw refuse(WRITE_CHANGED);
+    held = content;
+  } catch (e) {
+    if ((e as { code?: unknown })?.code === "not_found") throw refuse(WRITE_MISSING);
+    throw e;
+  }
+  if ((await sha256Hex(held)) !== want) throw refuse(WRITE_CHANGED);
+}
+
+const isPerson = (actor: unknown) => (actor as { kind?: unknown } | null | undefined)?.kind === "user";
 
 export default defineWorker<EditorActions>({
   async "editor.read.v1"(input, ctx) {
@@ -114,7 +140,9 @@ export default defineWorker<EditorActions>({
     if (st?.kind === "dir") throw new Error(`${rel} is a folder, not a file`);
     if (typeof st?.size === "number" && st.size > max) throw new Error(`${rel} is ${st.size} bytes; the limit is ${max}. Pass a larger maxBytes (up to ${HARD_MAX}).`);
     const r = await ctx.cap<{ content: string }>("host.fs", "read", { path: toHostPath(rel) });
-    return { path: rel, content: r.content, size: typeof st?.size === "number" ? st.size : r.content.length };
+    // The whole file's text is returned (a larger one is refused above), so its hash is what a guarded write expects.
+    const sha256 = typeof r.content === "string" ? await sha256Hex(r.content) : undefined;
+    return { path: rel, content: r.content, size: typeof st?.size === "number" ? st.size : r.content.length, ...(sha256 ? { sha256 } : {}) };
   },
 
   async "editor.write.v1"(input, ctx) {
@@ -122,6 +150,9 @@ export default defineWorker<EditorActions>({
     if (!rel) throw new Error('"path" must name a file, not the workspace root');
     if (typeof input.content !== "string") throw new Error('"content" must be a string');
     if (input.content.length > HARD_MAX) throw new Error(`content is too large (max ${HARD_MAX} characters)`);
+    // A guarded write: only while the file holds exactly what the caller read (`conflict` otherwise). It keeps no copy
+    // for the bar's Undo unless the person wrote it, as any write; the Agent's own swap has its own 10-second Undo.
+    await checkExpected(ctx, rel, input.expectedSha256);
     // Kin `made`: only a file an agent run creates names the run's chat; writing over a file that was there never does.
     const maker = makerOf(input.kinFrom, ctx.actor);
     const existed = maker ? await existedBefore(ctx, rel) : null;

@@ -34,6 +34,7 @@ type DropCtl = Pick<Controller, "stainShelf" | "stainCanDrop" | "dropStain">;
 type UnswapCtl = Pick<Controller, "unswapStain">;
 type CopiesCtl = Pick<Controller, "stainCopiesOf" | "stainSwapThere" | "swapStainThere">;
 type NoteCtl = Pick<Controller, "stainNoteAt" | "stainNoteSwapTo" | "stainNoteSwapOf" | "swapStainInNote" | "undoStainInNote">;
+type FileCtl = Pick<Controller, "stainFileAt" | "stainFileSwapTo" | "stainFileSwapOf" | "swapStainInFile" | "undoStainInFile">;
 
 type SweepCtl = Pick<Controller, "stainEverywhere" | "stainSweepOf" | "swapStainEverywhere" | "undoStainEverywhere">;
 
@@ -44,6 +45,8 @@ const hasShowAllCtl = (c: unknown): c is ShowAllCtl => typeof (c as Partial<Show
 const hasSweepCtl = (c: unknown): c is SweepCtl => typeof (c as Partial<SweepCtl>)?.swapStainEverywhere === "function" && typeof (c as Partial<SweepCtl>)?.stainEverywhere === "function";
 
 const hasNoteCtl = (c: unknown): c is NoteCtl => typeof (c as Partial<NoteCtl>)?.swapStainInNote === "function" && typeof (c as Partial<NoteCtl>)?.stainNoteAt === "function";
+
+const hasFileCtl = (c: unknown): c is FileCtl => typeof (c as Partial<FileCtl>)?.swapStainInFile === "function" && typeof (c as Partial<FileCtl>)?.stainFileAt === "function";
 
 const hasCopiesCtl = (c: unknown): c is CopiesCtl => typeof (c as Partial<CopiesCtl>)?.stainCopiesOf === "function" && typeof (c as Partial<CopiesCtl>)?.swapStainThere === "function";
 
@@ -279,14 +282,24 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
         return note ? [{ cp, note, rec: c.stainNoteSwapOf(note, key), offer: c.stainNoteSwapTo(runId, stepId, key, cp) }] : [];
       })
     : [];
-  const undoUntil = notes.reduce<number | undefined>((t, n) => (n.rec && (!t || n.rec.at + NOTE_UNDO_MS < t) ? n.rec.at + NOTE_UNDO_MS : t), undefined);
+  // A copy in a workspace file the run wrote with the Editor (round seventy): the same press and Undo as a note's.
+  const files = hasFileCtl(c) && key
+    ? copies.flatMap((cp) => {
+        const path = cp.how === "written" && !notes.some((n) => n.cp.runId === cp.runId && n.cp.stepId === cp.stepId) ? c.stainFileAt(cp) : undefined;
+        return path ? [{ cp, path, rec: c.stainFileSwapOf(path, key), offer: c.stainFileSwapTo(runId, stepId, key, cp) }] : [];
+      })
+    : [];
+  const undoUntil = [...notes, ...files].reduce<number | undefined>((t, n) => (n.rec && (!t || n.rec.at + NOTE_UNDO_MS < t) ? n.rec.at + NOTE_UNDO_MS : t), undefined);
   useUntil(undoUntil);
   if (!key || !copies.length) return null;
   const noteFor = (cp: { runId: string; stepId: string }) => notes.find((n) => n.cp.runId === cp.runId && n.cp.stepId === cp.stepId);
-  const note = hasNoteCtl(c)
+  const fileFor = (cp: { runId: string; stepId: string }) => files.find((f) => f.cp.runId === cp.runId && f.cp.stepId === cp.stepId);
+  const reach = [...notes, ...files];
+  const note = hasNoteCtl(c) || hasFileCtl(c)
     ? copiesNote(copies, swappedHere, {
-        swappable: new Set(swappedHere || canSwapHere ? notes.map((n) => n.cp.stepId) : []),
-        cleaned: new Set(notes.filter((n) => n.rec).map((n) => n.cp.stepId)),
+        swappable: new Set(swappedHere || canSwapHere ? reach.map((n) => n.cp.stepId) : []),
+        cleaned: new Set(reach.filter((n) => n.rec).map((n) => n.cp.stepId)),
+        files: new Set(files.map((f) => f.cp.stepId)),
       })
     : copiesNote(copies, swappedHere);
   return (
@@ -296,11 +309,14 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
         {copies.map((cp) => {
           const to = cp.how === "waiting" ? c.stainSwapThere(runId, stepId, key, cp) : undefined;
           const n = noteFor(cp);
+          const f = fileFor(cp);
           const canUndo = !!n?.rec && Date.now() < n.rec.at + NOTE_UNDO_MS;
+          const canUndoFile = !!f?.rec && Date.now() < f.rec.at + NOTE_UNDO_MS;
+          const clean = !!(n?.rec ?? f?.rec);
           return (
-            <li key={`${cp.runId}\n${cp.stepId}`} class={`stain-copy ${cp.how}${n?.rec ? " clean" : ""}`}>
-              <span class={`stain-mark${n?.rec ? " clean" : ""}`} aria-hidden="true" />
-              <span class="stain-copy-line">{copyLine(cp, n?.rec?.to)}</span>
+            <li key={`${cp.runId}\n${cp.stepId}`} class={`stain-copy ${cp.how}${clean ? " clean" : ""}`}>
+              <span class={`stain-mark${clean ? " clean" : ""}`} aria-hidden="true" />
+              <span class="stain-copy-line">{copyLine(cp, n?.rec?.to ?? f?.rec?.to)}</span>
               {to && (
                 <Button size="sm" kind="ghost" label={`Swap ${item.value} for ${to} in ${cp.title} too`}
                   onClick={() => {
@@ -325,6 +341,24 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
                   onClick={() => {
                     setSaid("");
                     void c.undoStainInNote(n.note, key).then((r) => setSaid(r.said));
+                  }}>
+                  Undo
+                </Button>
+              )}
+              {f?.offer && hasFileCtl(c) && (
+                <Button size="sm" kind="ghost" label={`Swap ${item.value} for ${f.offer.to} in the file too`}
+                  onClick={() => {
+                    setSaid("");
+                    void c.swapStainInFile(runId, stepId, key, cp).then((r) => setSaid(r.said));
+                  }}>
+                  Swap in the file too
+                </Button>
+              )}
+              {canUndoFile && f?.rec && hasFileCtl(c) && (
+                <Button size="sm" kind="ghost" label={`Undo: put ${item.value} back in the file`}
+                  onClick={() => {
+                    setSaid("");
+                    void c.undoStainInFile(f.path, key).then((r) => setSaid(r.said));
                   }}>
                   Undo
                 </Button>
@@ -354,8 +388,8 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
           {sweep && (
             <Button size="sm" disabled={sweeping}
               label={more > 0
-                ? `Swap ${item.value} for ${sweep.to} in ${sweep.sends.length + sweep.notes.length} more places; ${unlisted}`
-                : `Swap ${item.value} for ${sweep.to} in ${sweep.sends.length + sweep.notes.length} more places`}
+                ? `Swap ${item.value} for ${sweep.to} in ${sweep.sends.length + sweep.notes.length + sweep.files.length} more places; ${unlisted}`
+                : `Swap ${item.value} for ${sweep.to} in ${sweep.sends.length + sweep.notes.length + sweep.files.length} more places`}
               onClick={() => {
                 if (!key) return;
                 setSaid("");
