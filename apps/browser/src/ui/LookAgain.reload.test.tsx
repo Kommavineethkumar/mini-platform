@@ -13,7 +13,8 @@ const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 const tabs = signal<TabsState>({ tabs: [], groups: [], activeId: null, rev: 0 });
 const ready = signal(true);
 vi.mock("../state", () => ({ settings, tabs, ready }));
-vi.mock("../mini", () => ({ mini: { kv: {} } }));
+const mini = { kv: {}, context: { workspace: "first" } };
+vi.mock("../mini", () => ({ mini }));
 
 const { LookAgainChip, LookAgainPanel, ReloadControl, LOOK_AGAIN_LABEL } = await import("./LookAgain");
 const L = await import("../lookAgain");
@@ -90,6 +91,7 @@ beforeEach(async () => {
   settings.value = { ...DEFAULT_SETTINGS };
   tabs.value = { tabs: [tab], groups: [], activeId: "t1", rev: 1 };
   pageHtml = ""; afterReload = ""; reloadFails = false; marks = []; errors.length = 0; loading.value = false;
+  mini.context.workspace = "first";
   reload.mockClear(); stop.mockClear();
   await act(async () => { render(h(View, {}), root); });
 });
@@ -141,6 +143,25 @@ describe("with the switch on", () => {
       const done = R.reloadOrLookAgain("t1", reloadNow).catch(() => {});
       expect(read).toHaveBeenCalled();
       tabs.value = { ...tabs.value, tabs: [{ ...tab, url: "https://news.example/other" }], rev: 2 };
+      complete(baseline);
+      await done;
+      expect(reloadNow).not.toHaveBeenCalled();
+      expect(L.lookingAgain.value).toBeNull();
+    } finally { read.mockRestore(); }
+  });
+
+  it("does not reload after switching workspaces during the earlier-reading lookup", async () => {
+    await visit(P("Alpha"), P("Bravo"));
+    const snapshots = L.snapshots();
+    const baseline = await snapshots.read(URL_);
+    let complete: (value: typeof baseline) => void = () => {};
+    const delayed = new Promise<typeof baseline>(resolve => { complete = resolve; });
+    const read = vi.spyOn(snapshots, "read").mockReturnValueOnce(delayed);
+    const reloadNow = vi.fn(async () => { throw new Error("unexpected reload"); });
+    try {
+      const done = R.reloadOrLookAgain("t1", reloadNow).catch(() => {});
+      expect(read).toHaveBeenCalled();
+      mini.context.workspace = "second";
       complete(baseline);
       await done;
       expect(reloadNow).not.toHaveBeenCalled();
