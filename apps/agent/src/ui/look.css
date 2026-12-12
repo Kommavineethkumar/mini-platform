@@ -89,6 +89,7 @@
 .ag-aside-q { font-weight: var(--fw-semibold); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .ag-aside-a { font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .ag-aside-err { color: var(--danger-ink); font-size: var(--fs-meta); }
+.ag-aside-held { font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .ag-aside-form { display: flex; gap: var(--sp-15); align-items: flex-end; }
 .ag-aside-form textarea { flex: 1; min-width: 0; resize: vertical; }
 

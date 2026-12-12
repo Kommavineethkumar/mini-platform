@@ -68,7 +68,8 @@ import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, titleFrom, upd
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
-import { type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
+import { SIDE_CONTEXT_MAX, type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
+import { type AsideWall, asideHeldLine, asideWall } from "../core/customs-aside";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
@@ -3366,8 +3367,21 @@ export class Controller {
   async askAside(question: string, o: { signal?: AbortSignal; onText?: (text: string) => void } = {}): Promise<SideAnswer> {
     if (this.state.modelsError || !this.state.model) return { ok: false, error: this.unavailableModelMessage() };
     const pm = parseModelKey(this.state.model);
-    const transcript = sideTranscript(this.state.conv?.items ?? [], this.state.runs);
+    // Customs (labs): with the lab on, turns kept in another Room are read as a line naming that Room, never their words.
+    const wall = this.asideWall();
+    const transcript = sideTranscript(this.state.conv?.items ?? [], this.state.runs, SIDE_CONTEXT_MAX, wall?.held);
     return askAside((req, signal) => this.platform.complete(req, signal), { provider: pm.provider, model: pm.model, transcript, question, ...o });
+  }
+
+  /** Customs (labs): the side chat's wall for the window's Room; none while the lab is off (the shell sends no Room). */
+  private asideWall(): AsideWall | undefined {
+    return asideWall(this.state.conv?.items ?? [], this.state.runs, this.customsRoom().room);
+  }
+
+  /** Customs (labs): what a side question here does not read, in counts and Room names; undefined with the lab off or nothing held. */
+  asideHeld(): string | undefined {
+    const wall = this.asideWall();
+    return wall ? asideHeldLine(wall.rooms) : undefined;
   }
 
   async tidyMemory(): Promise<void> {

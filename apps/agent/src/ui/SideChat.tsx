@@ -6,6 +6,8 @@ import { Markdown } from "./markdown";
 
 export interface SideAsker {
   askAside(question: string, o?: { signal?: AbortSignal; onText?: (text: string) => void }): Promise<SideAnswer>;
+  /** Customs (labs): what a side question here does not read because it is kept in another Room; undefined with the lab off. */
+  asideHeld?(): string | undefined;
 }
 interface Turn { q: string; a: string; error?: string; busy?: boolean }
 
@@ -16,6 +18,8 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
   const [q, setQ] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const busy = turns.some((t) => t.busy);
+  // Read on each render, so a turn that arrives while the panel is open is counted too.
+  const held = c.asideHeld?.();
   useEffect(() => {
     box.current?.focus();
     const out = (e: Event) => {
@@ -42,6 +46,7 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
   return (
     <div ref={ref} class="ag-look-pop ag-aside" role="dialog" aria-label="Side question" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
       <div class="ag-look-title">Ask about this chat. The question and its answer are not added to it.</div>
+      {held && <div class="muted ag-aside-held">{held}</div>}
       {turns.length > 0 && (
         <div class="ag-aside-turns" aria-live="polite">
           {turns.map((t, i) => (
