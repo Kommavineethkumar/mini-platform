@@ -145,6 +145,32 @@ describe("usePageFind", () => {
     expect(out.go).toMatchObject({ page: 4, ordinal: 0 });
   });
 
+  it("does not report a document-wide negative once page extraction ends early", async () => {
+    await show({ query: "missing" });
+    await arrive(1, 2);
+    await wait(FIND_THROTTLE_MS);
+    expect(out.searching).toBe("Searching 2 of 5 pages");
+
+    // A damaged page can stop text extraction. Reader marks the attempt complete,
+    // but the search result still knows only the pages that yielded text items.
+    await show({ extracted: 5 });
+    expect(out.searching).toBe("");
+    expect(out.count).toBe("No matches in the 2 of 5 pages searched");
+
+    await show({ query: "needle" });
+    expect(at(out.current)).toEqual([1, 0]);
+    expect(out.count).toBe("1 of 1 · 2 of 5 pages searched");
+  });
+
+  it("distinguishes no searchable pages from a complete search with no matches", async () => {
+    await show({ query: "missing", extracted: 5 });
+    expect(out.count).toBe("No pages could be searched");
+
+    read = [1, 2, 3, 4, 5];
+    await show({ generation: 2 });
+    expect(out.count).toBe("No matches");
+  });
+
   it("searches again as pages arrive at most once per 250 ms, and once more as reading ends", async () => {
     await arrive(1);
     await show({ query: "needle" });
@@ -210,7 +236,7 @@ describe("usePageFind", () => {
     expect([out.count, out.searching]).toEqual(["1 of 1", "Searching 2 of 5 pages"]);
     await show({ query: "nothing" });
     expect([out.count, out.searching]).toEqual(["", "Searching 2 of 5 pages"]);
-    read.push(3); // reading ends with pages 4 and 5 giving no text: searched stays below total
+    read.push(3, 4, 5); // successfully read empty pages still count toward coverage
     await show({ extracted: 5 });
     expect([out.count, out.searching]).toEqual(["No matches", ""]);
     await show({ query: "needle" });
