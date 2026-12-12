@@ -1,5 +1,6 @@
-// What a finished run left behind, as compact cards under its activity line: the files it changed, the sources it
-// cited and the sub-agents it used. Each is a button to where that is shown in full. A plain reply has none.
+// What a finished run left behind: compact cards under its activity line for the files it changed and the sources it
+// cited, and one quiet line for the sub-agents it used. Each is a button to where that is shown in full. A plain reply
+// has none.
 import { Icon } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { agentsLaunchParams } from "../../core/launch";
@@ -68,21 +69,17 @@ function Card({ kind, lead, title, sub, hint, tip, onOpen }: { kind: string; lea
 }
 
 /**
- * The outcome of an ended run. Files and sources open the run inspector, where the diffs and links are; sub-agents
- * open the full Agent view, where the Agents list is. Sources are counted as the sites the card names (one site may
- * have been cited more than once), so the number and the list agree. Nothing is drawn for a run that left none of these,
- * nor for one still going: the strip above the composer is the live view of its sub-agents. The card reads the family
- * itself (`useFamily` asks once for the child runs this view lacks), so it does not lean on the strip being drawn.
+ * The outcome of an ended run: its files and sources, which open the run inspector, where the diffs and links are.
+ * Sources are counted as the sites the card names (one site may have been cited more than once), so the number and the
+ * list agree. Nothing is drawn for a run that left none of these, nor for one still going. Its sub-agents are not a
+ * card: they are one quiet line in the reply (`AgentsUsed`).
  */
-export function ResultCards({ c, s, run }: { c: Controller; s: UiState; run: Run }) {
-  const { tree } = useFamily(c, s, run);
+export function ResultCards({ c, run }: { c: Controller; run: Run }) {
   if (!runEnded(run)) return null;
   const files = changedFiles(run);
   const hosts = sourceHosts(run.sources ?? []);
-  const agents = flatFamily(tree);
-  if (!files.length && !hosts.length && !agents.length) return null;
+  if (!files.length && !hosts.length) return null;
   const inspect = () => openRun(c, run.id);
-  const full = () => openView(c, { view: "main", slot: "full-page", params: agentsLaunchParams(run.conversationId, run.id) });
   return (
     // biome-ignore lint/a11y/useSemanticElements: a named set of presses in the transcript, not a form's fieldset
     <div class="pn-results" role="group" aria-label="What this run left">
@@ -92,9 +89,37 @@ export function ResultCards({ c, s, run }: { c: Controller; s: UiState; run: Run
       {hosts.length > 0 && (
         <Card kind="sources" lead={<Icon name="book" size={13} />} title={`${count(hosts.length, "site")} cited`} sub={someOf(hosts)} tip={hosts.join("\n")} hint="Open the run inspector" onOpen={inspect} />
       )}
-      {agents.length > 0 && (
-        <Card kind="agents" lead={<AgentFaceStack s={s} agents={agents} size="xs" />} title={`${count(agents.length, "sub-agent")} used`} sub={familyLine(familyCounts(tree))} hint="Open the full Agent view" onOpen={full} />
-      )}
     </div>
+  );
+}
+
+/** "1 sub-agent · 1 done": how many helped and how they stand, in the words of the Agents list (`familyLine`). */
+export function agentsUsedLine(n: number, counts: string): string {
+  const head = count(n, "sub-agent");
+  return counts ? `${head} · ${counts}` : head;
+}
+
+/**
+ * The sub-agents an ended run used, as one muted line like the activity line over it: no box, its faces, the count and
+ * how they stand, and a chevron. It opens the full Agent view, where the Agents list is. It reads the family itself
+ * (`useFamily` asks once for the child runs this view lacks), so it does not lean on the strip being drawn. Nothing is
+ * drawn while the run is going (the strip above the composer is the live view), nor while the run's opened steps already
+ * show each sub-agent as a row of its own (`stepsShown`, when none of them started another).
+ */
+export function AgentsUsed({ c, s, run, stepsShown }: { c: Controller; s: UiState; run: Run; stepsShown?: boolean }) {
+  const { tree } = useFamily(c, s, run);
+  if (!runEnded(run)) return null;
+  const agents = flatFamily(tree);
+  if (!agents.length) return null;
+  if (stepsShown && agents.length === tree.length) return null;
+  const text = agentsUsedLine(agents.length, familyLine(familyCounts(tree)));
+  const full = () => openView(c, { view: "main", slot: "full-page", params: agentsLaunchParams(run.conversationId, run.id) });
+  return (
+    <button type="button" class="pn-agents" onClick={full}>
+      <span class="pn-agents-lead" aria-hidden="true"><AgentFaceStack s={s} agents={agents} size="xs" /></span>
+      <span class="pn-agents-t">{text}</span>
+      <span class="visually-hidden">. Open the full Agent view</span>
+      <Icon name="right" size={9} color="var(--faint)" />
+    </button>
   );
 }

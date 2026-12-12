@@ -421,8 +421,8 @@ describe("a sub-agent's row and its card, and the run's own request", () => {
     const long = `${"word ".repeat(39)}cutof`;
     expect(long).toHaveLength(200);
     const fan = step("f1", { title: "In parallel", action: "agent.delegate_parallel.v1", virtualKind: "fanout", children: [
-      { id: "t1", task: "Look", role: "explore", status: "done", summary: long, startedAt: NOW - 3000, endedAt: NOW - 1000 },
-      { id: "t2", task: "Look again", role: "explore", status: "done", summary: "All fine", startedAt: NOW - 3000, endedAt: NOW - 1000 },
+      { id: "t1", subRunId: "sub_t1", task: "Look", role: "explore", status: "done", summary: long, startedAt: NOW - 3000, endedAt: NOW - 1000 },
+      { id: "t2", subRunId: "sub_t2", task: "Look again", role: "explore", status: "done", summary: "All fine", startedAt: NOW - 3000, endedAt: NOW - 1000 },
     ] });
     const p = run("parent", { steps: [fan], segments: [{ type: "step", stepId: "f1" }] });
     await act(() => c.set({ runs: { ...c.state.runs, parent: p } }));

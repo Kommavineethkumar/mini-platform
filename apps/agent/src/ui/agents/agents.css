@@ -61,19 +61,21 @@
 .ag-face[data-shape="round"] .ag-face-state { right: 0; bottom: 0; }
 :is(.ag-face:is([data-size="md"], [data-size="lg"], [data-size="xl"], [data-size="hero"]), .nc-face[data-size="md"]) .ag-face-state { width: 32%; height: 32%; box-shadow: 0 0 0 var(--sp-05) var(--bot-ground, var(--ground-solid)); }
 .ag-face-state[data-state="needs-you"] { width: 44%; height: 44%; max-width: var(--sp-3); max-height: var(--sp-3); min-width: var(--sp-2); min-height: var(--sp-2); box-shadow: 0 0 0 1px var(--bot-ground, var(--ground-solid)), 0 0 0 var(--sp-05) var(--agent); }
-:is(.ag-face:is([data-size="md"], [data-size="lg"], [data-size="xl"], [data-size="hero"]), .nc-face[data-size="md"]) .ag-face-state[data-state="needs-you"] { width: 28%; height: 28%; box-shadow: 0 0 0 var(--sp-05) var(--bot-ground, var(--ground-solid)), 0 0 0 var(--sp-1) var(--agent); }
+.ag-face:is([data-size="lg"], [data-size="xl"], [data-size="hero"]) .ag-face-state[data-state="needs-you"] { width: 28%; height: 28%; box-shadow: 0 0 0 var(--sp-05) var(--bot-ground, var(--ground-solid)), 0 0 0 var(--sp-1) var(--agent); }
 .ag-face-state[data-state="trouble"] { border-radius: 0; transform: rotate(45deg) scale(.85); }
 .ag-face-state[data-state="trouble"] .ag-face-pip { border-radius: 0; background: var(--danger); }
 .ag-face-state[data-state="paused"] .ag-face-pip { background: var(--muted); }
 .ag-face-state[data-state="thinking"] { border: 1px solid var(--agent); }
 .ag-face-state[data-state="thinking"] .ag-face-pip { display: none; }
 /* At chip size (16 and 20px) a dot sitting in on the disc's edge covered the foot of the initial or the role's mark:
-   there it is smaller and pushed out to the corner, on round faces and tiles alike, its ground ring keeping it apart.
-   The needs-you dot there is capped (6 to 8px) with a one-pixel ground ring and a one-pixel halo (10 to 12px across in
-   all), and sits a step further out, its centre on or past the face's corner: a third or less of it lies over the face
-   (about a tenth of the face's area), and its halo still tells it from the working dot. */
+   there it is smaller and pushed out to the corner, on round faces and tiles alike, its ground ring keeping it apart. */
 :is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"]) .ag-face-state { right: calc(var(--sp-05) * -1); bottom: calc(var(--sp-05) * -1); width: 30%; height: 30%; }
-:is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"]) .ag-face-state[data-state="needs-you"] { right: calc(var(--sp-1) * -1); bottom: calc(var(--sp-1) * -1); width: 40%; height: 40%; min-width: var(--sp-15); min-height: var(--sp-15); max-width: var(--sp-2); max-height: var(--sp-2); }
+/* On a face of 28px and below (xs 16, sm 20, md 28) the needs-you dot is only a little larger than the working pip
+   there (6 to 9px): a 6px dot with a one-pixel ground ring and a one-pixel halo, 10px across in all, on the corner
+   where the working dot sits (in on the edge of a round face). Its halo and stillness tell it apart, not its size
+   (at md the 28% dot and its 4px halo came to 16px, a quarter of the face and twice the working dot). The rings are
+   the plain needs-you rule's; larger faces keep their wider ringed dot above. */
+:is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"], [data-size="md"]) .ag-face-state[data-state="needs-you"] { width: var(--sp-15); height: var(--sp-15); min-width: var(--sp-15); min-height: var(--sp-15); max-width: var(--sp-15); max-height: var(--sp-15); }
 
 /* The attention dot beside the strip's count while someone waits on the person: the needs-you dot's own shape and colour. */
 .ag-attn-dot { flex: none; box-sizing: border-box; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1px var(--bot-ground, var(--ground-solid)), 0 0 0 var(--sp-05) var(--agent); }
@@ -81,7 +83,9 @@
 
 /* The Agents list (inspector): a tree of rows, each a button that opens the sub-agent in place. */
 .ag-agents { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
-.ag-agents-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
+/* The summary ends where the rows' state and time end: a row's text stands in by its button's side padding
+   (.ag-agent-open, --sp-15), so the head stands in by the same at its end. */
+.ag-agents-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); padding-inline-end: var(--sp-15); }
 .ag-agents-sum { color: var(--muted); font-size: var(--fs-meta); }
 .ag-agents-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
 .ag-agents-list > li { min-width: 0; }

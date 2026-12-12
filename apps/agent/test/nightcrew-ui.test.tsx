@@ -55,8 +55,12 @@ describe("Labs: The night crew view", () => {
     await addTask("Compare three Lisbon venues");
     await addTask("Write the invite for 12 people");
     expect(root.querySelectorAll(".nc-col.is-queue .nc-card")).toHaveLength(2);
-    expect(root.textContent).toContain("Wren will take it.");
+    // A queued card names its colleague in its picker only; the line under the title says what happens next.
+    expect(root.textContent).toContain("Waits for the night to run.");
+    expect(root.textContent).not.toContain("Wren will take it.");
     expect(root.textContent).not.toContain("Wren · Wren");
+    // The four columns stand before the night too, Working included, so no track changes width when it runs.
+    expect([...root.querySelectorAll(".nc-board > .nc-col")].map((c) => c.getAttribute("aria-label"))).toEqual(["Queue", "Working", "Done", "Needs you"]);
     // Nothing ran while tasks were added.
     expect(p.requests).toHaveLength(0);
     expect(button("Run the night")?.disabled).toBe(false);
@@ -78,6 +82,12 @@ describe("Labs: The night crew view", () => {
     // A card's chat opens beside the board.
     await act(() => (paper.querySelector(".nc-link") as HTMLButtonElement).click());
     expect(opened).toHaveLength(1);
+    // Every secondary link is the one quiet link, on the cards and in the column header alike.
+    const links = [...root.querySelectorAll<HTMLButtonElement>(".nc-board .nc-link")].map((b) => b.textContent);
+    expect(links).toEqual(expect.arrayContaining(["Clear", "Open its chat", "Queue again"]));
+    expect(root.querySelector(".nc-board .btn.ghost")).toBeNull();
+    expect([...root.querySelectorAll(".nc-col")].map((c) => c.getAttribute("aria-label"))).toEqual(["Queue", "Working", "Done", "Needs you"]);
+    expect(must(root.querySelector(".nc-col.is-working")).textContent).toContain("Nobody is on a card.");
   });
 
   it("Stop the night ends every colleague at once and puts their cards back in the queue", async () => {
@@ -92,6 +102,10 @@ describe("Labs: The night crew view", () => {
     await addTask("Total the budget");
     await act(() => must(button("Run the night")).click());
     await until(() => root.querySelectorAll(".nc-col.is-working .nc-card").length === 2, "both to work");
+    // The standup says it runs once, in its headline.
+    const running = must(root.querySelector(".nc-paper")).textContent ?? "";
+    expect(running).toContain("Running: 0 done so far, 0 need you.");
+    expect(running).not.toContain("The night is still running.");
     // While it runs, who is on duty and the budget cannot change.
     expect([...root.querySelectorAll<HTMLInputElement>(".nc-member input[type=checkbox]")].every((i) => i.disabled)).toBe(true);
     expect(must(root.querySelector<HTMLInputElement>("#nc-budget")).disabled).toBe(true);
@@ -223,6 +237,9 @@ describe("Labs: the night crew's words", () => {
 
   it("says a card's colleague once", () => {
     expect(cardWhy("Wren", undefined)).toBe("Wren will take it.");
+    // Beside the picker that names who takes it, the line does not name them again.
+    expect(cardWhy("Wren", undefined, true)).toBe("Waits for the night to run.");
+    expect(cardWhy("Wren", "Back in the queue for the next night.", true)).toBe("Back in the queue for the next night.");
     expect(cardWhy("Wren", "Wren is on it.")).toBe("Wren is on it.");
     expect(cardWhy("Wren", "Stopped by you before it finished.")).toBe("Wren · Stopped by you before it finished.");
   });

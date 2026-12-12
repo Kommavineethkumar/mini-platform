@@ -245,13 +245,24 @@ describe("state marks are told apart by shape as well as colour", () => {
     const small = rule(':is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"]) .ag-face-state {');
     expect(small).toContain("right: calc(var(--sp-05) * -1); bottom: calc(var(--sp-05) * -1);");
     expect(small).toContain("width: 30%; height: 30%;");
-    const smallWaiting = rule(':is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"]) .ag-face-state[data-state="needs-you"] {');
-    expect(smallWaiting).toContain("width: 40%; height: 40%;");
-    // Capped (6 to 8px before its rings) and a step further out on the corner, so it covers little of a 16-20px face.
-    expect(smallWaiting).toContain("min-width: var(--sp-15); min-height: var(--sp-15); max-width: var(--sp-2); max-height: var(--sp-2);");
-    expect(smallWaiting).toContain("right: calc(var(--sp-1) * -1); bottom: calc(var(--sp-1) * -1);");
+    // On faces of 28px and below the waiting dot is 6px, with the plain rule's 1px ground ring and 1px halo: 10px in
+    // all, a little over the working pip (it was 16px with its ring on a 28px face, a quarter of the face).
+    const smallWaiting = rule(':is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"], [data-size="md"]) .ag-face-state[data-state="needs-you"] {');
+    expect(smallWaiting).toContain("width: var(--sp-15); height: var(--sp-15); min-width: var(--sp-15); min-height: var(--sp-15); max-width: var(--sp-15); max-height: var(--sp-15);");
+    expect(smallWaiting).not.toContain("box-shadow"); // keeps the plain rule's thin rings (and forced colours' none)
+    expect(rule('.ag-face-state[data-state="needs-you"] {')).toContain("box-shadow: 0 0 0 1px var(--bot-ground, var(--ground-solid)), 0 0 0 var(--sp-05) var(--agent);");
+    // The wider ringed dot is for large faces only.
+    const large = rule('.ag-face:is([data-size="lg"], [data-size="xl"], [data-size="hero"]) .ag-face-state[data-state="needs-you"] {');
+    expect(large).toContain("width: 28%");
+    expect(css).not.toMatch(/data-size="md"[^{]*\.ag-face-state\[data-state="needs-you"\] \{ width: 28%/);
+    expect(css.indexOf(smallWaiting)).toBeGreaterThan(css.indexOf(large));
     // It comes after the round face's "sit in on the edge" rule, which it overrides at the same specificity.
     expect(css.indexOf(small)).toBeGreaterThan(css.indexOf('.ag-face[data-shape="round"] .ag-face-state { right: 0; bottom: 0; }'));
+  });
+
+  it("the list head's summary ends on the rows' state and time column: it stands in by the row button's side padding", () => {
+    expect(rule(".ag-agent-open {")).toContain("padding: var(--sp-15) var(--sp-15);");
+    expect(rule(".ag-agents-head {")).toContain("padding-inline-end: var(--sp-15);");
   });
 
   it("a waiting row's state word and a waiting chip's are the agent ink", () => {

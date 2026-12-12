@@ -21,7 +21,7 @@ import { Markdown } from "../markdown";
 import { AskCard, LiveDur, QuietLiveSteps, RequestCard, STATUS_LABEL, StepsBlock } from "../parts";
 import { runEnd } from "../run/summary";
 import { SurfaceCard } from "../SurfaceCard";
-import { ResultCards } from "./Results";
+import { AgentsUsed, ResultCards } from "./Results";
 
 /** One exchange: what the person asked and the runs that answered it. */
 export interface Turn {
@@ -157,13 +157,32 @@ function StatusMark({ status }: { status: string | undefined }) {
 }
 
 /**
+ * When the thing the live line names began, so its clock agrees with every other clock on that thing. Working, the
+ * line names the step in hand: a step that started a sub-agent counts from the sub-agent's own start, as the strip's
+ * chip for it counts (`runFamily`), any other step from its own start. Waiting on a sub-agent held on the person, it
+ * counts from that sub-agent's start, as its chip does. Otherwise (thinking, or waiting on the run's own request) it
+ * counts from the run's start.
+ */
+export function liveSince(view: Pick<UiState, "runs"> | undefined, run: Run, status: string, tools: readonly Step[], heldBy?: Pick<Run, "startedAt">): number {
+  if (status === "waiting") return heldBy?.startedAt ?? run.startedAt;
+  const cur = [...tools].reverse().find((t) => t.status === "running");
+  if (!cur) return run.startedAt;
+  return (cur.subRunId ? view?.runs?.[cur.subRunId]?.startedAt : undefined) ?? cur.startedAt;
+}
+
+/**
  * Every tool step of a run under one line. Going, the line is the live status (the step in hand, a spinner, the time
  * so far); ended, it sums the work up. Either way it is folded until pressed, and opens to the steps themselves. A run
  * that waits on the person says so in quiet words beside the attention dot the chat's rows wear (`.sdot`). Who helped
- * is not drawn here: the strip above the composer shows them while the run is going, its result card once it ended.
+ * is not drawn here: the strip above the composer shows them while the run is going, its result line once it ended.
+ * While the run works, the opened list leaves out the step the line already names (it would say the same words again,
+ * right under them); a run whose only step is that one has nothing more to open. `open`/`onOpen` let the run's block
+ * know whether the steps are on show.
  */
-export function Activity({ c, run }: { c: Controller; run: Run }) {
-  const [open, setOpen] = useState(false);
+export function Activity({ c, run, open: shown, onOpen }: { c: Controller; run: Run; open?: boolean; onOpen?: (open: boolean) => void }) {
+  const [own, setOwn] = useState(false);
+  const open = shown ?? own;
+  const setOpen = (v: boolean) => { setOwn(v); onOpen?.(v); };
   const id = useId();
   const tools = toolsOf(run);
   // A run held only on a sub-agent that waits on the person waits for you too (`shownRunStatus`).
@@ -176,18 +195,22 @@ export function Activity({ c, run }: { c: Controller; run: Run }) {
   if (!tools.length && run.status === "done") return null;
   const waits = status === "waiting";
   const text = going ? liveLine({ status }, tools) : tools.length ? activitySummary(run, tools) : (STATUS_LABEL[run.status] ?? run.status);
+  const named = live ? [...tools].reverse().find((t) => t.status === "running") : undefined;
+  const listed = named ? tools.filter((t) => t !== named) : tools;
+  const held = waits && view?.runs ? childRequest(view, run)?.run : undefined;
+  const since = going ? liveSince(view, run, status, tools, held) : run.startedAt;
   const inner = (
     <>
       {/* Work that ended well needs no mark: the words say it. */}
       {run.status !== "done" && !waits && <StatusMark status={run.status} />}
       {waits && <span class="sicon" data-s="waiting" aria-hidden="true"><span class="sdot" /></span>}
       <span class="pn-act-t num">{text}</span>
-      {going && <LiveDur from={run.startedAt} live label="Elapsed time" />}
+      {going && <LiveDur from={since} live label="Elapsed time" />}
     </>
   );
   return (
-    <div class="pn-act" data-live={live ? "" : undefined} data-going={going ? "" : undefined} data-waiting={waits ? "" : undefined} data-open={open ? "" : undefined}>
-      {tools.length ? (
+    <div class="pn-act" data-live={live ? "" : undefined} data-going={going ? "" : undefined} data-waiting={waits ? "" : undefined} data-open={open && listed.length ? "" : undefined}>
+      {listed.length ? (
         <button type="button" class="pn-act-line" aria-expanded={open} aria-controls={open ? id : undefined} title={going ? `${text} · ${steps(tools.length)} so far` : undefined} onClick={() => setOpen(!open)}>
           {inner}
           <Icon name={open ? "down" : "right"} size={9} color="var(--faint)" />
@@ -197,7 +220,7 @@ export function Activity({ c, run }: { c: Controller; run: Run }) {
       )}
       {live && <span class="visually-hidden" role="status">{text}</span>}
       {/* The line above holds the one spinner: a call in hand in the opened list is a static dot (`QuietLiveSteps`). */}
-      {open && tools.length > 0 && <div id={id} class="pn-act-steps"><QuietLiveSteps.Provider value={true}><StepsBlock steps={tools} run={run} c={c} compact /></QuietLiveSteps.Provider></div>}
+      {open && listed.length > 0 && <div id={id} class="pn-act-steps"><QuietLiveSteps.Provider value={true}><StepsBlock steps={listed} run={run} c={c} compact /></QuietLiveSteps.Provider></div>}
     </div>
   );
 }
@@ -226,22 +249,40 @@ export function StreamingReply({ c, run }: { c: Controller; run: Run }) {
   return <div class="msg-agent pn-reply" data-live=""><Markdown text={shown} caret /></div>;
 }
 
+/** Whether a step started sub-agents: one helper (`subRunId`) or a fan-out of several (`children`). */
+const startsAgents = (st: Pick<Step, "subRunId" | "children">): boolean => !!st.subRunId || !!st.children?.length;
+
 /**
- * One run of a turn: who answers, the activity line, what it waits on you for (`needs`, the handoff card, right under the
- * line that says it waits), anything it showed, what it left, and the reply.
+ * An ended run's reply in two parts, around the first step that started a sub-agent: the text it wrote before handing
+ * work off (the lead-in that line follows from), and the rest. With no such step, all of it is the lead-in.
+ */
+export function replySplit(run: Pick<Run, "segments" | "steps">): { before: string; after: string } {
+  const agentSteps = new Set(run.steps.filter(startsAgents).map((st) => st.id));
+  const at = run.segments.findIndex((x) => x.type === "step" && agentSteps.has(x.stepId));
+  if (at < 0) return { before: replyOf(run), after: "" };
+  return { before: replyOf({ segments: run.segments.slice(0, at) }), after: replyOf({ segments: run.segments.slice(at) }) };
+}
+
+/**
+ * One run of a turn: who answers, the activity line, anything it showed, what it left, and the reply. An ended run's
+ * sub-agents are one quiet line placed after the words that led to them. What it waits on you for (`needs`, the
+ * handoff card) comes after the reply: the agent's lead-in ("Before I start I need one thing from you.") is read first.
  */
 export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState; run: Run; conv: Conversation | undefined; needs?: ComponentChildren }) {
+  const [stepsOpen, setStepsOpen] = useState(false);
   const tools = toolsOf(run);
   const live = run.status === "running";
-  const text = live ? "" : replyOf(run);
+  const { before, after } = live ? { before: "", after: "" } : replySplit(run);
   return (
     <div class="pn-run" data-run={run.id} data-status={run.status}>
       <ReplyBy s={s} conv={conv} live={live || run.status === "waiting"} />
-      <Activity c={c} run={run} />
-      {needs}
+      <Activity c={c} run={run} open={stepsOpen} onOpen={setStepsOpen} />
       {tools.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
-      <ResultCards c={c} s={s} run={run} />
-      {live ? <StreamingReply c={c} run={run} /> : text && <div class="msg-agent pn-reply"><Markdown text={text} /></div>}
+      <ResultCards c={c} run={run} />
+      {live ? <StreamingReply c={c} run={run} /> : before && <div class="msg-agent pn-reply"><Markdown text={before} /></div>}
+      <AgentsUsed c={c} s={s} run={run} stepsShown={stepsOpen} />
+      {after && <div class="msg-agent pn-reply"><Markdown text={after} /></div>}
+      {needs}
       {run.status === "error" && run.error && <div class="pn-error" role="alert">{run.error}</div>}
     </div>
   );
@@ -424,8 +465,8 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
     return loose.length ? <div class="pn-turn"><Notes notes={loose} /></div> : null;
   }
   const when = new Date(current.at);
-  // The card that answers what the run waits on sits right under its activity line ("Waiting for you"), before what
-  // the task was allowed.
+  // The card that answers what the run waits on sits in its run, after the activity line ("Waiting for you") and the
+  // agent's lead-in to it, before what the task was allowed.
   const handoff = run && (waiting || child) ? (
     <>
       {waiting && <HandoffCard c={c} conv={conv} step={waiting} />}

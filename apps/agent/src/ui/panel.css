@@ -100,7 +100,7 @@
 .ag-panel .pn-act-steps .sicon[data-quiet]::before { content: ""; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--muted); }
 @keyframes pn-breathe { from { opacity: 1; } to { opacity: .6; } }
 
-/* What an ended run left: one compact card each for its files, its sources and its sub-agents. Each is a button. */
+/* What an ended run left: one compact card each for its files and its sources. Each is a button. */
 .ag-panel .pn-results { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
 .ag-panel .pn-card { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-width: 0; min-height: var(--hit); box-sizing: border-box; padding: var(--sp-1) var(--sp-25); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 .ag-panel .pn-card > svg { flex: none; color: var(--faint); transition: transform var(--dur-fast) var(--ease); }
@@ -111,6 +111,14 @@
    (not .num's tightening, which pinched the word beside it) and tabular figures, like the panel's other counts. */
 .ag-panel .pn-card-t { flex: none; color: var(--muted); white-space: nowrap; letter-spacing: normal; font-variant-numeric: tabular-nums; }
 .ag-panel .pn-card-s { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--ink); }
+/* The sub-agents an ended run used: not a card but one muted line, as the activity line and the chat's tool rows are
+   drawn (no box, no fill). It sits after the words that led to it and turns to ink when pointed at. Its words keep the
+   text's own spacing (no .num tracking or tabular figures, which spread "sub-agent" around its hyphen). */
+.ag-panel .pn-agents { align-self: flex-start; display: flex; align-items: center; gap: var(--sp-15); max-width: 100%; min-width: 0; min-height: var(--hit-sm); box-sizing: border-box; padding: 0; border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-medium); text-align: left; animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+.ag-panel .pn-agents:hover { color: var(--ink); }
+.ag-panel .pn-agents-lead { flex: none; display: inline-flex; align-items: center; }
+.ag-panel .pn-agents-t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-panel .pn-agents > svg { flex: none; }
 
 /* Jump to latest, for a reader who scrolled up: the strip has no height of its own. It lays the panel's ground (the
    page's --ground: the panel paints no surface of its own) over the foot of the thread, solid from the bottom up to the
@@ -127,15 +135,16 @@
 .ag-panel .pn-allowed-n { flex: none; font-size: var(--fs-meta); color: var(--faint); }
 .ag-panel .pn-allowed-body { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-15) var(--sp-1) var(--sp-6); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 
-/* Handoff: the task is paused on the person. A quiet raised card: the agent's colour is only the small dot beside
-   its title, and the question inside sits on the card itself, under a hairline, with no wash of its own. */
-.ag-panel .pn-handoff { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+/* Handoff: the task is paused on the person. One surface only: the head (who needs you, and why) is plain text on the
+   panel's ground, with the agent's colour only the small dot beside its title, and the question or request under it is
+   the one quiet raised card, with no wash or agent outline of its own. No box wraps the two. */
+.ag-panel .pn-handoff { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; padding: 0; border-radius: 0; background: transparent; box-shadow: none; animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 .ag-panel .pn-handoff-head { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
 .ag-panel .pn-handoff-title { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .ag-panel .pn-handoff-title .pn-dot { flex: none; }
 .ag-panel .pn-handoff-t { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-title); font-weight: var(--fw-medium); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .ag-panel .pn-handoff-s { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
-.ag-panel .pn-handoff .req { padding: var(--sp-25) 0 0; border-top: 1px solid var(--hair); border-radius: 0; background: transparent; box-shadow: none; }
+.ag-panel .pn-handoff .req { padding: var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 /* One attention dot, the card title's: the question inside does not carry its own. */
 .ag-panel .pn-handoff .ask-card > span:first-child { display: none; }
 /* The two ways out of a question ("Cancel", "Open in Requests") are the same quiet text button: muted words with no
@@ -155,10 +164,10 @@
 .ag-panel .composer:not(.hero) .send:not(.stop):disabled { background: var(--fill2); color: var(--faint); }
 
 /* Reduce Motion (the in-app setting, or the system's unless the person picked Full): the loops stop. */
-:root[data-motion="reduced"] .ag-panel :is(.pn-act[data-live] .pn-act-t, .pn-act-steps, .pn-past-body, .pn-allowed-body, .pn-handoff, .pn-card, .pn-jump > .btn) { animation: none; }
+:root[data-motion="reduced"] .ag-panel :is(.pn-act[data-live] .pn-act-t, .pn-act-steps, .pn-past-body, .pn-allowed-body, .pn-handoff, .pn-card, .pn-agents, .pn-jump > .btn) { animation: none; }
 :root[data-motion="reduced"] .ag-panel .pn-card > svg { transition: none; transform: none; }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) .ag-panel :is(.pn-act[data-live] .pn-act-t, .pn-act-steps, .pn-past-body, .pn-allowed-body, .pn-handoff, .pn-card, .pn-jump > .btn) { animation: none; }
+  :root:not([data-motion="full"]) .ag-panel :is(.pn-act[data-live] .pn-act-t, .pn-act-steps, .pn-past-body, .pn-allowed-body, .pn-handoff, .pn-card, .pn-agents, .pn-jump > .btn) { animation: none; }
   :root:not([data-motion="full"]) .ag-panel .pn-card > svg { transition: none; transform: none; }
 }
 @media (forced-colors: active) {

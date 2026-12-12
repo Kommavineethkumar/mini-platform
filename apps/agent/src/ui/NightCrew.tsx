@@ -44,9 +44,14 @@ export function standupHeadline(board: CrewBoard): string | undefined {
   return `Overnight: ${parts.join(" · ")}.`;
 }
 
-/** What a card says under its title: who took it and why, without the name twice ("Wren will take it."). */
-export function cardWhy(name: string, why: string | undefined): string {
-  const said = why?.trim() || `${name} will take it.`;
+/**
+ * What a card says under its title: who took it and why, without the name twice ("Wren is on it."). A queued card shows
+ * who takes it in its own picker, so there the line does not name them again: it says what happens next instead.
+ */
+export function cardWhy(name: string, why: string | undefined, picked = false): string {
+  const said = why?.trim();
+  if (picked) return said || "Waits for the night to run.";
+  if (!said) return `${name} will take it.`;
   return said.startsWith(`${name} `) ? said : `${name} · ${said}`;
 }
 
@@ -129,7 +134,7 @@ function Card({ desk, card, view, live }: { desk: NightCrewDesk; card: CrewCard;
         {label && <Pill kind={card.kind === "question" ? "warn" : "agent"}>{label}</Pill>}
         <span>{card.title}</span>
       </div>
-      <div class="nc-cwhy muted"><CrewFace id={m.id} size="sm" state={card.state === "working" ? "working" : "idle"} />{card.state === "working" && <span class="sr-only">Working</span>}<span>{cardWhy(m.name, card.why)}</span></div>
+      <div class="nc-cwhy muted"><CrewFace id={m.id} size="sm" state={card.state === "working" ? "working" : "idle"} />{card.state === "working" && <span class="sr-only">Working</span>}<span>{cardWhy(m.name, card.why, card.state === "queue")}</span></div>
       {card.result && card.kind === "task" && (
         <>
           <button type="button" class="nc-more muted" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide what it wrote" : "Show what it wrote"}</button>
@@ -140,8 +145,8 @@ function Card({ desk, card, view, live }: { desk: NightCrewDesk; card: CrewCard;
         {card.state === "queue" && (
           <Select ariaLabel={`Who takes "${card.title}"`} value={card.member} disabled={desk.elsewhere} options={CREW.map((x) => ({ value: x.id, label: x.name }))} onChange={(v) => desk.assign(card.id, v)} />
         )}
-        {card.chatId && card.state !== "working" && <Button size="sm" kind="ghost" onClick={() => openChat(view, card)}>Open its chat</Button>}
-        {card.kind === "task" && (card.state === "need" || card.state === "done") && !live && <Button size="sm" kind="ghost" onClick={() => desk.again(card.id)}>Queue again</Button>}
+        {card.chatId && card.state !== "working" && <button type="button" class="nc-link" onClick={() => openChat(view, card)}>Open its chat</button>}
+        {card.kind === "task" && (card.state === "need" || card.state === "done") && !live && <button type="button" class="nc-link" onClick={() => desk.again(card.id)}>Queue again</button>}
         {card.state !== "working" && <IconButton icon="x" size={12} label={card.kind === "task" ? `Remove "${card.title}"` : `Dismiss "${card.title}"`} disabled={desk.elsewhere} onClick={() => desk.remove(card.id)} />}
       </div>
     </li>
@@ -150,15 +155,16 @@ function Card({ desk, card, view, live }: { desk: NightCrewDesk; card: CrewCard;
 
 function Board({ desk, board, view }: { desk: NightCrewDesk; board: CrewBoard; view: NightCrewHostView }) {
   const done = board.cards.some((c) => c.state === "done");
+  // All four columns stand in every state, Working too while nothing runs, so the tracks keep their width when a night
+  // starts or ends and a card does not jump sideways.
   return (
     <div class="nc-board">
       {COLUMNS.map(([state, name]) => {
         const cards = board.cards.filter((c) => c.state === state);
-        if (state === "working" && !cards.length) return null;
         return (
           <section class={`nc-col is-${state}`} aria-label={name}>
-            <h3 class="nc-colh">{name}<span class="muted num">{cards.length}</span>{state === "done" && done && !desk.running && <Button size="sm" kind="ghost" onClick={() => desk.clearDone()}>Clear</Button>}</h3>
-            {cards.length ? <ul>{cards.map((c) => <Card desk={desk} card={c} view={view} live={desk.running} />)}</ul> : <p class="muted nc-none">{state === "queue" ? "Nothing queued." : state === "need" ? "Nothing waits on you." : "Nothing yet."}</p>}
+            <h3 class="nc-colh">{name}<span class="muted num">{cards.length}</span>{state === "done" && done && !desk.running && <button type="button" class="nc-link" onClick={() => desk.clearDone()}>Clear</button>}</h3>
+            {cards.length ? <ul>{cards.map((c) => <Card desk={desk} card={c} view={view} live={desk.running} />)}</ul> : <p class="muted nc-none">{state === "queue" ? "Nothing queued." : state === "need" ? "Nothing waits on you." : state === "working" ? "Nobody is on a card." : "Nothing yet."}</p>}
           </section>
         );
       })}
@@ -201,7 +207,8 @@ function Standup({ board, view }: { board: CrewBoard; view: NightCrewHostView })
     <aside class="nc-paper" aria-label="Standup" aria-live="polite">
       <h3>{`Standup · night ${board.night?.n ?? 1}`}</h3>
       <p><b>{standupHeadline(board) ?? s.headline}</b> <span class="muted">{`Used ${crewTokens(CREW.reduce((n, m) => n + (night.spent[m.id] ?? 0), 0))} of ${tokensLabel(night.budget)} tokens.`}</span></p>
-      {s.note && <p class="muted">{s.note}</p>}
+      {/* While it runs the headline already says so ("Running: ..."); the note only says how a night ended. */}
+      {s.note && night.endedAt && <p class="muted">{s.note}</p>}
       {s.needs.length ? (
         <>
           <h4>Needs you first</h4>

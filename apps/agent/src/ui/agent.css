@@ -1741,22 +1741,28 @@ button.todo-strip:hover { background: var(--hover); }
 .nc-add { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; margin-bottom: var(--sp-3); }
 .nc-add .inp { flex: 1; min-width: 200px; }
 .nc-guess { font-size: var(--fs-meta); }
+/* Narrow, the task takes its own row and the picker and Add to queue share the next: the button fills what is left,
+   so both rows end on one edge. */
+@media (max-width: 760px) { .nc-add > .btn { flex: 1 1 auto; } }
+/* The board always holds its four columns (NightCrew.tsx renders Working even while nothing runs), so these tracks are
+   the same before, during and after a night and no column changes width when a night starts or ends. */
 .nc-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--sp-25); align-items: start; }
 .nc-col { min-width: 0; }
 .nc-col ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
-/* Every column's header is as tall as the Clear button one of them holds, so the three stand on one line and their cards start level. */
+/* Every column's header is one height whether or not it holds the Clear link, so they stand on one line and their cards start level. */
 .nc-colh { display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); margin: 0 0 var(--sp-15); font-size: var(--fs-meta); text-transform: uppercase; }
 .nc-none { font-size: var(--fs-meta); margin: 0; }
 .nc-card { padding: var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 var(--bw) var(--hair)); display: flex; flex-direction: column; gap: var(--sp-1); }
 .nc-card.is-need { box-shadow: inset 0 0 0 var(--bw) var(--warn); }
 .nc-ctitle { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; overflow-wrap: anywhere; }
 .nc-cwhy { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); }
-.nc-cact { display: flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; }
-/* A card's actions start on its text's edge: a leading ghost button is pulled back by its side padding. */
-.nc-cact > .btn.ghost:first-child { margin-inline-start: calc(var(--sp-2) * -1); }
-/* "Show what it wrote" and the standup's "Open its chat": the muted link used across the app (the kit's muted link
-   button), the line only under the pointer or the keyboard. */
-.nc-more, .nc-link { align-self: flex-start; border: 0; padding: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: pointer; text-align: left; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: var(--sp-05); }
+.nc-cact { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+/* Every secondary link on the board and the standup ("Show what it wrote", "Open its chat", "Queue again", the Done
+   column's "Clear"): one quiet style, the muted link used across the app (the kit's muted link button), small, body
+   colour and the line only under the pointer or the keyboard; the focus ring is the global one. In a column header it
+   keeps its own case and weight. */
+.nc-more, .nc-link { border: 0; padding: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-regular); text-transform: none; cursor: pointer; text-align: left; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: var(--sp-05); }
+.nc-more { align-self: flex-start; }
 :is(.nc-more, .nc-link):is(:hover, :focus-visible) { color: var(--ink); text-decoration-color: currentColor; }
 .nc-result { white-space: pre-wrap; font-size: var(--fs-meta); padding: var(--sp-15); border-radius: var(--r-sm); background: var(--wash); max-height: 240px; overflow: auto; }
 .nc-paper { padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 var(--bw) var(--hair)); }
