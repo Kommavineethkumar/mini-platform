@@ -2782,9 +2782,15 @@ export class Controller {
       // Sent while the model list is still loading: wait for it rather than claim no model is set up. If the person
       // switched chats meanwhile, the message is not sent into the other one; it stays in the composer it was typed in.
       const nav = this.navSeq;
+      const draftRevision = this.draftRevision(this.state.conv?.id);
+      const attachments = this.state.attachments;
       await this.waitForModelCatalog();
       if (this.disposed) return false;
       if (nav !== this.navSeq) { this.note("The chat changed before the message went out. It was not sent."); return false; }
+      if (opts.fromDraft && (draftRevision !== this.draftRevision(this.state.conv?.id) || attachments !== this.state.attachments)) {
+        this.note("The draft changed while Mini checked models. Review it and send again.");
+        return false;
+      }
     }
     if (!this.state.models.length) {
       this.set({ error: "Add a model in Settings › Models first." });
