@@ -777,8 +777,7 @@ button.bot-working-open:hover { background: var(--wash); }
 /* The run's summary and its cost and model read as one line of words that wraps like text: the "·" that opens the
    cost (parts.tsx) is held to the summary by an unbreakable space, so a wrap breaks after it and never leaves it alone
    at the start of a line. */
-.run-foot > :is(.run-summary, .run-summary + .num) { display: contents; }
-.run-foot > .run-summary:has(+ .num)::after { content: "\00a0"; }
+.run-foot > .run-facts { min-width: 0; }
 .run-step-detail { margin: var(--sp-1) 0 var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); font-size: var(--fs-meta); color: var(--ink2); overflow-wrap: anywhere; }
 .run-attempts { list-style: none; margin: var(--sp-15) 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
 /* Each attempt is a column (its line, then its error): left-aligned under the Attempts caption like the rest of the run. */

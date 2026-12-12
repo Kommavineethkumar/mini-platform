@@ -372,7 +372,7 @@ export function fanoutChildState(child: Pick<FanoutChild, "status">, sub: Pick<R
  */
 export function childLine(text: string | undefined): string {
   const flat = plainLine(text);
-  return flat.replace(/^Status: finished\.\s*/, "").replace(/^Status: (\S)/, (_, ch: string) => ch.toUpperCase());
+  return flat.replace(/^((?:\d+ steps? · )?)Status: finished\.\s*/, "$1").replace(/^Status: (\S)/, (_, ch: string) => ch.toUpperCase());
 }
 
 /** One child of a parallel fan-out: its role, task, live status, steps, tokens and time, and the way to its trace. */
@@ -782,8 +782,7 @@ function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: Component
   ].filter(Boolean);
   return (
     <div class="run-foot" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)", color: "var(--muted)" }}>
-      <span class="num run-summary">{summary}</span>
-      {meta.length > 0 && <span class="num">· {meta.join(" · ")}</span>}
+      <span class="run-facts"><span class="num run-summary">{summary}</span>{meta.length > 0 && <>{"\u00a0· "}<span class="num">{meta.join(" · ")}</span></>}</span>
       {run.dryRun && <Pill kind="warn">Dry run</Pill>}
       {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}><Pill kind="agent" icon="zap">Escalated</Pill></span>}
       {tries > 1 && <Pill kind="neutral" icon="refresh">{tries} attempts</Pill>}

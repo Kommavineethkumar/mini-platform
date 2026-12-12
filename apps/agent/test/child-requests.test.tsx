@@ -139,7 +139,7 @@ describe("sub-agent words", () => {
   });
 
   it("leaves the engine's \"Status: finished.\" lead out of a sub-agent's line", () => {
-    expect(childLine("1 step · Status: finished. Filed it.")).toBe("1 step · Status: finished. Filed it.");
+    expect(childLine("1 step · Status: finished. Filed it.")).toBe("1 step · Filed it.");
     expect(childLine("Status: finished. It created 1 note. **Filed** the note.")).toBe("It created 1 note. Filed the note.");
     expect(childLine("Status: stopped early (max_steps). The work below may be incomplete.")).toBe("Stopped early (max_steps). The work below may be incomplete.");
   });
