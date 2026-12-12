@@ -1,5 +1,10 @@
+// @vitest-environment happy-dom
 // Flow TAB-30: Recipes puts its running and recently run recipes in Mini's sidebar, titles only, and keeps them in step.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { render, h } from "preact";
+import { act } from "preact/test-utils";
+import { mini } from "@mini/sdk";
+import { useSidebarRows } from "../src/ui/sidebarRows";
 import type { SidebarEntry } from "@mini/types";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { KEY } from "../src/core";
@@ -142,7 +147,29 @@ describe("the worker publishes recipe rows", () => {
 
   it("declares the sidebar with private rows, so the lock screen and Presenting show a placeholder (CONTRACT § 3.4)", async () => {
     const { readFileSync } = await import("node:fs");
-    const m = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { capabilities: { id: string; privacy?: string }[]; actions: { id: string }[] };
+    const m = JSON.parse(readFileSync("manifest.json", "utf8")) as { capabilities: { id: string; privacy?: string }[]; actions: { id: string }[] };
     expect(m.capabilities.find((x) => x.id === "shell.sidebar")?.privacy).toBe("private");
   });
+});
+
+it("does not publish stale running-row cleanup from a closed Recipes view", async () => {
+  const rows: SidebarEntry[] = [{ id: "recipe:daily-standup", kind: "item", title: "Standup", state: { loading: true },
+    subtitle: "Running", lastActiveAt: Date.now() - RUNNING_STALE_MS - 1 }];
+  let finish!: () => void;
+  const pending = new Promise<SidebarEntry[]>(resolve => { finish = () => resolve(rows); });
+  const list = vi.fn().mockReturnValueOnce(pending).mockResolvedValueOnce(rows);
+  const upsert = vi.fn().mockResolvedValue(1);
+  const oldSidebar = Object.getOwnPropertyDescriptor(mini, "sidebar")!;
+  Object.defineProperty(mini, "sidebar", { configurable: true, value: { list, upsert, on: () => () => {} } });
+  const root = document.body.appendChild(document.createElement("div"));
+  const View = () => { useSidebarRows(() => {}); return null; };
+  try {
+    await act(() => render(h(View, {}), root));
+    await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+    await act(() => render(null, root));
+    await act(async () => { finish(); await pending; });
+    expect(upsert).not.toHaveBeenCalled();
+    await act(() => render(h(View, {}), root));
+    await vi.waitFor(() => expect(upsert).toHaveBeenCalledExactlyOnceWith([{ id: rows[0]!.id, kind: "item", title: rows[0]!.title, lastActiveAt: rows[0]!.lastActiveAt }]));
+  } finally { finish(); await act(() => render(null, root)); root.remove(); Object.defineProperty(mini, "sidebar", oldSidebar); }
 });
