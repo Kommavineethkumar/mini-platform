@@ -766,6 +766,37 @@ describe("pop-ups, downloads, prompts", () => {
     }
   });
 
+  it.each(["leave on", "turn off"] as const)("does not announce an already closed pop-up after its context arrives (%s)", async setting => {
+    const live = await L();
+    live.toasts.value = [];
+    S.settings.value = { ...S.settings.value, labsAskWhere: true };
+    const found = { kind: "element", box: { x: 4, y: 4, w: 90, h: 24 }, name: "Fixture control", vw: 800, vh: 600 };
+    let finish = (): void => {};
+    const pending = new Promise<typeof found>(resolve => { finish = () => resolve(found); });
+    const anchor = vi.fn(() => pending);
+    const withAnchor = wv as typeof wv & { anchor?: typeof anchor };
+    withAnchor.anchor = anchor;
+    try {
+      await open("a", "https://a.example/");
+      await vi.waitFor(() => expect(handler).toBeTruthy());
+      const url = "https://fixture-popup.example/closed";
+      emit({ type: "webview.event", id: "wv1", event: "newWindow", url });
+      const pop = S.tabs.value.tabs.find(t => t.url === url);
+      if (!pop) throw new Error("Expected the new tab");
+      expect(anchor).toHaveBeenCalledTimes(1);
+      await S.dispatch({ type: "close", id: pop.id });
+      if (setting === "turn off") S.settings.value = { ...S.settings.value, labsAskWhere: false };
+      finish();
+      await pending;
+      await flush();
+      expect(live.toasts.value.map(toast => toast.text).join(" ")).not.toContain("fixture-popup.example");
+    } finally {
+      finish();
+      delete withAnchor.anchor;
+      S.settings.value = { ...S.settings.value, labsAskWhere: false };
+    }
+  });
+
   it("Ask from where it asked on: a pop-up sent on to another site as it opens keeps where it came from", async () => {
     const live = await L();
     const W = await import("./askWhere");
