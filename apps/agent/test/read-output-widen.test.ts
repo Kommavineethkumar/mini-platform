@@ -17,6 +17,26 @@ const read = async (grep: string, offset?: number) => {
 };
 
 describe("read_output grep", () => {
+  it.each([
+    { grep: "Invoice[.]42", literalGrep: false },
+    { grep: "Invoice.42", literalGrep: true },
+    { grep: "approved Invoice", literalGrep: false },
+  ])("includes a late hit in a long single line for $grep", async opts => {
+    const text = `header\n${"İ".repeat(3200)} Invoice.42 approved ${"z".repeat(2400)}`;
+    const kv = { get: async () => text } as unknown as KvStore;
+    const result = await readStepOutput(kv, REF, { ...opts, length: 100 });
+    expect(result?.matches).toBe(1);
+    expect(result?.text).toMatch(/^2: .*Invoice\.42 approved/);
+    expect(result?.text.length).toBeLessThanOrEqual(100);
+  });
+
+  it("keeps the complete literal hit when it just fits the remaining budget", async () => {
+    const grep = "a".repeat(90);
+    const kv = { get: async () => `header\n${"x".repeat(600)}${grep}${"z".repeat(600)}` } as unknown as KvStore;
+    const result = await readStepOutput(kv, REF, { grep, literalGrep: true, length: 93 });
+    expect(result?.text).toBe(`2: ${grep}`);
+  });
+
   it("answers a search that matches as it was asked", async () => {
     const { r, shown } = await read("Halvorsen");
     expect(r.matches).toBe(1);
