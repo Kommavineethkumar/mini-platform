@@ -130,7 +130,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     setDeletion(undefined);
     return () => { deleteRequest.current++; sendingDelete.current = false; };
   }, [deleteScope, api]);
-  const [discard, setDiscard] = useState(false);
+  const [discard, renderDiscard] = useState<symbol>();
+  const currentDiscard = useRef<typeof discard>();
+  const setDiscard = (review?: symbol) => { currentDiscard.current = review; renderDiscard(review); };
   const [showProposals, setShowProposals] = useState(false);
   const [reviewDraft, setReviewDraft] = useState<Pick<TaskPatch, "title" | "notes">>();
   useEffect(() => { if (!canEdit) setReviewDraft(undefined); }, [canEdit]);
@@ -219,7 +221,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const invalid = !!moveReason || !title.trim() || (assignee === NEW_AGENT && !agentName.trim()) || cleared.length > 0;
 
   const save = async (force = false) => {
-    if (!dirty || invalid || savingTask.current || reviewDraft || showProposals) return;
+    if (!sheet.open || currentDiscard.current || !dirty || invalid || savingTask.current || reviewDraft || showProposals) return;
     if (completingReview) {
       if (!unsavedCompletionEdits && doneColumn !== undefined) onReviewCompletion?.(doneColumn);
       return;
@@ -253,7 +255,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     } catch (e) { setError(approvalError(e, step)); }
     finally { setDeciding(false); }
   };
-  const close = () => { if (!sheet.open || savingTask.current || reviewDraft || showProposals) return; if (dirty && canEdit && !discard) setDiscard(true); else retire(); };
+  const close = () => {
+    if (!sheet.open || savingTask.current || reviewDraft || showProposals || currentDiscard.current) return;
+    if (dirty && canEdit) setDiscard(Symbol()); else retire();
+  };
   const cancelDelete = () => {
     if (sendingDelete.current) return;
     deleteRequest.current++;
@@ -374,7 +379,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         sub={<span class="sheet-sub"><AssigneeMark task={task} size={16} /> {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}</span>}
         footer={
           discard ? (
-            <><span class="grow muted">Discard your changes?</span><Button onClick={() => setDiscard(false)}>Keep editing</Button><Button kind="danger" onClick={retire}>Discard</Button></>
+            <><span class="grow muted">Discard your changes?</span><Button onClick={() => { if (currentDiscard.current === discard) setDiscard(); }}>Keep editing</Button><Button kind="danger"
+              onClick={() => { if (currentDiscard.current === discard) retire(); }}>Discard</Button></>
           ) : canEdit ? (
             <>
               {canDelete && <Button kind="danger" icon="trash" disabled={saving || !!deletionHere} onClick={() => void beginDelete()}>Delete</Button>}

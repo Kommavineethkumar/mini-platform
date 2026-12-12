@@ -54,6 +54,37 @@ it("blocks an old comment action when the Team Board task sheet closes", async (
   await vi.waitFor(() => expect(commented).toHaveBeenCalledOnce());
 });
 
+it("keeps Task Sheet edits through repeated Escape and an old Discard after Keep editing", async () => {
+  const store = new Map<string, unknown>();
+  const api = personalApi({
+    get: async <T,>(key: string) => structuredClone(store.get(key)) as T | undefined,
+    set: async (key, value) => { store.set(key, structuredClone(value)); },
+  }, { workspace: "local:fixture" });
+  const data = await api.board(), task = data.tasks[0]!;
+  const close = vi.fn();
+  const updateTask = vi.fn(api.updateTask);
+  document.body.append(root);
+  await act(async () => {
+    render(<TaskSheet task={task} data={data} api={{ ...api, updateTask }} today="2026-12-12" meId="me" agents={[]}
+      onClose={close} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root);
+  });
+  const title = root.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!;
+  await act(() => { title.value = "Do not lose this draft"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+  const escape = (repeat = false) => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, repeat }));
+  const oldSave = button("Save")!;
+  await act(() => { button("Cancel")!.click(); oldSave.click(); });
+  expect(updateTask).not.toHaveBeenCalled();
+  await act(() => { escape(true); escape(); });
+  expect(close).not.toHaveBeenCalled();
+  const oldDiscard = button("Discard")!;
+  await act(() => { button("Keep editing")!.click(); oldDiscard.click(); });
+  expect(close).not.toHaveBeenCalled();
+  expect(title.value).toBe("Do not lose this draft");
+  await act(() => button("Cancel")!.click());
+  await act(() => button("Discard")!.click());
+  expect(close).toHaveBeenCalledOnce();
+});
+
 it.each(["success", "refusal"])("locks Task Sheet Save and Cancel until storage reports %s", async outcome => {
   const store = new Map<string, unknown>();
   const api = personalApi({
