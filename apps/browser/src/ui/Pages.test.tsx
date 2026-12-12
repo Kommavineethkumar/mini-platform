@@ -30,7 +30,7 @@ const S = await import("../state");
 const P = await import("./Pages");
 const { mini } = await import("../mini");
 const { parseBookmarkHtml, mergeBookmarkImport, safeBookmarkUrl, IMPORT_MAX } = await import("../core/bookmarkImport");
-const { emptyBookmarks } = await import("../core/bookmarks");
+const { addBookmark, emptyBookmarks, findBookmark } = await import("../core/bookmarks");
 /** `v`, or a failed test when it is missing. */
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
@@ -954,4 +954,20 @@ it("does not restore an old History deletion into a newly selected workspace", a
     expect(store.get(key)).toEqual([replacement]);
     expect(btn("Undo")).toBeUndefined();
   } finally { request.mockRestore(); }
+});
+
+it("keeps bookmarks to different sections of the same page as separate entries", () => {
+  const first = "https://fixture.example/guide#Requirements";
+  const second = "https://fixture.example/guide#Examples";
+  let saved = addBookmark(emptyBookmarks(), { id: "req", url: first, title: "Requirements", at: 1 });
+  saved = addBookmark(saved, { id: "ex", url: second, title: "Examples", at: 2 });
+  saved = addBookmark(saved, { id: "same", url: first, title: "Updated requirements", at: 3 });
+  expect(saved.items).toHaveLength(2);
+  expect(findBookmark(saved, first)).toMatchObject({ id: "req", title: "Updated requirements", url: first });
+  expect(findBookmark(saved, second)).toMatchObject({ id: "ex", title: "Examples", url: second });
+
+  const file = `<DL><DT><A HREF="${first}">Requirements</A><DT><A HREF="${second}">Examples</A></DL>`;
+  const scanned = parseBookmarkHtml(file, { existing: [first] });
+  expect(scanned.items.map(row => row.url)).toEqual([second]);
+  expect(scanned.skipped.duplicate).toBe(1);
 });
