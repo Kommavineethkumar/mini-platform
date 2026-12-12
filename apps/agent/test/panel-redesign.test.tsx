@@ -10,7 +10,9 @@ import { FleetFace } from "../src/ui/bots/Fleet";
 import { Controller } from "../src/ui/controller";
 import { CrewFace } from "../src/ui/NightCrew";
 import { Panel } from "../src/ui/Panel";
-import { activitySummary, handoffLine, liveLine, turnsOf } from "../src/ui/panel/Thread";
+import { nearBottom } from "../src/ui/panel/follow";
+import { changedFiles, someOf, sourceHosts } from "../src/ui/panel/Results";
+import { activitySummary, handoffLine, liveLine, liveReply, turnElapsed, turnsOf } from "../src/ui/panel/Thread";
 
 type Listener = (v: unknown) => void;
 interface Slot { present: boolean; value?: unknown }
@@ -243,6 +245,170 @@ describe("the panel's transcript, drawn", () => {
     vi.spyOn(c, "followUpDefault").mockReturnValue("queue");
     await act(() => c.set({ newChatKey: c.state.newChatKey }));
     expect(one<HTMLTextAreaElement>("#ag-input").placeholder).toBe("Ask a follow-up (queued)");
+  });
+});
+
+const diff = (path: string) => ({ path, additions: 2, deletions: 1, unified: "@@ -1 +1 @@\n-a\n+b" });
+const edits = [step("e1", "Edit plan", { diff: diff("notes/plan.md") }), step("e2", "Edit plan again", { diff: diff("notes/plan.md") }), step("e3", "Edit list", { diff: diff("notes/list.md") }), step("e4", "Edit ideas", { diff: diff("work/ideas.md") }), step("e5", "Write log", { diff: diff("work/log.txt") })];
+const helper = step("sub", "Look things up", { subRunId: "r_sub", subRole: "explore" });
+const cited = [{ url: "https://www.example.com/a", title: "A" }, { url: "https://example.com/b" }, { url: "https://docs.example.org/c" }];
+
+describe("what a run left, as words", () => {
+  it("names the files once each, the sites without www, and counts the rest", () => {
+    expect(changedFiles({ steps: edits, files: [{ app: "notes", action: "notes.create.v1", path: "notes/new.md" }, { app: "notes", action: "notes.create.v1", path: "notes/plan.md" }] } as Pick<Run, "steps" | "files">)).toEqual(["notes/plan.md", "notes/list.md", "work/ideas.md", "work/log.txt", "notes/new.md"]);
+    expect(sourceHosts([...cited, { url: "not a url" }])).toEqual(["example.com", "docs.example.org", "not a url"]);
+    expect(someOf(["a", "b", "c", "d", "e"])).toBe("a, b, c and 2 more");
+    expect(someOf(["a", "b"])).toBe("a, b");
+  });
+
+  it("reads the reply a run is writing as the text since its last step", () => {
+    expect(liveReply({ segments: [{ type: "text", text: "Looking." }, { type: "step", stepId: "a" }, { type: "text", text: "Here it is" }] })).toBe("Here it is");
+    expect(liveReply({ segments: [{ type: "text", text: "Looking." }, { type: "step", stepId: "a" }] })).toBe("");
+    expect(liveReply({ segments: [{ type: "text", text: "Hello" }] })).toBe("Hello");
+  });
+
+  it("adds up how long a turn's runs took, and says nothing while none has ended", () => {
+    const runs = { a: { startedAt: T0, endedAt: T0 + 125_000 }, b: { startedAt: T0, endedAt: T0 + 5000 }, c: { startedAt: T0 } };
+    expect(turnElapsed({ runIds: ["a"] }, runs)).toBe("2m 05s");
+    expect(turnElapsed({ runIds: ["a", "b", "c", "gone"] }, runs)).toBe("2m 10s");
+    expect(turnElapsed({ runIds: ["c"] }, runs)).toBeUndefined();
+  });
+
+  it("counts a reader within 80px of the end as at the bottom", () => {
+    expect(nearBottom({ scrollHeight: 1000, clientHeight: 300, scrollTop: 700 })).toBe(true);
+    expect(nearBottom({ scrollHeight: 1000, clientHeight: 300, scrollTop: 621 })).toBe(true);
+    expect(nearBottom({ scrollHeight: 1000, clientHeight: 300, scrollTop: 620 })).toBe(false);
+  });
+});
+
+describe("what a run left, drawn", () => {
+  it("a finished run shows a card for its files, its sources and its sub-agents, each a button to the right place", async () => {
+    const { c, views } = await setup();
+    await seed(c, chat(), [run("r_sub", { conversationId: "conv_sub", parentRunId: "r1" }), run("r1", { steps: [...edits, helper], sources: cited })]);
+    await show(c);
+    const group = one('.pn-results[role="group"]');
+    const cards = all<HTMLButtonElement>("button.pn-card", group);
+    expect(cards.map((b) => b.getAttribute("data-result"))).toEqual(["files", "sources", "agents"]);
+    expect(cards.every((b) => b.type === "button")).toBe(true);
+    const [files, sources, agents] = cards.map((b) => must(b));
+    expect(one(".pn-card-t", must(files)).textContent).toBe("4 files changed");
+    expect(one(".pn-card-s", must(files)).textContent).toBe("plan.md, list.md, ideas.md and 1 more");
+    expect(one(".pn-card-t", must(sources)).textContent).toBe("3 sources cited");
+    expect(one(".pn-card-s", must(sources)).textContent).toBe("example.com, docs.example.org");
+    expect(one(".pn-card-t", must(agents)).textContent).toBe("1 sub-agent used");
+    expect(one(".pn-card-s", must(agents)).textContent).toBe("1 done");
+    expect(maybe(".ag-face-stack", must(agents))).not.toBeNull();
+    // The cards sit under the activity line and above the reply.
+    const block = one(".pn-turn .pn-run");
+    const order = [...block.children].map((el) => el.className.split(" ")[0]);
+    expect(order.indexOf("pn-results")).toBeGreaterThan(order.indexOf("pn-act"));
+    expect(order.indexOf("pn-results")).toBeLessThan(order.indexOf("msg-agent"));
+    await click(files);
+    expect(views.at(-1)).toMatchObject({ view: "run", params: { runId: "r1" } });
+    await click(sources);
+    expect(views.at(-1)).toMatchObject({ view: "run", params: { runId: "r1" } });
+    await click(agents);
+    expect(views.at(-1)).toMatchObject({ view: "main", slot: "full-page", params: { conversationId: "conv_1" } });
+  });
+
+  it("a plain reply has no cards, and neither has a run still going", async () => {
+    const { c } = await setup();
+    await seed(c, chat(), [run("r1")]);
+    await show(c);
+    expect(one(".pn-reply").textContent).toContain("Reply of r1.");
+    expect(maybe(".pn-results")).toBeNull();
+    expect(all(".pn-card")).toHaveLength(0);
+    await act(() => c.set({ runs: { ...c.state.runs, r1: run("r1", { status: "running", endedAt: undefined, steps: edits, sources: cited }) } }));
+    expect(maybe(".pn-results")).toBeNull();
+    // Only the card with something to show is drawn.
+    await act(() => c.set({ runs: { ...c.state.runs, r1: run("r1", { sources: cited.slice(0, 1) }) } }));
+    expect(all(".pn-card").map((b) => b.textContent)).toEqual(["1 source citedexample.com. Open the run inspector"]);
+  });
+
+  it("an expanded earlier turn shows its cards, and its row says how long it took and who helped", async () => {
+    const { c } = await setup();
+    const items = [user("m1", "First question", Date.now() - 3 * 3600_000), runItem("i1", "r1"), user("m2", "Second question", Date.now()), runItem("i2", "r2")];
+    await seed(c, chat({ items, lastRunId: "r2" }), [run("r_sub", { conversationId: "conv_sub", parentRunId: "r1" }), run("r1", { prompt: "First question", steps: [must(edits[0]), helper] }), run("r2", { prompt: "Second question" })]);
+    await show(c);
+    const row = one<HTMLButtonElement>("button.pn-past-row");
+    expect(one(".pn-past-dur", row).textContent).toBe("Took 2m 05s");
+    expect(one("time", row).textContent).toBe("3 h ago");
+    expect(maybe(".ag-face-stack", row)).not.toBeNull();
+    expect(row.textContent).toContain("Used 1 sub-agent");
+    expect(maybe(".pn-results")).toBeNull();
+    await click(row);
+    expect(all(".pn-past-body .pn-card").map((b) => b.getAttribute("data-result"))).toEqual(["files", "agents"]);
+  });
+
+  it("a run that is writing shows the reply as it comes under the activity line, with the caret", async () => {
+    const { c } = await setup();
+    const going = (segments: Run["segments"]) => run("r1", { status: "running", endedAt: undefined, startedAt: Date.now() - 5000, steps: [step("a", "Read the page")], segments });
+    await seed(c, chat({ lastStatus: "running" }), [going([{ type: "text", text: "Let me look." }, { type: "step", stepId: "a" }])]);
+    await show(c);
+    // Between steps there is nothing being written: the activity line alone speaks.
+    expect(maybe(".pn-reply")).toBeNull();
+    await act(() => c.set({ runs: { ...c.state.runs, r1: going([{ type: "text", text: "Let me look." }, { type: "step", stepId: "a" }, { type: "text", text: "Here is what I found" }]) } }));
+    const reply = one(".pn-reply");
+    expect(reply.hasAttribute("data-live")).toBe(true);
+    // The text flows in a few characters a frame.
+    for (let i = 0; i < 60 && !reply.textContent?.includes("Here is what I found"); i++) await act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+    expect(reply.textContent).toContain("Here is what I found");
+    expect(reply.textContent).not.toContain("Let me look.");
+    expect(reply.previousElementSibling?.classList.contains("pn-act")).toBe(true);
+    // Once it ends the whole reply stands, without the live mark.
+    await act(() => c.set({ runs: { ...c.state.runs, r1: run("r1", { steps: [step("a", "Read the page")], segments: [{ type: "text", text: "Let me look." }, { type: "step", stepId: "a" }, { type: "text", text: "Here is what I found." }] }) } }));
+    expect(one(".pn-reply").hasAttribute("data-live")).toBe(false);
+    expect(one(".pn-reply").textContent).toContain("Let me look.");
+  });
+});
+
+describe("the thread follows the latest", () => {
+  /** Gives the scroller a size, as a laid-out one has. */
+  function sized(height: number, view: number) {
+    const el = one(".ag-scroll");
+    let h = height;
+    Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => h });
+    Object.defineProperty(el, "clientHeight", { configurable: true, get: () => view });
+    return { el, grow: (by: number) => { h += by; } };
+  }
+  const scrollTo = async (el: HTMLElement, top: number) => { await act(() => { el.scrollTop = top; el.dispatchEvent(new Event("scroll")); }); };
+  const jumpButton = () => all<HTMLButtonElement>("button").find((b) => b.textContent === "Jump to latest");
+  const another = (c: Controller) => act(() => c.set({ runs: { ...c.state.runs, [`x${Object.keys(c.state.runs).length}`]: run("x") } }));
+
+  it("a reader at the bottom is carried along; one who scrolled up keeps their place and can jump back", async () => {
+    const { c } = await setup();
+    await seed(c, chat(), [run("r1")]);
+    await show(c);
+    const { el, grow } = sized(1000, 300);
+    expect(jumpButton()).toBeUndefined();
+    await scrollTo(el, 690);
+    expect(jumpButton()).toBeUndefined();
+    grow(200);
+    await another(c);
+    expect(el.scrollTop).toBe(1200);
+    // Scrolled up: new content leaves them where they are, and the button is offered.
+    await scrollTo(el, 100);
+    const button = must(jumpButton(), "Jump to latest button");
+    expect(button.type).toBe("button");
+    expect(button.closest(".pn-jump")?.nextElementSibling).not.toBeNull();
+    grow(200);
+    await another(c);
+    expect(el.scrollTop).toBe(100);
+    await click(button);
+    expect(el.scrollTop).toBe(1400);
+    expect(jumpButton()).toBeUndefined();
+  });
+
+  it("opening another chat goes to the bottom once", async () => {
+    const { c } = await setup();
+    await seed(c, chat(), [run("r1")]);
+    await show(c);
+    const { el } = sized(1000, 300);
+    await scrollTo(el, 100);
+    expect(jumpButton()).toBeDefined();
+    await seed(c, chat({ id: "conv_2", title: "Other", items: [user("m9", "Another"), runItem("i9", "r9")], lastRunId: "r9" }), [run("r9", { conversationId: "conv_2", prompt: "Another" })]);
+    expect(el.scrollTop).toBe(1000);
+    expect(jumpButton()).toBeUndefined();
   });
 });
 
