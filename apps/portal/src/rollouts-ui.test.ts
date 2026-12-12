@@ -354,6 +354,33 @@ it("freezes the old Portal pilot report as soon as a refresh starts", async () =
   } finally { resolve(payload); }
 });
 
+it("does not report a Portal pilot note or version before composition finishes", async () => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  fx.request.mockImplementation(async (_account, method, _route, body) => {
+    if (method === "POST") return { rollout: { id: "rollout", orgId: "org-1", pilots: [{ workspaceId: "fixture-ws", check: { ...body, revision: 4 } }] } };
+    return { rollouts: [{ id: "rollout", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: "2.0.0",
+      portalRequirement: "canvasWorkshopPublicationV1", pilots: [{ workspaceId: "fixture-ws", canReport: true, check: { revision: 3 } }] }] };
+  });
+  await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+    workspaceName: "Pilot team", onClose: vi.fn() }), root));
+  await vi.waitFor(() => expect(button("Start pilot check")).toBeDefined());
+  await act(() => button("Start pilot check").click());
+  await fillPilot("0.1.1-beta.1");
+  const version = root.querySelector<HTMLInputElement>('[aria-label="Observed Portal version"]')!;
+  const note = root.querySelector<HTMLTextAreaElement>('[aria-label="Pilot note"]')!;
+  const fire = (el: HTMLElement, name: string) => el.dispatchEvent(new Event(name, { bubbles: true }));
+  const writes = () => fx.request.mock.calls.filter(([, method]) => method === "POST");
+  await act(() => { fire(version, "compositionstart"); button("Submit pilot check").click(); });
+  expect(writes()).toHaveLength(0);
+  await act(() => { version.value = "0.1.1-beta.2"; fire(version, "compositionend"); });
+  await act(() => { fire(note, "compositionstart"); button("Submit pilot check").click(); });
+  expect(writes()).toHaveLength(0);
+  await act(() => { note.value = "パイロットは未対応"; fire(note, "compositionend"); });
+  await act(async () => button("Submit pilot check").click());
+  expect(writes()).toHaveLength(1);
+  expect(writes()[0]?.[3]).toMatchObject({ note: "パイロットは未対応", portalObservation: { portalVersion: "0.1.1-beta.2" } });
+});
+
 it("reports the pilot observation and note just entered before the form repaints", async () => {
   const { PilotChecks } = await import("./sections/PilotChecks");
   const reports: unknown[] = [];
