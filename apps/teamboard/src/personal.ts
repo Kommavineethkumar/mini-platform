@@ -345,14 +345,23 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       return true;
     }
   };
-  const read = () => loadPersonal(store, ws, clock());
+  // The first read of an empty (or corrupt) key seeds it. Reads that overlap there (the view loads the board and its milestones
+  // at once) share one seed: two seeds a millisecond apart get different task ids, and on a host without the atomic swap the
+  // later one replaced the board the view already showed, so its first edit failed with "no longer on your personal board".
+  let seeding: Promise<PersonalState> | undefined;
+  const seed = () => (seeding ??= loadPersonal(store, ws, clock()).finally(() => { seeding = undefined; }));
+  const read = async (): Promise<PersonalState> => {
+    const got = await store.get<PersonalState>(key);
+    if (validState(got)) return { ...got, tasks: got.tasks.map(upgradeAssignee) };
+    return JSON.parse(JSON.stringify(await seed())) as PersonalState; // each reader its own copy
+  };
   // One change at a time here; and against the other side (the view, the worker the host wakes), compare-and-set on the board's
   // one key, read again on a conflict. A change that changes nothing writes nothing, so the host is not woken for it.
   const change = <T>(fn: (s: PersonalState, now: number) => T | Promise<T>): Promise<T> => {
     const run = queue.then(async () => {
       for (let attempt = 0; ; attempt++) {
         const raw = await store.get<PersonalState>(key);
-        const before = validState(raw) ? JSON.stringify({ ...raw, tasks: raw.tasks.map(upgradeAssignee) }) : JSON.stringify(seedState(ws, clock()));
+        const before = validState(raw) ? JSON.stringify({ ...raw, tasks: raw.tasks.map(upgradeAssignee) }) : JSON.stringify(await seed());
         const s = JSON.parse(before) as PersonalState; // the worker's runtime has no structuredClone
         const out = await fn(s, clock());
         const after = JSON.stringify(s);
