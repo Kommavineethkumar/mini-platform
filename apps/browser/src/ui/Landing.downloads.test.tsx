@@ -95,6 +95,31 @@ describe("Downloads land: unhappy paths", () => {
     } finally { release([old]); spy.mockRestore(); }
   });
 
+  it("reloads saved shelf removals on the next open after a temporary read failure", async () => {
+    on(false);
+    await finish("dismissed", "dismissed.pdf");
+    await finish("kept", "kept.pdf");
+    const dismissed = must(live.downloads.value.find(d => d.name === "dismissed.pdf")).id;
+    const key = "browser.downloadShelf";
+    storage.set(key, [dismissed]);
+    const get = mini.kv.get.bind(mini.kv);
+    let reads = 0;
+    const spy = vi.spyOn(mini.kv, "get").mockImplementation((name, workspace) => {
+      if (name === key && ++reads === 1) return Promise.reject(new Error("Temporary storage outage"));
+      return get(name, workspace);
+    });
+    try {
+      on(true);
+      await show();
+      await act(async () => { await L.openShelf(); });
+      expect(reads).toBe(1);
+      await act(() => { L.closeStrip(); });
+      await act(async () => { await L.openShelf(); });
+      expect(L.shelf.value.map(row => row.name)).toEqual(["kept.pdf"]);
+      expect(reads).toBe(2);
+    } finally { spy.mockRestore(); }
+  });
+
   it("settles the next card even when the strip was closed with the pointer on it", async () => {
     vi.useFakeTimers();
     on(true); await show();

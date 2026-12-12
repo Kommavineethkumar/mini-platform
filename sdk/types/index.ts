@@ -726,6 +726,24 @@ export interface MiniEvent { type: string; at: number; appId?: string; [k: strin
 /** Runtime support for a host capability, independent of an app's permission grant. */
 export interface CapabilityAvailability { available: boolean; reason?: string }
 
+/** Live backend support on the serving desktop. Operations still require their normal grants. */
+export interface DesktopCapabilities {
+  display: "x11" | "wayland" | "appKit" | "win32" | "unknown";
+  /** Null until the global shortcut service answers. */
+  globalShortcuts: boolean | null;
+  notifications: "unknown" | "authorized" | "denied" | "unavailable";
+  tray: boolean;
+  screenCapture: boolean;
+  browser: {
+    engine: "webKitGtk" | "wkWebView" | "webView2";
+    fullPageCapture: boolean;
+    jpegCapture: boolean;
+    siteBlocking: boolean;
+    projectStores: boolean;
+    clearProjectStore: boolean;
+  };
+}
+
 export interface HostStatus {
   version: string; role: string; profile: string; uptimeMs: number;
   capabilityAvailability: Record<string, CapabilityAvailability>;

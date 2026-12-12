@@ -176,6 +176,12 @@ People acting through the UI are not asked for their own actions on their own ap
 
 ## 3. Capabilities
 
+Views can read `mini.desktopCapabilities(): Promise<DesktopCapabilities | null>` through the authenticated
+[`GET /api/v1/desktop/capabilities`](HOST_API.md#desktop-session-support) route. The Rust wire type is
+`mini_contract::desktop_capabilities::Snapshot`, mirrored by `DesktopCapabilities` in `@mini/types`.
+A null snapshot means the host has no attached desktop. A null shortcut flag means the probe is pending.
+This read grants no access to a device or operation. Use `mini.capabilities()` for host capability availability.
+
 Each capability has an id, optional constraints, and ops. Apps call `POST /api/v1/cap/{capability}/{op}` with their app token (the SDK wraps this). The host checks the manifest declares it and a grant exists.
 
 | id | constraints | ops | granted |

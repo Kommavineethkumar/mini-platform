@@ -13,7 +13,7 @@ const wv = {
   syncCookies: vi.fn(async () => ({})), adopt: vi.fn(async (): Promise<any> => ({ adopted: false })),
   close: vi.fn(async () => ({})), zoom: vi.fn(async () => ({})), find: vi.fn(async () => ({ found: true })),
   eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
-  capture: vi.fn(), list: vi.fn(),
+  capture: vi.fn(), list: vi.fn(), cancelDownload: vi.fn(),
   onEvent: vi.fn((fn: any) => { handler = fn; return () => {}; }),
 };
 
@@ -832,6 +832,26 @@ describe("pop-ups, downloads, prompts", () => {
     live.downloads.value = row(bWvId);
     await P.closePage("b");
     expect(firstDownload().state).toBe("failed");
+  });
+
+  it.each(["before", "after", "refused"])("handles Chromium cancellation with failure event %s the reply", async order => {
+    const live = await L();
+    live.downloads.value = [];
+    live.toasts.value = [];
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(handler).toBeTruthy());
+    const event = { type: "webview.event", id: "wv1", event: "download", downloadId: order, filename: "demo.zip" };
+    emit({ ...event, state: "started" });
+    wv.cancelDownload.mockImplementationOnce(async () => {
+      if (order !== "after") emit({ ...event, state: "failed" });
+      return { ok: order !== "refused" };
+    });
+    const current = live.downloads.peek()[0];
+    if (!current) throw new Error("missing active download");
+    await live.cancelDownload(current.id, order === "after");
+    if (order === "after") emit({ ...event, state: "failed" });
+    expect(live.downloads.peek().map(row => row.state)).toEqual(order === "after" ? [] : [order === "before" ? "cancelled" : "failed"]);
+    expect(live.toasts.peek().map(t => t.text).includes("demo.zip didn't download")).toBe(order === "refused");
   });
 
   it("download events fill the downloads list; private downloads are not stored", async () => {

@@ -33,6 +33,7 @@ pub use topbar::{TopbarAction, TopbarBlock};
 pub mod sidebar_privacy; // AK9 gap (phase 3): `private` marks on sidebar rows, the app's `shell.sidebar` privacy declaration
 pub mod suggestions; // AK10: widget suggestions, `relevance` rules of widget surfaces
 pub mod namespace; // the reserved first-party namespace `dev.mini.*` (ids and publisher ids)
+pub mod desktop_capabilities;
 pub mod desktop; // `host.desktop`: the programs a grant may name, and the ones no grant reaches
 pub mod card; // Trust: the approval card, the manifest hint `ActionDef.card`, stain, ledger-made line constraints
 pub mod action_preview; // CONTRACT § 3 "Action previews": the optional `ActionDef.preview` hint, kept only when valid

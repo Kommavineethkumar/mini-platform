@@ -66,8 +66,8 @@ export function contentHash(text: string): string {
 /** Bounded line diff for checkpoint review. It emits a unified-style, context-light patch. */
 export function unifiedDiff(before: string, after: string, maxLines = 600): string {
   if (before.length + after.length > 200_000) return "Diff too large to display safely.";
-  const a = before.split("\n").slice(0, maxLines), b = after.split("\n").slice(0, maxLines);
-  if (a.length * b.length >= 360_000) return "Diff too large to display safely.";
+  const a = before.split("\n", maxLines + 1), b = after.split("\n", maxLines + 1);
+  if (a.length > maxLines || b.length > maxLines || a.length * b.length >= 360_000) return "Diff too large to display safely.";
   const table = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
   for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) table[i]![j] = a[i] === b[j] ? table[i + 1]![j + 1]! + 1 : Math.max(table[i + 1]![j]!, table[i]![j + 1]!);
   const out = ["--- checkpoint", "+++ current"];

@@ -20,6 +20,8 @@ it.each([
   "Pass along just the order ID and a request for its status.",
   "Only pass along the order ID and the request for its status.",
   "Send the bot only the order ID and a request for its status.",
+  "Share with the bot only the order ID and a request for its status.",
+  "Forward to them just the order ID and a request for its status.",
 ])("does not forward extra context with %s", prompt => {
   const payload = handoffPayload(prompt, "Get status for SHIP-22, customer Nora", "Review pending", () => [
     { role: "user", content: "Check SHIP-22." },
@@ -53,6 +55,7 @@ it("limits sharing to one verified reference, including when only the summary me
 
 it.each([
   { task: "Get the review code for ZETA-391." },
+  { task: "Asha wants the review code for ZETA-391, awaiting usability review.", delegate: true },
   { task: "Get the review code for ZETA-391.", contextSummary: "Awaiting usability review by Asha." },
   { task: "Asha wants the review code for ZETA-391, awaiting usability review. Mascot Sequoia." },
 ])("keeps an explicitly limited handoff free of extra details from either field or chat (%#)", async (payload) => {
@@ -60,7 +63,7 @@ it.each([
   const p = Object.assign(new FakePlatform({
     actions: [action("release.lookup.v1"), action("release.publish.v1", "external")],
     script: [
-      [tool("h", "handoff_to_bot", { botId: "desk", ...payload }), done("tool_use")],
+      [tool("h", "delegate" in payload ? "delegate" : "handoff_to_bot", { botId: "desk", task: payload.task, contextSummary: payload.contextSummary }), done("tool_use")],
       [text("CYPRESS-814"), done()],
       [text("CYPRESS-814"), done()],
     ],
@@ -119,6 +122,24 @@ it.each(["wrong recipient", "duplicate title", "outside workspace"])("does not l
     projectWorkspace: kind === "outside workspace" ? "w2" : "w" });
   await runTurn(p, { text: "Ask the Review desk bot to review SHIP-22.",
     options: opts({ typed: true, context: { workspace: "w" }, mode: "read" }) });
+  expect(p.requests).toHaveLength(2);
+  expect(JSON.stringify(p.requests[1].messages)).toContain("recipient");
+});
+
+it.each(["delegate", "handoff_to_bot"].flatMap(method =>
+  ["other project", "other workspace", "archived"].map(reason => ({ method, reason })),
+))("rejects $method to an unavailable bot even without a named recipient ($reason)", async ({ method, reason }) => {
+  const p = new FakePlatform({ script: [
+    [tool("h", method, { botId: "elsewhere", task: "Review SHIP-22" }), done("tool_use")],
+    [text("Please clarify the recipient."), done()],
+    [text("Unexpected child"), done()],
+  ] });
+  const store = new AgentStore(p.store);
+  await store.saveConversation({ id: "elsewhere", title: "Other desk", createdAt: 1, updatedAt: 1,
+    items: [], history: [], bot: true, archived: reason === "archived",
+    projectWorkspace: reason === "other workspace" ? "w2" : "w", projectId: reason === "other project" ? "other" : "p" });
+  await runTurn(p, { text: "Get a bot to review SHIP-22.",
+    options: opts({ typed: true, context: { workspace: "w", project: "p" }, mode: "read" }) });
   expect(p.requests).toHaveLength(2);
   expect(JSON.stringify(p.requests[1].messages)).toContain("recipient");
 });

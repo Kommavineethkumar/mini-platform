@@ -1,7 +1,7 @@
 // Workspace and project staffing (PA4 right side, Workspaces page, project sheet): add one person with a role, change a
 // role, remove one person. Each is its own request (`POST`/`DELETE …/members`); a portal without them gets the old
 // replace-all `PUT` with the list as it stands.
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, IconButton, Pill, Select, Table } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Avatar, EmptyState, confirmDialog, run, useBusy, useResource } from "../kitx";
@@ -12,6 +12,10 @@ import type { ScopeMember } from "../types";
 
 export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: { kind: api.MemberScopeKind; id: string; editable: boolean; leadUserId?: string | null; onChanged?: () => unknown }) {
   const s = useSession();
+  const account = api.getAccount();
+  const removal = useMemo(() => new AbortController(), [account, kind, id, editable]);
+  useLayoutEffect(() => () => removal.abort(), [removal]);
+  const canRemove = () => editable && !removal.signal.aborted && api.getAccount() === account;
   const res = useResource(() => api.scopeMembers(kind, id), [kind, id]);
   const roles = kind === "workspace" ? WS_ROLES : PROJECT_ROLES;
   const [addUser, setAddUser] = useState("");
@@ -31,9 +35,17 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
           wrap(() => run({ done }, async () => (await one()) ?? api.putScopeMembers(kind, id, all()), async () => { await res.reload(); await onChanged?.(); }));
         const setRole = (m: ScopeMember, role: string) => change(`${m.name} is now ${role}`, () => api.addScopeMember(kind, id, m.userId, role), () => list().map((x) => (x.userId === m.userId ? { ...x, role } : x)));
         const remove = async (m: ScopeMember) => {
+          if (!canRemove()) return;
           const lead = m.userId === leadUserId ? ` They stop being its lead.` : "";
-          if (!(await confirmDialog({ title: `Remove ${m.name}?`, body: `They lose access to this ${kind} straight away.${lead} They stay in the organisation.`, confirmLabel: "Remove" }))) return;
-          await change(`${m.name} removed`, () => api.removeScopeMember(kind, id, m.userId), () => list().filter((x) => x.userId !== m.userId));
+          if (!(await confirmDialog({ title: `Remove ${m.name}?`, body: `They lose access to this ${kind} straight away.${lead} They stay in the organisation.`, confirmLabel: "Remove", signal: removal.signal })) || !canRemove()) return;
+          await wrap(() => run({ done: `${m.name} removed`, signal: removal.signal }, async () => {
+            const removed = await api.removeScopeMember(kind, id, m.userId);
+            if (!canRemove()) {
+              removal.abort();
+              return;
+            }
+            if (removed === null) await api.putScopeMembers(kind, id, list().filter(x => x.userId !== m.userId));
+          }, async () => { if (canRemove()) { await res.reload(); await onChanged?.(); } }));
         };
         const add = async () => {
           if (adding.current || busy || !editable) return;

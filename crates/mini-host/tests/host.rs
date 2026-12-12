@@ -91,8 +91,12 @@ async fn start(worker: bool) -> T {
 }
 
 async fn start_with_kv(worker: bool, kv: Arc<dyn Capability>) -> T {
+    start_role(worker, kv, "server").await
+}
+
+async fn start_role(worker: bool, kv: Arc<dyn Capability>, role: &str) -> T {
     let dir = tempfile::tempdir().unwrap();
-    let mut b = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).capability(kv).ui_dir(None);
+    let mut b = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).role(role).capability(kv).ui_dir(None);
     if worker {
         b = b.worker(Arc::new(StubWorker));
     }
@@ -2844,5 +2848,53 @@ async fn fixture_a_ac3_rollback_preserves_compatible_data_writes() {
     assert_eq!(status, 200, "{index}");
     assert_eq!(index["value"], json!(["notes"]));
     assert_eq!(t.get(&settings, &t.shell).await.1["sort"], "recent");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn desktop_capabilities_follow_the_session_and_require_an_authenticated_caller() {
+    use mini_contract::desktop_capabilities::{Browser, Display, Engine, Notifications, Provider, Snapshot};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    struct Session(AtomicBool);
+    impl Provider for Session {
+        fn snapshot(&self) -> Snapshot {
+            Snapshot {
+                display: Display::Wayland,
+                global_shortcuts: self.0.load(Ordering::Relaxed).then_some(false),
+                notifications: Notifications::Unknown,
+                tray: true,
+                screen_capture: false,
+                browser: Browser {
+                    engine: Engine::WebKitGtk,
+                    full_page_capture: true,
+                    jpeg_capture: true,
+                    site_blocking: true,
+                    project_stores: true,
+                    clear_project_store: false,
+                },
+            }
+        }
+    }
+
+    let path = "/api/v1/desktop/capabilities";
+    let session = Arc::new(Session(AtomicBool::new(false)));
+    let server = start(false).await;
+    assert!(server.host.attach_desktop_capabilities(&session).is_err());
+    assert_eq!(server.get(path, &server.shell).await, (200, Value::Null));
+    server.host.stop().await.unwrap();
+
+    let t = start_role(false, Arc::new(StubKv), "desktop").await;
+    assert_eq!(call("GET", t.url(path), None, None).await.0, 401);
+    assert_eq!(t.get(path, &t.shell).await, (200, Value::Null));
+    t.host.attach_desktop_capabilities(&session).unwrap();
+    assert!(t.host.attach_desktop_capabilities(&session).is_err());
+    t.install(&notes_pkg(&t.pkgs), json!({"kind":"user"}), &[]).await;
+    let app = t.app_token("dev.test.notes").await;
+    assert_eq!(t.get(path, &app).await, (200, json!(session.snapshot())));
+    session.0.store(true, Ordering::Relaxed);
+    assert_eq!(t.get(path, &app).await.1["globalShortcuts"], false);
+    assert_eq!(t.post(path, &app, json!({})).await.0, 405);
+    drop(session);
+    assert_eq!(t.get(path, &app).await, (200, Value::Null));
     t.host.stop().await.unwrap();
 }

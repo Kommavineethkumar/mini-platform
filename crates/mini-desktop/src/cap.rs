@@ -393,7 +393,7 @@ impl Core {
             Op::CookiesExport { store } => self.send(NativeCmd::CookiesExport { store }, script).await,
             Op::ClearStore { store, check_only } => {
                 #[cfg(target_os = "macos")]
-                let supported = crate::macos::separate_stores();
+                let supported = crate::capabilities::current_browser().clear_project_store;
                 #[cfg(not(target_os = "macos"))]
                 let supported = false;
                 if !supported {

@@ -1,4 +1,4 @@
-import type { Actor, AudienceContext, CapabilityAvailability, Context, RoomContext, RoomPanes, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, RequestStatus, Slot, TrustStain, WidgetSurface } from "@mini/types";
+import type { Actor, AudienceContext, CapabilityAvailability, DesktopCapabilities, Context, RoomContext, RoomPanes, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, RequestStatus, Slot, TrustStain, WidgetSurface } from "@mini/types";
 import { audiencePolicyOf, redactWidgetOutput } from "@mini/types/redaction";
 import { Bridge, type BridgeEnv, windowEnv } from "./bridge";
 import { makeActivity, makeFs, makeKv, makeModel, makeNet, makeNotify, makePortal, makeVault, type CapCaller } from "./caps";
@@ -1091,6 +1091,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
      * `Blob` or bytes body is sent as it is (multipart uploads). Non-2xx answers throw `MiniApiError`. `path` starts with "/".
      */
     request: <T = unknown>(method: string, path: string, body?: unknown, init?: RequestInit) => http().request<T>(method, path, body, init),
+    /** Current desktop backend support. Null for headless hosts and before a desktop attaches. */
+    desktopCapabilities: () => http().request<DesktopCapabilities | null>("GET", "/api/v1/desktop/capabilities"),
     /** Capability support on this host runtime (independent of this app's grants). */
     capabilities: async (): Promise<Record<string, CapabilityAvailability>> => {
       const status = await http().request<HostStatus>("GET", "/api/v1/status");

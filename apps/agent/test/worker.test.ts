@@ -356,6 +356,23 @@ describe("a bot's mode caps every caller", () => {
     }
   });
 
+  it.each([{ archived: true }, { projectWorkspace: "local:ws_2" }, { projectId: "other" }])(
+    "skips unavailable bots in both direct and parallel delegation (%j)", async unavailable => {
+      const { ctx, calls, kv } = fakeCtx([say("Local report")]);
+      kv.set("conv:bot", { ...bot("read"), ...unavailable });
+      const blocked = { task: "Review a private draft", botId: "bot" };
+      await expect(worker["agent.delegate.v1"](blocked, ctx as never)).rejects.toMatchObject({ code: "not_found" });
+      expect(calls.some(c => c.cap === "model")).toBe(false);
+      const result = await worker["agent.delegate.parallel.v1"]({
+        mode: "read", tasks: [blocked, { task: "Read the local notes" }],
+      }, ctx as never);
+      expect(result.ok).toBe(1);
+      expect(result.results[0]).toMatchObject({ status: "error", runId: "" });
+      expect(result.results[1]).toMatchObject({ report: "Local report" });
+      expect(calls.filter(c => c.cap === "model" && c.op === "complete")).toHaveLength(1);
+    },
+  );
+
   it("agent.delegate.v1 as a read bot asked for full runs read", async () => {
     const { ctx, kv } = fakeCtx([say("Report")]);
     kv.set("conv:bot", bot("read"));

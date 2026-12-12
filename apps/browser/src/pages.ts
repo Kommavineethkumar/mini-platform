@@ -22,7 +22,7 @@ import { wakeNote, worthRestoring, type ScrollAt } from "./core/sleepWake";
 import { MiniApiError, type Bounds } from "@mini/sdk";
 import { dropThumbs, maybeCapture } from "./thumbs";
 import { fetchIcon } from "./icons";
-import { dropExpiredPrompts, dropTabPrompts, failDownloadsFor, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
+import { dropExpiredPrompts, dropTabPrompts, failDownloadsFor, isCancellationEvent, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
 import { allowedForTask, askWhereOn, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
 import { followPopupEvent, notePopup } from "./askPopup";
@@ -2260,6 +2260,7 @@ function onEvent(e: WebviewEvent) {
       }
       break;
     case "download": {
+      if (e.state === "failed" && e.downloadId && isCancellationEvent(e.id, e.downloadId)) break;
       const policy = downloadVerdict(orgPolicy.value, hostOf(e.url ?? ""));
       const row = noteDownload(e, { private: tab.private, tabId, wvId: e.id, blocked: policy.rule === "block" });
       if (policy.rule === "block") {

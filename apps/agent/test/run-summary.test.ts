@@ -133,6 +133,13 @@ describe("what a run changed", () => {
     expect(changesLine(runChanges(parent))).toBe("1 tab opened, maybe more");
   });
 
+  it("does not claim nothing changed when a local agent tool never reported its outcome", () => {
+    const unfinished = step({ kind: "agent", action: "local_agent.edit", status: "stopped" });
+    const read = step({ kind: "agent", action: "local_agent.read", status: "stopped", risk: "read" });
+    expect(changesLine(runChanges(run({ status: "stopped", steps: [unfinished, read] })))).toBe("changes not known");
+    expect(changesLine(runChanges(run({ status: "stopped", steps: [read] })))).toBe("nothing changed on your Mac");
+  });
+
   it("does not claim an unconfirmed send or tab opening definitely happened", () => {
     const send = step({ action: "mail.send.v1", risk: "send_publish", unsettled: true });
     const tab = step({ action: "browser.open.v1", risk: "write_local", unsettled: true });

@@ -202,6 +202,7 @@ struct Inner {
 pub struct Shortcuts {
     platform: Platform,
     support: Support,
+    pending: bool,
     backend: Option<Box<dyn Backend>>,
     inner: Arc<Mutex<Inner>>,
     emit: Emit,
@@ -209,7 +210,7 @@ pub struct Shortcuts {
 
 impl Shortcuts {
     pub fn with_backend(platform: Platform, support: Support, backend: Option<Box<dyn Backend>>, emit: Emit) -> Shortcuts {
-        Shortcuts { platform, support, backend, inner: Arc::default(), emit }
+        Shortcuts { platform, support, pending: false, backend, inner: Arc::default(), emit }
     }
 
     /// The right backend for this session.
@@ -221,7 +222,9 @@ impl Shortcuts {
                 Session::Wayland => {
                     // The portal's answer arrives later (`Note::Status`); until then the session counts as able.
                     let b = portal::Portal::start(emit.clone());
-                    return Shortcuts::with_backend(platform, Support::yes(), Some(Box::new(b)), emit);
+                    let mut shortcuts = Shortcuts::with_backend(platform, Support::yes(), Some(Box::new(b)), emit);
+                    shortcuts.pending = true;
+                    return shortcuts;
                 }
                 Session::None => return Shortcuts::with_backend(platform, Support::no("There is no graphical display for a system-wide shortcut."), None, emit),
                 Session::X11 => {
@@ -240,7 +243,11 @@ impl Shortcuts {
     pub fn support(&self) -> &Support {
         &self.support
     }
+    pub(crate) fn pending(&self) -> bool {
+        self.pending
+    }
     pub fn set_support(&mut self, s: Support) {
+        self.pending = false;
         self.support = s;
     }
 
@@ -678,6 +685,17 @@ mod tests {
         let n = notes.clone();
         let emit: Emit = Arc::new(move |note| n.lock().unwrap().push(note));
         (Shortcuts::with_backend(platform, Support::yes(), Some(Box::new(Fake { taken: vec![], fail: fail.map(String::from) })), emit), notes)
+    }
+
+    #[test]
+    fn portal_probe_can_revoke_initial_optimistic_support() {
+        let (mut shortcuts, _) = rig(Platform::Linux, None);
+        shortcuts.pending = true;
+        assert!(shortcuts.pending());
+        assert!(shortcuts.support().supported);
+        shortcuts.set_support(Support::no("No portal"));
+        assert!(!shortcuts.pending());
+        assert!(!shortcuts.support().supported);
     }
 
     fn last(notes: &Arc<Mutex<Vec<Note>>>) -> Value {

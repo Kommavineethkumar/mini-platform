@@ -47,6 +47,7 @@ import { MAX_PAGE_HITS, ReaderSession } from "../src/session";
 import { PdfPasswordError } from "../src/pdf";
 import { openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "../src/ranged";
 import { findInItems } from "../src/view/find";
+import { hostPath } from "../src/policy";
 
 const fixture = (name: string) => readFileSync(resolve(import.meta.dirname, "fixtures", name)).toString("base64");
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -108,6 +109,34 @@ describe("ReaderSession", () => {
     expect((await s.openPath("docs/a.pdf")).page).toBe(1);
     h.library.splice(0, 1, { path: "docs/a.pdf", page: 7, pages: 30 }); // a different edition of the file: do not trust the old page
     expect((await new ReaderSession().openPath("docs/a.pdf")).page).toBe(1);
+  });
+
+  it("reopens a loading workspace PDF at the last requested page, without opening it twice", async () => {
+    h.files.set(hostPath("docs/a.pdf"), fixture("viewer-fixture.pdf"));
+    const doc = await openFixture("viewer-fixture.pdf");
+    let finishLoading: () => void = () => { throw new Error("PDF loading was not held"); };
+    h.openPdf.mockImplementationOnce(() => new Promise(resolve => { finishLoading = () => { resolve(doc); }; }));
+    const s = new ReaderSession();
+    try {
+      const opening = s.openPath("docs/a.pdf", 2);
+      await vi.waitFor(() => expect(h.openPdf).toHaveBeenCalledOnce());
+      await s.openPath("docs/a.pdf", 3);
+      await s.openPath("docs/a.pdf", 5);
+      await s.openPath("docs/a.pdf");
+      finishLoading();
+      expect(await opening).toMatchObject({ status: "ready", page: 5 });
+      expect(h.openPdf).toHaveBeenCalledOnce();
+    } finally { s.close(); }
+  });
+
+  it("keeps the requested workspace PDF page after entering its password", async () => {
+    h.files.set(hostPath("docs/a.pdf"), fixture("viewer-fixture.pdf"));
+    h.openPdf.mockRejectedValueOnce(new PdfPasswordError(false)).mockImplementationOnce(() => openFixture("viewer-fixture.pdf"));
+    const s = new ReaderSession();
+    try {
+      expect(await s.openPath("docs/a.pdf", 4)).toMatchObject({ status: "password" });
+      expect(await s.submitPassword("fixture")).toMatchObject({ status: "ready", page: 4 });
+    } finally { s.close(); }
   });
 
   it("refuses to open a path outside the workspace or a non-PDF before reading anything", async () => {
