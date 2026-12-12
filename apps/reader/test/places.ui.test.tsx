@@ -188,7 +188,7 @@ it("ignores an old PDF pin control as soon as its workspace changes", async () =
   });
   await flush();
   expect(kept()).toBeUndefined();
-  expect(kvHost.data.has("ws-b|"+placesKey("ws-b"))).toBe(false);
+  expect(kvHost.data.has(`ws-b|${placesKey("ws-b")}`)).toBe(false);
   expect(sidebar.set).not.toHaveBeenCalled();
   expect(fx.toasts).toEqual([]);
   fx.workspace = "ws-a";
@@ -204,13 +204,13 @@ it("does not replace a different PDF pin saved by another Reader pane", async ()
   const other = { path:"other.pdf", title:"Other", at:1 };
   let raced = false;
   const race = (k: string) => {
-    if (!raced && k===key) { raced=true; shared.data.set("ws-a|"+key,{ v:1,pins:[other] }); }
+    if (!raced && k===key) { raced=true; shared.data.set(`ws-a|${key}`,{ v:1,pins:[other] }); }
   };
   shared.set.mockClear().mockImplementation(async (k,v,ws) => { race(k); await initial(k,v,ws); });
   const swap = vi.fn(async (k,expected,value,ws) => {
     expect(ws).toBe("ws-a");
     race(k);
-    if (JSON.stringify(shared.data.get(ws+"|"+k)) !== JSON.stringify(expected)) return false;
+    if (JSON.stringify(shared.data.get(`${ws}|${k}`)) !== JSON.stringify(expected)) return false;
     await initial(k,value,ws);
     return true;
   });
