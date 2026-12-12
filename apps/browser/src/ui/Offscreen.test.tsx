@@ -5,7 +5,7 @@ import { signal } from "@preact/signals";
 
 const pages = signal<any>({ a: { adapter: "offscreen", wvId: "wv1" } });
 const tabs = signal<any>({ activeId: "a", tabs: [{ id: "a", url: "https://a.example/", title: "A" }] });
-const hitTest = vi.fn(), send = vi.fn(), quietToast = vi.fn(), copyText = vi.fn(), openTab = vi.fn();
+const hitTest = vi.fn(), send = vi.fn(), quietToast = vi.fn(), copyText = vi.fn(async () => true), openTab = vi.fn();
 const splitTab = vi.fn();
 const scope = { workspace: "fixture/engineering" };
 const surface = { viewport: { width: 800, height: 600 } };
@@ -125,7 +125,7 @@ it("accepts one direct action per page menu, then accepts an action on a newly o
   await act(async () => render(h(PageContextMenu, { menu: { ...first }, onClose: close }), root));
   await act(async () => item("Copy Link Address").click());
   expect(close).toHaveBeenCalledTimes(2);
-  expect(copyText).toHaveBeenCalledExactlyOnceWith("https://link.example/");
+  expect(copyText).toHaveBeenCalledExactlyOnceWith("https://link.example/", expect.any(Function));
 });
 
 it("a link or image opened from the page menu remembers the tab it came from (Kin opener)", async () => {
@@ -222,7 +222,7 @@ it.each(["Open Link in New Tab", "Ask Agent about Selection"])("retires %s as so
   expect(close).toHaveBeenCalledOnce();
   await act(async () => render(h(PageContextMenu, { menu: { ...first }, onClose: close }), root));
   await act(async () => item("Copy Link Address").click());
-  expect(copyText).toHaveBeenCalledExactlyOnceWith("https://link.example/");
+  expect(copyText).toHaveBeenCalledExactlyOnceWith("https://link.example/", expect.any(Function));
   expect(close).toHaveBeenCalledTimes(2);
 });
 

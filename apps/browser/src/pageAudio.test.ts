@@ -510,3 +510,23 @@ describe("sidebar entries follow the mute status", () => {
     expect(buildEntries(sleeping, { now: 1, mute: A.muteStatus.value })[0]!.subtitle).toBe("Sleeping · Unmuting…");
   });
 });
+
+it.each([
+  { loading: true, loadStart: 200, loadCompletion: 1 },
+  { loading: false, loadStart: 100, loadCompletion: 2 },
+])("drops a delayed audio sample from the previous document in the same view: %j", async changes => {
+  let page = { wvId: "wv1", loading: false, loadStart: 100, loadCompletion: 1 };
+  const sample = deferred<boolean>();
+  const read = vi.fn(() => sample.promise);
+  const evaluate = <T>() => read() as Promise<T>;
+  const pending = A.pollPageAudio(() => ({ t1: page }), () => [], evaluate);
+  expect(read).toHaveBeenCalledTimes(1);
+  page = { ...page, ...changes };
+  sample.resolve(true);
+  await pending;
+  expect(A.audible.value.has("t1")).toBe(false);
+
+  page = { ...page, loading: false };
+  await A.pollPageAudio(() => ({ t1: page }), () => [], evaluate);
+  expect(A.audible.value.has("t1")).toBe(true);
+});

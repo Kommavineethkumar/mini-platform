@@ -3,7 +3,7 @@
 // without a parent is a root, and shapes that are not marked are no part of it.
 import { describe, expect, it } from "vitest";
 import { dirOfRoot, isMindNode, mindForest, mindTree, subtreeOf } from "../src/mindTree";
-import { validShape, type BoxShape, type Connector, type Doc, type Shape, type ShapeId } from "../src/model";
+import { buildTree, validShape, type BoxShape, type Connector, type Doc, type Shape, type ShapeId } from "../src/model";
 
 /** The value, or a failed test where there is none. */
 const must = <T>(v: T | null | undefined): T => {
@@ -103,6 +103,19 @@ describe("deriving the tree", () => {
     const f = mindForest(docOf([["p:1", node(0, 0)], ["q:1", node(0, 200)], ["c:1", node(300, 100)], ["l:5", line("q:1", "c:1")], ["l:2", line("p:1", "c:1")]]));
     expect(f.nodes.get(sid("c:1"))).toMatchObject({ parent: "p:1", line: "l:2" });
     expect(f.roots).toEqual(["p:1", "q:1"]);
+  });
+
+  it("keeps connected branches together when a teammate's missing frame falls back to the visible board root", () => {
+    const doc = docOf([
+      ["r:1", node(0, 0, { mind: { folded: true } })],
+      ["a:1", node(200, 0, { parent: { id: sid("missing:1"), pos: "V" } })],
+      ["l:1", line("r:1", "a:1")],
+    ]);
+    expect(buildTree(doc).parents.get(sid("a:1"))).toBe("root");
+    const forest = mindForest(doc);
+    expect(forest.roots).toEqual(["r:1"]);
+    expect(forest.nodes.get(sid("a:1"))).toMatchObject({ parent: "r:1", line: "l:1" });
+    expect(forest.hidden).toEqual(new Set(["a:1", "l:1"]));
   });
 
   it("does not join nodes in different frames, or count a connector with a loose end", () => {

@@ -76,3 +76,26 @@ it("Undo pressed after the tab came back another way says so on the failure toas
   expect(fail).toHaveBeenCalledWith(expect.stringContaining("can’t be brought back"));
   expect(say).toHaveBeenCalledTimes(1);
 });
+
+it("reports an unconfirmed Undo and lets the user reopen a retained entry", async () => {
+  const { mini } = await import("../mini");
+  const { KV } = await import("../core/types");
+  const { reopenClosed } = await import("../tabActions");
+  await init(); await boot({ wipePrivate: false });
+  const id = "t_cu_unconfirmed";
+  await dispatch({ type: "open", id, url: "https://outline.example/", title: "Outline", now: Date.now() });
+  const say = vi.fn(), fail = vi.fn();
+  expect(await closeTabWithUndo(id, { toast: say, toastError: fail })).toBe(true);
+  const run = (say.mock.calls[0]?.[1] as { run(): void }).run;
+  const save = mini.kv.set.bind(mini.kv);
+  const blockedWrite = vi.spyOn(mini.kv, "set").mockImplementation(async (key, value, workspace) => {
+    if (key === KV.closed) throw new Error("Test storage unavailable");
+    await save(key, value, workspace);
+  });
+  try {
+    run();
+    await vi.waitFor(() => expect(fail).toHaveBeenCalledWith("Browser couldn’t confirm Undo. Check whether the tab reopened before trying again."));
+    expect(tabs.value.tabs.some(t => t.id === id)).toBe(false);
+  } finally { blockedWrite.mockRestore(); }
+  expect((await reopenClosed()).map(row => row.id)).toEqual([id]);
+});

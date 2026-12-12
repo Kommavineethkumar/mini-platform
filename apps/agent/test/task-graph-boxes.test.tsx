@@ -200,3 +200,26 @@ describe("TaskGraphCard as node boxes", () => {
     expect(boxes()).toHaveLength(4);
   });
 });
+
+it("checks interrupted worker records once even when the recover button is clicked twice before repaint", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const graph = graphOf(DIAMOND);
+  set(graph, { apply: "outcome_unknown" });
+  const inspect = vi.fn(async () => ({ steps: [{ id: "apply", title: "Apply the change", kind: "apply" as const, evidence: "unknown" as const }] }));
+  try {
+    await act(() => render(<TaskGraphCard graph={graph} onInspect={inspect} />, root));
+    const button = (label: string) => need([...root.querySelectorAll("button")].find((b) => b.textContent === label), label);
+    await act(async () => {
+      const recovery = button("Check what ran");
+      recovery.click();
+      recovery.click();
+    });
+    expect(inspect).toHaveBeenCalledTimes(1);
+    expect(root.textContent).toContain("Apply the change: Outcome unknown.");
+    await act(async () => { button("Check again").click(); });
+    expect(inspect).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

@@ -65,3 +65,14 @@ it("with Gravity off, or on a private tab, the menu has no place steps", async (
   expect(labels().some((l) => l.startsWith("Pin this"))).toBe(false);
   expect(press).not.toHaveBeenCalled();
 });
+
+it("reports the clipboard failure instead of silently leaving the old clipboard content", async () => {
+  const { copyText } = await import("../tabActions");
+  const { quietToast } = await import("../live");
+  vi.mocked(copyText).mockResolvedValueOnce(false);
+  await show(menu("Documentation excerpt"));
+  const copy = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Copy")!;
+  await act(async () => { copy.click(); });
+  expect(quietToast).toHaveBeenCalledWith("Browser couldn’t copy to the clipboard.");
+  expect(copyText).toHaveBeenCalledWith("Documentation excerpt", expect.any(Function));
+});

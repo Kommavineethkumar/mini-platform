@@ -57,7 +57,8 @@ export const PDF_MIME = "application/pdf";
 export function openTarget(raw: unknown): { path: string; page?: number } {
   const o = (raw && typeof raw === "object" ? raw : {}) as { path?: unknown; page?: unknown; data?: unknown };
   const d = (o.data && typeof o.data === "object" ? o.data : {}) as { path?: unknown; page?: unknown };
-  const path = typeof o.path === "string" ? o.path : typeof d.path === "string" ? d.path : "";
-  const page = typeof o.page === "number" ? o.page : typeof d.page === "number" ? d.page : undefined;
-  return { path, ...(page !== undefined ? { page } : {}) };
+  const { path, page } = typeof o.path === "string" ? o : d;
+  if (typeof path !== "string") return { path: "" };
+  // An invalid page is no destination: open normally, and never mix one document's path with another's page.
+  return { path, ...(typeof page === "number" && Number.isSafeInteger(page) && page > 0 ? { page } : {}) };
 }

@@ -514,3 +514,20 @@ if (portal) it("changes listing ownership only after a different lead accepts th
   expect(unchanged.order).toMatchObject({ status: "accepted", owner: { id: sender }, service: { revision: 1 }, agent: null });
   expect(sent()).toHaveLength(3);
 });
+
+it("keeps a replacement local receipt visible in the status after the original work order is recorded", async () => {
+  const newerKey = "42abcdef-aaaa-bbbb-cccc-000000000001";
+  setup(() => {
+    const [saved] = fx.saved.entries();
+    if (!saved) throw new Error("Expected original receipt");
+    fx.saved.set(saved[0], { ...saved[1] as object, key: newerKey });
+    return { order, duplicate: false };
+  });
+  await show();
+  await draft();
+  await click("Send work order");
+  await vi.waitFor(() => expect(root.textContent).toContain("Work order recorded."));
+  await vi.waitFor(() => expect(root.textContent).toContain("Another local receipt is still saved. Reopen the directory to check it."));
+  expect([...fx.saved.values()]).toEqual([expect.objectContaining({ key: newerKey })]);
+  expect(sent()).toHaveLength(1);
+});

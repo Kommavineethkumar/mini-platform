@@ -1,3 +1,4 @@
+import { useRef } from "preact/hooks";
 import { Button, Section, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Note, run, useBusy } from "../kitx";
@@ -14,8 +15,15 @@ export function BotSharing({ editable }: { editable: boolean }) {
   const org = bare(s.org.id);
   const sharing = sharingOf(s.orgInfo);
   const [busy, wrap] = useBusy();
+  const saving = useRef(false);
   if (!sharing) return null; // a portal from before bot sharing
-  const save = (choice: boolean | null) => wrap(() => run({ done: choice === null ? "Bot sharing follows the portal's default" : choice ? "Colleagues can give work to each other's bots" : "Each person's bots are theirs alone" }, () => api.patchOrg(org, { sharedBots: choice }), () => s.reloadOrg()));
+  const save = async (choice: boolean | null) => {
+    if (!editable || saving.current) return;
+    saving.current = true;
+    try {
+      await wrap(() => run({ done: choice === null ? "Bot sharing follows the portal's default" : choice ? "Colleagues can give work to each other's bots" : "Each person's bots are theirs alone" }, () => api.patchOrg(org, { sharedBots: choice }), () => s.reloadOrg()));
+    } finally { saving.current = false; }
+  };
   return (
     <Section title="Bots" sub={sharingChoiceText(sharing)} right={editable && sharing.choice !== null ? <Button size="sm" kind="ghost" disabled={busy} onClick={() => save(null)}>Use the portal's default</Button> : undefined}>
       <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>

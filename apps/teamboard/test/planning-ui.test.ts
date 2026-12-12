@@ -457,6 +457,26 @@ describe("blockers in the task sheet", () => {
     expect(search.value).toBe("");
   });
 
+  it("does not add a blocker from the previous search before the results repaint", async () => {
+    await mount();
+    await openTask("a4");
+    const panel = await vi.waitFor(() => must(sheet()?.querySelector('[aria-label="Blocked by"]')));
+    const search = must(panel.querySelector<HTMLInputElement>('input[type="search"]'));
+    await type(search, "ship");
+    const stale = must(panel.querySelector<HTMLButtonElement>(".dep-opt"));
+    expect(stale.textContent).toBe("Ship build");
+    await act(async () => {
+      search.value = "write docs";
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+      stale.click();
+    });
+    expect(sent("POST", /^tasks\/a4\/dependencies$/)).toEqual([]);
+    const current = must(panel.querySelector<HTMLButtonElement>(".dep-opt"));
+    expect(current.textContent).toBe("Write docs");
+    await click(current);
+    expect(sent("POST", /^tasks\/a4\/dependencies$/).map(entry => entry.body.dependsOnTaskId)).toEqual(["a1"]);
+  });
+
   it("does not overlap adding and removing task blockers", async () => {
     await mount();
     await click(host.querySelector('[data-task="b1"]'));

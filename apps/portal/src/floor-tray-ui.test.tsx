@@ -10,9 +10,10 @@ import { Overview } from "./sections/Overview";
 import { Home } from "./sections/Home";
 import { ConfirmHost, ToastHost } from "./kitx";
 import { OrgAtAGlance, forgetGlanceView, type FloorView } from "./sections/Floor";
-import { SessionProvider, useBoot } from "./session";
+import { SessionProvider, useBoot, type Session } from "./session";
 import type { DryRunTeam, TeamDryRun, TeamDryRunEvaluator } from "./floorDryRun";
 import type { RiskRule } from "./policy";
+import { setAccount } from "./portal";
 
 const state = vi.hoisted(() => ({
   settings: { labsFloor: true } as Record<string, unknown>,
@@ -33,12 +34,13 @@ vi.mock("./host", async (orig) => {
       activeInterval: () => () => {},
       ui: { island: () => {}, setTitle: () => {} },
       portal: {
-        async request(_: string, method: string, path: string) {
+        async request(account: string, method: string, path: string) {
           state.calls.push({ method, path });
           if (method !== "GET") return {};
           const p = path.split("?")[0];
           if (p === "/me") return { user: { id: "u1", name: "Priya Nair" }, orgs: [{ id: "acme", name: "Acme", role: state.role, workspaces: [{ id: "ws_platform", name: "Platform", role: "member", projects: [] }] }] };
           if (p === "/orgs/acme/workspaces") return { workspaces: [{ id: "ws_platform", name: "Platform" }, { id: "ws_design", name: "Design" }] };
+          if (p === "/orgs/acme/people" && account === "another-account") return { people: [{ userId: "u1", name: "Current viewer", teams: [{ workspaceId: "ws_platform", name: "Platform" }] }] };
           if (p === "/orgs/acme/people") return { people: [{ userId: "u1", name: "Priya Nair", teams: [{ workspaceId: "ws_platform", name: "Platform", lead: true }] }, { userId: "u2", name: "Dana Lee", teams: [{ workspaceId: "ws_design", name: "Design" }] }] };
           if (p === "/orgs/acme/agent-requests") return { requests: [] };
           if (p === "/orgs/acme/bots") return { bots: [] };
@@ -239,4 +241,29 @@ describe("dragging a rule onto a team", () => {
     expect(root.querySelector('section[aria-label^="Dry run on"]')).toBeNull();
     expect(tray()?.textContent).toContain("The dry run gave no answer Portal could use. Nothing was saved, published or applied.");
   });
+});
+
+it("replaces the previous account’s floor directory when IDs match", async () => {
+  const show = async (account: string) => {
+    const org = { id: "acme", name: "Acme", role: "admin", workspaces: [] };
+    const noop = async () => {};
+    const session: Session = {
+      account, org, role: "admin", me: { user: { id: "u1", name: "Fixture", email: "fixture@example.test" }, orgs: [org] },
+      isAdmin: true, seesAdmin: true, isOperator: false, people: [], portalHost: "fixture.invalid",
+      nav: { section: "overview", params: {} }, go: () => {}, switchOrg: () => {},
+      nameOf: () => "Fixture", badges: { approvals: 0, catalog: 0, devices: 0, members: 0, invited: 0 },
+      reloadMe: noop, reloadOrg: noop, reloadPeople: noop, refreshBadges: noop, liveOn: true, liveAt: 0,
+    };
+    setAccount(account);
+    await act(() => render(h(SessionProvider, { session }, h(OrgAtAGlance, { view: "list" })), root));
+    await flush();
+  };
+  try {
+    await show("first-account");
+    expect(root.textContent).toContain("Dana Lee");
+    await show("another-account");
+    expect(root.textContent).toContain("Current viewer");
+    expect(root.textContent).not.toContain("Dana Lee");
+    expect(writes()).toEqual([]);
+  } finally { setAccount(""); }
 });

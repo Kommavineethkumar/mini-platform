@@ -118,8 +118,18 @@ export default {
       const names = due.map((t) => (t.title || t.url).slice(0, 40));
       await ctx.cap("notify", "toast", { text: names.length === 1 ? `${names[0]} is back` : `${names.length} snoozed tabs are back` }).catch(() => {});
     }
-    const left = next.tabs.some((t) => !t.private && t.snoozedUntil && t.snoozedUntil > now);
-    if (!left) { try { await ctx.cap("schedule", "remove", { id: "snooze.wake" }); } catch { /* none */ } }
+    const hasSnoozed = (state: TabsState | undefined) => state?.tabs.some((t) => !t.private && !!t.snoozedUntil);
+    if (!hasSnoozed(next)) {
+      try {
+        if (!hasSnoozed(await get<TabsState>(ctx, KV.tabs))) {
+          await ctx.cap("schedule", "remove", { id: "snooze.wake" });
+          // A pane may have added a snooze (and renewed this same schedule) while the remove was in flight.
+          if (hasSnoozed(await get<TabsState>(ctx, KV.tabs))) {
+            await ctx.cap("schedule", "set", { id: "snooze.wake", action: "browser.snooze.wake.v1", every: "1m", label: "Bring snoozed tabs back" });
+          }
+        }
+      } catch { /* the Browser also manages this schedule while its view is open */ }
+    }
     return { woken: due.length };
   },
 

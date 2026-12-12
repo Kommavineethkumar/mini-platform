@@ -396,3 +396,30 @@ describe("Reader settings", () => {
     expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Pages")).toBe(false);
   });
 });
+
+it("scrolling the Highlights rail does not turn the underlying article page", async () => {
+  await show({ gathered: true });
+  await act(async () => { button("Show highlights").click(); });
+  const rail = must(root.querySelector(".hl-rail"), "highlights rail");
+  const wheel = async (target: Element) => {
+    await act(async () => { target.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 80 })); });
+    await settle();
+  };
+  expect(Math.abs(shownAt())).toBe(0);
+  await wheel(rail);
+  expect(Math.abs(shownAt())).toBe(0);
+  await wheel(must(root.querySelector(".ts-in p"), "article paragraph"));
+  expect(shownAt()).toBe(1);
+});
+
+it.each([
+  { mode: 1, amount: 3 },
+  { mode: 2, amount: 1 },
+])("turns a page on ordinary wheel movement reported in unit $mode", async ({ mode, amount }) => {
+  await show();
+  const n = pageCountNow();
+  expect(label()).toBe(`Page 1 of ${n}`);
+  const paragraph = must(root.querySelector(".ts-in p"), "article paragraph");
+  await act(async () => { paragraph.dispatchEvent(new WheelEvent("wheel", { deltaMode: mode, deltaY: amount, bubbles: true })); });
+  expect(label()).toBe(`Page 2 of ${n}`);
+});

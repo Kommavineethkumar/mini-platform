@@ -138,7 +138,7 @@ describe("SurfaceCard", () => {
     expect(outcome).toEqual({ status: "dismissed" });
   });
 
-  it("an open surface sends the action as the next message and then reads as answered", async () => {
+  it("an open surface sends the action once before paint and then reads as answered", async () => {
     const r = run([step(shown({ wait: false }), { status: "ok" })], { status: "done" });
     const c = await setup(r);
     const send = vi.spyOn(c, "send").mockResolvedValue(true);
@@ -147,7 +147,12 @@ describe("SurfaceCard", () => {
     expect(root.textContent).toContain("What you choose is sent as your next message.");
     expect(byText("Skip")).toBeUndefined();
     await type("Oslo");
-    await act(async () => { must(byText("Book it")).click(); await Promise.resolve(); });
+    await act(async () => {
+      const select = must(byText("Book it"));
+      select.click();
+      select.click();
+      await Promise.resolve();
+    });
     await act(() => new Promise((done) => setTimeout(done, 0)));
     expect(send).toHaveBeenCalledTimes(1);
     expect(must(send.mock.calls[0])[0]).toContain("Book it");

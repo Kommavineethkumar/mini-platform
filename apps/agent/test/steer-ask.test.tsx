@@ -170,6 +170,20 @@ describe("the choice at the composer", () => {
     expect(box.isConnected).toBe(true);
   });
 
+  it.each(["cancel", "queue"] as const)("ignores a stale Steer press after %s in the same turn", async (first) => {
+    const t = await setup("ask");
+    await t.type("Use a smaller example");
+    await t.key(t.input, "Enter");
+    const steer = need(t.pickButton("Steer now"));
+    await act(async () => {
+      if (first === "cancel") steer.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      else need(t.pickButton("Queue for next")).click();
+      steer.click();
+    });
+    if (first === "cancel") expect(t.send).not.toHaveBeenCalled();
+    else expect(t.send).toHaveBeenCalledExactlyOnceWith("Use a smaller example", { how: "queue", fromDraft: true });
+  });
+
   it("Escape puts the words back in the box, with the keyboard there, and sends nothing", async () => {
     const t = await setup("ask");
     await t.type("hold on");

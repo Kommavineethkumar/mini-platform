@@ -92,3 +92,22 @@ describe("thumbnails for Stacks", () => {
 
   void png;
 });
+
+it("does not restore a closed tab's thumbnail when encoding finishes late", async () => {
+  let started!: () => void;
+  const encoding = new Promise<void>(r => { started = r; });
+  let finish!: (blob: Blob) => void;
+  const image = new Promise<Blob>(r => { finish = r; });
+  vi.stubGlobal("OffscreenCanvas", class {
+    getContext() { return { fillRect() {}, drawImage() {}, fillStyle: "" }; }
+    async convertToBlob() { started(); return image; }
+  });
+  try {
+    const pending = T.maybeCapture("closed", async () => ({ source: { width: 100, height: 90 } as ThumbSource }), 1_000_000);
+    await encoding;
+    T.dropThumbs(new Set(["other"]));
+    finish(new Blob([new Uint8Array(10)], { type: "image/jpeg" }));
+    expect(await pending).toBe(false);
+    expect(T.thumbs.value).not.toHaveProperty("closed");
+  } finally { vi.unstubAllGlobals(); }
+});

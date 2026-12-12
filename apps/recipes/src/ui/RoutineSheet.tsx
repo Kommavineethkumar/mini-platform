@@ -56,6 +56,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Routine | undefined>(routine);
   const [ran, setRan] = useState<RoutineRow["history"][number] | null>(null);
+  const [runNote, setRunNote] = useState<string>();
 
   const form: ScheduleForm = kind === "interval" ? { kind: unit, every: Number(every) } : kind === "cron" ? { kind: "cron", cron } : { kind, at, ...(kind === "days" ? { days } : {}) };
   // A new routine reads its times in the device's IANA zone; one made before zones keeps its fixed offset until it is re-made.
@@ -117,8 +118,13 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       setSaved(r);
       if (andRun) {
         setRan(null);
+        setRunNote(undefined);
         try {
-          setRan(await api.fire(r.id));
+          const outcome = await api.runNow(r.id);
+          if (outcome.skipped) setRunNote("Routine saved. It is already running, so no second run was started.");
+          else if (outcome.record) setRan(outcome.record);
+          else setRunNote(outcome.started ? "Routine saved. Check its history for the run result."
+            : "Routine saved. No immediate run was confirmed. Check its history before trying again.");
         } catch (e) {
           if (active.current) setError(`Routine saved. Could not confirm the immediate run: ${explain(e)} Check the run history before trying again.`);
         }
@@ -210,6 +216,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       )}
       <div class="rc-sub">Routines run while Mini is open. Each run is recorded in Activity.</div>
       {error && <div class="rc-err" role="alert">{error}</div>}
+      {runNote && <p role="status">{runNote}</p>}
       {ran && <RunResult run={ran} />}
     </Sheet>
   );

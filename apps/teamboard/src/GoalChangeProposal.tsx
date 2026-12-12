@@ -90,13 +90,14 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     catch (err) { if (current()) setError(explain(err)); }
     finally { lock.current = false; if (current()) setBusy(false); }
   };
+  const loadInitial = () => void run(async () => {
+    const saved = await readPending();
+    setPending(saved); setReady(true);
+    if (!saved) await showOptions();
+  });
   useEffect(() => {
     live.current = true;
-    void run(async () => {
-      const saved = await readPending();
-      setPending(saved); setReady(true);
-      if (!saved) await showOptions();
-    });
+    loadInitial();
     return () => { live.current = false; };
   }, []);
 
@@ -161,6 +162,7 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     <p>Saving a proposal does not change the goal, pause work, or carry approvals forward.</p>
     <ErrorNote error={error} />
     {busy && <p role="status">Checking Portal…</p>}
+    {!ready && error && <Button disabled={busy} onClick={loadInitial}>Retry saved proposal check</Button>}
     {result ? <>
         <p role="status">Proposal revision {result.proposalRevision} recorded: {result.preview.proposedGoal}</p>
         <GoalProposalSharing key={result.proposalRevision} account={account} portfolio={portfolio} workspace={workspace}

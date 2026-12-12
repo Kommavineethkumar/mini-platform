@@ -23,6 +23,13 @@ it("wrapText wraps with the measure it is given", () => {
   expect(measure.wrapText("a b c", 150, wide)).toEqual(["a", "b", "c"]);
 });
 
+it("keeps intentional blank lines without adding rows for pasted whitespace that wraps", () => {
+  const mono = (s: string) => s.length;
+  expect(wrapLines("SharedPlan   \n\n    Next owner", 9, mono)).toEqual(["SharedPlan", "", "    Next", "owner"]);
+  expect(wrapLines("      Next owner", 9, mono)).toEqual(["Next", "owner"]);
+  expect(wrapLines(" Indented", 10, mono)).toEqual([" Indented"]);
+});
+
 it("approxMeasure still estimates in TEXT_SIZE units", () => {
   expect(measure.approxMeasure("abc")).toBeCloseTo(0.54 * 3 * 16, 5);
 });

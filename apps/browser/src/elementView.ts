@@ -9,7 +9,9 @@ export const MAX_SELECTOR = 2000;
 export const elementView = signal(false);
 
 /** A path elementPop.ts could have produced: `#id` or `tag:nth-of-type(n)` steps joined by ` > `. Nothing else is evaluated. */
+export const ID_PATH_STEP = /^#(?:[\w-]|\\[^\n])+$/;
+
 export function validSelector(v: unknown): v is string {
   if (typeof v !== "string" || !v || v.length > MAX_SELECTOR) return false;
-  return v.split(" > ").every((step) => /^(#(?:[\w-]|\\[^\n])+|(?:[\w-]|\\[^\n])+:nth-of-type\(\d{1,6}\))$/.test(step));
+  return v.split(" > ").every((step) => ID_PATH_STEP.test(step) || /^(?:[\w-]|\\[^\n])+:nth-of-type\(\d{1,6}\)$/.test(step));
 }

@@ -110,6 +110,27 @@ describe("useEditHistory", () => {
     expect(host.history.current).toMatchObject({ undo: { length: 2 }, redo: { length: 0 } });
   });
 
+  it("retires an undo whose target a teammate removed without writing or touching selection", () => {
+    mount();
+    const surviving = id(2);
+    host.store.current.update(new Map([[id(1), rect()], [surviving, rect()]]));
+    expect(api.commit([{ op: "update", id: id(1), patch: { x: 123 } }])).toBe(true);
+    const peerBoard: Doc = new Map([[surviving, rect({ x: 50 })]]);
+    host.store.current.update(peerBoard);
+    host.selRef.current = [surviving];
+    host.write.mockClear();
+    host.setSelection.mockClear();
+    host.syncHistory.mockClear();
+
+    api.travel("undo");
+
+    expect(host.write).not.toHaveBeenCalled();
+    expect(host.setSelection).not.toHaveBeenCalled();
+    expect(host.syncHistory).toHaveBeenCalledOnce();
+    expect(host.history.current).toEqual(emptyHistory());
+    expect(host.store.current.doc).toBe(peerBoard);
+  });
+
   it("travel does nothing mid-gesture, in a read-only room, with nothing to step, or when the room is full", () => {
     mount();
     api.travel("undo"); // nothing recorded yet
