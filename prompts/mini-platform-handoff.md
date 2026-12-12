@@ -15641,7 +15641,7 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 1808: Make the installed Workshop-to-Team Board action API rehearsal repeatable
 
-**Status:** Planned repository regression. A disposable API-only trial passed; the reusable repository test and rendered journey are not verified.
+**Status:** Repository opt-in API regression verified on main (3bff8d4f4). Wrong artifact pins rejected before startup; exact two-user action test and existing Reader fixture compatibility passed. Rendered UI, client rejoin/restart, release and deployment remain separate.
 
 **Prompt:** Add an opt-in Workshop-to-Team Board action API test using the existing provider-disabled Host fixture and disposable Portal example. Pin the Host, Portal, Canvas and Team Board artifacts, create two invited members in separate profiles, and install both apps in their shared workspace through ordinary scoped review. Use exact installed app view tokens for the actions. Publish one decision with a follow-up assigned to the other member, then use their Team Board session to write one comment. A new view token and fresh reads should see exactly one decision, follow-up and comment, and the outsider profile must not be able to read the task or its comments. Do not install any unrelated app, connect a real account, contact a provider, use direct DB writes, or enable release updates. Abort on mismatched scope or artifact digest, and record only sanitized receipts.
 
@@ -15654,3 +15654,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After clipboard provenance resolves, verify the original workspace, chat, text, and chips before beginning a send. Preserve any new draft and do not invoke a provider for a stale review.
 
 **Verification:** 225 focused Agent tests, one opt-in real Portal test skipped, full Agent TypeScript.
+
+## Prompt 1810: Keep newer Files drafts after a checkpoint restore
+
+**Status:** Verified on main (d4425aad1). Not deployed.
+
+**Prompt:** A restore acknowledgment must not close or overwrite a newer draft for the same file. Make clear that the disk changed and the draft remains open.
+
+**Verification:** 66 Files tests and full TypeScript.
+
+## Prompt 1811: Clear only a Goal Proposal reservation that never sent
+
+**Status:** Verified on main (fdeca58af). Not deployed.
+
+**Prompt:** If the original review leaves before the request starts, remove only its exact unused local reservation; leave genuinely uncertain outcomes alone.
+
+**Verification:** 22 Team Board tests and full TypeScript.
+
+## Prompt 1812: Save Bookmark folders only after composition ends
+
+**Status:** Verified on main (cef78874e). Not deployed.
+
+**Prompt:** Block folder creation during text composition and use only the finalized name.
+
+**Verification:** 66 Browser tests and full TypeScript.
+
+## Prompt 1813: Keep a single Portal decision pending for the same teammate handoff
+
+**Status:** Verified on main (2d170bf7d). Not deployed.
+
+**Prompt:** Prevent competing actions after reopening a still-pending review; retain the original receipt and allow independent offers.
+
+**Verification:** 15 mocked tests, one opt-in skipped, focused Portal TypeScript.
+
+## Prompt 1814: Keep Canvas history replay compiling with a mutable buffer
+
+**Status:** Verified on main (27c510682). Not deployed.
+
+**Prompt:** Infer the local Map type while applying history changes before returning the immutable document view.
+
+**Verification:** 73 history tests and full Canvas TypeScript on the isolated correction.
