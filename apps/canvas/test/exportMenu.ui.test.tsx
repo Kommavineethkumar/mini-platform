@@ -210,6 +210,28 @@ describe("downloading", () => {
     expect(w.downloads.map(d => d.name)).toEqual(["canvas-board.svg"]);
   });
 
+  it("does not substitute a teammate's new frame for the Canvas frame reviewed", async () => {
+    const w = world();
+    const doc = new Map(board());
+    mount(doc, [id(3)]);
+    await click(button());
+    await click(item("Frame"));
+    const before = item("Download SVG");
+    const moved = found(doc.get(id(3)), "selected shape");
+    await act(() => {
+      doc.set(id(5), shape({ kind: "frame", x: 700, y: 500, w: 300, h: 180, text: "Later", parent: { id: "root", pos: "d" } }));
+      doc.set(id(3), { ...moved, parent: { id: id(5), pos: "a" } });
+      before.click();
+    });
+    await settle();
+    expect(w.downloads.map(d => d.name)).toEqual([]);
+    await click(button());
+    expect(item("Frame").textContent).toContain("Later");
+    await click(item("Frame"));
+    await click(item("Download SVG"));
+    expect(w.downloads.map(d => d.name)).toEqual(["canvas-later.svg"]);
+  });
+
   it("does not download or copy after dismissing the Canvas export menu", async () => {
     const w = world();
     mount(board(), [id(3)]);

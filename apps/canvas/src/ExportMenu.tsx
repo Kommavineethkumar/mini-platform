@@ -43,9 +43,13 @@ export function ExportMenu({ doc, selection, palette, say, onCopyMermaid }: Expo
   const [at, setAt] = useState<{ x: number; y: number; id: symbol } | null>(null);
   const openReview = useRef<symbol>();
   useLayoutEffect(() => () => { openReview.current = undefined; }, []);
-  const [picked, showPicked] = useState<ScopeKind>("board");
+  const [picked, showPicked] = useState<{ kind: ScopeKind; frame: ShapeId | null }>({ kind: "board", frame: null });
   const latestPick = useRef(picked);
-  const setPicked = (next: ScopeKind) => { latestPick.current = next; showPicked(next); };
+  const setPicked = (kind: ScopeKind, frame: ShapeId | null = null) => {
+    const next = { kind, frame };
+    latestPick.current = next;
+    showPicked(next);
+  };
   const [transparent, setTransparent] = useState(false);
 
   const now = at ? doc() : null;
@@ -53,7 +57,9 @@ export function ExportMenu({ doc, selection, palette, say, onCopyMermaid }: Expo
   const frame = now ? frameInFocus(now, selected) : null;
   const frameName = (frame && textOf(now?.get(frame))) || FRAME_LABEL.fallback;
   const can: Record<ScopeKind, boolean> = { selection: selected.length > 0, frame: frame !== null, board: (now?.size ?? 0) > 0 };
-  const kind = picked;
+  const kind = picked.kind;
+  const frameReviewed = kind === "frame" && frame !== null && frame === picked.frame;
+  const canExport = kind === "frame" ? frameReviewed : can[kind];
 
   const close = (id: symbol | undefined): boolean => {
     if (!id || openReview.current !== id) return false;
@@ -73,10 +79,11 @@ export function ExportMenu({ doc, selection, palette, say, onCopyMermaid }: Expo
 
   const scopeNow = (d: Doc): ExportScope | null => {
     const ids = selection.filter(id => d.has(id));
-    if (latestPick.current === "selection") return ids.length ? { kind: "selection", ids } : null;
-    if (latestPick.current === "frame") {
+    const choice = latestPick.current;
+    if (choice.kind === "selection") return ids.length ? { kind: "selection", ids } : null;
+    if (choice.kind === "frame") {
       const id = frameInFocus(d, ids);
-      return id ? { kind: "frame", id } : null;
+      return id && id === choice.frame ? { kind: "frame", id } : null;
     }
     return d.size ? { kind: "board" } : null;
   };
@@ -107,16 +114,16 @@ export function ExportMenu({ doc, selection, palette, say, onCopyMermaid }: Expo
         <Popover x={at.x} y={at.y} width={250} onClose={() => close(at.id)} label="Export">
           <MenuItem check={kind === "selection"} selected={kind === "selection"} disabled={!can.selection} onClick={() => { if (openReview.current === at.id) setPicked("selection"); }}
             sub={can.selection ? `${selected.length} ${selected.length === 1 ? "shape" : "shapes"}` : "Nothing selected"}>Selection</MenuItem>
-          <MenuItem check={kind === "frame"} selected={kind === "frame"} disabled={!can.frame} onClick={() => { if (openReview.current === at.id) setPicked("frame"); }}
+          <MenuItem check={frameReviewed} selected={frameReviewed} disabled={!can.frame} onClick={() => { if (openReview.current === at.id) setPicked("frame", frame); }}
             sub={can.frame ? frameName : "Select a frame, or a shape in one"}>Frame</MenuItem>
           <MenuItem check={kind === "board"} selected={kind === "board"} disabled={!can.board} onClick={() => { if (openReview.current === at.id) setPicked("board"); }}>Whole board</MenuItem>
           <MenuSep />
           <MenuItem check={transparent} selected={transparent} onClick={() => { if (openReview.current === at.id) setTransparent(!transparent); }}>Transparent background</MenuItem>
           <MenuSep />
-          <MenuItem icon="download" disabled={!can[kind]} onClick={() => run("png")}>Download PNG</MenuItem>
-          <MenuItem icon="download" disabled={!can[kind]} onClick={() => run("svg")}>Download SVG</MenuItem>
-          <MenuItem icon="copy" disabled={!can[kind]} onClick={() => run("copy")}>Copy as PNG</MenuItem>
-          {onCopyMermaid && <MenuItem icon="copy" disabled={!can[kind]} onClick={copyMermaid}>Copy as Mermaid</MenuItem>}
+          <MenuItem icon="download" disabled={!canExport} onClick={() => run("png")}>Download PNG</MenuItem>
+          <MenuItem icon="download" disabled={!canExport} onClick={() => run("svg")}>Download SVG</MenuItem>
+          <MenuItem icon="copy" disabled={!canExport} onClick={() => run("copy")}>Copy as PNG</MenuItem>
+          {onCopyMermaid && <MenuItem icon="copy" disabled={!canExport} onClick={copyMermaid}>Copy as Mermaid</MenuItem>}
         </Popover>
       )}
     </>
