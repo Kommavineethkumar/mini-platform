@@ -1816,20 +1816,25 @@ describe("teammate", () => {
     expect(follower.opened).toHaveBeenCalledWith(2);
   });
 
-  it("reports a refusal when the host completes the document during the status read", async () => {
+  it.each([200, 403])("uses the first completion's status (%i) when it arrives during inspection", async status => {
     await join();
     const url = "https://docs.example/locked";
     pages.value = { w: { wvId: "wv-w", loadStart: 10 } };
     network.mockImplementationOnce(async () => {
       pages.value = { w: { wvId: "wv-w", loadStart: 10, loadCompletion: 1 } };
       return { entries: [], next: 1, complete: true };
-    }).mockResolvedValueOnce({ entries: [{ seq: 1, url, type: "document", status: 403, ts: 1 }], next: 2, complete: true });
+    }).mockResolvedValueOnce({ entries: [{ seq: 1, url, type: "document", status, ts: 1 }], next: 2, complete: true });
     follower.apply({ type: "access", guests: [guest], self: guest.id });
     follower.apply({ type: "step", step: step(1, url) });
     await flush();
-    expect(follower.failed).toHaveBeenCalledWith(1, "403 Forbidden");
-    expect(follower.opened).not.toHaveBeenCalled();
-    expect(findIn).not.toHaveBeenCalled();
+    if (status === 200) {
+      expect(follower.opened).toHaveBeenCalledExactlyOnceWith(1);
+      expect(follower.failed).not.toHaveBeenCalled();
+    } else {
+      expect(follower.failed).toHaveBeenCalledWith(1, "403 Forbidden");
+      expect(follower.opened).not.toHaveBeenCalled();
+      expect(findIn).not.toHaveBeenCalled();
+    }
   });
 
   it.each(["another page", "same-address reload", "closed tab"] as const)(

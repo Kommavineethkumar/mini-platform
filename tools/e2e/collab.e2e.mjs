@@ -3264,7 +3264,7 @@ async function browserWalkthrough() {
     });
     const noToast = (v) => until("the shell's toast to go", async () => (await v.page.locator(".mini-toast").count()) === 0, 15000, 250);
     const openBrowser = async (h) => {
-      const page = await ctx.newPage();
+      const page = h === A ? await ctx.newPage() : await browser.newPage({ viewport: { width: 1280, height: 800 } });
       await page.goto(h.url);
       await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 })
         .catch(async (e) => { await page.screenshot({ path: join(out, `browser-walkthrough-${h.label}-no-shell.png`) }).catch(() => {}); throw e; });
@@ -3431,7 +3431,15 @@ async function browserWalkthrough() {
     for (const bad of [site.cookie.split("=")[1], site.token, "Start here"]) must(!dump.includes(bad), `the room carries page data it should not: ${bad.slice(0, 6)}…`);
 
     // ---- Bob explores on his own: a new step does not move him; rejoining does
-    await vb.f().getByRole("button", { name: "Explore on my own" }).click();
+    // Switching hosts can leave Chromium routing the first pointer event to the
+    // outer iframe. Confirm the guest's button has the pointer before clicking once.
+    await vb.page.bringToFront();
+    const explore = vb.f().getByRole("button", { name: "Explore on my own" });
+    await until("pointer over the guest's Explore button", async () => {
+      await explore.hover();
+      return explore.evaluate(button => button.matches(":hover"));
+    }, 5000, 150);
+    await explore.click();
     await until("exploration mode", async () => /Exploring on your own/.test(await barText(vb)), 5000, 150)
       .catch(async e => { await shot(vb, "B-no-explore"); throw new Error(`${e.message} (bar: ${await barText(vb)})`); });
     t0 = Date.now();

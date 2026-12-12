@@ -155,9 +155,12 @@ function followerVisit(tabId: string) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return undefined;
   const page = pages.value[tabId];
-  return { url: tab.url, failed: page?.failed, view: page?.wvId, key: JSON.stringify([
-    tab.url, !!tab.private, page?.wvId, page?.loadStart, page?.loadCompletion, !!page?.loading,
-  ]) };
+  const load = JSON.stringify([tab.url, !!tab.private, page?.wvId, page?.loadStart]);
+  return {
+    url: tab.url, failed: page?.failed, load, native: !!page?.wvId,
+    completed: page?.loadCompletion ?? 0, loading: !!page?.loading,
+    key: JSON.stringify([load, page?.loadCompletion, !!page?.loading, page?.failed]),
+  };
 }
 
 async function openStep(room: WalkthroughRoom, follower: Follower, nav: FollowNavigation) {
@@ -168,6 +171,7 @@ async function openStep(room: WalkthroughRoom, follower: Follower, nav: FollowNa
   const current = () => following(follower) && followTarget(follower.state())?.seq === step.seq;
   try {
     let tabId = stepTab(step.url, nav, tabs.value.tabs);
+    const fresh = !tabId;
     let since: number | undefined;
     if (tabId) {
       await activate(tabId);
@@ -180,26 +184,25 @@ async function openStep(room: WalkthroughRoom, follower: Follower, nav: FollowNa
     if (!current()) return;
     const loaded = await waitLoaded(tabId, STEP_LOAD_MS);
     if (!current()) return;
-    const visit = followerVisit(tabId);
+    let visit = followerVisit(tabId);
     if (!visit) { follower.failed(step.seq, "The walkthrough tab was closed."); return; }
-    // A page that loads can still be a refusal or a detour to sign in.
-    const problem = visit.failed || (!loaded ? "The page did not finish loading." : landingProblem(step.url, visit.url, await documentStatus(tabId, visit.url, since)));
+    // The engine can report idle just before the first document completes.
+    // Read the final status once for that same load. A reload, a different
+    // page, or a second change during inspection must never be acknowledged.
+    let status = loaded && !visit.failed ? await documentStatus(tabId, visit.url, since) : undefined;
     if (!current()) return;
     const latest = followerVisit(tabId);
-    if (latest?.key !== visit.key) {
-      // Some engines finish loading during the network read. Check for an access
-      // refusal again, but never acknowledge or highlight a changed document.
-      if (latest && latest.url === visit.url && latest.view === visit.view) {
-        const status = await documentStatus(tabId, latest.url, since);
-        if (!current()) return;
-        if ((status === 401 || status === 403) && followerVisit(tabId)?.key === latest.key) {
-          follower.failed(step.seq, status === 403 ? "403 Forbidden" : "401 Unauthorized");
-          return;
-        }
-      }
+    if (fresh && loaded && !visit.failed && visit.native && latest?.load === visit.load &&
+        !latest.loading && visit.completed === 0 && latest.completed === 1) {
+      visit = latest;
+      status = await documentStatus(tabId, visit.url, since);
+      if (!current()) return;
+    }
+    if (followerVisit(tabId)?.key !== visit.key) {
       follower.failed(step.seq, "The tab changed before Mini could confirm the walkthrough page.");
       return;
     }
+    const problem = visit.failed || (!loaded ? "The page did not finish loading." : landingProblem(step.url, visit.url, status));
     if (problem) follower.failed(step.seq, problem);
     else {
       nav.pages.set(withoutHash(step.url), { id: tabId, url: visit.url });
@@ -1128,7 +1131,7 @@ function TeammateBar({ s }: { s: TeammateSession }) {
       {state.blocked && !over && state.mode === "following" && (
         <Banner class="br-note" layout="bleed" tone="warn" role="alert"
           action={state.mode === "following" ? <Button size="sm" onClick={() => { if (following(follower)) follower.rejoin(); }}>Try again</Button> : undefined}>
-          You can't open step {state.blocked.seq} ({hostOf(state.blocked.url)}) with your own sign-in. {state.blocked.reason}. Ask for access or sign in on this site, then try again.
+          You can't open step {state.blocked.seq} ({hostOf(state.blocked.url)}) with your own sign-in. {state.blocked.reason.replace(/[.]$/, "")}. Ask for access or sign in on this site, then try again.
         </Banner>
       )}
     </section>
