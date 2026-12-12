@@ -43,15 +43,29 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
   const [changes, setChanges] = useState<api.PartnerResultChangeRequest>();
   const [originalFeedback, setOriginalFeedback] = useState<api.PartnerResultChangeRequest>();
   const [dismissibleChange, setDismissibleChange] = useState<string>();
+  const retryRevision = useRef<() => void>();
+  const sameWorkspace = () => !!workspace && mini.context?.workspace === workspace;
   useLayoutEffect(() => {
-    let active = true;
+    let active = true, readingRevision = false;
     void receipt.read().then(saved => { if (active) setPending(saved); },
       () => { if (active) setPending("unavailable"); });
-    void revisionReceipt.read().then(saved => { if (active) setRevisionPending(saved); },
-      () => { if (active) setRevisionPending("unavailable"); });
-    return () => { active = false; version.current++; };
+    const readRevision = async () => {
+      if (!active || readingRevision || !sameWorkspace()) return;
+      readingRevision = true;
+      setRevisionPending("loading");
+      try {
+        const saved = await revisionReceipt.read();
+        if (active) setRevisionPending(sameWorkspace() ? saved : "unavailable");
+      } catch {
+        if (active) setRevisionPending("unavailable");
+      } finally {
+        readingRevision = false;
+      }
+    };
+    if (sameWorkspace()) void readRevision(); else setRevisionPending("unavailable");
+    retryRevision.current = () => { void readRevision(); };
+    return () => { active = false; retryRevision.current = undefined; version.current++; };
   }, []);
-  const sameWorkspace = () => !!workspace && mini.context?.workspace === workspace;
 
 
   useLayoutEffect(() => {
@@ -532,6 +546,10 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     {stored && canDismiss && !decision && <Button size="sm" disabled={deciding || busy || opening} onClick={() => void readDecision(true)}>Dismiss local approval check</Button>}
     {problem && <p role="status">{problem}</p>}
     {decision && <p role="status">{seenRevision.current ? "Original result approval" : "Result approval"} recorded for agreement revision {decision.agreement.revision}. No work started.</p>}
+    {revisionPending === "unavailable" && <div role="status">
+      The private revision approval check is unavailable.{" "}
+      <Button size="sm" disabled={busy || opening || deciding || !sameWorkspace()} onClick={() => retryRevision.current?.()}>Retry saved revised approval check</Button>
+    </div>}
     {typeof revisionPending === "object" && <>
       <p role="status">A previous approval for version 2 is unconfirmed.</p>
       <Button size="sm" disabled={deciding || busy || opening} onClick={() => void decideRevision(reviewed)}>Check revised result approval</Button>
@@ -549,7 +567,6 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
         </Button>
         {revisedOpen && <Section title="Read-only revised artifact" sub="Revocation stops future opens but cannot recall copies already made.">
           <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: "32rem", overflow: "auto" }}>{revisedOpen.artifact.content}</pre>
-          {revisionPending === "unavailable" && <p role="status">The private revision approval check is unavailable. Reopen this message to check again.</p>}
           {!revisionPending && revised.reviewState === "awaitingReview" && !revisedOpen.resultAccepted &&
             confirmedRevision?.digest !== revised.resultDigest && <Button size="sm" kind="primary" disabled={busy || deciding || opening || !sameWorkspace()}
               onClick={() => void decideRevision(reviewed, revised)}>Review revised result approval</Button>}

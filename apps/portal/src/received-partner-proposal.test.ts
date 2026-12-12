@@ -558,6 +558,39 @@ it("P126 opens only the current revised result and ignores a delayed same-title 
 });
 
 
+it("retries a saved revised approval locally without opening or approving an artifact", async () => {
+  const v = verified(); v.proposal.accepted = true;
+  const workspace = context.workspace;
+  const digest = createHash("sha256").update(JSON.stringify(["recipient", orgId, userId, conversationId, messageId, 1, v.proposal.reviewDigest, 2])).digest("hex");
+  const key = "partner-revision-approval:" + digest;
+  const saved = { version: 2, resultDigest: "d".repeat(64), nonce: "2c481242-1e2a-4226-ac90-f7cf899fcbae", publishedAt: 4 };
+  let reads = 0;
+  device.kv = {
+    get: async (k, ws) => {
+      expect(ws).toBe(workspace);
+      if (k !== key) return undefined;
+      if (++reads === 1) throw new Error("Temporary local read failure");
+      return saved;
+    },
+    compareExchange: async () => { throw new Error("Retry must not write"); },
+  };
+  request.mockImplementation(async (_a, _m, p) => {
+    if (p.endsWith("/review")) return v;
+    if (p.endsWith("/counter-status")) return { messageId, counter: null };
+    throw new Error("Unexpected Portal call: " + p);
+  });
+  await show();
+  await click("Check for partner proposal");
+  await vi.waitFor(() => expect(reads).toBe(1));
+  const calls = request.mock.calls.length;
+  await vi.waitFor(() => expect(button("Retry saved revised approval check")?.disabled).toBe(false));
+  const retry = mustButton("Retry saved revised approval check");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(button("Check revised result approval")?.disabled).toBe(false));
+  expect(reads).toBe(2);
+  expect(request.mock.calls).toHaveLength(calls);
+});
+
 it("cannot approve a revised partner result from a closed review", async () => {
   const v = verified(); v.proposal.accepted = true;
   const agreement = { revision: 1, digest: v.proposal.reviewDigest };
