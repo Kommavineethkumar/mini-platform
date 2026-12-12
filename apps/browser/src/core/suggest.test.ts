@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { completion, matchScore, suggest } from "./suggest";
 import type { Bookmark, HistoryEntry, Tab } from "./types";
 
@@ -33,6 +33,31 @@ describe("matchScore", () => {
 });
 
 describe("suggest", () => {
+  it("reuses a private tab address only while the same tab and URL are current", () => {
+    const item = tab("private", "https://private.example/?q=alpha", "Fixture", { private: true });
+    const input = { ...base, tabs: [item], bookmarks: [], history: [] };
+    let parses = 0;
+    vi.stubGlobal("URL", class extends URL {
+      constructor(raw: string) {
+        super(raw);
+        if (raw.startsWith("https://private.example/")) parses++;
+      }
+    });
+    try {
+      suggest("fixture", input);
+      suggest("fixture", input);
+      expect(parses).toBe(1);
+      suggest("fixture", { ...input, tabs: [{ ...item }] });
+      expect(parses).toBe(2);
+      item.url = "https://private.example/?q=bravo";
+      expect(suggest("bravo", input).some(row => row.tabId === item.id)).toBe(true);
+      expect(suggest("alpha", input).some(row => row.tabId === item.id)).toBe(false);
+      expect(parses).toBe(3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("returns nothing for an empty query", () => expect(suggest("  ", base)).toEqual([]));
 
   it("ranks an open tab for the same page above its history row and de-duplicates", () => {

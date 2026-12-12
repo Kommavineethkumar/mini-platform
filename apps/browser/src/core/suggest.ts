@@ -70,19 +70,19 @@ export const HISTORY_SCAN_MAX = 5000;
 
 /** Keep page keys case-sensitive in the path and query; ranking can still ignore case. */
 export interface Addr { key: string; matchKey: string; host: string; lowHost: string }
-const ADDR_CACHE_MAX = 8000;
-const addrs = new Map<string, Addr>();
-function addrOf(url: string): Addr {
-  let a = addrs.get(url);
-  if (!a) {
-    if (addrs.size >= ADDR_CACHE_MAX) addrs.clear();
-    const parsed = parseUrl(url);
-    const host = parsed ? parsed.host.replace(/^www\./, "") : "";
-    const key = parsed ? host.toLowerCase() + parsed.pathname.replace(/\/$/, "") + parsed.search : url;
-    a = { key, matchKey: key.toLowerCase(), host, lowHost: host.toLowerCase() };
-    addrs.set(url, a);
-  }
-  return a;
+// Keep repeated keystrokes cheap without retaining closed tabs, removed bookmarks or typed queries.
+// The history index already owns the addresses for its current list.
+const addrs = new WeakMap<Tab | Bookmark, { url: string; addr: Addr }>();
+function addrOf(url: string, owner?: Tab | Bookmark): Addr {
+  const cached = owner && addrs.get(owner);
+  if (cached && cached.url === url) return cached.addr;
+  const parsed = parseUrl(url);
+  const host = parsed ? parsed.host.replace(/^www\./, "") : "";
+  const lowHost = host.toLowerCase();
+  const key = parsed ? lowHost + parsed.pathname.replace(/\/$/, "") + parsed.search : url;
+  const addr = { key, matchKey: key.toLowerCase(), host, lowHost };
+  if (owner) addrs.set(owner, { url, addr });
+  return addr;
 }
 
 /** One page of history: its newest visit, how many visits it has, and its parsed address. */
@@ -225,13 +225,13 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
 
   for (const t of inp.tabs) {
     if (t.sleeping === undefined && !t.url) continue;
-    const a = addrOf(t.url);
+    const a = addrOf(t.url, t);
     const sc = score(a, t.title.toLowerCase());
     if (sc < 0) continue;
     put(a.key, { kind: "tab", title: t.title || displayUrl(t.url), url: t.url, label: t.id === inp.currentTab ? "This tab" : "Open tab", sub: a.host, score: KIND_BASE.tab! + sc - (t.id === inp.currentTab ? 20 : 0), tabId: t.id });
   }
   for (const b of inp.bookmarks) {
-    const a = addrOf(b.url);
+    const a = addrOf(b.url, b);
     const sc = score(a, b.title.toLowerCase());
     if (sc < 0) continue;
     put(a.key, { kind: "bookmark", title: b.title, url: b.url, label: "Bookmark", sub: a.host, score: KIND_BASE.bookmark! + sc });
