@@ -28,7 +28,7 @@ export function SnippetPicker(props: {
   const draft = useRef(adding);
   const composingField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const setAdding = (next: Snippet | null) => {
-    if (!next) composingField.current = null;
+    if (!next || !draft.current) composingField.current = null;
     draft.current = next;
     paintAdding(next);
   };
@@ -52,7 +52,7 @@ export function SnippetPicker(props: {
   useLayoutEffect(() => { if (!adding && !filling) input.current?.focus(); }, [adding, filling]);
 
   const choose = (s: Snippet | undefined) => {
-    if (!s || !list.current.current.includes(s) || props.ended || settled.current || draft.current || currentFill.current) return;
+    if (!s || !list.current.current.includes(s) || props.ended || settled.current || composingField.current || draft.current || currentFill.current) return;
     const names = placeholders(s.text);
     if (names.length) { setFilling({ s, values: Object.fromEntries(names.map((n) => [n, ""])) }); return; }
     settled.current = true;
@@ -135,7 +135,12 @@ export function SnippetPicker(props: {
           <div class="snipbar">
             <input ref={input} class="inp histq" type="text" role="combobox" aria-expanded="true" aria-controls="snip-list" aria-label="Search snippets"
               aria-activedescendant={results.length ? `snip-o-${i}` : undefined} placeholder="Search snippets" spellcheck={false} autocomplete="off"
-              value={q} onInput={(e) => { setI(0); setQ(e.currentTarget.value); }} />
+              value={q} onInput={(e) => { setI(0); setQ(e.currentTarget.value); }}
+              onCompositionStart={(e) => { if (!settled.current) composingField.current = e.currentTarget; }}
+              onCompositionEnd={(e) => {
+                if (composingField.current !== e.currentTarget) return;
+                composingField.current = null; setI(0); setQ(e.currentTarget.value);
+              }} />
             <Button size="sm" onClick={() => setAdding({ id: "", name: "", text: "", run: false })}>New</Button>
           </div>
           <div class="histn" aria-live="polite">{props.ended ? "This session has ended." : results.length ? `${results.length} snippet${results.length === 1 ? "" : "s"}` : props.snippets.length ? "No snippets match." : "No snippets yet. Save commands you run often."}</div>
