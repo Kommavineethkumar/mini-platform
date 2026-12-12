@@ -1192,7 +1192,7 @@ export interface AgentPlatform {
    * `mode` is the run's mode now: the host applies it as a downgrade only (CR A4). `extra.stain` (Labs: Stain) says the input
    * carries text read from other sites; the host then always asks, and offers only Allow once and Don't allow.
    */
-  invoke(action: string, input: unknown, task: string, mode?: Mode, context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse>;
+  invoke(action: string, input: unknown, task: string, mode?: Mode, context?: RunContext, extra?: InvokeExtra, signal?: AbortSignal): Promise<InvokeResponse>;
   /**
    * Long-poll an approval request. An `allowed` answer carries the action's `result` when the host ran it, or says
    * `execution: "not_run"` only when the host's contract guarantees it did not; otherwise the action may have run (see
@@ -1328,6 +1328,9 @@ export interface RunOptions {
   worktree?: Pick<WorktreeInfo, "path" | "branch" | "base">;
   /** The model to switch to when the run's own keeps failing. */
   fallbackModel?: string;
+  /** Silence from the model stream, in ms, after which the call is retried: before its first chunk, and between chunks. */
+  modelFirstChunkMs?: number;
+  modelIdleMs?: number;
   /** Write nothing: record what each write would have done. */
   dryRun?: boolean;
   /** Run against an ephemeral conversation clone: skip CAS lock, skip saving `conv:<id>`, and omit from global run index. */

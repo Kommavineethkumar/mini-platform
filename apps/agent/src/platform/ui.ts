@@ -109,7 +109,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         return asActions(await mini.actions.list());
       }
     },
-    async invoke(action, input, task, mode?: Mode, context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse> {
+    async invoke(action, input, task, mode?: Mode, context?: RunContext, extra?: InvokeExtra, signal?: AbortSignal): Promise<InvokeResponse> {
       // Labs (Stain): a stained call carries its stain on every route, so the host asks (TRUST-HOST.md Part 2).
       const stain = extra?.stain ? { stain: extra.stain } : {};
       // The retry key goes on every route too, so a call sent twice (a resumed run) runs once.
@@ -118,6 +118,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       if (context?.workspace || context?.project) {
         const r = await fetch(`${host}/api/v1/actions/invoke`, {
           method: "POST",
+          signal,
           headers: { Authorization: `Bearer ${o.token}`, "Content-Type": "application/json" },
           body: JSON.stringify({ action, input: input ?? {}, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key, context: { workspace: context.workspace ?? workspace, ...(context.project ? { project: context.project } : {}) } }),
         });

@@ -58,7 +58,7 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
         signal?.addEventListener("abort", abort, { once: true });
       });
       let out: unknown;
-      try { out = await Promise.race([ctx.cap<unknown>("model", "complete", req), stopped]); }
+      try { out = await Promise.race([bounded(ctx.cap<unknown>("model", "complete", req)), stopped]); }
       finally { if (abort) signal?.removeEventListener("abort", abort); }
       if (signal?.aborted) return;
       const chunks = Array.isArray(out) ? out : out && typeof out === "object" && Array.isArray((out as { chunks?: unknown }).chunks) ? (out as { chunks: unknown[] }).chunks : [out];
