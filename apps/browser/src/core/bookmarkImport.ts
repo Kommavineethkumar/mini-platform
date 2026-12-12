@@ -96,7 +96,8 @@ export function parseBookmarkHtml(html: string, opts: { existing?: Iterable<stri
     return path[i]?.name || null;
   };
 
-  const TAG = /<(\/?)(dl|h3|a)\b([^>]*)>/gi;
+  // A > closes a tag only outside its quoted attributes.
+  const TAG = /<(\/?)(dl|h3|a)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
   let m: RegExpExecArray | null;
   while ((m = TAG.exec(src))) {
     const close = m[1] === "/";
