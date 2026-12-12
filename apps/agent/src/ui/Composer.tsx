@@ -176,6 +176,14 @@ export function modelOptions(models: ModelInfo[], providers: ProviderGroup[] = [
   return options;
 }
 
+function recoveredModelStatus(s: UiState, key: string): string {
+  if (s.modelsError) return "Model availability could not be checked.";
+  if (!s.modelsLoaded) return "Checking whether that model is available.";
+  const model = s.models.find(m => modelKey(m) === key);
+  return model && !s.modelProviders?.some(p => p.id === model.provider && !p.available)
+    ? "That model is available." : "That model is unavailable.";
+}
+
 /** Model and reasoning effort in one place: the kit's selector (model chips, effort detents) plus a way to Settings › Models. */
 function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -1127,7 +1135,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             : <>Unsent message kept from a new chat that {kept.kind === "failed" ? "could not start" : kept.kind === "sending" ? "closed before it was saved (it may have been sent)" : "was left before it was saved"}</>}: {kept.text.length > 80 ? `${kept.text.slice(0, 80)}…` : kept.text || (kept.attachments.length ? "(attachments only)" : "(no words)")}
           {" "}({kept.attachments.length} attachments{kept.lostImages ? `; ${kept.lostImages} ${kept.lostImages === 1 ? "image" : "images"} to attach again` : ""}{s.recovered.length > 1 ? `; ${s.recovered.length - 1} more kept` : ""})
         </span>
-        {kept.reviewedModelRoute && <span>Originally queued with {kept.reviewedModelRoute}.</span>}
+        {kept.reviewedModelRoute && <span>Originally queued with {kept.reviewedModelRoute}. {recoveredModelStatus(s, kept.reviewedModelRoute)}</span>}
         {kept.dispatch && kept.owner
           // Its view stopped renewing it but never let it go: it may be suspended with the run still going. Both choices
           // can be wrong then, so they are made only under this warning (`Resolve.unresponsive`).
