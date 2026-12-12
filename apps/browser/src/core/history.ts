@@ -1,11 +1,17 @@
 // History: capped list, private tabs never recorded.
 import { HISTORY_CAP, type HistoryEntry } from "./types";
-import { isWebUrl, urlKey } from "./url";
+import { isWebUrl, parseUrl } from "./url";
 
 export interface RecordOpts { private?: boolean; by?: "you" | "agent"; cap?: number; run?: string; runName?: string; /** `project-<key>`; absent = personal. */ profile?: string }
 
 /** Re-visits of the same page within this window update the last entry instead of adding another. */
 const MERGE_WINDOW_MS = 30 * 60_000;
+
+/** Revisit matching ignores fragments and keeps the existing host aliases, but path and query case can identify different pages. */
+export function historyUrlKey(url: string): string {
+  const u = parseUrl(url);
+  return u ? u.host.toLowerCase().replace(/^www\./, "") + u.pathname.replace(/\/$/, "") + u.search : url;
+}
 
 /** The host stores at most one MiB of UTF-8 JSON per KV value (mini-caps/src/kv.rs).
  * Keep the newest visits that fit. A single impossible row must not evict the entire list. */
@@ -59,7 +65,7 @@ export function recordVisit(list: HistoryEntry[], e: { url: string; title?: stri
   const last = list[at - 1];
   const next = list.slice();
   // Consecutive visits of the same page, by the same party and scope, can be merged within the window.
-  if (last && urlKey(last.url) === urlKey(e.url) && last.by === by && last.run === (by === "agent" ? opts.run : undefined) && last.profile === (by === "you" ? opts.profile : undefined) && e.at - last.visitedAt < MERGE_WINDOW_MS) {
+  if (last && historyUrlKey(last.url) === historyUrlKey(e.url) && last.by === by && last.run === (by === "agent" ? opts.run : undefined) && last.profile === (by === "you" ? opts.profile : undefined) && e.at - last.visitedAt < MERGE_WINDOW_MS) {
     next[at - 1] = { ...last, url: e.url, title: e.title || last.title, visitedAt: e.at, ...(by === "agent" && opts.runName ? { runName: opts.runName } : {}) };
   } else {
     next.splice(at, 0, { url: e.url, title: e.title ?? "", visitedAt: e.at, by, ...(by === "agent" && opts.run ? { run: opts.run, ...(opts.runName ? { runName: opts.runName } : {}) } : {}), ...(by === "you" && opts.profile ? { profile: opts.profile } : {}) });
@@ -70,10 +76,10 @@ export function recordVisit(list: HistoryEntry[], e: { url: string; title?: stri
 /** A page whose title arrives after navigation: patch the latest entry for that URL. */
 export function updateTitle(list: HistoryEntry[], url: string, title: string, scope?: string): HistoryEntry[] {
   if (!title) return list;
-  const key = urlKey(url);
+  const key = historyUrlKey(url);
   for (let i = list.length - 1; i >= Math.max(0, list.length - 20); i--) {
     const row = list[i];
-    if (row && urlKey(row.url) === key && (scope === undefined || historyScope(row) === scope)) {
+    if (row && historyUrlKey(row.url) === key && (scope === undefined || historyScope(row) === scope)) {
       if (row.title === title) return list;
       const next = list.slice();
       next[i] = { ...row, title };
