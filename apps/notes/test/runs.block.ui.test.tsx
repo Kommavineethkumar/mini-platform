@@ -209,7 +209,7 @@ describe("the run block", () => {
   it("a notebook: its scripts, each result, and its examples", async () => {
     const run: NotebookRunView = { id: "m_1", at: Date.now(), durationMs: 5, status: "failed", pass: 0, fail: 1, cells: [
       { index: 0, kind: "script", status: "ok", type: "number", value: "16" },
-      { index: 1, kind: "example", status: "error", error: "AssertionError: 16 is not 15", examples: [{ name: "the sizes add up", status: "fail", error: "16 is not 15" }] },
+      { index: 1, kind: "example", status: "ok", type: "undefined", value: "undefined", examples: [{ name: "the sizes add up", status: "fail", error: "16 is not 15" }] },
     ] };
     const client = fake({ run: vi.fn(async () => ({ ok: true, run })) as any });
     await mount({ client, kind: "notebook", text: NOTEBOOK_STARTER });
@@ -219,6 +219,8 @@ describe("the run block", () => {
     expect(status()).toContain("Failed");
     expect(host.querySelector('[aria-label="Result of 1"]')?.textContent).toBe("number: 16");
     expect(host.querySelector(".run-examples")?.textContent).toContain("the sizes add up: 16 is not 15");
+    // an example's own value (it defines checks, it gives nothing) is not shown as a result
+    expect(host.querySelector('[aria-label="Result of 2"]')).toBeNull();
   });
 
   it("provider text is drawn as text, never as markup", async () => {
@@ -254,5 +256,6 @@ describe("the words for a state", () => {
     expect(cellState({ index: 1, kind: "script", status: "stopped" }).text).toBe("Stopped before this script");
     expect(cellState({ index: 1, kind: "script", status: "error", error: "TypeError: x", line: 3 }).text).toBe("Failed: TypeError: x (line 3)");
     expect(cellState({ index: 1, kind: "example", status: "ok", examples: [{ name: "a", status: "pass" }, { name: "b", status: "pass" }] }).text).toBe("Finished · 2 of 2 examples pass");
+    expect(cellState({ index: 1, kind: "example", status: "ok", examples: [{ name: "a", status: "pass" }, { name: "b", status: "fail" }] })).toEqual({ text: "Finished · 1 of 2 examples pass", tone: "danger" });
   });
 });

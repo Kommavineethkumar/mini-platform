@@ -62,7 +62,8 @@ export function cellState(c: NotebookRunCell | undefined): { text: string; tone:
   if (c.status === "skipped") return { text: "Skipped", tone: "warn" };
   if (c.status === "error") return { text: c.error ? `Failed: ${c.error}${c.line ? ` (line ${c.line})` : ""}` : "Failed", tone: "danger" };
   const pass = c.examples?.filter((e) => e.status === "pass").length ?? 0;
-  return { text: c.examples?.length ? `Finished · ${pass} of ${c.examples.length} ${c.examples.length === 1 ? "example passes" : "examples pass"}` : "Finished", tone: "ok" };
+  if (!c.examples?.length) return { text: "Finished", tone: "ok" };
+  return { text: `Finished · ${pass} of ${c.examples.length} ${c.examples.length === 1 ? "example passes" : "examples pass"}`, tone: pass === c.examples.length ? "ok" : "danger" };
 }
 
 /** What a step does, in words: the app that answers it and its action, from its id. */
@@ -314,7 +315,7 @@ function NotebookParts({ cells, cellOf, busy }: { cells: { kind: "script" | "exa
               <div class="run-step-top"><strong>{c.kind === "example" ? "Example" : "Script"}</strong><span class="run-kind">{lines.length} {lines.length === 1 ? "line" : "lines"}</span></div>
               <pre class="run-code" tabIndex={0} aria-label={`${c.kind === "example" ? "Example" : "Script"} ${i + 1}`}>{lines.slice(0, 6).join("\n")}{lines.length > 6 ? "\n…" : ""}</pre>
               <span class={`run-state tone-${st.tone}`}>{st.text}</span>
-              {got?.status === "ok" && got.value !== undefined && <pre class="run-out" tabIndex={0} aria-label={`Result of ${i + 1}`}>{got.type ? `${got.type}: ` : ""}{got.value}</pre>}
+              {got?.status === "ok" && c.kind === "script" && got.value !== undefined && got.type !== "undefined" && <pre class="run-out" tabIndex={0} aria-label={`Result of ${i + 1}`}>{got.type ? `${got.type}: ` : ""}{got.value}</pre>}
               {got?.printed && <pre class="run-out" tabIndex={0} aria-label={`Printed by ${i + 1}`}>{got.printed.join("\n")}</pre>}
               {got?.examples && (
                 <ul class="run-examples">
