@@ -203,6 +203,14 @@ describe("Files actions", () => {
     expect((await worker["files.read.v1"]({ path: "rows.csv" }, ctx)).preview).toMatchObject({ kind: "csv", rows: [["a", "b"], ["1", "2"]] });
     expect((await worker["files.read.v1"]({ path: "large.txt", maxBytes: 2 }, ctx)).preview.kind).toBe("oversize");
   });
+  it.each(["docs.v1/pdf", "png", "json", "csv"])("opens an extensionless text file named %s as editable text", async (path) => {
+    const content = "My plain-text notes";
+    const { ctx } = fakeCtx({ [path]: content });
+    await expect(worker["files.read.v1"]({ path }, ctx)).resolves.toMatchObject({
+      path, preview: { kind: "text", content }, revision: expect.any(String),
+    });
+  });
+
   it("reports a PDF without reading its bytes as text, and still lists it as recent", async () => {
     const { ctx, calls } = fakeCtx({ "papers/a.pdf": "%PDF-1.7 not really text" });
     const r = await worker["files.read.v1"]({ path: "papers/a.pdf" }, ctx);

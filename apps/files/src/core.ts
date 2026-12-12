@@ -15,7 +15,11 @@ export type Preview = { kind: "text" | "markdown" | "code" | "json" | "csv" | "h
 
 const imageExt = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp"]);
 const codeExt = new Set(["js", "jsx", "ts", "tsx", "rs", "py", "go", "c", "h", "cpp", "java", "css", "sh", "toml", "yaml", "yml"]);
-const ext = (path: string) => path.split("/").at(-1)?.split(".").at(-1)?.toLowerCase() ?? "";
+const ext = (path: string) => {
+  const name = path.split("/").at(-1) ?? "";
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
+};
 export const isPdf = (path: string) => ext(path) === "pdf";
 export const isImage = (path: string) => imageExt.has(ext(path));
 
