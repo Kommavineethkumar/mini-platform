@@ -485,10 +485,60 @@ describe("review panel", () => {
       await vi.waitFor(() => expect(control("Check Portal")).toBeUndefined());
       expect(posts()).toHaveLength(1);
       expect(field().value).toBe("Keep my current draft");
+      await vi.waitFor(() => expect(control("Add comment")?.disabled).toBe(false));
       await submit(must(field().form));
       expect(posts()).toHaveLength(2);
       expect(posts()[1]?.[3]).toMatchObject({ body:"Keep my current draft" });
     } finally { await act(() => render(null, peer)); }
+  });
+
+  it.each(["direct", "recovered"])("does not call a confirmed Reader comment uncertain after local cleanup fails (%s)", async (confirmation) => {
+    const hash = "a".repeat(64);
+    const reviewed = { ...view, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1])], commentReceipts:1 as const };
+    const device = draftDevice();
+    const exchange = device.compareExchange.bind(device);
+    let failCleanup = true;
+    vi.spyOn(device, "compareExchange").mockImplementation(async (...args) => {
+      if (failCleanup && Array.isArray(args[1]) && args[1].some(r => r.state === "pending") &&
+          (!Array.isArray(args[2]) || !args[2].some(r => r.state === "pending"))) {
+        failCleanup = false;
+        throw new Error("Fixture failed to clear the local check");
+      }
+      return exchange(...args);
+    });
+    let id = "";
+    const request = vi.fn(async (_account: string, method: string, path: string, body?: unknown) => {
+      if (method === "POST") {
+        id = (body as { requestId:string }).requestId;
+        if (confirmation === "recovered") throw new Error("Fixture lost successful send reply");
+        return { requestId:id, comment:{ id:"first-comment",revision:1,contentHash:hash,anchor:{page:2} } };
+      }
+      if (path.endsWith("/revisions/1")) return { revision:reviewed.revisions[0], textLayer:true, pages:active().pages };
+      if (path.includes("/comment-requests/")) return { requestId:id, commentId:"first-comment",revision:1,contentHash:hash,page:2 };
+      return reviewed;
+    });
+    const c = new ReviewClient({ request } as unknown as PortalApi, "acct");
+    await act(() => render(<ReviewPanel {...base} client={c} draftKv={device} draftWorkspace="fixture"
+      active={active({ view:reviewed })} selection={() => "two percent"} />, host));
+    const field = must(host.querySelector<HTMLTextAreaElement>("#note-body"));
+    await type(field, "Separate kept draft");
+    await press("Keep draft on device");
+    await vi.waitFor(() => expect(field.value).toBe(""));
+    await type(field, "Confirmed comment");
+    await submit(must(field.form));
+    if (confirmation === "recovered") await press("Check Portal");
+    await vi.waitFor(() => expect(host.textContent).toContain("Portal confirmed this comment"));
+    expect(host.textContent).not.toContain("A send was not confirmed");
+    expect(control("Check Portal")).toBeUndefined();
+    await vi.waitFor(() => expect(control("Retry local cleanup")?.disabled).toBe(false));
+    const calls = request.mock.calls.length;
+    await press("Retry local cleanup");
+    await vi.waitFor(() => expect(control("Retry local cleanup")).toBeUndefined());
+    expect(request.mock.calls).toHaveLength(calls);
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+    expect(await reviewDraftStore(device, "acct", "fixture").list()).toMatchObject([{ state:"saved", draft:{ body:"Separate kept draft" } }]);
+    await press("Restore saved draft");
+    await vi.waitFor(() => expect(field.value).toBe("Separate kept draft"));
   });
 
   it.each(["comment", "reply"] as const)("keeps a confirmed %s separate from a failed review refresh", async (kind) => {
@@ -744,6 +794,58 @@ describe("review panel", () => {
     expect(posts()[0]?.[3]).toMatchObject({ body:"Private reply to keep" });
   });
 
+  it.each(["direct","recovered"])("keeps a confirmed Reader reply separate from local cleanup (%s)", async (confirmation) => {
+    const hash = "a".repeat(64);
+    const note: Note = { id:"note_receipt", revision:1, contentHash:hash, body:"Original figures", author:meta.createdBy, createdAt:1,
+      anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null }, outdated:false,
+      onLatest:{ revision:2, state:"same_page", pages:[2] },
+      cites:{ revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2" },
+      reference:{ reviewId:"drv_1", revision:1, page:2 }, replies:[] };
+    const reviewed = { ...view, replyReceipts:1 as const, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1])], comments:[note] };
+    const device = draftDevice();
+    const exchange = device.compareExchange.bind(device);
+    let failCleanup = true;
+    vi.spyOn(device, "compareExchange").mockImplementation(async (...args) => {
+      if (failCleanup && args[0].startsWith("reader.pending-replies.v1:") && args[2] === undefined) {
+        failCleanup = false;
+        throw new Error("Fixture failed to delete the local reply check");
+      }
+      return exchange(...args);
+    });
+    let id = "";
+    const request = vi.fn(async (_account: string, method: string, path: string, body?: unknown) => {
+      if (method === "POST") {
+        id = (body as { requestId:string }).requestId;
+        if (confirmation === "recovered") throw new Error("Fixture dropped a successful reply");
+        return { requestId:id, reply:{ id:"reply-1", cites:note.cites } };
+      }
+      if (path.includes("/reply-requests/")) return { requestId:id, replyId:"reply-1", commentId:note.id,revision:1,contentHash:hash,page:2 };
+      return reviewed;
+    });
+    const c = new ReviewClient({ request } as unknown as PortalApi, "acct");
+    await act(() => render(<ReviewPanel {...base} client={c} draftKv={device} draftWorkspace="fixture"
+      active={active({ view:reviewed })} selection={() => ""} />, host));
+    const field = must(host.querySelector<HTMLInputElement>('[name="reply"]'));
+    await vi.waitFor(() => expect(field.readOnly).toBe(false));
+    await type(field, "Separate private draft");
+    await press("Keep reply draft");
+    await vi.waitFor(() => expect(field.value).toBe(""));
+    await type(field, "Confirmed reply");
+    await submit(must(field.form));
+    if (confirmation === "recovered") await press("Check reply in Portal");
+    await vi.waitFor(() => expect(control("Retry reply cleanup")?.disabled).toBe(false));
+    expect(host.textContent).toContain("Portal confirmed this reply");
+    expect(host.textContent).not.toContain("Reply not confirmed");
+    expect(control("Check reply in Portal")).toBeUndefined();
+    const calls = request.mock.calls.length;
+    await press("Retry reply cleanup");
+    await vi.waitFor(() => expect(control("Retry reply cleanup")).toBeUndefined());
+    expect(request.mock.calls).toHaveLength(calls);
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+    await press("Restore saved reply");
+    await vi.waitFor(() => expect(field.value).toBe("Separate private draft"));
+  });
+
   it.each([false, true])("P164 checks one exact saved reply after reopening and never posts it again (replacement: %s)", async (replacement) => {
     const hash = "a".repeat(64);
     const note: Note = { id:"note_receipt", revision:1, contentHash:hash, body:"Original figures", author:meta.createdBy, createdAt:1,
@@ -813,6 +915,7 @@ describe("review panel", () => {
     outcome = "exact";
     await press("Check reply in Portal");
     await vi.waitFor(() => expect(host.textContent).toContain("Portal confirmed this reply"));
+    await vi.waitFor(() => expect(field().readOnly).toBe(false));
     await close();
     await show();
     await vi.waitFor(() => expect(field().readOnly).toBe(false));

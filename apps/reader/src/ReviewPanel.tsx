@@ -4,9 +4,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { EmptyPanel, Icon, LinkButton } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
-import { anchorFor, explainReview, noteStatus, sharePlan, uploadBody, type Note, type ReviewClient, type ReviewRef, type ReviewView, type RevisionPages } from "./review";
+import { anchorFor, explainReview, noteStatus, sharePlan, uploadBody, type Note, type ReviewClient, type ReviewRef, type ReviewView, type RevisionPages, type ReplyReceipt } from "./review";
 import { draftKey, reviewDraftStore, samePassage, type Draft, type DraftKv } from "./reviewDrafts";
-import { matchesReplyDraft, replyReceiptStore, savedReplyStore, type PendingReply, type SavedReply } from "./replyReceipts";
+import { matchesReply, matchesReplyDraft, replyReceiptStore, savedReplyStore, type PendingReply, type SavedReply } from "./replyReceipts";
 
 export interface ActiveReview {
   view: ReviewView;
@@ -53,6 +53,8 @@ type ReplyDrafts = {
   pendingReply: (id: string) => PendingReply | undefined;
   replyBlock: string;
   checkReply: (pending: PendingReply) => void;
+  replyCleanup: (pending: PendingReply) => boolean;
+  retryReplyCleanup: (pending: PendingReply) => void;
   savedReply: (note: Note) => SavedReply | undefined;
   keepReply: ((note: Note) => void) | undefined;
   restoreReply: (note: Note) => void;
@@ -152,6 +154,7 @@ function ReviewPane(p: ReviewPanelProps) {
   const visibleError = actionError?.key === key ? actionError.message : error;
   const [busy, setBusy] = useState(false);
   const [receiptNote, setReceiptNote] = useState<{ key: string; message: string }>();
+  const confirmedCommentChecks = useRef(new Set<string>());
   const submitting = useRef(false);
   const closed = useRef(false);
   useLayoutEffect(() => {
@@ -216,13 +219,18 @@ function ReviewPane(p: ReviewPanelProps) {
     if (scopeCurrent() && visibleKey.current) setSavedReplies(await savedReplyStorage.list());
   });
 
-  const clearSentDraft = async (draft: SavedReply | undefined) => {
-    if (!draft || !savedReplyStorage || !scopeCurrent()) return;
+  const clearSentDraft = async (draft: SavedReply | undefined, requireCleanup = false) => {
+    if (!draft) return;
+    if (!savedReplyStorage || !scopeCurrent()) {
+      if (requireCleanup) throw new Error("The original private reply draft is unavailable.");
+      return;
+    }
     try {
       await savedReplyStorage.remove(draft);
       const rows = await savedReplyStorage.list();
       if (scopeCurrent() && visibleKey.current) setSavedReplies(rows);
-    } catch {
+    } catch (error) {
+      if (requireCleanup) throw error;
       if (scopeCurrent() && visibleKey.current === key) setError("Your reply was confirmed, but Reader couldn't clear its private saved copy.");
     }
   };
@@ -243,6 +251,36 @@ function ReviewPane(p: ReviewPanelProps) {
 
   const replyStatusKey = (id: string) => replyKey(reviewId, id);
   const [replyStatus, setReplyStatus] = useState<{ key: string; message: string }>();
+  const confirmedReplyChecks = useRef(new Map<string, ReplyReceipt>());
+  const clearConfirmedReply = async (pending: PendingReply) => {
+    const exact = confirmedReplyChecks.current.get(pending.requestId);
+    if (!exact || !replyStorage || !scopeCurrent()) return;
+    try {
+      if (pending.savedDraftId) await clearSentDraft({ ...pending, id:pending.savedDraftId }, true);
+      await replyStorage.confirm(pending, exact);
+      const rows = await replyStorage.list();
+      if (scopeCurrent() && !closed.current) {
+        confirmedReplyChecks.current.delete(pending.requestId);
+        setPendingReplies(rows);
+      }
+    } catch {
+      if (scopeCurrent() && !closed.current && visibleKey.current === key) {
+        setActionError({ key, message:"Portal confirmed the reply, but Reader couldn't clear this device's check." });
+      }
+    }
+  };
+  const finishConfirmedReply = async (pending: PendingReply, receipt: ReplyReceipt | undefined, client: ReviewClient) => {
+    if (!receipt || !matchesReply(pending, receipt)) throw new Error("Portal didn't confirm this exact reply. Nothing was sent again.");
+    if (!scopeCurrent()) return;
+    const current = () => scopeCurrent() && !closed.current && visibleKey.current === key;
+    confirmedReplyChecks.current.set(pending.requestId, receipt);
+    editReply(pending.commentId, "");
+    if (current()) setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Portal confirmed this reply. Nothing was sent again." });
+    await clearConfirmedReply(pending);
+    if (!current()) return;
+    const fresh = await readOriginalReview(client, pending.reviewId);
+    if (fresh && current()) p.onChanged(fresh);
+  };
   const sendReply = (note: Note, body: string) => run(async () => {
     const client = p.client;
     if (!client || !reviewScopeCurrent() || visibleKey.current !== key || !body.trim() || !mayEditReply(note.id)) return;
@@ -261,11 +299,11 @@ function ReviewPane(p: ReviewPanelProps) {
       setPendingReplies(pendingReplies);
       const result = await client.reply(reviewId, note.id, body, pending.requestId);
       const cites = result?.reply?.cites;
-      await replyStorage.confirm(pending, result?.requestId && cites ? {
+      await finishConfirmedReply(pending, result?.requestId && cites ? {
         requestId:result.requestId, commentId:note.id, replyId:result.reply.id,
         revision:cites.revision, contentHash:cites.contentHash, page:cites.page,
-      } : undefined);
-      if (scopeCurrent()) setPendingReplies(await replyStorage.list());
+      } : undefined, client);
+      return;
     } else {
       await client.reply(reviewId, note.id, body);
     }
@@ -275,7 +313,7 @@ function ReviewPane(p: ReviewPanelProps) {
   });
   const checkReply = (pending: PendingReply) => run(async () => {
     const client = p.client;
-    if (!client || !replyStorage || !scopeCurrent() || pending.reviewId !== reviewId || visibleKey.current !== key) return;
+    if (!client || !replyStorage || !scopeCurrent() || pending.reviewId !== reviewId || visibleKey.current !== key || confirmedReplyChecks.current.has(pending.requestId)) return;
     setReplyStatus(undefined);
     let receipt;
     try { receipt = await client.checkReply(reviewId, pending.requestId); }
@@ -288,15 +326,7 @@ function ReviewPane(p: ReviewPanelProps) {
       throw error;
     }
     if (!scopeCurrent() || visibleKey.current !== key) return;
-    await replyStorage.confirm(pending, receipt);
-    if (pending.savedDraftId) await clearSentDraft({ ...pending, id:pending.savedDraftId });
-    if (!scopeCurrent()) return;
-    setPendingReplies(await replyStorage.list());
-    editReply(pending.commentId, "");
-    if (visibleKey.current !== key) return;
-    setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Portal confirmed this reply. Nothing was sent again." });
-    const fresh = await readOriginalReview(client, reviewId);
-    if (fresh && scopeCurrent() && visibleKey.current === key) p.onChanged(fresh);
+    await finishConfirmedReply(pending, receipt, client);
   });
 
   const storedHere = stored.filter(x => draftKey(x.draft.ref, x.hash) === key);
@@ -325,6 +355,31 @@ function ReviewPane(p: ReviewPanelProps) {
     }
     if (scopeCurrent() && visibleKey.current === key) setDraft({ ...saved.draft, savedId:saved.id });
   });
+  const clearConfirmedComment = async (id: string) => {
+    if (!storage || !scopeCurrent() || !confirmedCommentChecks.current.has(id)) return;
+    try {
+      await storage.clearPending(id);
+      const rows = await storage.list();
+      if (scopeCurrent() && !closed.current) {
+        confirmedCommentChecks.current.delete(id);
+        setStored(rows);
+      }
+    } catch {
+      if (scopeCurrent() && !closed.current && visibleKey.current === key) {
+        setActionError({ key, message:"Portal confirmed the comment, but Reader couldn't clear this device's check." });
+      }
+    }
+  };
+  const finishConfirmedComment = async (id: string, client: ReviewClient, originalReview: string) => {
+    if (!scopeCurrent()) return;
+    const current = () => scopeCurrent() && !closed.current && visibleKey.current === key;
+    confirmedCommentChecks.current.add(id);
+    if (current()) setReceiptNote({ key, message:"Portal confirmed this comment. Nothing was sent again." });
+    await clearConfirmedComment(id);
+    if (!current()) return;
+    const fresh = await readOriginalReview(client, originalReview);
+    if (fresh && current()) p.onChanged(fresh);
+  };
   const prepareComment = async <T,>(prepare: () => Promise<T>): Promise<T> => {
     try { return await prepare(); }
     catch (error) {
@@ -384,13 +439,17 @@ function ReviewPane(p: ReviewPanelProps) {
           || result.comment.contentHash !== meta.sha256 || result.comment.anchor?.page !== d.ref.page)) {
         throw new Error("Portal didn't confirm this exact comment.");
       }
+      if (requestId) {
+        await finishConfirmedComment(pendingId, p.client, d.ref.reviewId);
+        return;
+      }
       await storage.clearPending(pendingId);
       if (scopeCurrent()) setStored(await storage.list());
     } else setDraft();
     await refreshAfterSend(p.client, d.ref.reviewId, "Comment");
   });
   const checkReceipt = () => run(async () => {
-    if (!saved?.requestId || saved.state !== "pending" || !storage || !scopeCurrent() || !p.client) return;
+    if (!saved?.requestId || saved.state !== "pending" || !storage || !scopeCurrent() || !p.client || confirmedCommentChecks.current.has(saved.id)) return;
     setReceiptNote(undefined);
     const ref = saved.draft.ref;
     try {
@@ -400,12 +459,7 @@ function ReviewPane(p: ReviewPanelProps) {
           || result.revision !== ref.revision || result.contentHash !== saved.hash || result.page !== ref.page) {
         throw new Error("Portal didn't confirm this exact comment. Nothing was sent again.");
       }
-      await storage.clearPending(saved.id);
-      if (!scopeCurrent() || visibleKey.current !== key) return;
-      setStored(await storage.list());
-      setReceiptNote({ key, message:"Portal confirmed this comment. Nothing was sent again." });
-      const view = await readOriginalReview(p.client, ref.reviewId);
-      if (view && scopeCurrent() && visibleKey.current === key) p.onChanged(view);
+      await finishConfirmedComment(saved.id, p.client, ref.reviewId);
     } catch (error) {
       if (error instanceof MiniApiError && error.code === "not_found" && error.status === 404
           && error.message === "Review comment request not found." && scopeCurrent() && visibleKey.current === key) {
@@ -438,14 +492,22 @@ function ReviewPane(p: ReviewPanelProps) {
           : active && meta ? <Thread key={key} {...p} onOpen={openRef} onGoto={goToNote} active={active} meta={meta} draft={draft} mayDraft={mayDraft} setDraft={setDraft}
             keep={storage && ready ? saveLocal : undefined} hasSaved={!!saved} sendBlocked={!!pendingComment} submit={submitComment}
             compositionIn={compositionIn} getReply={getReply} mayEditReply={mayEditReply} editReply={editReply} pendingReply={pendingReply} replyBlock={replyBlock}
-            checkReply={checkReply} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
+            checkReply={checkReply} replyCleanup={pending => confirmedReplyChecks.current.has(pending.requestId)}
+            retryReplyCleanup={pending => void run(async () => {
+              if (visibleKey.current === key && pending.reviewId === reviewId) await clearConfirmedReply(pending);
+            })} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
             savedReply={savedReply} keepReply={savedReplyReady ? keepReply : undefined} restoreReply={restoreReply} removeReply={removeReply}
             busy={busy} />
           : p.local ? <Share key={JSON.stringify([p.client.account, p.draftWorkspace])} {...p} local={p.local} client={p.client} busy={busy} run={run} />
           : <EmptyPanel size="compact" icon={null} title="Open a PDF to share it for review, or open a review link." />}
         {saved && <section aria-label="Saved review draft">
           {saved.state === "pending"
-            ? <><p class="note-status" role="status">{busy ? "Waiting for Portal to confirm the send." : "A send was not confirmed. Reader will not send this saved draft again."}</p>
+            ? confirmedCommentChecks.current.has(saved.id)
+              ? <><p class="note-status" role="status">Portal confirmed this comment. Only the check on this device remains.</p>
+                <LinkButton size="inline" disabled={busy} onClick={() => void run(async () => {
+                  if (visibleKey.current === key && saved.id === pendingComment?.id) await clearConfirmedComment(saved.id);
+                })}>Retry local cleanup</LinkButton></>
+              : <><p class="note-status" role="status">{busy ? "Waiting for Portal to confirm the send." : "A send was not confirmed. Reader will not send this saved draft again."}</p>
               {saved.requestId && <LinkButton size="inline" disabled={busy} onClick={() => void checkReceipt()}>Check Portal</LinkButton>}
               {!busy && <details><summary>View private copy</summary><p class="note-body">{saved.draft.body}</p></details>}</>
             : saved.draft.ref.page !== p.page
@@ -462,7 +524,7 @@ function ReviewPane(p: ReviewPanelProps) {
             Return to draft on revision {d.ref.revision}, page {d.ref.page}
           </LinkButton>
         </p>)}
-        {receiptNote?.key === key && <p class="note-status" role="status">{receiptNote.message}</p>}
+        {receiptNote?.key === key && !(pendingComment && confirmedCommentChecks.current.has(pendingComment.id)) && <p class="note-status" role="status">{receiptNote.message}</p>}
         {visibleError && <p class="err-line" role="alert">{visibleError}</p>}
       </div>
     </aside>
@@ -547,7 +609,10 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boo
             }}>
               <input class="inp" name="reply" aria-label={`Reply to ${n.author.name}`} placeholder="Reply" value={p.getReply(n.id)} maxLength={4000} readOnly={p.busy || !p.mayEditReply(n.id)} onInput={(e) => { if (!p.busy && p.mayEditReply(n.id)) p.editReply(n.id, e.currentTarget.value); }} />
             </form>
-            {pending ? <div aria-label="Unconfirmed reply">
+            {pending && p.replyCleanup(pending) ? <div aria-label="Confirmed reply cleanup">
+              <p class="note-status" role="status">Portal confirmed this reply. Only the check on this device remains.</p>
+              <LinkButton size="inline" disabled={p.busy} onClick={() => p.retryReplyCleanup(pending)}>Retry reply cleanup</LinkButton>
+            </div> : pending ? <div aria-label="Unconfirmed reply">
               <p class="note-status" role="status">Reply not confirmed. Reader will not send it again.</p>
               <LinkButton size="inline" disabled={p.busy} onClick={() => p.checkReply(pending)}>Check reply in Portal</LinkButton>
               <details><summary>View private reply</summary><p class="note-body">{pending.body}</p></details>
@@ -559,7 +624,7 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boo
               <button type="button" class="link" disabled={p.busy} onClick={() => p.removeReply(n)}>Remove saved reply</button>
             </div> : p.keepReply && p.getReply(n.id).trim() && <button type="button" class="link" disabled={p.busy || !p.mayEditReply(n.id)}
               onClick={e => { if (!p.compositionIn(e.currentTarget.closest("li"))) p.keepReply?.(n); }}>Keep reply draft</button>)}
-            {message && <p class="note-status" role="status">{message}</p>}
+            {message && !(pending && p.replyCleanup(pending)) && <p class="note-status" role="status">{message}</p>}
           </li>
         );
       })}
