@@ -16784,3 +16784,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** During a read-only recheck, retain the selected replacement but disable submission until the exact decision is verified again. Drop the stale selection on a definitive mismatch.
 
 **Verification:** The regression reproduced draft loss before the fix. All 18 synthetic partner-work-orders tests and scoped Portal TypeScript passed; no live Portal request.
+
+## Prompt 1951: Open Browser tab options from the keyboard
+
+**Status:** Verified on main (2c152be2d). Not deployed.
+
+**Prompt:** Let Shift+F10 or the Context Menu key open options for the focused tab without activating it. Preserve pointer behavior, ignore repeated keys and composition, and leave nested controls alone.
+
+**Verification:** Both shortcuts failed before the change; 29 focused tests and full Browser TypeScript passed, with TypeScript rechecked after the Agent dependency update. No native testing.
