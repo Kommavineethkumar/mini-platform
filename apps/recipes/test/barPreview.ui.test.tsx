@@ -100,6 +100,7 @@ it("draws pausing a routine on its row in the Routines tab, and draws nothing fo
   const drawn = await ask("recipes.routine.pause.v1", { id: "r1" });
   expect(drawn?.label).toMatch(/^“Morning sweep” would stop running on its schedule, so the run due /);
   expect(strip()?.textContent).toContain("“Morning sweep” would pause. Nothing has run yet.");
+  expect(strip()?.querySelector(".bar-dry-undo")?.textContent).toBe("For 10 minutes, Undo in the bar can turn it back on, if it has not changed since.");
   expect(root.querySelector(".rc-row.dry-mark")?.textContent).toContain("Morning sweep");
   expect(await ask("recipes.list.v1")).toBeNull();
   // A new ask replaces nothing it did not draw: the pause strip stays until its own end.

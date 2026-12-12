@@ -352,6 +352,12 @@ export interface UiState {
    */
   customsCrossing?: CustomsCrossing;
   /**
+   * Customs (labs), round fifty-nine: the new chat on screen came across the wall from another Room (core/customs-arrival.ts):
+   * where from, and how many characters crossed (none for a fresh start). Shown over the message box until the chat starts
+   * or the person leaves it; never the words, which are in the box for them to read.
+   */
+  customsArrival?: import("../core/customs-arrival").Arrival;
+  /**
    * Customs (labs), round nineteen: the customs note the person opened from a stop's "Bring it into this room", one at a
    * time. It holds the other Room's note for the person to read and edit; only what it holds when they press crosses.
    */
@@ -532,7 +538,9 @@ export interface CustomsCrossing {
   roomName?: string;
   text: string;
   /** `asking`: Mini's card is up; `asked`: Mini took it to that Room, as an unsent draft; `copied`: copied for the person to paste. */
-  state: "editing" | "asking" | "asked" | "copied" | "failed";
+  state: "editing" | "asking" | "asked" | "copied" | "failed" | "started";
+  /** Round fifty-nine: the ask on Mini's card is to start fresh there, with nothing (`started` once it did). */
+  fresh?: boolean;
   error?: string;
   /** Mini cannot take it across (lab off, an older shell, or it refused or failed): the note offers copying only. */
   noAsk?: boolean;

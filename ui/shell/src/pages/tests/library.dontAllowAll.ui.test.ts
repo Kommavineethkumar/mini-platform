@@ -14,13 +14,14 @@ import {
   DONT_ALLOW_UNDO_MS, dontAllowPlan, dontAllowRestoredText, dontAllowStayText, dontAllowStruckText, dontAllowText,
 } from "../library/dontAllowPlan";
 import { labTouch, resetLabsForTest } from "../../state/labs";
+import { resetPutBacksForTest } from "../common/touchPutBack";
 
 let root: HTMLElement;
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root); resetLabsForTest();
   vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 404 }));
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); vi.useRealTimers(); resetLabsForTest(); });
+afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); vi.useRealTimers(); resetLabsForTest(); resetPutBacksForTest(); });
 
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 const flush = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
@@ -223,9 +224,10 @@ describe("the Library page", () => {
     expect(revokeTrust).toHaveBeenCalledWith("grant:g1");
     expect(revokeGrant).not.toHaveBeenCalled();
     expect(cell("undo")).toContain("Undo for 10 minutes");
-    expect(cell("undo")).toContain("Terminal can still come back, from Undo under the map");
+    // Round fifty-nine: the area the press took can come back on its own from its tile, and the cell says so.
+    expect(cell("undo")).toContain("Terminal can still come back: press its tile again");
     load.mockResolvedValue(app([grant("g1", "host.pty", "request"), grant("g2", "net.fetch", "user")]) as never);
-    await act(async () => { must(button("Undo"), "undo").click(); });
+    await act(async () => { must(root.querySelector<HTMLButtonElement>('[data-testid="dont-allow-done"] button'), "undo").click(); });
     await flush(); await flush();
     expect(restoreTrust).toHaveBeenCalledWith("grant:g1");
     expect(root.querySelector('[data-testid="dont-allow-done"]')).toBeNull();

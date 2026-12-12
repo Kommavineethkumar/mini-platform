@@ -99,6 +99,18 @@ export async function putBack(api: Pick<RevokeApi, "restoreTrust">, x: { appName
 /** Whether a press was already put back (or tried), so a late toast or a second place offers nothing. */
 export const putBackSpent = (r: MapRevoke): boolean => spent.has(r);
 
+/**
+ * Take one put-back for a press made elsewhere ("Don't allow any of it"'s own Undo), so no tile, row or toast can put the
+ * same lines back a second time. True when it was still free: the caller then restores those lines itself. Either way the
+ * put-back goes from every place.
+ */
+export function claimPutBack(r: MapRevoke): boolean {
+  const free = r.undoable && !spent.has(r);
+  spent.add(r);
+  dropPutBack(r);
+  return free;
+}
+
 /** Tests: forget every put-back and every press. */
 export function resetPutBacksForTest(): void {
   for (const t of timers.values()) clearTimeout(t);

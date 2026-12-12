@@ -41,3 +41,13 @@ export const appPartCount = (n: number): string => (n === 1 ? "1 setting styles 
 export function appPartSays(name: string, n: number, app: string): string {
   return `Showing only the ${n === 1 ? "setting" : `${n} settings`} for ${name} in ${app} settings.`;
 }
+
+/**
+ * What the page says, once, when Show all settings brings the whole page back with the part's rows marked on it. The line on the
+ * page itself is Settings' own (pages/settings/partMarks.ts `partMarksSay`).
+ */
+export function appPartMarksStatus(name: string, titles: readonly string[]): string {
+  if (!titles.length) return "Showing all settings.";
+  const list = titles.length === 1 ? titles[0] : `${titles.slice(0, -1).join(", ")} and ${titles.at(-1)}`;
+  return `Showing all settings. ${titles.length === 1 ? "The setting" : `The ${titles.length} settings`} for ${name} ${titles.length === 1 ? "is" : "are"} marked: ${list}.`;
+}

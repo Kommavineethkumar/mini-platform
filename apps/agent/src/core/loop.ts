@@ -54,6 +54,7 @@ import { stampRun } from "./run-health-store";
 import { fingerprint, recordRun, toolActions, type HintStore, type SkillOffer } from "./skillHints";
 import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, METADATA_CLAIM_WAIT_MS, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, updateKv, waitForMetadataClaim, type BotClaim, type ClaimSealReason } from "./store";
 import { clampConcurrency } from "./crew";
+import { cleanArrival, readArrival, recordArrival } from "./customs-arrival";
 import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, Slots, childProgressLine, fenceReport, reportSummary, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
@@ -1382,6 +1383,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   // Customs (labs): what this run carries, by where each thing is kept (counts only), for the run's "It carries" panel.
   // Only a run with a Room records it; it changes nothing the run reads.
   if (runRoom) run.carrying = carriedSet(runRoom, conv.history, memoryActive && !contextBlocked ? [...memoryShown.coreItems, ...memoryShown.recalledItems, ...memoryShown.profileItems] : []);
+  // Round fifty-nine: a chat that came across the wall from another Room keeps how it began (its first run, started from the
+  // Agent window, says so), and each of its runs' records says it. Only shows; it changes nothing the run reads.
+  if (run.carrying && !isSub) {
+    const came = run.origin === "ui" ? cleanArrival(opts.context?.customsCrossed) : undefined;
+    if (came) await recordArrival(p.store, conv.id, came);
+    const crossed = came ?? (await readArrival(p.store, conv.id));
+    if (crossed) run.carrying.crossed = crossed;
+  }
   // The loop's own tools: the checklist, questions to the person, and (outside a sub-agent) delegation.
   let activeModel = opts.model;
   let activeProvider = opts.provider;

@@ -123,6 +123,102 @@ describe("an app's settings opened from a part", () => {
   });
 });
 
+describe("the part's rows marked on the whole page", () => {
+  const marked = () => [...root.querySelectorAll<HTMLElement>("[data-app-setting][data-part-mark]")].map((e) => e.dataset.appSetting);
+  const note = () => root.querySelector<HTMLElement>("[data-part-note]");
+  const showAll = async () => {
+    vi.spyOn(api, "app").mockResolvedValue(fixture());
+    await mount({ part: SCREEN, focus: { section: "settings", row: "scheme", at: 1 } });
+    await vi.waitFor(() => expect(rowKeys()).toEqual(["scheme", "fontSize"]));
+    await settle();
+    // Nothing is marked while only the part's rows show.
+    expect(marked()).toEqual([]);
+    expect(note()).toBeNull();
+    await act(() => { button("Show all settings")?.click(); });
+    await settle();
+  };
+
+  it("Show all settings marks the part's rows with a dot and names them above the rows, in the part's order", async () => {
+    const save = vi.spyOn(api, "saveSettings");
+    await showAll();
+    expect(rowKeys()).toHaveLength(4);
+    expect(marked()).toEqual(["fontSize", "scheme"]);
+    expect(root.querySelectorAll("[data-app-setting] .app-part-mark")).toHaveLength(2);
+    expect(root.querySelector('[data-app-setting="cursorStyle"] .app-part-mark')).toBeNull();
+    expect(note()?.textContent).toContain("Marked on this page for Terminal screen: Colour scheme and Font size.");
+    // The note sits in the app's settings, over the rows, and the marks change no value and save nothing.
+    expect(note()?.closest('[data-app-section="settings"]')).not.toBeNull();
+    expect(root.querySelector<HTMLSelectElement>('[data-app-setting="scheme"] select')?.value).toBe("mini");
+    expect(save).not.toHaveBeenCalled();
+    // The marked row's control keeps its own name; the dot is hidden from screen readers.
+    expect(root.querySelector('[data-app-setting="scheme"] .app-part-mark')?.getAttribute("aria-hidden")).toBe("true");
+    await act(async () => { await new Promise((r) => setTimeout(r, 80)); });
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Showing all settings. The 2 settings for Terminal screen are marked: Colour scheme and Font size.");
+  });
+
+  it("Escape inside the part's rows marks them too", async () => {
+    vi.spyOn(api, "app").mockResolvedValue(fixture());
+    await mount({ part: SCREEN, focus: { section: "settings", row: "scheme", at: 1 } });
+    await vi.waitFor(() => expect(rowKeys()).toEqual(["scheme", "fontSize"]));
+    await settle();
+    await act(() => { root.querySelector<HTMLElement>('[data-app-setting="scheme"] select')?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await settle();
+    expect(marked()).toEqual(["fontSize", "scheme"]);
+  });
+
+  it("Show only these brings back only the part's rows, on the marked row the keyboard was on", async () => {
+    await showAll();
+    root.querySelector<HTMLElement>('[data-app-setting="fontSize"] input')?.focus();
+    await act(() => { button("Show only these")?.click(); });
+    await settle();
+    expect(root.querySelector('[data-testid="app-part"]')?.textContent).toContain("Terminal screen");
+    expect(rowKeys()).toEqual(["scheme", "fontSize"]);
+    expect(note()).toBeNull();
+    expect(document.activeElement?.closest("[data-app-setting]")?.getAttribute("data-app-setting")).toBe("fontSize");
+    // And Show all settings marks them again.
+    await act(() => { button("Show all settings")?.click(); });
+    await settle();
+    expect(marked()).toEqual(["fontSize", "scheme"]);
+  });
+
+  it("Hide marks takes every mark and the line away and keeps the keyboard on the page", async () => {
+    await showAll();
+    await act(() => { button("Hide marks")?.click(); });
+    await settle();
+    expect(marked()).toEqual([]);
+    expect(root.querySelector(".app-part-mark")).toBeNull();
+    expect(note()).toBeNull();
+    expect(rowKeys()).toHaveLength(4);
+    expect(document.activeElement?.closest("[data-app-setting]")?.getAttribute("data-app-setting")).toBe("scheme");
+  });
+
+  it("a new open of the page starts unmarked: another part, or none", async () => {
+    await showAll();
+    await mount({ part: { name: "Cursor", rows: ["cursorStyle"], at: 2 }, focus: { section: "settings", row: "cursorStyle", at: 2 } });
+    await settle();
+    expect(rowKeys()).toEqual(["cursorStyle"]);
+    await act(() => { button("Show all settings")?.click(); });
+    await settle();
+    expect(marked()).toEqual(["cursorStyle"]);
+    expect(note()?.textContent).toContain("Marked on this page for Cursor: Cursor.");
+    await mount({ focus: { section: "updates", at: 3 } });
+    await settle();
+    expect(rowKeys()).toHaveLength(4);
+    expect(marked()).toEqual([]);
+    expect(note()).toBeNull();
+  });
+
+  it("marks nothing on a page that was never opened from a part", async () => {
+    vi.spyOn(api, "app").mockResolvedValue(fixture());
+    await mount({});
+    await vi.waitFor(() => expect(rowKeys()).toHaveLength(4));
+    await settle();
+    expect(marked()).toEqual([]);
+    expect(note()).toBeNull();
+    expect(button("Show only these")).toBeUndefined();
+  });
+});
+
 describe("the panel's press", () => {
   it("names the part and its rows in the Library route, and the route reads back as the filter", () => {
     act(() => { openAppSettings(TERMINAL, "settings", "fontSize", appPartFrom({ label: "Terminal screen", section: "settings", row: "fontSize", rows: ["scheme"] })); });

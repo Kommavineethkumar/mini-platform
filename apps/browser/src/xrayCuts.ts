@@ -12,6 +12,8 @@
 // only, until the Browser closes, and a saved one is lifted from a regular tab.
 // Let through here (BRW-20, "per-site toggle"): a site cut on every site can be let through on one site, on a press, and
 // cut there again the same way. Kept like the cuts; lifting the every-site cut drops its exceptions.
+// Widen a thread's or a layer's cut (`setEverywhereFromHere`): what one press cut on this site can be cut on every site
+// with a second press, and that press's Undo puts it back to this site only.
 // What the cuts stopped (BRW-20, "7 blocked on this page"): when a page with cuts finishes loading, the engine's counts
 // for its document (CONTRACT `origins`) are read once, and the failed requests to the hosts it was told to block go to
 // the address field's mark (core/xrayStopped.ts). Counts only, in memory, per tab; nothing is read for a page with
@@ -202,6 +204,18 @@ export function setEverywhereSites(wvId: string, sites: readonly string[], on: b
       void mini.kv.set(KV.xrayCuts, cuts.peek()).catch(() => {});
     }
     if (!on) for (const site of sites) dropLetThrough(site);
+  });
+}
+
+/** Widen a cut a thread's or a layer's Cut just made on this site to every site (or narrow it back), on the person's
+ *  press. Widening moves the sites out of this site's own list into the every-site cut (`setEverywhereSites`); narrowing,
+ *  that press's Undo, lifts the every-site cut and cuts them on this site again, as before the press, in one change, so
+ *  this page is told nothing new. In a private tab it changes only the private lists, never what is saved. */
+export function setEverywhereFromHere(wvId: string, sites: readonly string[], on: boolean): void {
+  if (on) { setEverywhereSites(wvId, sites, true); return; }
+  batch(() => {
+    setEverywhereSites(wvId, sites, false);
+    setCuts(wvId, sites, true);
   });
 }
 

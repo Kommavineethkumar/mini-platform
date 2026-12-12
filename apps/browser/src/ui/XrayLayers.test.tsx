@@ -72,10 +72,15 @@ describe("X-ray, scripts by layer", () => {
 });
 
 describe("X-ray, cutting a layer", () => {
-  type Cutting = { page: string; here: string[]; cut: string[]; letThrough: string[]; onCut: (sites: string[], on: boolean) => void; onReload: () => void };
-  let state: { here: string[]; calls: [string[], boolean][]; reloads: number };
+  type Cutting = { page: string; here: string[]; cut: string[]; letThrough: string[]; onCut: (sites: string[], on: boolean) => void; onReload: () => void; widen?: { everywhere: string[]; isPrivate: boolean; onEverywhere: (sites: string[], on: boolean) => void } };
+  let state: { here: string[]; every: string[]; widens: [string[], boolean][]; isPrivate: boolean; calls: [string[], boolean][]; reloads: number };
   const cutting = (): Cutting => ({
-    page: "news.test", here: state.here, cut: state.here, letThrough: [],
+    page: "news.test", here: state.here, cut: [...state.here, ...state.every], letThrough: [],
+    widen: { everywhere: state.every, isPrivate: state.isPrivate, onEverywhere: (sites, on) => {
+      state.widens.push([[...sites], on]);
+      state.every = on ? [...state.every, ...sites] : state.every.filter((s) => !sites.includes(s));
+      state.here = on ? state.here.filter((s) => !sites.includes(s)) : [...state.here, ...sites];
+    } },
     onCut: (sites, on) => { state.calls.push([[...sites], on]); state.here = on ? [...new Set([...state.here, ...sites])] : state.here.filter((s) => !sites.includes(s)); },
     onReload: () => { state.reloads++; },
   });
@@ -84,7 +89,7 @@ describe("X-ray, cutting a layer", () => {
   const ads = () => root.querySelector(".xray-layer-ads") as HTMLElement;
 
   beforeEach(() => {
-    state = { here: [], calls: [], reloads: 0 };
+    state = { here: [], every: [], widens: [], isPrivate: false, calls: [], reloads: 0 };
     network.mockResolvedValue({ next: 4, complete: true, entries: [
       e("https://news.test/app.js", 1024),
       e("https://securepubads.g.doubleclick.net/t.js", 2048),
@@ -120,5 +125,24 @@ describe("X-ray, cutting a layer", () => {
     await draw();
     expect(button("Cut 2", ads())).toBeDefined();
     expect(root.querySelector(".xray-layer-unknown .xray-layer-cut")?.textContent).toBe("Cut on news.test");
+  });
+  it("widens a layer's cut to every site on a second press, says when that holds in private tabs only, and Undo narrows it back", async () => {
+    state.isPrivate = true;
+    await draw();
+    await act(async () => { (button("Cut 2", ads()) as HTMLButtonElement).click(); });
+    await draw();
+    const widen = button("Cut everywhere", ads()) as HTMLButtonElement;
+    expect(widen.title).toBe("Cut doubleclick.net and amazon-adsystem.com on every site in private tabs, until the Browser closes. Pages the same company runs still load them.");
+    await act(async () => { widen.click(); });
+    expect(state.widens).toEqual([[["doubleclick.net", "amazon-adsystem.com"], true]]);
+    await draw();
+    expect(ads().querySelector(".xray-layer-done")?.textContent).toContain("Cut 2 sites on every site in private tabs.");
+    expect(button("Cut 2", ads()), "the layer is all cut, so no Cut").toBeUndefined();
+    // One of them let through here since: Undo narrows back only the one still cut on every site.
+    state.every = ["amazon-adsystem.com"];
+    await draw();
+    await act(async () => { (button("Undo", ads()) as HTMLButtonElement).click(); });
+    expect(state.widens.at(-1)).toEqual([["amazon-adsystem.com"], false]);
+    expect(state.calls).toEqual([[["doubleclick.net", "amazon-adsystem.com"], true]]);
   });
 });

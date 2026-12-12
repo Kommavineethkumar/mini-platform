@@ -129,8 +129,11 @@ async function boot() {
   // ⌘K palette, ⌘/ shortcuts, ⌘I inspector, ⌘⇧B Bot Studio, ⌘⇧M memory, ⌘. stop. All need ⌘ or Ctrl, so typing is never taken.
   installShortcuts(c);
   // Opened by another view with a prompt or context (Browser "Ask the agent", Terminal hand-off, the palette): start a fresh chat for it.
-  await c.load({ conversationId: params.conversationId, openLast: !hasLaunch(launch) || !!params.conversationId });
-  c.applyLaunch(launch);
+  // Customs (labs), round fifty-nine: a crossing from another Room is used once, so a Room reopened later does not put the
+  // question back; a fresh start from there opens an empty new chat.
+  const handed = await c.claimArrival(launch);
+  await c.load({ conversationId: params.conversationId, openLast: !hasLaunch(handed) || !!params.conversationId });
+  c.applyLaunch(handed);
   // Replay (labs): opened from a step of the run inspector's trace, at that step of this chat. It only looks.
   c.applyReplayParams(init.view?.params);
   // Opened to manage a bot (Stream's companions): its Bot Studio, over its chat.

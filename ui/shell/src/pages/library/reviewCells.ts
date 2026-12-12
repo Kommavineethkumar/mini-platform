@@ -112,6 +112,8 @@ export interface InstalledCellsInput {
   pending?: readonly string[];
   /** Capabilities "Don't allow any of it" took whose one Undo for 10 minutes is still offered (round forty-nine). */
   held?: readonly string[];
+  /** Agent yeses "Don't allow any of it" took that the same Undo can still put back (round fifty-seven). */
+  heldAgents?: number;
 }
 
 const minutes = (ms: number): string => `${Math.round(ms / 60_000)} minutes`;
@@ -135,10 +137,17 @@ function installedUndo(i: InstalledCellsInput, revocable: readonly TouchTile[]):
   // A revoke the Trust ledger keeps comes back from its tile for 10 minutes ("tick it again"); the toast's Undo is shorter.
   const window = `Undo for ${minutes(TILE_UNDO_MS)}`;
   // A revoke whose Undo is still offered comes first: its tile is no longer lit, so name it from the tile table.
-  const waiting = (i.pending ?? []).map(tileNameOf);
-  if (waiting.length) return { state: "undoable", text: window, sub: `${andList(waiting)} can still come back: press ${waiting.length === 1 ? "its tile" : "their tiles"} again` };
-  const back = (i.held ?? []).map(tileNameOf);
-  if (back.length) return { state: "undoable", text: "Undo for 10 minutes", sub: `${andList(back)} can still come back, from Undo under the map` };
+  const pending = i.pending ?? [];
+  const waiting = pending.map(tileNameOf);
+  // What only "Don't allow any of it"'s one Undo puts back: areas with no put-back on their tile, and its agent yeses.
+  const agents = i.heldAgents ?? 0;
+  const back = [...(i.held ?? []).filter((c) => !pending.includes(c)).map(tileNameOf), ...(agents ? [agents === 1 ? "1 agent yes" : `${agents} agent yeses`] : [])];
+  const fromUndo = back.length ? `${andList(back)} can still come back, from Undo under the map` : "";
+  if (waiting.length) {
+    const tiles = `${andList(waiting)} can still come back: press ${waiting.length === 1 ? "its tile" : "their tiles"} again`;
+    return { state: "undoable", text: window, sub: fromUndo ? `${tiles}. ${fromUndo}` : tiles };
+  }
+  if (back.length) return { state: "undoable", text: "Undo for 10 minutes", sub: fromUndo };
   if (!revocable.length) return { state: "readonly", text: "Nothing to undo", sub: litTiles(i.lines).length ? "Automatic access goes only when you uninstall it" : undefined };
   const held = (t: TouchTile) => grantsToRevoke(i.grants, t.id);
   const kept = revocable.filter((t) => held(t).every(restorable));
