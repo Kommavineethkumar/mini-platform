@@ -2,7 +2,7 @@ import { FsEntry } from "@mini/sdk";
 import { Icon, Spinner } from "@mini/kit";
 import type { JSX } from "preact";
 import { memo } from "preact/compat";
-import { join } from "./paths";
+import { dirname, join } from "./paths";
 
 export interface DirState { entries?: FsEntry[]; loading?: boolean; error?: string }
 
@@ -30,7 +30,7 @@ function Level({ dir, depth, p }: { dir: string; depth: number; p: Props }) {
         const open = isDir && p.expanded.has(path);
         return (
           <div key={path}>
-            <button type="button" class="trow" role="treeitem" aria-expanded={isDir ? open : undefined} aria-current={path === p.active || (isDir && path === p.selectedDir && !p.active) ? "true" : undefined}
+            <button type="button" class="trow" role="treeitem" data-path={path} aria-expanded={isDir ? open : undefined} aria-current={path === p.active || (isDir && path === p.selectedDir && !p.active) ? "true" : undefined}
               style={{ paddingLeft: 8 + depth * 14 }} onClick={() => (isDir ? (p.onToggle(path), p.onSelectDir(path)) : p.onOpen(path))} title={path}>
               <span class="chev">{isDir && <Icon name={open ? "down" : "right"} size={10} />}</span>
               <Icon name={isDir ? "folder" : "file"} size={14} />
@@ -46,19 +46,37 @@ function Level({ dir, depth, p }: { dir: string; depth: number; p: Props }) {
   );
 }
 
-function moveTreeFocus(e: JSX.TargetedKeyboardEvent<HTMLDivElement>): void {
+function moveTreeFocus(e: JSX.TargetedKeyboardEvent<HTMLDivElement>, toggle: Props["onToggle"]): void {
   if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Home" && e.key !== "End") return;
+  if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
   if (!(e.target instanceof HTMLButtonElement)) return;
   // Only expanded rows are mounted. Moving focus leaves opening files and toggling folders to activation.
   const rows = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="treeitem"]')];
   const current = rows.indexOf(e.target);
-  if (current === -1) return;
+  const path = e.target.dataset.path;
+  if (current === -1 || !path) return;
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    e.preventDefault();
+    const expanded = e.target.getAttribute("aria-expanded");
+    if (e.key === "ArrowRight") {
+      if (expanded === "false") toggle(path);
+      else if (expanded === "true") {
+        const firstChild = rows[current + 1];
+        const childPath = firstChild?.dataset.path;
+        if (childPath && dirname(childPath) === path) firstChild.focus();
+      }
+    } else if (expanded === "true") toggle(path);
+    else {
+      const parent = dirname(path);
+      if (parent) rows.find(row => row.dataset.path === parent)?.focus();
+    }
+    return;
+  }
   const next = e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : current + (e.key === "ArrowDown" ? 1 : -1);
   e.preventDefault();
   rows[next]?.focus();
 }
 
 export const Tree = memo(function Tree(p: Props) {
-  return <div class="tree" role="tree" aria-label="Files" onKeyDown={moveTreeFocus} data-mini-region="file-tree/list" data-mini-region-label="File list"><Level dir="" depth={0} p={p} /></div>;
+  return <div class="tree" role="tree" aria-label="Files" onKeyDown={e => moveTreeFocus(e, p.onToggle)} data-mini-region="file-tree/list" data-mini-region-label="File list"><Level dir="" depth={0} p={p} /></div>;
 });
