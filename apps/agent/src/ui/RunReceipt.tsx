@@ -1,6 +1,6 @@
 import { Button, Checkbox, Icon, Pill, Popover } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { RunCheckpoint } from "../core/types";
+import type { FileSnapshot, RunCheckpoint } from "../core/types";
 import { runReceipt } from "../core/rewind-files";
 import type { Controller, RestoreFilesResult } from "./controller";
 
@@ -78,6 +78,22 @@ const undoNote = (r: RestoreFilesResult): string => {
 };
 
 /**
+ * What a checkpoint's snapshots changed, by kind, for the receipt's words: a path is a file, a Notes record a note, anything
+ * else an item. Each thing counted once, as `runReceipt` groups them. "1 note", "2 files", "1 file and 1 note".
+ */
+export function receiptWhat(files: readonly FileSnapshot[]): string {
+  const kinds = new Map<string, "file" | "note" | "item">();
+  for (const f of files) {
+    if (!f.id && !f.path) continue;
+    kinds.set(`${f.app}\u0000${f.id ?? ""}\u0000${f.path ?? ""}`, f.path ? "file" : /^notes\./.test(f.action) ? "note" : "item");
+  }
+  const all = [...kinds.values()];
+  const parts = (["file", "note", "item"] as const).map((k) => [k, all.filter((x) => x === k).length] as const)
+    .filter(([, m]) => m > 0).map(([k, m]) => `${m} ${k}${m === 1 ? "" : "s"}`);
+  return parts.length < 2 ? parts.join("") || "0 files" : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+}
+
+/**
  * Under a run that changed files: a receipt of what it did ("3 files +12 −4") with Undo, which asks once, naming how
  * many files it will put back, and Review, which shows the file-by-file plan first. Files edited since are left alone.
  */
@@ -118,6 +134,7 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
   const row = useRef<HTMLDivElement>(null);
   const receipt = useMemo(() => runReceipt(cp.files), [cp.files]);
   const n = receipt.files;
+  const what = useMemo(() => receiptWhat(cp.files), [cp.files]);
   useEffect(() => {
     if (!armed || !review) return;
     confirmation.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
@@ -164,7 +181,7 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
   return (
     <div class="ag-rewind-row" ref={row}>
       <span class="ag-receipt">
-        {n} file{n === 1 ? "" : "s"}
+        {what}
         {receipt.lines && <> <span class="add">+{receipt.lines.added}</span> <span class="del">−{receipt.lines.removed}</span></>}
       </span>
       {undone ? null : armed ? (

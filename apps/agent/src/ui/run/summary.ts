@@ -2,7 +2,8 @@
 //   - The sidebar's live run row names the step the run is on ("Comparing 212 rows…"), the same step title the step list
 //     shows and the island carries (platform/common.ts `islandText`), shortened to fit; "Working…" when none is known.
 //   - The footer under a finished run says how many steps it took, how long, and what it changed ("4 steps · 3s · nothing
-//     changed on your Mac"), from what the run already records: the files it wrote (`Run.files`), the tabs it opened, the
+//     changed on your Mac"), from what the run already records: the files, notes and other items it wrote (`Run.files`,
+//     told apart by their record: a path is a file, a `notes.*` record a note, anything else an item), the tabs it opened, the
 //     messages it sent, actions on pages, memories it saved and any other write. "Nothing changed" only when the record shows none and nothing
 //     in it is unknown (a local agent's own work, a write whose effect is not known, a sub-task whose record is not here).
 // Pure, tested (test/run-summary.test.ts).
@@ -36,8 +37,12 @@ export const liveRowTitle = (run: LiveRun | undefined): string => liveStepTitle(
 // ---------------------------------------------------------------- what a run changed
 
 export interface RunChanges {
-  /** Files (notes, documents) the run created or replaced, each counted once. */
+  /** Files at a path (Editor writes) the run created or replaced, each counted once. */
   files: number;
+  /** Notes it created or replaced, each counted once. */
+  notes: number;
+  /** Other things it made in an app (`x.create.v1` outside Notes), each counted once. */
+  items: number;
   /** Tabs it opened. */
   tabs: number;
   /** Messages it sent or posted. */
@@ -53,6 +58,11 @@ export interface RunChanges {
 }
 
 type ChangeRun = Pick<Run, "steps"> & Partial<Pick<Run, "files" | "id" | "memory">>;
+type WrittenKind = "files" | "notes" | "items";
+
+/** What a written record is: a path is a file, a Notes record a note, anything else made in an app an item. */
+const writtenKind = (f: NonNullable<Run["files"]>[number]): WrittenKind =>
+  f.path ? "files" : /^notes\./.test(f.action) ? "notes" : "items";
 
 const TAB_OPEN = /^browser\.(open|tab\.new)\.v\d+$/;
 /** Moving a page the run already has does not change anything of the person's. */
@@ -64,8 +74,8 @@ const subRunsOf = (s: Step) => [s.subRunId, ...(s.children ?? []).map((k) => k.s
 
 /** What a run and the sub-agent runs it started changed, from their records. `runs` looks the sub-agent runs up. */
 export function runChanges(run: ChangeRun, runs: Readonly<Record<string, ChangeRun | undefined>> = {}): RunChanges {
-  const out: RunChanges = { files: 0, tabs: 0, messages: 0, pageActions: 0, memories: 0, other: 0, unsure: false };
-  const fileKeys = new Set<string>();
+  const out: RunChanges = { files: 0, notes: 0, items: 0, tabs: 0, messages: 0, pageActions: 0, memories: 0, other: 0, unsure: false };
+  const fileKeys = new Map<string, WrittenKind>();
   const seen = new Set<string>();
   const visit = (r: ChangeRun) => {
     if (r.id) { if (seen.has(r.id)) return; seen.add(r.id); }
@@ -73,7 +83,7 @@ export function runChanges(run: ChangeRun, runs: Readonly<Record<string, ChangeR
     out.memories += Math.max(0, r.memory?.saved ?? 0);
     for (const f of r.files ?? []) {
       fileActions.add(f.action);
-      fileKeys.add(`${f.app}\u0000${f.id ?? ""}\u0000${f.path ?? ""}\u0000${f.id || f.path ? "" : f.title ?? ""}`);
+      fileKeys.set(`${f.app}\u0000${f.id ?? ""}\u0000${f.path ?? ""}\u0000${f.id || f.path ? "" : f.title ?? ""}`, writtenKind(f));
     }
     for (const s of r.steps) {
       for (const id of subRunsOf(s)) {
@@ -100,16 +110,22 @@ export function runChanges(run: ChangeRun, runs: Readonly<Record<string, ChangeR
     }
   };
   visit(run);
-  out.files = fileKeys.size;
+  for (const kind of fileKeys.values()) out[kind]++;
   return out;
 }
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** "a", "a and b", "a, b and c". */
+const andList = (xs: string[]) => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
 
-/** "2 files written, 1 tab opened", "nothing changed on your Mac", or a line that says the record is not complete. */
+/**
+ * "2 files written, 1 tab opened", "1 note written", "1 file and 1 note written", "nothing changed on your Mac", or a
+ * line that says the record is not complete.
+ */
 export function changesLine(c: RunChanges): string {
+  const written = [c.files ? count(c.files, "file") : "", c.notes ? count(c.notes, "note") : "", c.items ? count(c.items, "item") : ""].filter(Boolean);
   const parts = [
-    c.files ? `${count(c.files, "file")} written` : "",
+    written.length ? `${andList(written)} written` : "",
     c.tabs ? `${count(c.tabs, "tab")} opened` : "",
     c.messages ? `${count(c.messages, "message")} sent` : "",
     c.pageActions ? count(c.pageActions, "action on a page", "actions on pages") : "",

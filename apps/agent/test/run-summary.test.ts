@@ -85,11 +85,11 @@ describe("the live row's step", () => {
 describe("what a run changed", () => {
   it("says nothing changed for a run that only read", () => {
     const r = run({ status: "done", steps: [step({ action: "files.read.v1", risk: "read" }), step({ kind: "model", action: "m" }), step({ action: "browser.navigate.v1", risk: "write_external" }), step({ action: "browser.read.v1", risk: "read" })] });
-    expect(runChanges(r)).toEqual({ files: 0, tabs: 0, messages: 0, pageActions: 0, memories: 0, other: 0, unsure: false });
+    expect(runChanges(r)).toEqual({ files: 0, notes: 0, items: 0, tabs: 0, messages: 0, pageActions: 0, memories: 0, other: 0, unsure: false });
     expect(changesLine(runChanges(r))).toBe("nothing changed on your Mac");
   });
 
-  it("counts files written once each, tabs opened, messages sent, page actions, memories and other writes", () => {
+  it("counts files and notes written once each, tabs opened, messages sent, page actions, memories and other writes", () => {
     const r = run({
       status: "done",
       files: [file({ id: "n1", title: "Note" }), file({ id: "n1", title: "Note" }), file({ action: "editor.write.v1", app: "dev.mini.editor", path: "/a/b.md", existed: true })],
@@ -106,8 +106,8 @@ describe("what a run changed", () => {
         step({ action: "calendar.create.v1", risk: "write_external" }),
       ],
     });
-    expect(runChanges(r)).toEqual({ files: 2, tabs: 2, messages: 1, pageActions: 2, memories: 1, other: 1, unsure: false });
-    expect(changesLine(runChanges(r))).toBe("2 files written, 2 tabs opened, 1 message sent, 2 actions on pages, 1 memory saved, 1 other change");
+    expect(runChanges(r)).toEqual({ files: 1, notes: 1, items: 0, tabs: 2, messages: 1, pageActions: 2, memories: 1, other: 1, unsure: false });
+    expect(changesLine(runChanges(r))).toBe("1 file and 1 note written, 2 tabs opened, 1 message sent, 2 actions on pages, 1 memory saved, 1 other change");
   });
 
   it("leaves out what did not happen: simulated, refused, failed and blocked steps", () => {
@@ -134,11 +134,22 @@ describe("what a run changed", () => {
     expect(changesLine(runChanges(parent))).toBe("1 tab opened, maybe more");
   });
 
+  it("names what was written by kind: files, notes and other items, singular and plural", () => {
+    const of = (files: FileRecord[]) => changesLine(runChanges(run({ status: "done", files })));
+    expect(of([file({ id: "n1" })])).toBe("1 note written");
+    expect(of([file({ id: "n1" }), file({ id: "n2" })])).toBe("2 notes written");
+    const path = (p: string) => file({ action: "editor.write.v1", app: "dev.mini.editor", path: p, existed: true });
+    expect(of([path("/a.md")])).toBe("1 file written");
+    expect(of([path("/a.md"), path("/b.md")])).toBe("2 files written");
+    expect(of([path("/a.md"), file({ id: "n1" })])).toBe("1 file and 1 note written");
+    expect(of([path("/a.md"), path("/b.md"), file({ id: "n1" }), file({ action: "todo.create.v1", app: "dev.x.todo", id: "t1" })])).toBe("2 files, 1 note and 1 item written");
+  });
+
   it("counts what the sub-agent runs it started changed", () => {
     const sub = run({ id: "sub1", status: "done", files: [file({ id: "n9" })], steps: [step({ action: "notes.create.v1", risk: "write_local" })] });
     const kid = run({ id: "sub2", status: "done", steps: [step({ action: "mail.send.v1", risk: "send_publish" })] });
     const parent = run({ status: "done", steps: [step({ virtual: "delegate", subRunId: "sub1" }), step({ virtual: "delegate", virtualKind: "fanout", children: [{ id: "k", subRunId: "sub2", task: "t", status: "done", startedAt: 0 }] })] });
-    expect(changesLine(runChanges(parent, { sub1: sub, sub2: kid }))).toBe("1 file written, 1 message sent");
+    expect(changesLine(runChanges(parent, { sub1: sub, sub2: kid }))).toBe("1 note written, 1 message sent");
     // A sub-run listed twice counts once.
     const twice = run({ status: "done", steps: [step({ virtual: "delegate", subRunId: "sub2" }), step({ virtual: "delegate", subRunId: "sub2" })] });
     expect(runChanges(twice, { sub2: kid }).messages).toBe(1);
@@ -154,7 +165,7 @@ describe("the footer line", () => {
   });
 
   it("says one step, leaves out a count of none and a time it does not have", () => {
-    expect(runSummaryLine(run({ status: "done", steps: [step({ action: "notes.create.v1", risk: "write_local" })], files: [file({ id: "n" })], endedAt: 1500 }), undefined, dur)).toBe("1 step · 0.5s · 1 file written");
+    expect(runSummaryLine(run({ status: "done", steps: [step({ action: "notes.create.v1", risk: "write_local" })], files: [file({ id: "n" })], endedAt: 1500 }), undefined, dur)).toBe("1 step · 0.5s · 1 note written");
     expect(runSummaryLine(run({ status: "done", endedAt: 2000 }), undefined, dur)).toBe("1.0s · nothing changed on your Mac");
     expect(runSummaryLine(run({ status: "interrupted" }), undefined, dur)).toBe("nothing changed on your Mac");
   });

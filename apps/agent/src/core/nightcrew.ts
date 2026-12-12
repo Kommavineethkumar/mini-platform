@@ -584,7 +584,7 @@ async function runMember(host: NightHost, board: CrewBoard, night: NightRecord, 
       card.why = `${member.name} could not finish: ${line(failure ?? result?.run.error, 200) || "the run did not end cleanly"}.`;
     } else {
       card.state = "done";
-      card.why = `${member.name} finished it with ${kTok(used)} tokens.`;
+      card.why = `${member.name} finished it.`;
     }
     // Anything that needed the person's yes was not done: it waits at the top of the standup.
     const asks = [...held.map((h) => h.question), ...questions];
