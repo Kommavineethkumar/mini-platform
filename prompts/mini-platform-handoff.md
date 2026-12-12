@@ -17134,3 +17134,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not treat a temporary chat-list failure as a missing conversation. Preserve newer manual selections if restoration returns late.
 
 **Verification:** dcdd6d5a2; three intended regressions, 186 focused tests and full Agent TypeScript passed. Original draft recovered with no send. Installed Host opt-in skipped.
+
+## Prompt 1994: Browser profile setup retries the project list
+
+**Status:** Verified on main (359b2e9cc). Not deployed.
+
+**Prompt:** Offer a read-only retry in the same Add a project profile dialog. Coalesce repeat clicks and do not create or close a profile during retry.
+
+**Verification:** 359b2e9cc; reproduced the missing retry; 21 focused tests and full Browser TypeScript passed. No live Portal or native test.
