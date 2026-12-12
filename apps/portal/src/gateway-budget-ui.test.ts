@@ -338,6 +338,26 @@ it("opens the existing workspace route without transmitting rehearsal or Gateway
   expect(fx.request.mock.calls).toHaveLength(callsBefore);
 });
 
+it("checks the latest Gateway budget before navigation or Save in the same repaint", async () => {
+  await mount();
+  const setBudget = (value: string) => {
+    const input = read();
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(async () => { setBudget("12"); findReviews()?.click(); });
+  expect(fx.go).not.toHaveBeenCalled();
+  expect(savedWrites()).toHaveLength(0);
+  await act(async () => { setBudget("not a budget"); save()?.click(); });
+  expect(savedWrites()).toHaveLength(0);
+  expect(root.textContent).toContain("Fix the highlighted fields");
+  await type("13");
+  await act(async () => { setBudget("14.25"); save()?.click(); });
+  await vi.waitFor(() => expect(fx.request).toHaveBeenCalledWith("fixture", "PUT", route,
+    expect.objectContaining({ workspaceBudgetsMicros: { "ws-1": 14_250_000 }, expectedUpdatedAt: 1 })));
+  expect(savedWrites()).toHaveLength(1);
+});
+
 it("does not leave Gateway with an unsaved budget draft or after the account has changed", async () => {
   await mount();
   await type("12.34");

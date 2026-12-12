@@ -111,6 +111,35 @@ describe("Make a stack, from a pulled thread", () => {
     expect(await makeKinStack(must(ROWS[1], "row"), [])).toBe(false);
     expect(kinShown.value).toBeNull();
   });
+
+  it("after a stack that worked, its button goes and the keyboard is on the thread's first relative; after a refusal it stays on the button", async () => {
+    const frame = () => act(async () => { await new Promise((r) => requestAnimationFrame(() => r(null))); });
+    vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, groupId: "g_k", ids: ["t1", "t2", "t3"] });
+    draw();
+    press(must(rowOf("t2").querySelector(".sb-r"), "row button"), "k");
+    const btn = must(stackBtn(), "stack button");
+    act(() => { btn.focus(); btn.click(); });
+    await flush();
+    await frame();
+    const g = { id: "g_k", title: "Ring buffers" };
+    sidebarEntries.value = ROWS.map((r) => (r.appId === B && r.id !== "t9" ? { ...r, group: g } : r));
+    draw();
+    await frame();
+    expect(stackBtn()).toBeNull();
+    const first = must(root.querySelector(".rm-kin")?.querySelector<HTMLElement>(".rm-kin-item"), "first relative");
+    expect(document.activeElement).toBe(first);
+
+    // Back as they were, with the thread still pulled: this time the Browser makes no stack.
+    sidebarEntries.value = ROWS;
+    vi.mocked(sidebarCommand).mockResolvedValueOnce(null);
+    draw();
+    const again = must(stackBtn(), "stack button");
+    act(() => { again.focus(); again.click(); });
+    await flush();
+    await frame();
+    expect(stackBtn()).toBe(again);
+    expect(document.activeElement).toBe(again);
+  });
 });
 
 describe("Stack from the palette", () => {

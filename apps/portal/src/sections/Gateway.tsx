@@ -65,7 +65,9 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
   const canEdit = view.canManage && can(s.role, "gateway.manage");
   const [rehearsal, setRehearsal] = useState(false);
   const saved = view.gateway;
-  const [edit, setEdit] = useState<{ base: GatewayConfig; draft: GatewayDraft }>();
+  const [edit, renderEdit] = useState<{ base: GatewayConfig; draft: GatewayDraft }>();
+  const latestEdit = useRef<typeof edit>();
+  const setEdit = (next: typeof edit) => { latestEdit.current = next; renderEdit(next); };
   const [recovery, setRecovery] = useState<"stale" | "unknown">();
   const [compared, setCompared] = useState<number | null>();
   const savedVersion = saved.updatedAt ?? null;
@@ -83,10 +85,9 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
   const leaveBlocked = busy || dirty || stale || !!recovery;
   const update = (next: (form: GatewayDraft) => GatewayDraft) => {
     if (!editable || lock.current) return;
-    setEdit((prior) => {
-      const base = prior?.base ?? saved;
-      return { base, draft: next(prior?.draft ?? draftFromConfig(base)) };
-    });
+    const prior = latestEdit.current;
+    const base = prior?.base ?? saved;
+    setEdit({ base, draft: next(prior?.draft ?? draftFromConfig(base)) });
   };
   const set = <K extends keyof GatewayDraft>(k: K, v: GatewayDraft[K]) => update((d) => ({ ...d, [k]: v }));
   const setProvider = (i: number, patch: Partial<ProviderDraft>) => update((d) => ({ ...d, providers: d.providers.map((p, j) => (j === i ? { ...p, ...patch } : p)) }));
@@ -120,13 +121,14 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
     });
   });
   const save = () => {
-    if (!editable || !edit || !dirty || stale || recovery) return;
+    const current = latestEdit.current;
+    if (!editable || !current || current.base.updatedAt !== saved.updatedAt || recovery || !isDirty(current.draft, current.base)) return;
     setShowErrors(true);
-    if (hasErrors(errors)) return;
+    if (hasErrors(validateGateway(current.draft))) return;
     return whenCurrent(async () => {
       await run({ done: "AI Gateway saved" }, async () => {
         try {
-          const next = await api.putGateway(org, { ...gatewayBody(draft), expectedUpdatedAt: edit.base.updatedAt ?? null }, account);
+          const next = await api.putGateway(org, { ...gatewayBody(current.draft), expectedUpdatedAt: current.base.updatedAt ?? null }, account);
           acceptSaved(next);
         } catch (error) {
           const e = toPortalError(error);
@@ -183,6 +185,8 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
             <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
               <Button size="sm" onClick={() => setRehearsal(true)}>Open rehearsal file</Button>
               <Button size="sm" disabled={leaveBlocked || rehearsal} onClick={() => {
+                const current = latestEdit.current;
+                if (current && isDirty(current.draft, current.base)) return;
                 if (!leaveBlocked && !rehearsal && !lock.current && api.getAccount() === account) s.go("workspaces");
               }}>Find shared rehearsal reviews</Button>
             </div>

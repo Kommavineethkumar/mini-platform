@@ -197,4 +197,24 @@ describe("Kin in Thread + Lens, lab on", () => {
     expect(JSON.stringify(extra)).not.toMatch(/Ring|Durable|http/);
     expect(toasts.value.at(-1)).toMatchObject({ action: "Undo", icon: "layers" });
   });
+
+  it("after Stack N tabs worked, the keyboard is on the thread's first relative, and stays when the stack is published", async () => {
+    // In the Tabs lens the thread stays where it is when its tabs are grouped, so nothing else would move the keyboard.
+    const frame = () => act(async () => { await new Promise((r) => requestAnimationFrame(() => r(null))); });
+    await frame(); // an earlier test's Escape puts the keyboard back on its row a frame later
+    vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, groupId: "g_k", ids: ["t1", "t2", "t3"] });
+    draw();
+    press(btnOf("t3"), "k");
+    const btn = must(root.querySelector<HTMLButtonElement>(".rm-kin-stack"), "stack button");
+    act(() => { btn.focus(); btn.click(); });
+    for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); });
+    await frame();
+    const first = must(root.querySelector(".rm-kin")?.querySelector<HTMLElement>(".rm-kin-item"), "first relative");
+    expect(document.activeElement).toBe(first);
+    const g = { id: "g_k", title: "Ring buffers" };
+    sidebarEntries.value = ROWS.map((r) => (r.id === "t9" ? r : { ...r, group: g }));
+    draw();
+    expect(root.querySelector(".rm-kin-stack")).toBeNull();
+    expect(document.activeElement).toBe(first);
+  });
 });

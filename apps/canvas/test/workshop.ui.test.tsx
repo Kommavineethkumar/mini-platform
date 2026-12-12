@@ -501,6 +501,31 @@ it("discards only the confirmed earlier local idea and leaves the shared worksho
   expect(net.room(WORKSHOP_ROOM).log).toHaveLength(ops);
 });
 
+it("keeps current workshop ideas private and intact when the panel closes before an edit", async () => {
+  const net = relay();
+  const { a, b } = await startWorkshop(net);
+  const idea = "Keep this private idea";
+  await b.addIdea(idea);
+  await b.type('section[aria-labelledby="wk-drafts"] textarea', "Do not save from a closed form");
+  const key = draftKey(must(sessionIn(net), "session").id, b.room.scope.key, ben.id);
+  const original = await b.kv.get(key);
+  const swap = vi.spyOn(b.kv, "compareExchange");
+  const remove = must(b.button(`Remove draft: ${idea}`), "old Remove");
+  const add = must(b.button("Add idea"), "old Add");
+  await act(async () => { must(b.button("Close workshop"), "close").click(); remove.click(); add.click(); });
+  await tick();
+  expect(await b.kv.get(key)).toEqual(original);
+  expect(swap).not.toHaveBeenCalled();
+
+  await act(() => render(null, b.host));
+  const reopened = await mountWorkshop(b.room, b.kv, ben);
+  await reopened.click(`Remove draft: ${idea}`);
+  expect((await b.kv.get(key)) ?? []).toEqual([]);
+  expect(swap).toHaveBeenCalledTimes(1);
+  expect(ideasIn(net)).toEqual([]);
+  expect(a.text()).not.toContain(idea);
+});
+
 it("keeps an earlier private idea when the workshop closes before discard", async () => {
   const net = relay();
   const { b } = await startWorkshop(net);

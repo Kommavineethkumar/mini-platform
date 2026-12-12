@@ -17,6 +17,7 @@ import { apps, focusedId, hiddenFrames, layout, toasts, winW } from "../../state
 import { markReady, registerFrame } from "../bridge";
 import { sidebarCommand, sidebarQuery } from "./commands";
 import { askKinKept, canOpenNote, canReopen, closedBrowserIds, closedNoteId, closedTabId, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, kinKept, kinNotKept, NOTES_APP, openKinNote, reopenKin } from "./kinReopen";
+import { kinRelLabel } from "../../state/rooms";
 import { RoomsList } from "./Rooms";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn(), sidebarQuery: vi.fn() }));
@@ -242,6 +243,95 @@ describe("Open a closed note on a pulled thread (Notes: unpinned, or past the fi
     expect(closedNoteId(`${N}\u001fn_q1/../x`)).toBeNull();
     expect(closedNoteId(`${N}\u001fn_q1`)).toBe("n_q1");
     expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
+  });
+});
+
+describe("a pulled thread keeps your place", () => {
+  const N = NOTES_APP;
+  const frame = () => act(async () => { await new Promise((r) => requestAnimationFrame(() => r(null))); });
+  const itemOf = (btn: Element) => must(btn.closest("li")?.querySelector<HTMLElement>(".rm-kin-item"), "item");
+  const pressBtn = (btn: HTMLButtonElement) => act(() => { btn.focus(); btn.click(); });
+  const openBtns = () => [...root.querySelectorAll<HTMLButtonElement>(".rm-kin-open")];
+  const deferred = () => { let done: (v: unknown) => void = () => {}; const p = new Promise<unknown>((r) => { done = r; }); return { p, done: (v: unknown) => { done(v); } }; };
+  // As in "Open a closed note": Durable queues was opened from "Queue notes", which has been unpinned since.
+  const withNote = () => {
+    const opened = tab("t5", { title: "Durable queues", from: [{ rel: "opened", id: "n_q1", appId: N }], lastActiveAt: 5 });
+    apps.value = [app(B, "Browser"), app(N, "Notes")];
+    sidebarEntries.value = [...ROWS, opened, { appId: N, id: "n_q1", kind: "item", title: "Queue notes", lastActiveAt: 9 }];
+    layout.value = { mode: 2, items: [v("b", B), v("n", N)] };
+    saveAsRoom({ name: "Research" });
+    sidebarEntries.value = [...ROWS, opened];
+  };
+
+  it("after a Reopen that worked, the keyboard is on the tab's item, and stays there when the Browser publishes it", async () => {
+    vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, ids: ["t0"], undo: "kin:reclose:1234" });
+    draw();
+    pull("t2");
+    const btn = must(reopenBtns()[0], "reopen");
+    const item = itemOf(btn);
+    pressBtn(btn);
+    await flush();
+    await frame();
+    expect(document.activeElement).toBe(item);
+    sidebarEntries.value = [tab("t0", { title: "Ring buffers" }), ...ROWS];
+    draw();
+    expect(reopenBtns()).toHaveLength(0);
+    expect(item.isConnected).toBe(true);
+    expect(document.activeElement).toBe(item);
+    expect(item.getAttribute("aria-label")).toBe(`Ring buffers, ${kinRelLabel({ rel: "opened", dir: "from" })}`);
+  });
+
+  it("after a Reopen the Browser refused, the button goes and the keyboard is on the tab's item, not the page", async () => {
+    vi.mocked(sidebarCommand).mockResolvedValueOnce(null);
+    draw();
+    pull("t2");
+    const btn = must(reopenBtns()[0], "reopen");
+    const item = itemOf(btn);
+    pressBtn(btn);
+    await flush();
+    await frame();
+    expect(reopenBtns()).toHaveLength(0);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(item);
+  });
+
+  it("after an Open Notes refused, the keyboard is on the note's item; after one that worked, it stays on Open", async () => {
+    withNote();
+    vi.mocked(sidebarCommand).mockResolvedValueOnce({ opened: false });
+    draw();
+    pull("t5");
+    const btn = must(openBtns()[0], "open");
+    const item = itemOf(btn);
+    pressBtn(btn);
+    await flush();
+    await frame();
+    expect(openBtns()).toHaveLength(0);
+    expect(document.activeElement).toBe(item);
+
+    kinNotKept.value = new Set();
+    vi.mocked(sidebarCommand).mockResolvedValueOnce({ opened: true });
+    draw();
+    const again = must(openBtns()[0], "open");
+    pressBtn(again);
+    await flush();
+    await frame();
+    expect(openBtns()).toHaveLength(1);
+    expect(document.activeElement).toBe(again);
+  });
+
+  it("never pulls the keyboard back from where the person moved it while the press was answered", async () => {
+    const later = deferred();
+    vi.mocked(sidebarCommand).mockReturnValueOnce(later.p as ReturnType<typeof sidebarCommand>);
+    draw();
+    pull("t2");
+    pressBtn(must(reopenBtns()[0], "reopen"));
+    const done = must([...root.querySelectorAll<HTMLButtonElement>(".rm-kin-head .rm-ghost")].find((b) => b.textContent === "Done"), "Done");
+    act(() => { done.focus(); });
+    later.done(null);
+    await flush();
+    await frame();
+    expect(reopenBtns()).toHaveLength(0);
+    expect(document.activeElement).toBe(done);
   });
 });
 
