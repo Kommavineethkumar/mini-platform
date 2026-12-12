@@ -75,3 +75,26 @@ it("still returns a newly reported completion first when the bounded list only h
   expect(next).toHaveLength(MAX_DOWNLOADS);
   expect(next[0]).toMatchObject({ id: "new-row", state: "completed" });
 });
+
+it("matches a WebKit completion to its page when two pages chose the same destination", () => {
+  const first = { now: 1, id: () => "first", wvId: "older-page", tabId: "older-tab" };
+  const second = { now: 2, id: () => "second", wvId: "newer-page", tabId: "newer-tab" };
+  const path = "/Downloads/report.pdf";
+  const start = { state: "started" as const, path };
+  let rows = applyDownload([], { ...start, url: "https://files.example/older.pdf" }, first);
+  rows = applyDownload(rows, { ...start, url: "https://files.example/newer.pdf" }, second);
+  rows = applyDownload(rows, { state: "completed", path }, { ...first, now: 3 });
+  expect(rows.map(d => [d.id, d.state, d.wvId, d.tabId])).toEqual([
+    ["second", "started", "newer-page", "newer-tab"],
+    ["first", "completed", "older-page", "older-tab"],
+  ]);
+});
+
+it("keeps exact-path correlation when a shared WebKit store reports the completion on another page", () => {
+  const first = { now: 1, id: () => "first", wvId: "page-at-start" };
+  const path = "/Downloads/report.pdf";
+  const rows = applyDownload([], { state: "started", path }, first);
+  const next = applyDownload(rows, { state: "completed", path }, { ...first, now: 2, wvId: "page-at-finish" });
+  expect(next).toHaveLength(1);
+  expect(next[0]).toMatchObject({ id: "first", state: "completed" });
+});

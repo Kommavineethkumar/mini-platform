@@ -38,7 +38,12 @@ export function applyDownload(list: Download[], e: DownloadEvent, ctx: { now: nu
   } else if (e.state !== "started") {
     const pending = (d: Download) => !d.downloadId && d.state === "started";
     // Repeated copies of the same URL may have different destinations. Prefer the exact destination over the URL.
-    if (e.path) i = list.findIndex(d => pending(d) && d.path === e.path);
+    if (e.path) {
+      // Prefer this page's transfer if several tabs chose the same path. With no page match, a shared WebKit
+      // store can still report completion on a different active page; retain its exact-path fallback.
+      if (ctx.wvId) i = list.findIndex(d => pending(d) && d.path === e.path && d.wvId === ctx.wvId);
+      if (i < 0) i = list.findIndex(d => pending(d) && d.path === e.path);
+    }
     if (i < 0) i = list.findIndex(d => pending(d) && (!e.path || !d.path) && d.url === url &&
       (!ctx.wvId || !d.wvId || d.wvId === ctx.wvId));
   }
