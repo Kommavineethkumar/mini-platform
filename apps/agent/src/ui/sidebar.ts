@@ -5,12 +5,18 @@ import { botStateLine } from "../core/bot-standing-words";
 import { runMayShare } from "../core/run-card";
 import { moreOf, morePlaceRows, placeActions, placeStateOf, spotOf, UNDO_PLACE, type ItemRef, type MorePlaceRow, type PlaceState } from "../core/place";
 import type { ConversationSummary, Run } from "../core/types";
+import { chatMarks, marksTeller, type GravityWord, type PostMarks } from "../core/placeMarks";
 import { forgetMore, forgetSpot, goBack, itemRefs, keepMore, keepSpot, pinChat, placesFor, restoreMore, undoUnpin } from "./chatPlace";
 import type { Controller } from "./controller";
+import { gravityLab } from "./gravity";
 import { liveRowTitle } from "./run/summary";
 
 const MAX_CHATS = 40;
 const live = (s?: string) => s === "running" || s === "waiting";
+
+/** The chats that get a row, in the sidebar's order: pinned first, then newest first, archived chats left out. */
+const shownChats = (convs: readonly ConversationSummary[]): ConversationSummary[] =>
+  [...convs].filter((c) => !c.archived).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt).slice(0, MAX_CHATS);
 
 /**
  * Pinned chats first, then newest first (archived chats are left out), and one `run` entry under each chat whose run
@@ -24,8 +30,7 @@ const live = (s?: string) => s === "running" || s === "waiting";
 export function chatEntries(convs: readonly ConversationSummary[], openId?: string, running?: string | ReadonlySet<string>, place: (c: ConversationSummary) => PlaceState = () => null, runs?: Readonly<Record<string, Run | undefined>>, more: (c: ConversationSummary) => readonly MorePlaceRow[] = () => []): SidebarEntry[] {
   const out: SidebarEntry[] = [];
   const isRunning = (id: string) => (typeof running === "string" ? running === id : !!running?.has(id));
-  const order = [...convs].filter((c) => !c.archived).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
-  const shown = order.slice(0, MAX_CHATS);
+  const shown = shownChats(convs);
   const rows = new Set(shown.map((c) => c.id));
   for (const c of shown) {
     const going = live(c.lastStatus) || isRunning(c.id);
@@ -161,8 +166,17 @@ export function withFound(entries: readonly SidebarEntry[], convs: readonly Conv
 /** The run a found row came from (`found:<runId>:<n>`), or undefined for any other row. */
 export const runOfFound = (id: string): string | undefined => (id.startsWith("found:") && id.lastIndexOf(":") > 6 ? id.slice(6, id.lastIndexOf(":")) : undefined);
 
-/** Keep the sidebar in step with the controller (debounced, only when something changed). Returns the stop function. */
-export function publishSidebar(mini: Mini, c: Controller): () => void {
+/** Post to the shell (the frame's parent), as Notes posts its marks; nothing when the shell is gone. */
+const postToShell: PostMarks = (msg) => { try { window.parent?.postMessage({ mini: 1, ...msg }, "*"); } catch { /* the shell is gone */ } };
+
+/** Gravity (labs): the shell's word on the lab, and where the marks go (tests give their own). */
+export interface SidebarMarks { lab?: GravityWord; post?: PostMarks }
+
+/**
+ * Keep the sidebar in step with the controller (debounced, only when something changed). Returns the stop function.
+ * With Gravity on (`marks.lab`), also tell the shell how far through each pinned chat its kept spots are (core/placeMarks.ts).
+ */
+export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = {}): () => void {
   if (!mini.sidebar) return () => {};
   let last = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -199,12 +213,21 @@ export function publishSidebar(mini: Mini, c: Controller): () => void {
     const more = cv.pinned ? moreOf(places.places, cv.id) : [];
     return more.length ? morePlaceRows(cv.title, itemsOf(cv), more) : [];
   };
+  // Gravity, Pins as places: how far through each pinned chat with a row its kept spots are, told to the shell only while the
+  // lab is on, and only when they change. From the same one read of each chat's items as its row's state.
+  const teller = marksTeller(marks.lab ?? gravityLab, marks.post ?? postToShell);
   let listed = 0;
   const push = () => {
     const s = c.state;
     // A workspace switch empties the list first: the host's storage is per workspace, so read its spots again.
     if (!s.convs.length && listed) { checked.clear(); void places.load(true); }
     listed = s.convs.length;
+    const shown = shownChats(s.convs);
+    const byId = new Map(shown.map((cv) => [cv.id, cv]));
+    teller.set(chatMarks(shown, places.places, (id) => {
+      const cv = byId.get(id);
+      return cv ? itemsOf(cv)?.map((i) => i.id) ?? null : null;
+    }));
     const entries = withFound(chatEntries(s.convs, s.conv?.id, c.runningConversations(), placeOf, s.runs, moreRows), s.convs, s.runs);
     const json = JSON.stringify(entries);
     if (json === last) return;
@@ -271,5 +294,5 @@ export function publishSidebar(mini: Mini, c: Controller): () => void {
     }),
   ];
   push();
-  return () => { stopped = true; unsub(); unPlaces(); clearTimeout(timer); offs.forEach((f) => { f(); }); };
+  return () => { stopped = true; unsub(); unPlaces(); teller.stop(); clearTimeout(timer); offs.forEach((f) => { f(); }); };
 }

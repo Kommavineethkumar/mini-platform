@@ -15,6 +15,7 @@ import { answerSeams, placeChatSeams, watchSeams } from "./seams";
 import { watchPointParts } from "./pointParts";
 import { answerDuplicates } from "./duplicate";
 import { watchCopyCall } from "./ui/copyCall";
+import { watchGravity } from "./ui/gravity";
 import { watchLook } from "./ui/look";
 
 const root = document.getElementById("app")!;
@@ -33,6 +34,8 @@ async function boot() {
   // Copy as call (labs): the shell says whether to show a tool step's `mini call` line. Listen before anything awaits, so its
   // word right after `init` is not missed.
   watchCopyCall(mini);
+  // Gravity (labs): the shell says whether the lab is on; with it on, the sidebar tells it where pinned chats' spots are.
+  watchGravity(mini);
   // The look (settings `look*`): on the root before any view draws, and followed from then on.
   watchLook(mini, init.settings);
   const view = init.view?.id ?? viewParam ?? "main";
