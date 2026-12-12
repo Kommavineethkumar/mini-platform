@@ -1600,3 +1600,45 @@ it("keeps an off-board mention unread after requesting the exact board route", a
   await vi.waitFor(() => expect(details.textContent).toContain("This stays unread until you open the mention from that board."));
   expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/mention-other/read"))).toHaveLength(0);
 });
+
+it("keeps an open milestone draft through a failed board refresh", async () => {
+  const initial = must(sdk.mini.portal.request.getMockImplementation());
+  const milestone = { id: "release-1", title: "Shared release", description: "Last confirmed description", dueDate: null, status: "open" };
+  let failMilestones = false;
+  const reads = vi.fn();
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "GET" && path.endsWith("/milestones")) {
+      reads(failMilestones);
+      if (failMilestones) throw new Error("Temporary milestone connection error");
+      return { milestones: [milestone] };
+    }
+    return initial(account, method, path, body);
+  });
+  await mount();
+  const manage = must(host.querySelector<HTMLButtonElement>('button[aria-label="Manage milestones"]'));
+  await act(() => manage.click());
+  await vi.waitFor(() => expect(host.querySelector(".ms-row")).not.toBeNull());
+  await act(() => must(host.querySelector<HTMLButtonElement>(".ms-row")).click());
+  const description = must(host.querySelector<HTMLTextAreaElement>("#ms-desc"), "milestone description");
+  await act(() => {
+    description.value = "My unsent description";
+    description.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const resync = () => act(() => {
+    for (const cb of must(sdk.handlers.get("portal.resync"), "Portal resync handlers")) cb({ type: "portal.resync", account: "acct", orgId: "org_1" });
+  });
+  failMilestones = true;
+  await resync();
+  await vi.waitFor(() => expect(reads).toHaveBeenLastCalledWith(true));
+  await flush();
+  expect(host.querySelector("#ms-desc")).toBe(description);
+  expect(description.value).toBe("My unsent description");
+
+  failMilestones = false;
+  await resync();
+  await vi.waitFor(() => expect(reads).toHaveBeenLastCalledWith(false));
+  await flush();
+  expect(host.querySelector("#ms-desc")).toBe(description);
+  expect(description.value).toBe("My unsent description");
+  expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "POST" || method === "PATCH")).toEqual([]);
+});

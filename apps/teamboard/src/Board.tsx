@@ -281,14 +281,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const read = ++nextBoardRead.current;
     const canPublish = () => liveBoardApi.current === api && read > publishedBoardRead.current;
     try {
-      // older portals have no milestones: the board still loads without them
-      const [d, ms] = await Promise.all([api.board(), api.milestones().catch(() => [] as Milestone[])]);
+      // Older Portals can still show the board. A failed read is not an empty milestone list:
+      // dropping the last confirmed rows would also close an open milestone editor and lose its draft.
+      const [d, ms] = await Promise.all([api.board(), api.milestones().catch(() => null)]);
       if (!canPublish()) return;
       if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return; }
       publishedBoardRead.current = read;
       stale.current = false;
       setData(d);
-      setMilestones(ms);
+      if (ms !== null) setMilestones(ms);
       setSyncedAt(Date.now());
       setError(null);
     } catch (e) {
