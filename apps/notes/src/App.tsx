@@ -305,7 +305,13 @@ export function App() {
     selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(null);
   };
 
-  const upsert = useCallback((n: NoteView) => { listVersion.current++; setNotes((cur) => order([...(cur ?? []).filter((x) => x.id !== n.id), n])); }, []);
+  const upsert = useCallback((n: NoteView, keepNewer = false) => {
+    listVersion.current++;
+    setNotes(cur => {
+      if (keepNewer && cur?.some(note => note.id === n.id && note.updatedAt > n.updatedAt)) return cur;
+      return order([...(cur ?? []).filter(x => x.id !== n.id), n]);
+    });
+  }, []);
 
   const load = useCallback(async function reload() {
     // A room that is still opening, or one that closed because the scope changed, has nothing to show yet.
@@ -1783,7 +1789,7 @@ export function App() {
       if (!sameNote() || !await flush() || !sameNote() || !currentOffer()) return;
       const note = await api.restoreRevision(id, revisionId, ws);
       if (!sameWorkspace()) return;
-      upsert(note);
+      upsert(note, true); // a more recent save may have finished while the restore reply was pending
       if (!sameNote()) return;
       batonSaved(id, note.text);
       if (pending.current === null) {
