@@ -9,8 +9,9 @@ import { Frame } from "./Frame";
 import { BandLeft } from "./BrowserBand";
 import { bindShellHooks, handleNativePageFocus } from "../state/menusCore";
 import { apps, focusedId, layout, sidebarCollapsed, winW } from "../state/store";
+import { entries, lensFor, sidebarEntries, sidebarLayoutEntries } from "../state/sidebar";
 import { emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
-import { addressRequest, multipane, storedItems, toolbarStates } from "../state/toolbar";
+import { addressPalette, addressRequest, multipane, storedItems, toolbarStates } from "../state/toolbar";
 import { parseToolbarState } from "@mini/types/toolbar";
 
 const sent: { item: string; name: string; args: Record<string, unknown> }[] = [];
@@ -57,7 +58,7 @@ const calls = (name: string) => sent.filter((c) => c.name === name);
 const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 90)); });
 
 beforeEach(() => {
-  sent.length = 0; suggestRows = [];
+  sent.length = 0; suggestRows = []; addressPalette.value = true;
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   apps.value = [app("dev.mini.browser", "Browser"), app("dev.mini.notes", "Notes")] as never;
   winW.value = 1400; sidebarCollapsed.value = false; multipane.value = true; storedItems.value = {};
@@ -92,6 +93,59 @@ it("tells the app to step its own bar aside, and to take it back when the band l
   expect(calls("toolbar.hosted").at(-1)).toMatchObject({ item: "b1", args: { on: true } });
   act(() => { toolbarStates.value = {}; });
   expect(q(".bb-left")).toBeNull();
+});
+
+it("moves only this app's tabs between the sidebar and strip without discarding them", () => {
+  try {
+    sidebarEntries.value = [
+      { appId: web.appId, id: "doc", kind: "tab", order: 0, title: "Docs" },
+      { appId: notes.appId, id: "other", kind: "tab", order: 1, title: "Other" },
+    ];
+    show({ mode: 1, items: [web] });
+    const ids = () => sidebarLayoutEntries.value.map(e => e.id);
+    const live = entries.value;
+    publish("b1", state({ tabStrip: "auto" }));
+    expect(ids()).toContain("doc");
+    act(() => { sidebarCollapsed.value = true; });
+    expect(ids()).toEqual(["other"]);
+    expect(entries.value).toBe(live);
+    expect(q('[data-testid="band-tabs"]')).toBeNull();
+    publish("b1", state({ tabStrip: "never" }));
+    expect(ids()).toContain("doc");
+    expect(q('[data-testid="band-tabs"]')).not.toBeNull();
+    act(() => { sidebarCollapsed.value = false; });
+    publish("b1", state({ tabStrip: "always" }));
+    expect(ids()).toEqual(["other"]);
+    expect(entries.value).toBe(live);
+    expect(q(".th-workspace")).toBeNull();
+    expect(lensFor(web.appId)).toBe("day");
+    show({ mode: 2, items: [web, notes] });
+    expect(ids()).toEqual(["other"]);
+    expect(entries.value).toBe(live);
+    publish("b1", state({ tabStrip: "auto" }));
+    expect(ids()).toContain("doc");
+  } finally { sidebarEntries.value = []; sidebarCollapsed.value = false; }
+});
+
+it("hosts a solo pane's tabs only while the focused sidebar shows them", async () => {
+  try {
+    sidebarEntries.value = [{ appId: web.appId, id: "doc", kind: "tab", order: 0, title: "Docs" }];
+    show({ mode: 1, items: [web] });
+    publish("b1");
+    await tick();
+    const toggle = () => must(q<HTMLButtonElement>(".th-workspace button"));
+    expect(toggle().textContent).toContain("Workspace");
+    expect(calls("toolbar.hosted").at(-1)?.args.tabs).toBe(true);
+    publish("b1", state({ hosted: true, hostedTabs: true }));
+    act(() => toggle().click());
+    await tick();
+    expect(calls("toolbar.hosted").at(-1)?.args.tabs).toBe(false);
+    act(() => toggle().click());
+    publish("b1", state({ hosted: true, hostedTabs: true }));
+    show({ mode: 2, items: [web, notes] });
+    await tick();
+    expect(calls("toolbar.hosted").at(-1)?.args.tabs).toBe(false);
+  } finally { sidebarEntries.value = []; }
 });
 
 it("does not repeat itself once the app reports that it heard", async () => {
@@ -143,7 +197,9 @@ it("presses go back to the app as commands", () => {
 it("hides the pane-count buttons where only one pane can exist, and keeps them where several can", () => {
   show({ mode: 1, items: [web] });
   publish("b1");
-  expect(q(".tb-layouts")).not.toBeNull(); // 1400 px: up to three panes
+  expect(q('.tb-layouts [aria-label="2 panes"]')).not.toBeNull();
+  expect(q('.tb-layouts [aria-label="3 panes"]')).toBeNull();
+  expect(q('.tb-layouts [aria-label="Arrange and saved layouts"]')).not.toBeNull();
   act(() => { winW.value = 1050; });
   expect(q(".bb-left")).not.toBeNull();
   expect(q(".tb-layouts")).toBeNull();
@@ -299,6 +355,84 @@ it("moving the highlight commits that row; Escape closes, and gives the page the
   expect(q('[data-testid="band-address"]')).toBeNull();
   await tick();
   expect(must(calls("toolbar.item").at(-1)).args.id).toBe("focusPage");
+});
+
+it("centers a new tab address request inside the browser pane", async () => {
+  addressPalette.value = true;
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ tabId: "blank", url: "mini://newtab", tabStrip: "auto" }));
+  const pane = must(q<HTMLElement>("#pane-b1"));
+  vi.spyOn(pane, "getBoundingClientRect").mockReturnValue(new DOMRect(240, 48, 640, 720));
+  act(() => { addressRequest.value = { itemId: "b1", n: addressRequest.peek().n + 1 }; });
+  await tick();
+  const palette = must(q<HTMLElement>(".bb-addr"));
+  expect(palette.style.left).toBe("560px");
+  expect(palette.style.width).toBe("608px");
+  expect(q<HTMLElement>(".bb-start-cover")?.style.left).toBe("240px");
+  expect(q(".bb-start-cover[data-strip]")).toBeNull();
+  publish("b1", state({ tabId: "blank", url: "mini://newtab", tabStrip: "always" }));
+  expect(q(".bb-start-cover[data-strip]")).not.toBeNull();
+  act(() => must(q<HTMLButtonElement>(".bb-tab-scope")).click());
+  await tick();
+  expect(calls("toolbar.suggest").at(-1)?.args.text).toBe("@tabs ");
+  expect(q(".bb-addr [role=status]")?.textContent).toBe("No matching tabs");
+  const input = must(q<HTMLInputElement>(".bb-field input"));
+  const repeat = new KeyboardEvent("keydown", { key: "t", metaKey: true, bubbles: true, cancelable: true });
+  act(() => { input.dispatchEvent(repeat); });
+  expect(repeat.defaultPrevented).toBe(true);
+  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  expect(calls("toolbar.commit")).toHaveLength(0);
+  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(q(".bb-start-cover")).toBeNull();
+});
+
+it("toggles local tab search without losing the typed query", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ tabStrip: "auto" }));
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  await tick();
+  const input = must(q<HTMLInputElement>(".bb-field input"));
+  const toggle = must(q<HTMLButtonElement>(".bb-tab-scope"));
+  act(() => { input.value = "review"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  act(() => toggle.click());
+  expect(input.value).toBe("@tabs review");
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  act(() => toggle.click());
+  expect(input.value).toBe("review");
+  expect(document.activeElement).toBe(input);
+});
+
+it.each([true, false])("shows recent pages before editing, with centered mode %s", async (centered) => {
+  addressPalette.value = centered;
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ tabId: "tab1" }));
+  suggestRows = [{ kind: "history", title: "Recent", url: "https://recent.test/", label: "History" }];
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  await tick();
+  const address = must(q<HTMLInputElement>(".bb-field input"));
+  expect(address.value).toBe(state().url);
+  expect(q(".bb-addr")?.classList.contains("centered")).toBe(centered);
+  expect(calls("toolbar.suggest").map(c => c.args)).toEqual([{ text: "", tabId: "tab1" }]);
+  expect(q('[role="option"]')?.textContent).toContain("Recent");
+  expect(address.hasAttribute("aria-activedescendant")).toBe(false);
+  act(() => {
+    for (const key of ["ArrowDown", "Enter"]) address.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  });
+  expect(calls("toolbar.commit").at(-1)?.args.row).toMatchObject({ url: "https://recent.test/" });
+});
+
+it("keeps the address in place and exposes Stop until loading finishes", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ loading: true }));
+  const pill = must(q(".bb-pill"));
+  expect(pill.getAttribute("aria-busy")).toBe("true");
+  expect(pill.querySelector(".mini-spin")).toBeNull();
+  expect(pill.querySelector(".bb-lock svg")).not.toBeNull();
+  expect(q('[aria-label="Stop loading"]')).not.toBeNull();
+  publish("b1");
+  expect(q(".bb-pill")).toBe(pill);
+  expect(pill.getAttribute("aria-busy")).toBe("false");
+  expect(q('[aria-label="Reload"]')).not.toBeNull();
 });
 
 it("⌘L from the app opens the address field", () => {

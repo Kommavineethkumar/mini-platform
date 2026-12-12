@@ -318,6 +318,21 @@ describe("a thought beside a highlight", () => {
     expect(sent[0]?.data.text).toBe("> \u{1F7E1} live deliberately.\n\nThe whole book in three words. #walden\n\n#highlights");
   });
 
+  it("preserves both versions when another pane edits the same thought", async () => {
+    await show({ url: article.url, title: article.title });
+    select(0, 40, 58); await mouseup(block(0)); await press("Highlight yellow");
+    await press("Add a thought");
+    const box = root.querySelector<HTMLTextAreaElement>("textarea");
+    await typeInto(box, "Local draft");
+    const stored = structuredClone(kv.m.get(KV.highlights)) as Record<string, { items: { note?: string }[] }>;
+    stored[article.url].items[0].note = "Other pane";
+    kv.m.set(KV.highlights, stored);
+    await key(box, "Enter");
+    expect(root.querySelector("textarea")?.value).toBe("Local draft");
+    expect(kv.m.get(KV.highlights)).toEqual(stored);
+    expect(root.textContent).toContain("changed in another view");
+  });
+
   it("keeps a Browser highlight thought after storage rejects a save", async () => {
     await show({ url: article.url, title: article.title });
     select(0, 40, 58); await mouseup(block(0)); await press("Highlight yellow");
@@ -741,5 +756,41 @@ describe("what Kin knows about the page (Found in, Cited in)", () => {
     expect(sent[0]?.data).not.toHaveProperty("kinFrom");
     expect(sent[0]?.data).not.toHaveProperty("kinPage");
     expect(stored()).toBe(before);
+  });
+});
+
+describe("reopening a conflicted highlight note", () => {
+  it.each(["changed", "removed", "changed with a failed refresh"] as const)("refreshes storage after cancelling an editor for a %s highlight", async (remote) => {
+    await show({ url: article.url, title: article.title });
+    select(0, 40, 58); await mouseup(block(0)); await press("Highlight yellow");
+    await press("Add a thought");
+    await typeInto(root.querySelector("textarea"), "A local draft to copy");
+    const saved = structuredClone(kv.m.get(KV.highlights)) as Record<string, { items: { note?: string }[] }>;
+    if (remote !== "removed") saved[article.url].items[0].note = "Other pane's version";
+    else delete saved[article.url];
+    kv.m.set(KV.highlights, saved); // No storage.changed event arrives in this pane.
+    const write = vi.spyOn(kv, "set");
+    await key(root.querySelector("textarea"), "Enter");
+    expect(root.querySelector("textarea")?.value).toBe("A local draft to copy");
+    expect(root.textContent).toContain("changed in another view");
+    if (remote === "changed with a failed refresh") {
+      const read = vi.spyOn(kv, "get").mockRejectedValueOnce(new Error("Temporary read refusal"));
+      await key(root.querySelector("textarea"), "Escape");
+      expect(root.querySelector("textarea")?.value).toBe("A local draft to copy");
+      expect(root.textContent).toContain("Couldn’t reload the saved note.");
+      read.mockRestore();
+    }
+    await key(root.querySelector("textarea"), "Escape");
+    expect(root.querySelector("textarea")).toBeNull();
+    if (remote === "removed") {
+      expect(card()).toBeUndefined();
+    } else {
+      const edit = must(card()?.querySelector<HTMLButtonElement>('button[aria-label="Edit thought"]'), "Edit refreshed thought");
+      await act(() => edit.click());
+      await settle();
+      expect(root.querySelector("textarea")?.value).toBe("Other pane's version");
+    }
+    expect(write).not.toHaveBeenCalled();
+    expect(kv.m.get(KV.highlights)).toEqual(saved);
   });
 });

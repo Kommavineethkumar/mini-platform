@@ -1530,7 +1530,14 @@ CREATE TABLE IF NOT EXISTS template_creation_operations(
     // The highest delivery a drain has returned, which an acknowledgement may not pass (`webhook_inboxes.read_seq`).
     // The column is added by a hook, so the migration runs again harmlessly over a database that has it.
     Migration { name: "webhook_inbox_read_seq", hooks: &[webhook_inbox_read_seq_column], sql: "SELECT 1;" },
+    Migration { name: "collab_room_generation", hooks: &[collab_room_generation_column], sql: "SELECT 1;" },
 ];
+
+fn collab_room_generation_column(c: &Connection) -> MiniResult<()> {
+    // Generations are compared only within one room path. Existing rooms need no backfill.
+    ensure_columns(c, &[("collab_rooms", "generation",
+        "ALTER TABLE collab_rooms ADD COLUMN generation TEXT NOT NULL DEFAULT 'legacy'")])
+}
 
 /// An inbox from before the mark starts at its `last_seq`: what its host had read was not recorded, and a host that
 /// read a page before the upgrade must still be able to acknowledge it after. The backfill is part of adding the
@@ -4148,6 +4155,24 @@ impl Tx for SqliteTx<'_> {
             package_row,
         )
     }
+    fn catalog_packages(&mut self, ids: &[&str]) -> MiniResult<Vec<(Package, Option<String>)>> {
+        let list = serde_json::to_string(ids).map_err(|e| MiniError::internal(e.to_string()))?;
+        self.many(
+            &format!("SELECT {PACKAGE_COLS}, (SELECT name FROM users WHERE id = packages.publisher_user_id) \
+                      FROM packages WHERE id IN (SELECT value FROM json_each(?1))"),
+            [list],
+            |r| Ok((package_row(r)?, r.get(9)?)),
+        )
+    }
+    fn versions_for_listings(&mut self, listing_ids: &[&str]) -> MiniResult<Vec<PackageVersion>> {
+        let list = serde_json::to_string(listing_ids).map_err(|e| MiniError::internal(e.to_string()))?;
+        self.many(
+            &format!("SELECT {VERSION_COLS} FROM package_versions WHERE (package_id, version) IN \
+                      (SELECT package_id, version FROM listings WHERE id IN (SELECT value FROM json_each(?1)))"),
+            [list],
+            version_row,
+        )
+    }
     fn insert_package(&mut self, p: &Package) -> MiniResult<()> {
         self.exec(
             "INSERT INTO packages(id, name, description, category, icon_svg, publisher_user_id, publisher_org_id, \
@@ -4301,15 +4326,13 @@ impl Tx for SqliteTx<'_> {
                 None => clauses.push(format!("(scope_kind = ?{k})")),
             }
         }
+        // The status index visits every approved app, including other tenants'
+        // private catalogs. Seek the caller's scopes before checking approval.
         let sql = format!(
-            "SELECT {LISTING_COLS} FROM listings WHERE status = 'approved' AND ({}) ORDER BY requested_at",
+            "SELECT {LISTING_COLS} FROM listings INDEXED BY listings_scope WHERE status = 'approved' AND ({}) ORDER BY requested_at",
             clauses.join(" OR ")
         );
-        let mut st = self.tx.prepare(&sql).map_err(db_err)?;
-        let rows = st
-            .query_map(rusqlite::params_from_iter(args.iter()), listing_row)
-            .map_err(db_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
+        self.many(&sql, rusqlite::params_from_iter(args.iter()), listing_row)
     }
     fn listings_for_scope(&mut self, kind: ScopeKind, scope_id: &str) -> MiniResult<Vec<Listing>> {
         self.many(
@@ -7167,9 +7190,16 @@ impl Tx for SqliteTx<'_> {
             |r| r.get(0),
         )
     }
+    fn collab_room_cursor(&mut self, k: &CollabRoomKey) -> MiniResult<Option<(i64, String)>> {
+        self.one(
+            &format!("SELECT head, generation FROM collab_rooms WHERE {COLLAB_ROOM_WHERE}"),
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    }
     fn collab_room_create(&mut self, k: &CollabRoomKey, created_at: i64) -> MiniResult<()> {
         self.exec(
-            "INSERT OR IGNORE INTO collab_rooms(org_id, scope_kind, scope_id, app_id, room, head, created_at) VALUES (?1,?2,?3,?4,?5,0,?6)",
+            "INSERT OR IGNORE INTO collab_rooms(org_id, scope_kind, scope_id, app_id, room, head, created_at, generation) VALUES (?1,?2,?3,?4,?5,0,?6,hex(randomblob(16)))",
             params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, created_at],
         )?;
         Ok(())

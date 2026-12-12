@@ -139,3 +139,30 @@ it("highlights the exact words in output search after a character expands in low
     pane.remove();
   }
 });
+
+it("searches for the exact typed text rather than regex or individual words", async () => {
+  const { h, render } = await import("preact");
+  const { act } = await import("preact/test-utils");
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const pane = document.body.appendChild(document.createElement("div"));
+  const output = "Code aXb entered\nCode A.B entered\nThe quick fox moved";
+  const store = { get: async <T,>() => output as T, set: vi.fn(async () => {}) };
+  try {
+    await act(() => render(h(OutputViewer, { store, outputRef: "out:literal:step", title: "Literal output", onClose() {} }), pane));
+    await vi.waitFor(() => expect(pane.querySelector(".out-text")?.textContent).toBe(output));
+    const field = must(pane.querySelector<HTMLInputElement>('input[type="search"]'));
+    const search = (query: string) => act(() => {
+      field.value = query;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await search("a.b");
+    await vi.waitFor(() => expect(pane.querySelector(".out-match")).not.toBeNull());
+    expect(Array.from(pane.querySelectorAll(".out-match .t"), line => line.textContent)).toEqual(["Code A.B entered"]);
+    expect(pane.querySelector(".out-match mark")?.textContent).toBe("A.B");
+    await search("quick runner");
+    await vi.waitFor(() => expect(pane.textContent).toContain("No matches"));
+  } finally {
+    await act(() => render(null, pane));
+    pane.remove();
+  }
+});

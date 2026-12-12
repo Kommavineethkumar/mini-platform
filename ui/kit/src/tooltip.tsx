@@ -4,7 +4,7 @@
 //
 // It never moves native pages out of the way: pointing at a button must not swap a live page for a picture. Where the
 // desktop draws a native page under the place the tooltip would take, the page's owner lists that area with
-// `setTooltipObstacles`, and the tooltip hands over to the OS `title`, which the system draws above the page.
+// `setTooltipObstacles`. Try beside the control in the same toolbar before handing over to the OS `title`.
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Portal } from "./components";
@@ -123,7 +123,7 @@ export function useTooltip(opts: { label: string; shortcut?: string; disabled?: 
     }
   };
   const placed = (blocked: boolean) => {
-    if (r.phase !== "hidden" && r.phase !== "measuring") return;
+    if (r.phase === "closed" || r.phase === "title") return;
     if (blocked) toTitle();
     else if (r.phase === "measuring") { r.phase = "open"; setPhase("open"); }
   };
@@ -133,7 +133,8 @@ export function useTooltip(opts: { label: string; shortcut?: string; disabled?: 
     if (phase === "closed") return;
     window.addEventListener("scroll", hide, true);
     window.addEventListener("resize", hide);
-    return () => { window.removeEventListener("scroll", hide, true); window.removeEventListener("resize", hide); };
+    window.addEventListener("blur", hide);
+    return () => { window.removeEventListener("scroll", hide, true); window.removeEventListener("resize", hide); window.removeEventListener("blur", hide); };
   }, [phase]);
   useEffect(() => { if (disabled) hide(); }, [disabled]);
   // Preact clears a removed `title` by writing "", which leaves an empty attribute behind; drop it so the control has none. Also when
@@ -179,18 +180,27 @@ function Bubble({ anchor, id, label, shortcut, rects, visible, placed }: { ancho
     const a = anchor.getBoundingClientRect();
     const m = el.getBoundingClientRect();
     const w = m.width, h = m.height;
-    const left = Math.max(EDGE, Math.min(a.left + a.width / 2 - w / 2, window.innerWidth - w - EDGE));
+    const right = window.innerWidth - w - EDGE;
+    const bottom = window.innerHeight - h - EDGE;
+    let left = Math.max(EDGE, Math.min(a.left + (a.width - w) / 2, right));
     let top = a.bottom + GAP;
-    if (top + h > window.innerHeight - EDGE) top = Math.max(EDGE, a.top - GAP - h);
+    if (top > bottom) top = Math.max(EDGE, a.top - GAP - h);
+    const overlaps = (x: number, y: number) => rects.some(o => x < o.right && x + w > o.left && y < o.bottom && y + h > o.top);
+    if (overlaps(left, top)) {
+      // A top bar often has room horizontally, but the native page begins immediately below it.
+      top = Math.max(EDGE, Math.min(a.top + (a.height - h) / 2, bottom));
+      const side = [a.right + GAP, a.left - GAP - w].find(x => x >= EDGE && x <= right && !overlaps(x, top));
+      if (side === undefined) { placed(true); return; }
+      left = side;
+    }
     el.style.left = `${left}px`;
     el.style.top = `${top}px`;
-    const blocked = rects.some((o) => left < o.right && left + w > o.left && top < o.bottom && top + h > o.top);
-    if (!blocked && visible) {
+    if (visible) {
       el.getBoundingClientRect(); // settle the starting opacity so the change below is a transition
       el.setAttribute("data-shown", "1");
     }
-    placed(blocked);
-  }, [rects, visible]);
+    placed(false);
+  }, [rects, visible, label, shortcut]);
   return (
     <div ref={ref} id={id} role={visible ? "tooltip" : undefined} aria-hidden={visible ? undefined : "true"} data-ready={visible ? undefined : "0"} class="mini-tooltip">
       <span>{label}</span>

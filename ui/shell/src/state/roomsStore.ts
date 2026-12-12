@@ -15,8 +15,8 @@ import {
 } from "./rooms";
 import { bundleEnv, suggestName } from "./savedLayouts";
 import { labKin } from "./labs";
-import { appName, entries } from "./sidebar";
-import type { SbEntry } from "./sidebarModel";
+import { appName, entries, sidebarLayoutEntries } from "./sidebar";
+import { keyOf, type SbEntry } from "./sidebarModel";
 import { activeWorkspaceId, focusView, focusedId, itemTitle, layout, maxPanes, recordLayout, replaceLayout, setLayout, tabletMode, toast } from "./store";
 import { paneCountWords } from "./tabletRooms";
 
@@ -56,6 +56,14 @@ export const currentRoom = computed<Room | null>(() => roomsState.value.rooms.fi
  * off no row carries `from`, so nothing is drawn and nothing new is stored on a room.
  */
 export const roomEntries = computed(() => kinEntries(entries.value, labKin.value) as SbEntry[]);
+export const roomLayoutEntries = computed(() => sidebarLayoutEntries.value === entries.value
+  ? roomEntries.value : kinEntries(sidebarLayoutEntries.value, labKin.value) as SbEntry[]);
+/** Omit horizontal tabs before counting kin. A saved room can still reference those open tabs. */
+export const hiddenKinKeys = computed(() => {
+  if (sidebarLayoutEntries.value.length === entries.value.length) return undefined;
+  const visible = new Set(sidebarLayoutEntries.value);
+  return new Set(entries.value.filter(e => !visible.has(e)).map(keyOf));
+});
 /** "You keep opening Browser beside Editor." when a split is worth saving, else null. */
 export const suggestion = signal<string | null>(null);
 /** Set while `enterRoom` applies a room, so the transition is not autosaved into it (E5). */
@@ -421,7 +429,7 @@ export const kinShowsAll = (key: string | null): boolean => key !== null && kinA
 export function toggleKin(key: string): boolean {
   if (!labKin.peek()) return false;
   if (kinShown.peek() === key) { hideKin(); return false; }
-  const graph = kinGraph(roomEntries.peek(), roomsState.peek().rooms);
+  const graph = kinGraph(roomLayoutEntries.peek(), roomsState.peek().rooms, hiddenKinKeys.peek());
   const { list, more } = kinThreadListed(graph, key);
   if (!list.length) { announce("No related tabs"); return false; }
   batch(() => { kinAllFor.value = null; kinShown.value = key; });
@@ -441,7 +449,7 @@ export function setKinAll(all: boolean): boolean {
   const key = kinShown.peek();
   if (!labKin.peek() || key === null) return false;
   if ((kinAllFor.peek() === key) === all) return false;
-  const listed = kinThreadListed(kinGraph(roomEntries.peek(), roomsState.peek().rooms), key, all);
+  const listed = kinThreadListed(kinGraph(roomLayoutEntries.peek(), roomsState.peek().rooms, hiddenKinKeys.peek()), key, all);
   if (!listed.longer) return false;
   kinAllFor.value = all ? key : null;
   announceKin(listed.list, listed.more);

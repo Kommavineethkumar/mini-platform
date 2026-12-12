@@ -5,6 +5,23 @@
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
+    mini_host::register_bundled_assets(mini_host::BundledAssets {
+        shell_len: || mini_assets::SHELL.len(),
+        shell_get: |idx| {
+            mini_assets::SHELL.get(idx).map(|f| mini_host::ShellFileRef {
+                path: f.path,
+                etag: f.etag,
+                len: f.len,
+                gzip: f.gzip,
+                stored: f.stored,
+                plain: &f.plain,
+            })
+        },
+        shell_build_id: mini_assets::SHELL_BUILD_ID,
+        local_packages: &mini_assets::LOCAL_PACKAGES,
+        local_catalog: mini_assets::LOCAL_CATALOG,
+        third_party_licenses_gz: mini_assets::THIRD_PARTY_LICENSES_GZ,
+    });
     use objc2_app_kit::NSApplication;
     use objc2_foundation::MainThreadMarker;
     use std::sync::{Arc, Mutex};

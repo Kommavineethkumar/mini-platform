@@ -2204,7 +2204,7 @@
       "key": "maxLiveTabs",
       "type": "number",
       "title": "Open tabs kept in memory",
-      "description": "Beyond this many open pages, the least recently used background tabs sleep and reload when you click them. Pinned tabs, agent tabs and tabs playing sound stay. 0 turns this off.",
+      "description": "Browser shares this target across panes in the same workspace on this device when supported. Each pane keeps at least one page. Active tabs, agent tabs, audio and unsaved forms can keep more pages awake. Pinned tabs can sleep and keep their place. Set to 0 to disable the limit.",
       "default": 8
     },
     {
@@ -2216,8 +2216,8 @@
     {
       "key": "tabStrip",
       "type": "enum",
-      "title": "Tab strip inside the Browser",
-      "description": "Auto shows a compact strip only while Mini's sidebar is hidden.",
+      "title": "Horizontal tabs",
+      "description": "Auto moves tabs to the top when the sidebar closes. Choose Always for horizontal tabs only or Never for sidebar tabs only.",
       "options": [
         "auto",
         "always",

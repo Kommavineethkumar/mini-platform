@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import type { DeadLetterEntry } from "../src/core/types";
-import { TimeZoneSelect } from "../src/ui/bots/Workflow";
+import { TimeZoneSelect, TriggerSnippet } from "../src/ui/bots/Workflow";
 import { studioHarness } from "./studioHarness";
 
 const h = studioHarness();
@@ -369,4 +369,40 @@ describe("Release hold says what is still to tick", () => {
     expect(release().disabled).toBe(false);
     expect(why()).toBeNull();
   });
+});
+
+it("does not copy a retired trigger call after a Clipboard API refusal", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const command = Object.getOwnPropertyDescriptor(document, "execCommand");
+  let refuse!: (reason: Error) => void;
+  const held = new Promise<void>((_, reject) => { refuse = reject; });
+  const writeText = vi.fn(async (_text: string) => {}).mockImplementationOnce(() => held);
+  const fallback = vi.fn(() => true);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  Object.defineProperty(document, "execCommand", { value: fallback, configurable: true });
+  const show = (id: string) => act(() => render(<TriggerSnippet botId="fixture-bot" trigger={{ id, kind: "event", label: id, enabled: true, eventTopic: id }} />, root));
+  const copy = () => {
+    const button = Array.from(root.querySelectorAll("button")).find(b => b.textContent === "Copy trigger call");
+    if (!button) throw new Error("Missing Copy trigger call");
+    button.click();
+  };
+  try {
+    await show("old-topic");
+    await act(copy);
+    expect(writeText.mock.calls[0]?.[0]).toContain("old-topic");
+    await show("new-topic");
+    await act(async () => { refuse(new Error("Fixture clipboard denied")); await held.catch(() => {}); });
+    expect(fallback).not.toHaveBeenCalled();
+    expect(root.querySelector('[role="status"]')).toBeNull();
+    await act(copy);
+    expect(writeText.mock.calls[1]?.[0]).toContain("new-topic");
+    await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toBe("Copied the trigger call."));
+  } finally {
+    refuse(new Error("Fixture reset"));
+    await act(() => render(null, root));
+    root.remove();
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard); else Reflect.deleteProperty(navigator, "clipboard");
+    if (command) Object.defineProperty(document, "execCommand", command); else Reflect.deleteProperty(document, "execCommand");
+  }
 });

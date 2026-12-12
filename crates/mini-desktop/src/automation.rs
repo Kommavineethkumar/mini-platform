@@ -572,6 +572,9 @@ impl ImageFormat {
 #[derive(Debug, Clone, PartialEq)]
 pub enum CaptureArea {
     Viewport,
+    /// A viewport thumbnail. Engines without this optimization ignore the hint.
+    #[cfg(target_os = "macos")]
+    Thumbnail,
     FullPage,
     /// `{x,y,w,h}` in viewport CSS pixels.
     Rect(Bounds),
@@ -613,6 +616,12 @@ pub fn parse_capture(args: &Value) -> MiniResult<(CaptureArea, ImageFormat, u8)>
             let q = q.as_f64().filter(|q| q.is_finite()).ok_or_else(|| bad("quality must be a number from 1 to 100."))?;
             q.round().clamp(1.0, 100.0) as u8
         }
+    };
+    #[cfg(target_os = "macos")]
+    let area = if area == CaptureArea::Viewport && args.get("thumbnail").and_then(Value::as_bool) == Some(true) {
+        CaptureArea::Thumbnail
+    } else {
+        area
     };
     Ok((area, format, quality))
 }
@@ -1743,6 +1752,10 @@ mod tests {
 
     #[test]
     fn capture_areas_formats_and_quality() {
+        #[cfg(target_os = "macos")]
+        assert_eq!(parse_capture(&json!({"thumbnail": true})).unwrap().0, CaptureArea::Thumbnail);
+        assert_eq!(parse_capture(&json!({"thumbnail": false})).unwrap().0, CaptureArea::Viewport);
+        assert_eq!(parse_capture(&json!({"thumbnail": true, "area": "fullPage"})).unwrap().0, CaptureArea::FullPage);
         assert_eq!(parse_capture(&json!({"id": "w"})).unwrap(), (CaptureArea::Viewport, ImageFormat::Png, 80));
         assert_eq!(parse_capture(&json!({"area": "fullPage", "format": "jpeg", "quality": 55.4})).unwrap(), (CaptureArea::FullPage, ImageFormat::Jpeg, 55));
         assert_eq!(parse_capture(&json!({"area": {"x": 1, "y": 2, "w": 30, "h": 40}})).unwrap().0, CaptureArea::Rect(Bounds { x: 1.0, y: 2.0, w: 30.0, h: 40.0 }));

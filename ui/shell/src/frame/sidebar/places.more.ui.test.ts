@@ -18,7 +18,7 @@ vi.mock("../../state/sidebar", async () => {
   state.entries = sig<SbEntry[]>([]);
   state.folded = sig<ReadonlySet<string>>(new Set(["open:places"]));
   return {
-    entries: state.entries, folded: state.folded, now: sig(1_000_000), appName: (a: string) => a,
+    sidebarLayoutEntries: state.entries, folded: state.folded, now: sig(1_000_000), appName: (a: string) => a,
     toggleFold: (k: string) => { const s = new Set(state.folded.value); if (s.has(k)) s.delete(k); else s.add(k); state.folded.value = s; },
   };
 });

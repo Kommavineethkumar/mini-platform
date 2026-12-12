@@ -241,6 +241,31 @@ describe("makeFollower", () => {
     expect(d.goto).toHaveBeenCalledExactlyOnceWith(1, { x: 700 / 792, y: 100 / 612 });
   });
 
+  it.each([[[0]], [null]])("ignores an older destination after a later click lands: %j", async (reply) => {
+    let finish!: (dest: unknown[] | null) => void;
+    const slow = new Promise<unknown[] | null>(resolve => { finish = resolve; });
+    const d = deps({ f: { getDestination: () => slow } });
+    const follow = makeFollower(d);
+    const older = follow({ kind: "dest", dest: "loading chapter" });
+    await follow({ kind: "dest", dest: [2, name("Fit")] });
+    finish(reply);
+    await older;
+    expect(d.goto).toHaveBeenCalledExactlyOnceWith(3, undefined);
+    expect(d.toast).not.toHaveBeenCalled();
+  });
+
+  it("does not show a missing link notice after the PDF has closed", async () => {
+    let finish!: (dest: null) => void;
+    const slow = new Promise<null>(resolve => { finish = resolve; });
+    const open = { v: true };
+    const d = deps({ open, f: { getDestination: () => slow } });
+    const older = followLink({ kind: "dest", dest: "loading chapter" }, d);
+    open.v = false;
+    finish(null);
+    await older;
+    quiet(d);
+  });
+
   it("toasts and does not move for a destination that cannot be resolved", async () => {
     for (const dest of [[99], "missing", { evil: true }, [-1]]) {
       const d = deps();

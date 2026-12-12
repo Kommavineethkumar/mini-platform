@@ -110,6 +110,12 @@ impl Browser {
     }
 }
 
+#[derive(Default)]
+struct HistorySteps {
+    serial: tokio::sync::Mutex<()>,
+    committed: tokio::sync::Notify,
+}
+
 #[derive(Clone)]
 struct Tab {
     adopted: bool,
@@ -139,6 +145,7 @@ struct Tab {
     generation: u64,
     stream_started_at: Instant,
     stream_lock: Arc<tokio::sync::Mutex<()>>,
+    history: Arc<HistorySteps>,
     resting: Option<tokio::task::AbortHandle>,
     /// Fingerprint of the last JPEG frame sent to the app in this stream generation (`None`: none yet).
     last_frame: Option<u64>,
@@ -1114,6 +1121,7 @@ impl Chromium {
                         generation: 0,
                         stream_started_at: Instant::now(),
                         stream_lock: Arc::new(tokio::sync::Mutex::new(())),
+                        history: Arc::default(),
                         resting: None,
                         last_frame: None,
                         shot: None,
@@ -1358,21 +1366,33 @@ impl Chromium {
     }
 
     pub async fn history(&self, id: &str, app: &str, instance: Option<&str>, delta: i64) -> MiniResult<Value> {
+        // Serialize only history steps. An adoption may still rebind the page while this caller queues.
+        let original = self.tab_of(id, app)?;
+        let generation = original.owner_snapshot(instance)?;
+        let _step = original.history.serial.lock().await;
         let (t, b, guard) = self.owned_by_view(id, app, instance).await?;
+        t.check_owner(instance, generation)?;
         // The history list is the browser's (a dialog does not hold it), so it is read under the lock; the step itself is
         // issued under it and awaited after it (a `beforeunload` prompt can hold it open).
         let h = b.cdp.send("Page.getNavigationHistory", json!({}), Some(&t.session)).await?;
         let cur = h["currentIndex"].as_i64().unwrap_or(0);
-        let mut navigated = false;
-        if let Some(e) = h["entries"].as_array().and_then(|a| a.get((cur + delta).max(-1) as usize)).filter(|_| cur + delta >= 0) {
+        let entry = h["entries"].as_array().and_then(|a| a.get(usize::try_from(cur + delta).ok()?));
+        // Chrome accepts the step before the new page is active and can refuse even a history read
+        // during the swap. Arm before issuing so an immediate cache restore also wakes us.
+        let committed = t.history.committed.notified();
+        if let Some(e) = entry {
             let issued = b.cdp.issue("Page.navigateToHistoryEntry", json!({ "entryId": e["id"] }), Some(&t.session))?;
             drop(guard);
             issued.wait().await?;
-            navigated = true;
         }
+        let navigated = entry.is_some();
         let index = cur + if navigated { delta } else { 0 };
         let len = h["entries"].as_array().map_or(0, Vec::len) as i64;
         self.update(id, |t| { t.can_go_back = index > 0; t.can_go_forward = index + 1 < len; });
+        if navigated {
+            // A cancelled or stalled navigation may never commit. The result still reports acceptance.
+            let _ = tokio::time::timeout(Duration::from_secs(1), committed).await;
+        }
         Ok(json!({ "navigated": navigated, "canGoBack": index > 0, "canGoForward": index + 1 < len }))
     }
 
@@ -1740,6 +1760,7 @@ impl Chromium {
                 self.update(&id, |t| {
                     t.url = url.clone();
                     t.main_frame = f["id"].as_str().map(String::from);
+                    t.history.committed.notify_waiters();
                     // A new document either way; one restored from the back/forward cache is already complete.
                     t.settled = bfcache;
                     t.owed = false;
@@ -1766,6 +1787,7 @@ impl Chromium {
                 }
                 let url = p["url"].as_str().unwrap_or("").to_string();
                 self.update(&id, |t| t.url = url.clone());
+                t.history.committed.notify_waiters();
                 self.navigation_event(&id);
             }
             "Page.frameStartedLoading" => {

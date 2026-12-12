@@ -178,12 +178,12 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   const inEl = useRef<HTMLDivElement>(null);
   const marking = !!page;
   useEffect(() => { if (marking) void loadHighlights(); }, [marking]);
-  const [edit, paintEditing] = useState<{ id: string } | null>(null);
+  const [edit, paintEditing] = useState<{ id: string; original?: string } | null>(null);
   const activeEdit = useRef<typeof edit>(null);
   const editing = edit?.id ?? null;
   const workspace = mini.context?.workspace;
   const setEditing = (id: string | null) => {
-    activeEdit.current = id === null ? null : { id };
+    activeEdit.current = id === null ? null : { id, original: items.find((h) => h.id === id)?.note };
     paintEditing(activeEdit.current);
   };
   useLayoutEffect(() => () => { activeEdit.current = null; }, [article.url, page?.private, workspace]);
@@ -244,7 +244,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   };
   const save = async (id: string, text: string) => {
     if (!page || !edit || edit.id !== id || activeEdit.current !== edit || workspace !== mini.context?.workspace) return false;
-    const saved = await setHighlightNote(page, id, text);
+    const saved = await setHighlightNote(page, id, text, edit.original);
     if (saved && activeEdit.current === edit && workspace === mini.context?.workspace) setEditing(null);
     return saved;
   };

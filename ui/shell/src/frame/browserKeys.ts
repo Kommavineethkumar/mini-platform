@@ -12,6 +12,12 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
   // Reader (BRW-07): ⇧⌘R, as in other browsers; ⌥⌘R, its older key, still works where the page does not have the keyboard.
   if ((k === "r" || code === "KeyR") && (e.shiftKey || e.altKey)) return "browser.reader";
   if (e.altKey) return null;
+  // Keep ⌘H for Hide and Ctrl+Y for Redo. Use the physical key only on non-Latin layouts.
+  if (e.metaKey !== e.ctrlKey && !e.isComposing && !e.repeat) {
+    if (k === "j" && (e.metaKey ? e.shiftKey : !e.shiftKey)) return "browser.downloads";
+    const historyKey = e.metaKey ? "y" : "h";
+    if (!e.shiftKey && (k === historyKey || (!/^[a-z]$/.test(k) && code === `Key${historyKey.toUpperCase()}`))) return "browser.history";
+  }
   if (e.shiftKey && (e.code === "BracketLeft" || e.code === "BracketRight")) {
     return e.code === "BracketLeft" ? "browser.prevTab" : "browser.nextTab";
   }

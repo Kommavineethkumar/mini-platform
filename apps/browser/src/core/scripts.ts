@@ -80,21 +80,70 @@ export const clearFindScript = `(function(){try{window.getSelection().removeAllR
 /** Reads title and href for sync after navigation events that lack them. */
 export const pageInfoScript = `({url:location.href,title:document.title||''})`;
 
-/** The page's icon as a small data URL, read with a synchronous request from inside the page (so it works with the page's own cookies). */
-export const faviconScript = `(function(){
-try{
-var l=document.querySelector('link[rel~="icon"],link[rel="shortcut icon"]')||document.querySelector('link[rel="apple-touch-icon"]');
-var href=l&&l.href?l.href:(location.origin+'/favicon.ico');
-if(/^data:image\\//i.test(href))return {data:href.slice(0,12000)};
-if(!/^https?:/i.test(href))return {};
-var x=new XMLHttpRequest();x.open('GET',href,false);x.overrideMimeType('text/plain; charset=x-user-defined');x.send();
-if(x.status!==200)return {};
-var t=x.responseText;if(!t||t.length>6000)return {};
-var ct=((x.getResponseHeader('content-type')||'').split(';')[0]||'').trim().toLowerCase();
-if(ct.indexOf('image/')!==0)return {};
-var b='';for(var i=0;i<t.length;i++)b+=String.fromCharCode(t.charCodeAt(i)&255);
-return {mime:ct,b64:btoa(b)};
-}catch(e){return {};}
+/** Native eval serializes immediately. Keep the asynchronous decode in this document until the app reads it. */
+export const faviconScript = (key: string, origin: string) => String.raw`(function(){
+if(location.origin!==${lit(origin)})return false;
+const key=${lit(key)}, limit=256*1024;
+const sources=new Set();
+for(const link of document.querySelectorAll('link[rel~="icon" i][href],link[rel="apple-touch-icon" i][href]')){
+  if(/^(https?:|data:image\/)/i.test(link.href)&&link.href.length<=limit)sources.add(link.href);
+  if(sources.size===2)break;
+}
+sources.add(location.origin+'/favicon.ico');
+const controller=new AbortController();
+window[key]='pending';
+const deadline=setTimeout(()=>controller.abort(),3000);
+setTimeout(()=>delete window[key],5000);
+async function load(url){
+  const response=await fetch(url,{signal:controller.signal,credentials:'same-origin',referrerPolicy:'no-referrer'});
+  if(!response.body)return null;
+  if(!response.ok||Number(response.headers.get('Content-Length'))>limit){
+    await response.body.cancel();return null;
+  }
+  const reader=response.body.getReader(), parts=[];
+  let bytes=0;
+  for(;;){
+    const {done,value}=await reader.read();
+    if(done)break;
+    bytes+=value.byteLength;
+    if(bytes>limit){await reader.cancel();return null;}
+    parts.push(value);
+  }
+  const blob=new Blob(parts,{type:response.headers.get('Content-Type')||'image/x-icon'});
+  const src=URL.createObjectURL(blob);
+  try{
+    const img=new Image();
+    controller.signal.addEventListener('abort',()=>img.removeAttribute('src'),{once:true});
+    img.src=src;
+    await img.decode();
+    if(controller.signal.aborted||!img.naturalWidth||!img.naturalHeight)return null;
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=32;
+    const ctx=canvas.getContext('2d');
+    const scale=32/Math.max(img.naturalWidth,img.naturalHeight);
+    const w=img.naturalWidth*scale,h=img.naturalHeight*scale;
+    ctx.drawImage(img,(32-w)/2,(32-h)/2,w,h);
+    return canvas.toDataURL('image/png');
+  }finally{URL.revokeObjectURL(src);}
+}
+(async()=>{
+  let data=null;
+  for(const url of sources){
+    if(controller.signal.aborted)break;
+    try{data=await load(url);if(data)break;}catch{}
+  }
+  clearTimeout(deadline);
+  if(window[key]==='pending')window[key]=data;
+})();
+return true;
+})()`;
+
+export const takeFaviconScript = (key: string, origin: string) => `(function(){
+if(location.origin!==${lit(origin)})return null;
+const key=${lit(key)}, data=window[key];
+if(data==='pending')return data;
+delete window[key];
+return typeof data==='string'&&data.length<=8192?data:null;
 })()`;
 
 /** True while a playing, unmuted video or audio element is in the page. */

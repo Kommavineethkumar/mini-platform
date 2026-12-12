@@ -65,15 +65,18 @@ export function matchesAllowedAction(a: ActionInfo, allowed: string[]): boolean 
 }
 
 export function actionNamespace(a: ActionInfo): string {
+  // Each enabled MCP connection has its own schemas. Never load every server to use one.
+  if (a.appId === "mcp" && a.id.startsWith("mcp.")) return a.id.split(".", 2).join(".");
   return a.id.split(".", 1)[0] || a.appId;
 }
 
 export function progressiveCatalog(actions: ActionInfo[], activeActions: Set<string>, activeNamespaces: Set<string>): string {
   const counts = new Map<string, number>();
-  const previouslyUsed = new Set(actions.filter((a) => activeActions.has(a.id)).map(actionNamespace));
+  const previouslyUsed = new Set<string>();
   for (const a of actions) {
     const namespace = actionNamespace(a);
-    if (!activeActions.has(a.id) && !activeNamespaces.has(namespace)) counts.set(namespace, (counts.get(namespace) ?? 0) + 1);
+    if (activeActions.has(a.id)) previouslyUsed.add(namespace);
+    else if (!activeNamespaces.has(namespace)) counts.set(namespace, (counts.get(namespace) ?? 0) + 1);
   }
   const groups = [...counts].sort(([a], [b]) => Number(previouslyUsed.has(b)) - Number(previouslyUsed.has(a)) || a.localeCompare(b));
   if (!groups.length) return "";
@@ -113,17 +116,14 @@ export function activateToolNamespaces(offered: ActionInfo[], allTools: ToolMap,
     if (!requested.has(namespace)) continue;
     const name = allTools.nameOf.get(a.id);
     if (!name || tools.byName.has(name)) continue;
-    const spec = allTools.specs.find((s) => s.name === name);
     tools.byName.set(name, a);
     tools.nameOf.set(a.id, name);
-    if (spec) {
-      tools.specs.push(spec);
-      activeActionIds.add(a.id);
-    }
+    activeActionIds.add(a.id);
     activatedNamespaces.add(namespace);
     loaded.push(name);
   }
-  tools.specs.sort((a, b) => a.name.localeCompare(b.name));
+  // The complete list is already sorted. One pass replaces a scan per newly activated action.
+  if (loaded.length) tools.specs = allTools.specs.filter((s) => tools.byName.has(s.name));
   return loaded;
 }
 

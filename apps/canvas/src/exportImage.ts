@@ -84,11 +84,12 @@ export function download(blob: Blob, name: string): boolean {
 }
 
 /** Downloads the shapes in scope as a PNG file. */
-export async function downloadPng(doc: Doc, scope: ExportScope, opts: PngOptions, name: string): Promise<ExportResult> {
+export async function downloadPng(doc: Doc, scope: ExportScope, opts: PngOptions, name: string, canDownload = () => true): Promise<ExportResult> {
   try {
     const png = exportPng(doc, scope, opts);
     if (!png) return "empty";
-    return download(await png, name) ? "ok" : "failed";
+    const blob = await png;
+    return canDownload() && download(blob, name) ? "ok" : "failed";
   } catch {
     return "failed";
   }

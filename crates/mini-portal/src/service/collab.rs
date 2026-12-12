@@ -281,11 +281,16 @@ fn wire_op(e: &CollabEntryRow) -> Value {
 /// `GET …/{room}?since=<seq>`: the whole document, or (with a cursor the room still covers) the ops after it.
 pub fn load(tx: &mut dyn Tx, user: &User, p: &RoomPath, since: Option<i64>) -> MiniResult<Value> {
     let (room, roles) = open(tx, user, p)?;
-    let head = tx.collab_room_head(&room.key)?.unwrap_or(0);
+    let cursor = tx.collab_room_cursor(&room.key)?;
+    let head = cursor.as_ref().map_or(0, |(head, _)| *head);
     let since = since.unwrap_or(0).max(0);
     let mut out = json!({"v": 1, "room": room.key.room, "head": head, "role": perm::collab_role(&roles), "capabilities": capabilities(&roles)});
+    if let Some((_, generation)) = cursor { out["roomGeneration"] = json!(generation); }
     // A cursor ahead of the head belongs to a room that was dropped since: the caller gets the document again.
-    if since > 0 && since <= head {
+    // A guest change can hide or reveal an unchanged step. Refresh all three
+    // entries together so a delta cannot leave the previous audience's view.
+    let walkthrough = walkthrough_room(p);
+    if since > 0 && since <= head && (!walkthrough || since == head) {
         let ops: Vec<Value> = tx.collab_entries_since(&room.key, since)?.iter().map(wire_op).collect();
         out["since"] = json!(since);
         out["ops"] = json!(ops);
@@ -295,6 +300,13 @@ pub fn load(tx: &mut dyn Tx, user: &User, p: &RoomPath, since: Option<i64>) -> M
     for e in tx.collab_entries_since(&room.key, 0)? {
         let v = entry_json(&e);
         if e.ns == "a" { arrangement.insert(e.key, v) } else { entries.insert(e.key, v) };
+    }
+    if walkthrough && entries.get("step").is_some_and(|step| step["by"] != user.id) {
+        let author = &entries["step"]["by"];
+        let invited = entries.get("meta").is_some_and(|m| m["by"] == *author && m.get("value").is_some())
+            && entries.get("access").is_some_and(|a| a["by"] == *author
+                && a["value"]["guests"].as_array().is_some_and(|guests| guests.iter().any(|g| g["id"] == user.id)));
+        if !invited { entries.remove("step"); }
     }
     out["entries"] = Value::Object(entries);
     out["arrangement"] = Value::Object(arrangement);
@@ -393,6 +405,17 @@ fn send_with_limit(
     max_ops: usize,
 ) -> MiniResult<(Value, Option<CollabDraft>)> {
     let (room, roles) = open(tx, user, p)?;
+    // Check before merging or returning a conflict containing the stored page.
+    let walkthrough = walkthrough_room(p);
+    if walkthrough {
+        let owner = match tx.collab_entry(&room.key, "e", "meta")? {
+            Some(meta) => Some(meta),
+            None => tx.collab_entry(&room.key, "e", "step")?,
+        };
+        if owner.is_some_and(|row| row.by_user != user.id) {
+            return Err(MiniError::forbidden("Only the presenter can change this walkthrough."));
+        }
+    }
     let ops: Vec<Option<Op>> = input.ops.iter().map(parse_op).collect();
     let arranges = ops.iter().flatten().any(|o| matches!(o, Op::Arr { .. }));
     let writes = ops.iter().flatten().any(|o| !matches!(o, Op::Arr { .. }));
@@ -419,13 +442,20 @@ fn send_with_limit(
     }
 
     let now = now_ms();
-    let mut head = tx.collab_room_head(&room.key)?;
+    let (mut head, mut generation) = tx.collab_room_cursor(&room.key)?.unzip();
     let (mut applied, mut rejected, mut numbered) = (Vec::new(), Vec::new(), Vec::new());
     for (i, op) in ops.into_iter().enumerate() {
         let Some(op) = op else {
             rejected.push(json!({"i": i, "code": "invalid"}));
             continue;
         };
+        // Offline queues may contain writes from both sides of a room deletion.
+        if let Some(expected) = input.ops[i].get("roomGeneration") {
+            if generation.is_none() || expected.as_str() != generation.as_deref() {
+                rejected.push(json!({"i": i, "code": "room_replaced"}));
+                continue;
+            }
+        }
         let (ns, key, mut value, tomb, if_seq, base) = match op {
             Op::Set { id, value, if_seq, base } => ("e", id, value, false, if_seq, base),
             Op::Del { id, if_seq } => ("e", id, Value::Null, true, if_seq, None),
@@ -466,6 +496,7 @@ fn send_with_limit(
             Some(h) => h + 1,
             None => {
                 tx.collab_room_create(&room.key, now)?;
+                generation = tx.collab_room_cursor(&room.key)?.map(|(_, id)| id);
                 1
             }
         };
@@ -481,7 +512,7 @@ fn send_with_limit(
         numbered.push(wire_op(&row));
     }
     let head = head.unwrap_or(0);
-    let answer = json!({"head": head, "applied": applied, "rejected": rejected});
+    let answer = json!({"head": head, "roomGeneration": generation, "applied": applied, "rejected": rejected});
     if numbered.is_empty() {
         return Ok((answer, None));
     }
@@ -496,15 +527,20 @@ fn send_with_limit(
         ));
     }
     let session = input.session.filter(|s| valid_id(s)).unwrap_or_default();
-    let mut data = json!({"head": head, "session": session, "ops": numbered});
-    if data.to_string().len() > INLINE_OPS_BYTES {
-        data = json!({"head": head, "session": session});
+    let mut data = json!({"head": head, "roomGeneration": generation, "session": session, "ops": numbered});
+    // Scope-wide notifications also reach uninvited members and replay readers.
+    if walkthrough || data.to_string().len() > INLINE_OPS_BYTES {
+        data = json!({"head": head, "roomGeneration": generation, "session": session});
     }
     Ok((answer, Some(room.draft(user, data))))
 }
 
+fn walkthrough_room(p: &RoomPath) -> bool {
+    p.app_id == "dev.mini.browser" && p.room.starts_with("walkthrough-")
+}
+
 pub fn is_browser_walkthrough(p: &RoomPath) -> bool {
-    p.app_id == "dev.mini.browser" && p.scope_kind == "project" && p.room.starts_with("walkthrough-")
+    p.scope_kind == "project" && walkthrough_room(p)
 }
 
 fn walkthrough_changed() -> MiniError {
@@ -857,7 +893,7 @@ pub fn presence(tx: &mut dyn Tx, user: &User, p: &RoomPath, body: Value) -> Mini
 }
 
 /// `DELETE …/{room}`: drops the room and everything in it (owner, admin or manager of the scope).
-pub fn delete(tx: &mut dyn Tx, user: &User, p: &RoomPath) -> MiniResult<Value> {
+pub fn delete(tx: &mut dyn Tx, user: &User, p: &RoomPath) -> MiniResult<(Value, Option<CollabDraft>)> {
     let (room, _) = open(tx, user, p)?;
     perm::require(tx, user, Perm::ManageCollab, &room.target)?;
     let deleted = tx.collab_delete_room(&room.key)?;
@@ -872,5 +908,7 @@ pub fn delete(tx: &mut dyn Tx, user: &User, p: &RoomPath) -> MiniResult<Value> {
             json!({"workspaceId": room.workspace_id, "projectId": room.project_id, "appId": room.key.app_id, "room": room.key.room}),
         )?;
     }
-    Ok(json!({"ok": true, "deleted": deleted}))
+    // A recreated room can reuse the old sequence numbers. Readers need a full snapshot.
+    let event = deleted.then(|| room.draft(user, json!({"deleted": true, "head": 0})));
+    Ok((json!({"ok": true, "deleted": deleted}), event))
 }

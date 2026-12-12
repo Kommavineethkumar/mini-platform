@@ -39,10 +39,20 @@ export const FORM_CHECK_MS = 800;
 export const FORM_DIRTY_SCRIPT = `(() => {
   const skip = new Set(["hidden", "submit", "button", "reset", "image", "file", "checkbox", "radio"]);
   for (const e of document.querySelectorAll("input, textarea")) {
+    if (e.type === "file" && e.files?.length) return true;
     if (e.type === "checkbox" || e.type === "radio") { if (e.checked !== e.defaultChecked) return true; continue; }
     if (!skip.has(e.type) && e.value !== e.defaultValue) return true;
   }
-  for (const s of document.querySelectorAll("select")) for (const o of s.options) if (o.selected !== o.defaultSelected) return true;
+  for (const s of document.querySelectorAll("select")) {
+    let initial = -1;
+    for (const o of s.options) {
+      const marked = o.hasAttribute("selected");
+      if (s.multiple) {
+        if (o.selected !== marked) return true;
+      } else if (marked || (initial < 0 && (s.size || 1) === 1 && !o.matches(":disabled"))) initial = o.index;
+    }
+    if (!s.multiple && s.selectedIndex !== initial) return true;
+  }
   const a = document.activeElement;
   return !!(a && a.isContentEditable && (a.textContent || "").trim());
 })()`;
@@ -54,7 +64,7 @@ export interface LifeView {
   /** Tabs whose page is playing sound. */
   audible: ReadonlySet<string>;
   /** Tabs that must keep their page for reasons only pages.ts knows (inspected, internal, mid hand-off, being created). */
-  protect(id: string): boolean;
+  protect(tab: Tab): boolean;
 }
 
 export function lifeOf(t: Tab, v: LifeView): TabLife {
@@ -66,7 +76,7 @@ export function lifeOf(t: Tab, v: LifeView): TabLife {
 /** May this tab's page be closed for `reason`? The same rules hold for every reason; pinned tabs are not exempt. */
 export function discardable(t: Tab, v: LifeView, _reason: DiscardReason): boolean {
   if (t.id === v.tabs.activeId || t.sleeping || t.snoozedUntil || t.agent || !v.hasPage(t.id)) return false;
-  return !v.audible.has(t.id) && !v.protect(t.id);
+  return !v.audible.has(t.id) && !v.protect(t);
 }
 
 /** Open pages, least recently used first, that may go for `reason`. */
@@ -74,11 +84,21 @@ function candidates(v: LifeView, reason: DiscardReason): Tab[] {
   return v.tabs.tabs.filter((t) => discardable(t, v, reason)).sort((a, b) => a.lastActive - b.lastActive);
 }
 
-/** The least recently used pages to close so no more than `max` stay open (0 = no limit). */
-export function overBudget(v: LifeView, max: number): string[] {
-  if (!(max > 0)) return [];
-  const open = v.tabs.tabs.filter((t) => !t.sleeping && v.hasPage(t.id)).length;
-  return candidates(v, "budget").slice(0, Math.max(0, open - max)).map((t) => t.id);
+function excess(v: LifeView, max: number, limit = Infinity): number {
+  if (!(max > 0) || v.tabs.tabs.length <= max) return 0;
+  let open = 0;
+  for (const t of v.tabs.tabs) {
+    if (!t.sleeping && v.hasPage(t.id) && ++open >= max + limit) return limit;
+  }
+  return Math.max(0, open - max);
+}
+
+/** Oldest first. Keep alternates for a live pass in case the first pages have unsaved input. */
+export function overBudget(v: LifeView, max: number, alternates = false): string[] {
+  const count = excess(v, max, alternates ? 1 : Infinity);
+  if (!count) return [];
+  const list = candidates(v, "budget");
+  return (alternates ? list : list.slice(0, count)).map((t) => t.id);
 }
 
 /** The pages to close for a memory-pressure level: half the eligible ones (rounded up) on "warning", all on "critical". */
@@ -91,8 +111,10 @@ export function forPressure(v: LifeView, level: PressureLevel): string[] {
 /** Idle tabs (tabsToSleep) that also pass the discard rules: nothing playing, nothing protected. */
 export function idleToDiscard(v: LifeView, now: number, minutes: number): string[] {
   if (v.tabs.tabs.length <= 1) return [];
+  const idle = tabsToSleep(v.tabs, now, minutes);
+  if (!idle.length) return [];
   const byId = new Map(v.tabs.tabs.map((t) => [t.id, t]));
-  return tabsToSleep(v.tabs, now, minutes).filter((id) => { const t = byId.get(id); return !!t && discardable(t, v, "idle"); });
+  return idle.filter((id) => { const t = byId.get(id); return !!t && discardable(t, v, "idle"); });
 }
 
 export function pressureLevelOf(e: unknown): PressureLevel | undefined {
@@ -104,8 +126,10 @@ export function pressureLevelOf(e: unknown): PressureLevel | undefined {
 export interface TabManagerDeps {
   view(): LifeView;
   settings(): { sleepAfterMinutes: number; maxLiveTabs: number };
-  /** Close the tab's page and keep its record (pages.ts `sleepTab`). */
-  discard(id: string): Promise<void>;
+  /** This pane's share of the configured cap on hosts with a local page registry. */
+  paneBudget?(max: number): Promise<number>;
+  /** Recheck after capturing scroll, immediately before marking the tab asleep. */
+  discard(id: string, stillAllowed: () => boolean): Promise<void>;
   /** Does the page have typed-in input? `undefined` = could not tell. */
   formDirty?(id: string): Promise<boolean | undefined>;
   /** Refresh the audio state before a decision (engines without audio events are only polled while the view is shown). */
@@ -131,35 +155,49 @@ export function createTabManager(d: TabManagerDeps): TabManager {
   let chain: Promise<unknown> = Promise.resolve();
   let budgetTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const pick = (reason: DiscardReason): string[] => {
-    const v = d.view(), s = d.settings();
-    if (reason === "idle") return idleToDiscard(v, now(), s.sleepAfterMinutes);
-    if (reason === "budget") return overBudget(v, s.maxLiveTabs);
+  const pick = (reason: DiscardReason, max: number): string[] => {
+    const v = d.view();
+    if (reason === "idle") return idleToDiscard(v, now(), d.settings().sleepAfterMinutes);
+    if (reason === "budget") return overBudget(v, max, true);
     return forPressure(v, reason);
   };
 
-  /** A tab with typed-in input keeps its page; on "critical" only a page that says so keeps it, an unanswered check does not. */
-  const keepForForm = async (id: string, reason: DiscardReason): Promise<boolean> => {
+  /** Slow devices can time out under pressure. Only discard a checked page on an explicit clean result. */
+  const keepForForm = async (id: string): Promise<boolean> => {
     if (!d.formDirty) return false;
-    const timeout = new Promise<undefined>((r) => setTimeout(() => r(undefined), FORM_CHECK_MS));
-    const dirty = await Promise.race([d.formDirty(id).catch(() => undefined), timeout]);
-    return dirty === true || (dirty === undefined && reason !== "critical");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), FORM_CHECK_MS); });
+    try {
+      const dirty = await Promise.race([d.formDirty(id).catch(() => undefined), timeout]);
+      return dirty !== false;
+    } finally { clearTimeout(timer); }
   };
 
   const decide = async (reason: DiscardReason): Promise<string[]> => {
-    if (stopped || !pick(reason).length) return [];
+    if (stopped) return [];
+    const configured = d.settings().maxLiveTabs;
+    const max = reason === "budget" && configured > 0 && d.paneBudget
+      ? await d.paneBudget(configured).catch(() => configured) : configured;
+    const aboveLimit = (v: LifeView) => d.settings().maxLiveTabs === configured && excess(v, max, 1) > 0;
+    if (stopped || (reason === "budget" ? !aboveLimit(d.view()) : !pick(reason, max).length)) return [];
     if (d.refreshAudio) await d.refreshAudio().catch(() => {});
     const done: string[] = [];
-    for (const id of pick(reason)) {
-      if (stopped) break;
-      if (await keepForForm(id, reason)) continue;
-      // The tab may have been activated, closed or started playing while the check ran.
-      const v = d.view(), t = v.tabs.tabs.find((x) => x.id === id);
-      if (!t || !discardable(t, v, reason)) continue;
-      await d.discard(id).catch(() => {});
-      done.push(id);
-      // The budget stops as soon as the count fits (a tab the form check kept is replaced by the next oldest only once).
-      if (reason === "budget" && !overBudget(d.view(), d.settings().maxLiveTabs).length) break;
+    const active = d.view().tabs.activeId;
+    // A tab switch invalidates the budget pass's recency order.
+    const needed = (v: LifeView) => !stopped && (reason !== "budget" || (v.tabs.activeId === active && aboveLimit(v)));
+    for (const id of pick(reason, max)) {
+      const view = d.view();
+      if (!needed(view)) break;
+      const before = view.tabs.tabs.find((t) => t.id === id);
+      if (!before || !discardable(before, view, reason)) continue;
+      if (await keepForForm(id)) continue;
+      const stillAllowed = () => {
+        const v = d.view(), t = v.tabs.tabs.find((x) => x.id === id);
+        return needed(v) && !!t && t.url === before.url && t.lastActive === before.lastActive && discardable(t, v, reason);
+      };
+      if (!stillAllowed()) continue;
+      try { await d.discard(id, stillAllowed); } catch { continue; }
+      if (!d.view().hasPage(id)) done.push(id);
     }
     return done;
   };

@@ -12,7 +12,8 @@ import { HISTORY_RANGES, countSince, groupByDay, rangeConfirm, rangeDone, rangeS
 import type { HistoryEntry, SearchEngine } from "../core/types";
 import { hostOf, parseInput, urlKey } from "../core/url";
 import { mini } from "../mini";
-import { allHistory, bm, bookmarks, clearHistory, clearHistorySince, history, hostHistory, loadHostHistory, mutateBookmarks, restoreHistory, settings, uid } from "../state";
+import { peekLink } from "../peekLink";
+import { activeTab, allHistory, bm, bookmarks, clearHistory, clearHistorySince, history, hostHistory, loadHostHistory, mutateBookmarks, restoreHistory, settings, uid } from "../state";
 import { SiteBadge, SiteTile } from "./common";
 import { LookAgainForget } from "./LookAgainForget";
 import { lookAgainOn, snapshots } from "../lookAgain";
@@ -196,7 +197,7 @@ function StarterTile({ s, onOpen }: { s: (typeof STARTERS)[number]; onOpen(url: 
   const toggle = () => void mutateBookmarks((st) => (saved ? bm.remove(st, saved.id) : bm.add(st, { id: uid("b"), url: s.url, title: s.title, at: Date.now() })));
   return (
     <div class="qtile starter">
-      <button type="button" class="starter-open" onClick={() => onOpen(s.url)} title={s.url} aria-label={`Open ${s.title}`}>
+      <button type="button" class="starter-open" onClick={(e) => { if (!previewClick(e, s.url)) onOpen(s.url); }} title={`${s.url} · Shift-click to preview`} aria-label={`Open ${s.title}`}>
         <SiteBadge url={s.url} title={s.title} /><span class="tx"><span class="n">{s.title}</span><span class="d">{hostOf(s.url)}</span></span>
       </button>
       <button type="button" class={`starter-pin${saved ? " on" : ""}`} aria-pressed={!!saved} aria-label={saved ? `Remove ${s.title} from bookmarks` : `Add ${s.title} to bookmarks`} title={saved ? "In bookmarks" : "Add to bookmarks"} onClick={toggle}>
@@ -210,8 +211,15 @@ function StarterTile({ s, onOpen }: { s: (typeof STARTERS)[number]; onOpen(url: 
 /** The tab a list of pages is shown in (Look again's chips read in its profile), with its id so a list shown in another tab looks again. */
 type ListViewer = (NonNullable<TileViewer> & { id?: string }) | null;
 
+function previewClick(e: MouseEvent, url: string, profile?: string | null) {
+  if (!e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || e.button !== 0) return false;
+  const source = activeTab.peek();
+  return !!source && !!peekLink(source.id, url, profile);
+}
+
 /** A click on a page in one of Mini's own lists (Look again, Labs): at the change on a plain click when it wears a chip, else as it is now. */
 function openPage(url: string, change: ReturnType<typeof tileChangeFor>, e: MouseEvent, onOpen: (url: string) => void, onOpenAtChange?: (url: string) => void) {
+  if (previewClick(e, url)) return;
   if (onOpenAtChange && historyOpensAtChange(change, { alt: e.altKey, meta: e.metaKey, shift: e.shiftKey })) { resetTileChanges(); onOpenAtChange(url); }
   else onOpen(url);
 }
@@ -411,6 +419,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
               <SiteTile url={h.url} title={h.title} />
               <button type="button" class="lnk" onClick={(e) => {
                 const profile = h.by === "you" ? h.profile : undefined;
+                if (previewClick(e, h.url, profile ?? null)) return;
                 if (onOpenAtChange && historyOpensAtChange(ch, { alt: e.altKey, meta: e.metaKey, shift: e.shiftKey })) { resetHistoryChanges(); onOpenAtChange(h.url, profile); }
                 else onOpen(h.url, profile);
               }} title={historyRowTitle(h.url, ch, now)}><span class="ti">{h.title || hostOf(h.url)}</span><span class="ho">{hostOf(h.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>

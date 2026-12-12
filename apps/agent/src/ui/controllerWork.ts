@@ -28,7 +28,7 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const newHostId = () => `vw_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
 export class ControllerWork {
-  private loading: { key: string; request: Promise<void> } | undefined;
+  private loading: { key: string; request: Promise<void>; invalidated?: boolean } | undefined;
   private loadRevision = 0;
   private displayedKey: string | undefined;
   private offs: (() => void)[] = [];
@@ -41,7 +41,10 @@ export class ControllerWork {
   }
 
   private call(sc: TeamScope): PortalCall {
-    return (method, path, body) => this.h.mini.portal.request(sc.account, method, path, body);
+    return async (method, path, body) => {
+      if (this.h.disposed || JSON.stringify(this.scope()) !== JSON.stringify(sc)) throw new Error("Team access changed. Check the current work queue.");
+      return this.h.mini.portal.request(sc.account, method, path, body);
+    };
   }
 
   /** This view's name on a claim it takes (the owner pressed Start here). */
@@ -80,16 +83,11 @@ export class ControllerWork {
   }
 
   start() {
-    const on = (type: string) => {
-      try { this.offs.push(this.h.mini.on(type, (() => { if (this.h.state.work) void this.load(); }) as never)); } catch { /* outside Mini */ }
-    };
-    on("portal.invalidate");
-    on("portal.resync");
-    try {
-      this.offs.push(this.h.mini.collab.onScope(() => {
-        if (this.h.state.work) void this.load();
-      }));
-    } catch { /* outside Mini */ }
+    const refresh = () => { if (this.h.state.work) void this.load(true); };
+    for (const type of ["portal.invalidate", "portal.resync"]) {
+      try { this.offs.push(this.h.mini.on(type, refresh)); } catch { /* outside Mini */ }
+    }
+    try { this.offs.push(this.h.mini.collab.onScope(refresh)); } catch { /* outside Mini */ }
   }
 
   stop() {
@@ -100,25 +98,32 @@ export class ControllerWork {
     return JSON.stringify([scope ?? null, bots.map(b => [b.id, b.title]).sort((a, b) => a[0]!.localeCompare(b[0]!))]);
   }
 
-  /** Coalesce reads for the same team and roster, not for a replaced set of bots. */
-  load(): Promise<void> {
+  /** A teammate's changes during a read require one fresh queue, even if several events arrive. */
+  load(invalidated = false): Promise<void> {
     const sc = this.scope();
     const bots = this.h.state.convs.filter(c => c.bot);
     const key = this.loadKey(sc, bots);
-    if (this.loading?.key === key) return this.loading.request;
+    if (this.loading?.key === key) {
+      if (invalidated) this.loading.invalidated = true;
+      return this.loading.request;
+    }
     const revision = ++this.loadRevision;
-    const current = () => !this.h.disposed && revision === this.loadRevision
+    const current = (accessDenied = false) => !this.h.disposed && revision === this.loadRevision
+      && (accessDenied || this.loading?.key !== key || !this.loading.invalidated)
       && key === this.loadKey(this.scope(), this.h.state.convs.filter(c => c.bot));
     const keepRows = this.displayedKey === key;
     this.displayedKey = key;
     const request = this.loadOnce(sc, bots, current, keepRows).finally(() => {
-      if (revision === this.loadRevision) this.loading = undefined;
+      if (revision !== this.loadRevision) return;
+      const refresh = this.loading?.invalidated;
+      this.loading = undefined;
+      if (refresh && !this.h.disposed) return this.load();
     });
     this.loading = { key, request };
     return request;
   }
 
-  private async loadOnce(sc: TeamScope | undefined, bots: ConversationSummary[], current: () => boolean, keepRows: boolean) {
+  private async loadOnce(sc: TeamScope | undefined, bots: ConversationSummary[], current: (accessDenied?: boolean) => boolean, keepRows: boolean) {
     const { h } = this;
     if (!current()) return;
     if (!sc) {
@@ -132,12 +137,14 @@ export class ControllerWork {
       const held: Record<string, string> = {};
       const details: Record<string, string> = {};
       for (const t of queue) {
-        if (!current()) return;
-        // a copy of a report another device turned down, or another run replaced, is dropped here
-        const report = await heldReport(h.platform.store, t);
-        if (report) held[t.id] = report.text;
+        if (t.work?.held) {
+          const report = await heldReport(h.platform.store, t);
+          if (!current()) return;
+          if (report) held[t.id] = report.text;
+        }
         if (t.work?.state === "failed") {
           const d = await h.platform.store.get<WorkDetail>(detailKey(t.id)).catch(() => undefined);
+          if (!current()) return;
           if (d && typeof d.detail === "string" && d.code === t.work.errorCode) details[t.id] = d.detail;
         }
       }
@@ -153,7 +160,10 @@ export class ControllerWork {
       });
       if (current()) h.set({ work: { loading: false, team: true, bots: rows } });
     } catch (e) {
-      if (current()) h.set({ work: { loading: false, team: true, bots: h.state.work?.bots ?? [], error: errText(e) } });
+      const failure = e as { code?: string; status?: number } | undefined;
+      const denied = [401, 403, 404].includes(failure?.status ?? 0)
+        || ["unauthorized", "forbidden", "not_found"].includes(failure?.code ?? "");
+      if (current(denied)) h.set({ work: { loading: false, team: true, bots: denied ? [] : h.state.work?.bots ?? [], error: errText(e) } });
     }
   }
 
@@ -175,7 +185,7 @@ export class ControllerWork {
       if (op === "post" && (typeof text !== "string" || !reviewed)) throw new Error("Post the report as it is shown.");
       return op === "start" ? await startWaiting(wh, task.id, host) : op === "post" ? await postHeld(wh, task.id, host, text!, reviewed) : await declineWaiting(wh, task.id, host, reviewed);
     } finally {
-      void this.load();
+      void this.load(true);
     }
   }
 

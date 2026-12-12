@@ -10,16 +10,30 @@ import { columns } from "./layout";
 import { lockedNow } from "./audience";
 import { FRAME_FIELD } from "./frameOptions";
 import { packFrame } from "./themePack";
-import { appById, eventTaps, focusedId, isRuntimeWindow, layout, maxPanes, sidebarMode, failToast, toast, winW } from "./store";
+import { appById, eventTaps, focusedId, isRuntimeWindow, layout, maxPanes, sidebarMode, sidebarShown, failToast, toast, winW } from "./store";
 
 /** What each view's app published, by view (item) id. */
 export const toolbarStates = signal<Readonly<Record<string, ToolbarState>>>({});
+/** The app whose ordered tabs are visible in the persistent, focused sidebar. */
+export const sidebarTabsFor = signal<string | null>(null);
+// Keep progress and title changes from invalidating the sidebar's entire row list.
+const horizontalIds = computed(() => {
+  const l = layout.value;
+  return columns(l).slice(0, Math.min(l.mode, maxPanes.value)).filter(({ id }) => {
+    const mode = toolbarStates.value[id]?.tabStrip;
+    return mode === "always" || (mode === "auto" && !sidebarShown.value);
+  }).map(({ appId }) => appId).join("\n");
+});
+export const horizontalTabApps = computed(() => new Set(horizontalIds.value.split("\n").filter(Boolean)));
+const needsTabChip = (appId: string) => sidebarMode.value !== "full" && !horizontalTabApps.value.has(appId);
 /** The view that owned the band last, so focus moving to another pane does not hand the band back (and resize the page). */
 const lastOwner = signal<string | null>(null);
 /** Bumped when an app asks the band to open its address field (⌘L where only the app hears it); `itemId` is the pane that should open, null in classic. */
 export const addressRequest = signal<{ itemId: string | null; n: number }>({ itemId: null, n: 0 });
 /** "Keep the address bar in the band while several panes are open" (default on). */
 export const multipane = signal(true);
+const ADDRESS_PALETTE_KEY = "toolbar.addressPalette";
+export const addressPalette = signal(true);
 /** `toolbar.items.<appId>` as stored. */
 export const storedItems = signal<Readonly<Record<string, unknown>>>({});
 
@@ -51,7 +65,7 @@ export const bandView = computed<BandView | null>(() => {
   const id = bandOwner(cols.map((c) => ({ id: c.id, hasState: !!states[c.id] })), focusedId.value, lastOwner.peek(), multipane.value);
   const item = id ? cols.find((c) => c.id === id) : undefined;
   if (!id || !item) return null;
-  return { itemId: id, appId: item.appId, state: states[id]!, tier, solo: cols.length === 1, tabChip: sidebarMode.value !== "full" };
+  return { itemId: id, appId: item.appId, state: states[id]!, tier, solo: cols.length === 1, tabChip: needsTabChip(item.appId) };
 });
 
 /**
@@ -95,7 +109,7 @@ export const hostedBands = computed<ReadonlyMap<string, BandView>>(() => {
   for (const id of ids) {
     const item = cols.find((c) => c.id === id);
     const state = states[id];
-    if (item && state) out.set(id, { itemId: id, appId: item.appId, state, tier, solo: cols.length === 1, tabChip: sidebarMode.value !== "full" });
+    if (item && state) out.set(id, { itemId: id, appId: item.appId, state, tier, solo: cols.length === 1, tabChip: needsTabChip(item.appId) });
   }
   return out;
 });
@@ -157,7 +171,7 @@ export function wireToolbar(): void {
     // bar flash when the view comes back and the band takes it again.
     if (!columns(layout.peek()).some((c) => c.id === id)) return;
     const v = hostedBands.peek().get(id);
-    const on = !!v, tabs = !!v?.tabChip;
+    const on = !!v, tabs = !!v && (v.tabChip || (v.solo && sidebarTabsFor.value === v.appId));
     if (!!st.hosted === on && !!st.hostedTabs === tabs) { sent.delete(id); return; }
     const ctx = frameById(id);
     if (!ctx) return;
@@ -183,6 +197,7 @@ export function wireToolbar(): void {
     if (!s) return;
     storedItems.value = Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith(TOOLBAR_ITEMS_PREFIX)));
     multipane.value = s[TOOLBAR_MULTIPANE_KEY] !== false;
+    addressPalette.value = s[ADDRESS_PALETTE_KEY] !== false;
   };
   void load();
   eventTaps.add((ev) => { if (ev.type === "settings.changed") void load(); });
@@ -217,6 +232,13 @@ export const placeToolbarItem = (appId: string, id: string, to: Placement) => sa
 export const moveToolbarItem = (appId: string, id: string, to: number) => save(toolbarSettingKey(appId), moveItem(declared(appId), storedOf(appId), id, to));
 export const resetToolbarItems = (appId: string) => save(toolbarSettingKey(appId), null);
 export const hasToolbarItemChoices = (appId: string) => hasToolbarChoices(storedOf(appId));
+export async function setAddressPalette(on: boolean): Promise<void> {
+  const before = addressPalette.value;
+  addressPalette.value = on;
+  try { await api.saveCoreSettings({ [ADDRESS_PALETTE_KEY]: on }); }
+  catch (e) { addressPalette.value = before; failToast(e); }
+}
+
 export async function setMultipane(on: boolean): Promise<void> {
   const before = multipane.value;
   multipane.value = on;

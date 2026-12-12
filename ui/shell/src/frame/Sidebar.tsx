@@ -38,11 +38,13 @@ import { StacksList } from "./sidebar/Stacks";
 import { ThreadHeader, ThreadList } from "./sidebar/Thread";
 import { RoomsList } from "./sidebar/Rooms";
 import { JournalList } from "./sidebar/Journal";
-import { labJournal, labTape } from "../state/labs";
+import { BROWSER_APP, labJournal, labTape } from "../state/labs";
 import { TapeList, TimeRibbon } from "./sidebar/Tape";
 import { InboxList } from "./sidebar/Inbox";
 import { SitesList } from "./sidebar/Sites";
-import { entries, now, rowShow } from "../state/sidebar";
+import { sidebarLayoutEntries as entries, lensFor, lensIsAuto, now, rowShow } from "../state/sidebar";
+import { horizontalTabApps, sidebarTabsFor, toolbarStates } from "../state/toolbar";
+import { tabDrag } from "../state/tabDrag";
 import { currentPeekEdge } from "../state/sidebarPeek";
 import { keyOf, present, type SbEntry } from "../state/sidebarModel";
 import { currentLanes } from "../state/lanesStore";
@@ -224,7 +226,30 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const draft = locked ? setupDraft.value : null;
   const workspaceName = draft?.workspaceName?.trim() || label.workspace;
   const pending = draft?.apps ?? [];
+  // An ordered tab list opts an app into a focused sidebar. Respect a manually chosen layout or lens.
+  // A published New tab action keeps the controls available while the last tab is being replaced.
+  const view = focused.value;
+  const appId = view?.appId;
+  const canFocusTabs = !rail && !locked && !strip && lay === "thread" && appId && !horizontalTabApps.value.has(appId) && lensIsAuto(appId)
+    && lensFor(appId) === "tabs" && (entries.value.some((e) => e.appId === appId && e.kind === "tab" && e.order !== undefined)
+      || toolbarStates.value[view.id]?.items.some((item) => item.id === "menu:newTab"));
+  const [workspaceApp, setWorkspaceApp] = useState<string>();
+  const tabScope = canFocusTabs && workspaceApp !== appId ? appId : undefined;
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const closeSearch = () => {
+    setSearchOpen(false);
+    searchButton.current?.focus();
+  };
+  const tabSearch = tabScope === BROWSER_APP ? { open: searchOpen, show: () => setSearchOpen(true), close: closeSearch } : undefined;
+  useLayoutEffect(() => { if (tabScope !== BROWSER_APP) setSearchOpen(false); }, [tabScope]);
+  useLayoutEffect(() => {
+    if (!tabScope || sheet || peek) return;
+    sidebarTabsFor.value = tabScope;
+    return () => { sidebarTabsFor.value = null; };
+  }, [tabScope, sheet, peek]);
   const pins = usePins();
+  const tabPins = tabScope ? pins.filter((e) => e.appId === tabScope && e.kind === "tab") : [];
   const root = useRef<HTMLElement>(null);
   const cancelResize = useRef<() => void>();
   const resizeFrom = useRef(sidebarWidth.peek());
@@ -249,7 +274,12 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
     return () => document.removeEventListener("focusout", onMenuBlur);
   }, [peek, menu, entryMenu, onPeekBlur]);
   // The floating sheet is a pop-up: Escape closes it, and focus goes back to the button that opened it.
-  useFocusScope(root, { onEscape: sheet ? () => { if (peek && root.current?.contains(document.activeElement) && previousFocus.current?.isConnected) previousFocus.current.focus(); sidebarSheet.value = false; } : undefined, autofocus: !!sheet && !peek, restore: !!sheet && !peek });
+  useFocusScope(root, { onEscape: sheet ? () => {
+    // The sheet captures Escape before it reaches the field. Dismiss its search first.
+    if (searchButton.current?.getAttribute("aria-expanded") === "true") { closeSearch(); return; }
+    if (peek && root.current?.contains(document.activeElement) && previousFocus.current?.isConnected) previousFocus.current.focus();
+    sidebarSheet.value = false;
+  } : undefined, autofocus: !!sheet && !peek, restore: !!sheet && !peek });
   const at = (e: MouseEvent, dx = 0) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: r.left + dx, y: r.bottom + 4 }; };
   const upAt = (e: MouseEvent, w: number) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)), y: r.top - 6 }; };
   const acctLabel = t?.accounts.find((a) => a.id === t.active?.account)?.orgs.find((o) => o.id === t.active?.org)?.name ?? "Personal";
@@ -276,7 +306,11 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const hiddenLabel = (n: number) => (n > 0 ? `All apps, ${n} not pinned` : "All apps");
 
   // From the strip, anything that shows a view attaches the stage first (rows are drawn by frame/sidebar/*).
-  const onStage = (ev: MouseEvent) => { if (strip && ev.target instanceof Element && ev.target.closest(".sb-r, .app-btn")) attachStage(); };
+  const onStage = (ev: MouseEvent) => {
+    if (!(ev.target instanceof Element)) return;
+    if (strip && ev.target.closest(".sb-r, .app-btn")) attachStage();
+    if (tabSearch?.open && !ev.ctrlKey && !ev.metaKey && ev.target.closest(".sb-item:is([data-entry], [data-closed]) > .sb-r")) setSearchOpen(false);
+  };
 
   // Two-finger horizontal swipe (trackpad wheel) and touch swipe switch workspaces like Arc spaces/profiles.
   const swipe = useRef<{ dx: number; at: number; locked: boolean; touchX: number; touchY: number; touchId: number | null }>({ dx: 0, at: 0, locked: false, touchX: 0, touchY: 0, touchId: null });
@@ -340,6 +374,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   );
   return (
     <aside ref={root} data-mini-region="shell.sidebar" data-mini-region-label="Sidebar" onWheel={onWheel} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={() => { swipe.current.touchId = null; }} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest(POPOVER))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest(POPOVER))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} data-edge={peek ? currentPeekEdge() : undefined} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar"
+      data-covered={rail && sidebarSheet.value ? "" : undefined}
       data-glass={sheet ? undefined : ""} data-glass-id={sheet ? undefined : "sidebar"} data-glass-depth={sheet ? undefined : "1"} inert={locked || undefined} data-locked={locked ? "" : undefined}>
       <div class={`drag${TRAFFIC && !fullScreen.value ? " traffic" : ""}`} onMouseDown={windowDrag} data-mini-region="shell.sidebar.header" data-mini-region-label="Workspace header">
         {!rail && (
@@ -364,6 +399,21 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           <PinnedLayouts rail />
           <IconButton icon="sidebar" label="Show sidebar" onClick={() => { sidebarSheet.value = true; }} />
           <IconButton icon="layers" label={`Workspace: ${label.workspace}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any, 40) })} />
+        </div>
+      ) : tabScope ? (
+        <div class="sb-top" data-mini-region="shell.sidebar.top" data-mini-region-label="Tab actions">
+          <ThreadHeader compact>
+            {tabSearch && <button ref={searchButton} type="button" class="sb-ib th-tab-search" aria-label="Search tabs" title="Search tabs (/)"
+              aria-keyshortcuts="/" aria-expanded={searchOpen} onClick={searchOpen ? closeSearch : tabSearch.show}
+              onKeyDown={(e) => {
+                if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing) { e.preventDefault(); tabSearch.show(); }
+              }}>
+              <Icon name="search" size={15} />
+            </button>}
+          </ThreadHeader>
+          {tabPins.length > 0 && <div class="sb-pins" role="toolbar" aria-label="Pinned tabs">
+            {tabPins.map((e) => <PinButton key={keyOf(e)} e={e} />)}
+          </div>}
         </div>
       ) : (
         <div class="sb-top" data-mini-region="shell.sidebar.top" data-mini-region-label="Search and apps">
@@ -393,13 +443,28 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         </div>
       )}
 
-      {!rail && <PinnedLayouts />}
+      {!rail && !tabScope && <PinnedLayouts />}
 
       <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
-        {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : lay === "thread" ? <ThreadList onMenu={onMenu} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
+        {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : lay === "thread" ? <ThreadList key={tabScope} onMenu={onMenu} tabScope={tabScope} search={tabSearch} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
       </nav>
 
-      {!rail && <SidebarWidgets />}
+      {tabScope && tabDrag.value ? (
+        <div class="sb-apps" role="toolbar" aria-label="Apps">
+          {row.shown.map((a) => <AppButton key={a.id} a={a} />)}
+        </div>
+      ) : canFocusTabs && (
+        <div class="th-workspace">
+          <button type="button" class="sb-allapps" onClick={() => setWorkspaceApp(tabScope)}>
+            <Icon name={tabScope ? "layers" : "list"} size={15} /><span class="t">{tabScope ? "Workspace" : "Back to tabs"}</span>
+          </button>
+          {tabScope && <>
+            <IconButton icon="search" label={shortcutTitle("Search, open or ask", "Mod+K")} onClick={() => { sidebarSheet.value = false; paletteOpen.value = true; }} />
+            <IconButton icon="grid" label="All apps" onClick={openLauncher} />
+          </>}
+        </div>
+      )}
+      {!rail && !tabScope && <SidebarWidgets />}
       {!rail && <SidePanel />}
       {!rail && <RunCard />}
 

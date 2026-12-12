@@ -272,10 +272,10 @@ describe("occlusion: every kit pop-up takes part", () => {
     const held: string[] = [];
     setOverlayHold((reason) => { held.push(reason); return () => { releases.push(reason); }; });
     act(() => { render(<><Popover x={0} y={0} onClose={() => {}}><MenuItem>x</MenuItem></Popover><Dialog title="D" onClose={() => {}}>b</Dialog><Sheet title="S" onClose={() => {}}>b</Sheet></>, root); });
-    expect(held.sort()).toEqual(["dialog", "menu", "sheet"]);
+    expect(held.sort()).toEqual(["dialog-backdrop", "menu-backdrop", "sheet"]);
     expect(releases).toEqual([]);
     act(() => { render(null, root); });
-    expect(releases.sort()).toEqual(["dialog", "menu", "sheet"]);
+    expect(releases.sort()).toEqual(["dialog-backdrop", "menu-backdrop", "sheet"]);
   });
 
   it("a menu waits, invisible but focusable, until the native pages are out of the way", async () => {

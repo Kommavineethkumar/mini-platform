@@ -264,6 +264,16 @@ describe("a view of its own for an address (`fresh: true`, the shell's Fork the 
   const url = "https://a.example/";
   beforeEach(() => { tabs.value = { tabs: [{ id: "a", url }] }; ledgerOn = false; ledger.clear(); });
 
+  it("opens an independent start page for Open beside and never duplicates it on resume", async () => {
+    owners.value = { a: { instance: "other", at: Date.now() } };
+    await handleViewParams({ fresh: true });
+    await handleViewParams({ fresh: true }, { resume: true });
+    expect(openTab).toHaveBeenCalledExactlyOnceWith("mini://newtab");
+    expect(takePage).not.toHaveBeenCalled();
+    expect(activate).not.toHaveBeenCalled();
+    expect(openBrowserView).not.toHaveBeenCalled();
+  });
+
   it("opens a new tab even when a tab elsewhere has that address, and never takes, focuses or routes to that tab", async () => {
     owners.value = { a: { instance: "other", at: Date.now() } };
     await handleViewParams({ url, fresh: true });

@@ -26,11 +26,13 @@ it("peeks without stealing focus and releases occlusion on leave", () => {
   tab.focus();
   act(() => { rail.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true })); vi.advanceTimersByTime(400); });
   expect(root.querySelector(".sidebar.sheet")).not.toBeNull();
+  expect(rail.hasAttribute("data-covered")).toBe(true);
   expect(root.querySelector(".sb-scrim")).toBeNull();
   expect(document.activeElement).toBe(tab);
   expect(occlusionReasons.value).toContain("sidebar-sheet");
   act(() => { root.querySelector<HTMLElement>(".sidebar.sheet")!.dispatchEvent(new MouseEvent("mouseleave", { bubbles: true, relatedTarget: document.body })); });
   expect(root.querySelector(".sidebar.sheet")).toBeNull();
+  expect(rail.hasAttribute("data-covered")).toBe(false);
   expect(occlusionReasons.value).not.toContain("sidebar-sheet");
 });
 it("cancels hover on rail interaction and keeps a focused peek until Escape", () => {

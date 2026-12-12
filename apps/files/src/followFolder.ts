@@ -24,9 +24,15 @@ export function followFolder(folder: string, io: FollowFolder, settleMs = FOLLOW
   const later = () => { clearTimeout(timer); timer = setTimeout(settle, settleMs); };
   const settle = () => { if (stopped) return; if (io.listing()) later(); else io.refresh(); };
   const start = (again: boolean) => {
-    (async () => io.watch(folder ? `${WORKSPACE}/${folder}` : WORKSPACE, later))().then(
+    let failed = false;
+    const changed = () => { if (!stopped && !failed) later(); };
+    (async () => io.watch(folder ? `${WORKSPACE}/${folder}` : WORKSPACE, changed))().then(
       (stop) => { if (stopped) stop(); else off = stop; },
-      () => { if (again && !stopped) retry = setTimeout(() => start(false), retryMs); },
+      () => {
+        failed = true;
+        clearTimeout(timer);
+        if (again && !stopped) retry = setTimeout(() => start(false), retryMs);
+      },
     );
   };
   start(true);

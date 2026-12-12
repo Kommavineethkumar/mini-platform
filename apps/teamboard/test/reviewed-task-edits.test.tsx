@@ -856,3 +856,32 @@ if (liveBase && process.env.MINI_P109_TASK) it("recovers the exact cross-team me
     try { await secondHost?.close(); } finally { await host?.close(); }
   }
 }, 30000);
+
+it("never submits a reviewed deletion after Cancel retires the review", async () => {
+  const deleted = vi.fn();
+  let revision = first;
+  const request = vi.fn(async (method: string, path: string, _body?: unknown) => {
+    if (path === "/tasks/t1/deletion-review" && method === "GET") {
+      return { taskId: "t1", title: "Shared checklist", commentCount: 0, reviewedDeletion: revision };
+    }
+    if (path === "/tasks/t1/deletion-review" && method === "POST") return { ok: true };
+    if (path.endsWith("/comments")) return { comments: [] };
+    return { members: [] };
+  });
+  const writes = () => request.mock.calls.filter(([verb]) => verb === "POST" || verb === "DELETE");
+  await show(request as PortalClient["request"], { onDeleted: deleted });
+  await click("Delete");
+  await vi.waitFor(() => expect(button("Delete task")).toBeDefined());
+  const retired = must(button("Delete task"));
+  const cancel = must([...root.querySelectorAll<HTMLButtonElement>(".mini-dialog button")].find(b => b.textContent === "Cancel"), "delete cancellation");
+  await act(() => { cancel.click(); retired.click(); });
+  expect(writes()).toEqual([]);
+  expect(deleted).not.toHaveBeenCalled();
+
+  revision = second;
+  await click("Delete");
+  await vi.waitFor(() => expect(button("Delete task")).toBeDefined());
+  await click("Delete task");
+  await vi.waitFor(() => expect(deleted).toHaveBeenCalledExactlyOnceWith("t1"));
+  expect(writes()).toEqual([["POST", "/tasks/t1/deletion-review", { reviewedDeletion: second }]]);
+});

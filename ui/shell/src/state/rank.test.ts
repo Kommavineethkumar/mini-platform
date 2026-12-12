@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupByKind, pinCommandTitleMatch, rankItems, scoreItem, type PaletteItem } from "./rank";
+import { groupByKind, pinCommandTitleMatch, rankItems, scoreItem, tokenScore, type PaletteItem } from "./rank";
 
 const it_ = (id: string, kind: PaletteItem["kind"], title: string, sub?: string, keywords?: string[]): PaletteItem => ({ id, kind, title, sub, keywords });
 const items = [
@@ -14,6 +14,15 @@ const items = [
 ];
 
 describe("palette ranking", () => {
+  it("keeps segment prefixes above substrings and qualified IDs above fuzzy matches", () => {
+    expect(tokenScore("note", "Footnote / Notes")).toBe(62);
+    expect(tokenScore("note", "Footnote")).toBe(45);
+    expect(tokenScore("notes.open", "dev.notes.open")).toBe(45);
+    expect(tokenScore("notes.open", "dev.notes:open")).toBe(0);
+    const mixed = it_("n", "app", "Café notes", "Draft", ["notes", "final"]);
+    expect(scoreItem(mixed, "NOTES final")).toBe(62 + 60 + 2);
+  });
+
   it("prefix beats substring, exact beats prefix", () => {
     const r = rankItems(items, "terminal");
     expect(r[0]!.id).toBe("p1"); // exact title

@@ -122,6 +122,8 @@ export interface ToolbarState {
    *  The shell compares this with what it wants and says it again until they agree, so a parked or reloaded view cannot get out of step. */
   hosted?: boolean;
   hostedTabs?: boolean;
+  /** Horizontal tabs replace the app's sidebar rows. Auto follows sidebar visibility. */
+  tabStrip?: "auto" | "always" | "never";
   /** Reload is something more on this page (see ToolbarReload). Shown only while the page is not loading. */
   reload?: ToolbarReload;
   /** Changes since the person last looked (see ToolbarChanges). Shown only on a web page that is not loading. */
@@ -131,6 +133,9 @@ export interface ToolbarState {
   items: ToolbarItem[];
   menu: ToolbarMenuEntry[];
 }
+
+/** Shared by both address fields. A local tab search must never fall back to a web query. */
+export const TAB_SEARCH_PREFIX = /^\s*@tabs(?:\s+|$)/i;
 
 export interface ToolbarSuggestion {
   kind: string;
@@ -250,6 +255,7 @@ export function parseToolbarState(raw: unknown): ToolbarState | null {
   const engine = str(r.engine, 40); if (engine) state.engine = engine;
   if (r.hosted === true) state.hosted = true;
   if (r.hostedTabs === true) state.hostedTabs = true;
+  if (r.tabStrip === "auto" || r.tabStrip === "always" || r.tabStrip === "never") state.tabStrip = r.tabStrip;
   const reload = parseReload(r.reload); if (reload) state.reload = reload;
   const changes = parseChanges(r.changes); if (changes) state.changes = changes;
   const lens = parseLens(r.lens); if (lens) state.lens = lens;

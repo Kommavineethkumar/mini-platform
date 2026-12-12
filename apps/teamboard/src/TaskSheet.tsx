@@ -123,7 +123,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const savingTask = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [deletion, setDeletion] = useState<{
-    scope: string; phase: "loading" | "ready" | "sending" | "expired" | "unknown"; review?: TaskDeletionReview;
+    scope: string; generation: number; phase: "loading" | "ready" | "sending" | "expired" | "unknown"; review?: TaskDeletionReview;
   }>();
   const deleteContextProject = mini.context?.project;
   const deleteScope = JSON.stringify([account, workspace, deleteContextProject, meId, data.board.id, task.id, task.projectId, canDelete]);
@@ -132,7 +132,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const deleteRequest = useRef(0);
   const sendingDelete = useRef(false);
   const deletionHere = deletion?.scope === deleteScope ? deletion : undefined;
-  const currentDeletion = (generation: number) => deleteRequest.current === generation && deleteScopeRef.current === deleteScope &&
+  const currentDeletion = (generation: number) => sheet.open && deleteRequest.current === generation && deleteScopeRef.current === deleteScope &&
     mini.context?.account === account && mini.context?.workspace === workspace && mini.context?.project === deleteContextProject;
   useEffect(() => {
     setDeletion(undefined);
@@ -278,18 +278,18 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     setDeletion(undefined);
   };
   const beginDelete = async () => {
-    if (!canDelete || savingTask.current || sendingDelete.current) return;
+    if (!sheet.open || !canDelete || savingTask.current || sendingDelete.current) return;
     const generation = ++deleteRequest.current;
     setError(null);
-    if (personal) { setDeletion({ scope: deleteScope, phase: "ready" }); return; }
+    if (personal) { setDeletion({ scope: deleteScope, generation, phase: "ready" }); return; }
     if (!api.previewDeletion || !api.deleteReviewedTask) {
       setError("This Portal cannot review a shared task deletion. Nothing was deleted.");
       return;
     }
-    setDeletion({ scope: deleteScope, phase: "loading" });
+    setDeletion({ scope: deleteScope, generation, phase: "loading" });
     try {
       const review = await api.previewDeletion(task.id);
-      if (currentDeletion(generation)) setDeletion({ scope: deleteScope, phase: "ready", review });
+      if (currentDeletion(generation)) setDeletion({ scope: deleteScope, generation, phase: "ready", review });
     } catch (e) {
       if (!currentDeletion(generation)) return;
       setDeletion(undefined);
@@ -300,8 +300,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     }
   };
   const remove = async () => {
-    const generation = deleteRequest.current;
-    if (!canDelete || sendingDelete.current || deletionHere?.phase !== "ready" || !currentDeletion(generation)) return;
+    if (!canDelete || sendingDelete.current || deletionHere?.phase !== "ready" || !currentDeletion(deletionHere.generation)) return;
+    const generation = deletionHere.generation;
     const review = deletionHere.review;
     if (!personal && (!api.deleteReviewedTask || review?.taskId !== task.id)) return;
     sendingDelete.current = true;

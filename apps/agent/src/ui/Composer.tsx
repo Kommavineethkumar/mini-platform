@@ -1216,7 +1216,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             <EnsembleChip c={c} s={s} hero />
           </div>
         )}
-        <div ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
+        {/* Preserve the focused input as the welcome screen inserts sibling divs during startup. */}
+        <div key="composer" ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
           {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images to attach them</div>}
           {shades && <NowStrip c={c} s={s} quiet={porthole} />}
           {hero && <div class="composer-id"><HeroOrb /><span><b>Agent:</b> <span class="k">{hero.tagline}</span></span></div>}

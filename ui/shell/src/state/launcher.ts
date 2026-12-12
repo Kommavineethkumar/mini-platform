@@ -130,13 +130,12 @@ export function toggleLauncher() { if (launcher.open.value) launcher.hide(); els
 const entries = computed(() => dedupedApps(contexts.value ?? undefined));
 export const installsById = computed<ReadonlyMap<string, readonly InstallLike[]>>(() => new Map(entries.value.map((e) => [e.id, e.installs])));
 export const launcherApps = computed<ShellApp[]>(() => {
-  const by = new Map(entries.value.map((e) => [e.id, e.app]));
-  const seen = new Set<string>();
+  // Both lists reference the same installed rows. A legacy sibling with a view
+  // must not bring back a retired app or a blocked install selected for this context.
+  const selected = new Set(entries.value.map((e) => e.app));
   const out: ShellApp[] = [];
   for (const a of launchable.value) { // launchable keeps the usual order (Browser, Agent, Terminal …)
-    if (seen.has(a.id)) continue;
-    seen.add(a.id);
-    out.push(by.get(a.id) ?? a);
+    if (selected.delete(a)) out.push(a);
   }
   return out;
 });

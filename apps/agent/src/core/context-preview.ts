@@ -42,12 +42,12 @@ export async function previewContext(p: AgentPlatform, input: PreviewInput): Pro
   const mode = readOnly ? stricterMode(opts.mode, "read") : opts.mode;
 
   let memory: MemorySelection = NO_MEMORY;
-  if (opts.memory !== false && !conv.memoryOff) {
+  if (scope.workspace === opts.context?.workspace && opts.memory !== false && !conv.memoryOff) {
     const cfg = opts.memoryConfig ?? DEFAULT_MEMORY_CONFIG;
     const ctx: MemoryContext = {
       workspace: opts.context?.workspace,
       org: opts.context?.org,
-      project: conv.projectId ?? opts.context?.project,
+      project: scope.project,
       chatId: conv.id,
       workspaceName: opts.context?.workspaceName,
       projectName: conv.project ?? opts.context?.projectName,

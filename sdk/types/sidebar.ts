@@ -34,6 +34,9 @@ export interface SidebarEntry {
   thumbnail?: string;
   /** A live mini-chart on the row: 2 to 60 numbers (not negative); the top of the box is `max` (default the largest). */
   spark?: { values: number[]; max?: number; tint?: "accent" | "ok" | "warn" | "danger"; label?: string };
+  /** Publish a stable order on tab rows to keep them in app order as focus moves.
+   * When the automatic Thread lens selects Tabs, Mini gives the focused app a compact sidebar
+   * with a Workspace toggle. An explicit lens choice takes precedence. */
   order?: number;
   /** `true`: this row holds private data and is shown as a neutral placeholder while Mini is locked or Presenting. `false`: it may show. Absent: follows the app's `shell.sidebar` `privacy` declaration (`private` or nothing = public). */
   private?: boolean;

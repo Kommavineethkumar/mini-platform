@@ -37,7 +37,7 @@ async function frame(instance: string, opts: { cas?: boolean } = {}) {
   vi.doMock("./webview", () => ({ wv }));
   vi.doMock("./mini", () => ({
     standalone: false, isVisible: () => true, viewInstance: () => instance, viewId: () => "main", viewParams: () => ({}),
-    hostRole: async () => "desktop", hostGet: async () => null, iframeRect: async () => null,
+    hostRole: async () => "desktop", hostGet: async () => null, iframeRect: async () => ({ x: 0, y: 0, w: 800, h: 600 }),
     mini: {
       app: { id: "dev.mini.browser" }, on: () => () => {}, cap: opts.cas === false ? async () => ({}) : (c: string, o: string, a: any) => hostCap(c, o, a, instance),
       ui: { toast: () => {} },
@@ -694,6 +694,9 @@ describe("host-enforced adoption fencing", () => {
   it("an adoption back whose frame stream did not restart re-shows the page (retrying a failed show) instead of leaving it blank", async () => {
     const { source, destination } = await pair();
     await source.state.dispatch({ type: "activate", id: "tab", now: Date.now() });
+    const el = document.createElement("div");
+    el.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
+    source.pages.setContainer(el);
     source.pages.scheduleSync();
     await vi.waitFor(() => expect(source.wv.show).toHaveBeenCalledWith("source-page"));
     const host = pageHost();

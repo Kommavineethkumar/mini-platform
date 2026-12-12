@@ -81,7 +81,7 @@ try {
   page.setDefaultTimeout(10000);
   const appFrame = (app) => `iframe[data-item][src*="/apps/${app}/"]`;
   const frame = (app) => page.frameLocator(`.fl-host:not([data-hidden]) ${appFrame(app)}[src*="?view=main&"]:visible`);
-  const card = frame(agent).locator('.req-card[role="group"]');
+  const card = frame(agent).locator('.req-card:has(.req[role="group"])');
   const panel = frame(editor).locator('section.review[aria-label="Proposed change to notes.md"]');
 
   await check("shows the pending question and its proposed diff in Agent", async () => {
@@ -104,7 +104,7 @@ try {
         r.request().method() === "POST" && r.request().postDataJSON()?.action === "editor.open.v1"),
       card.getByRole("button", { name: "Show the proposed change to notes.md in the Editor (read-only)", exact: true }).click(),
     ]);
-    assert.deepEqual(response.request().postDataJSON().input, { path, review: { id, runId, path, diff, workspace: host.workspaceId } });
+    assert.deepEqual(response.request().postDataJSON().input, { path, review: { id, stepId: id, runId, path, diff, workspace: host.workspaceId } });
     const result = await response.json();
     assert.equal(result.status, "ok", JSON.stringify(result));
     assert.deepEqual(result.output, { opened: true, path, review: "shown" });

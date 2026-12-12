@@ -15,7 +15,7 @@ if (shots) mkdirSync(shots, { recursive: true });
 
 // Through apps/editor/test/run-browser.mjs (TEST_BASE_URL) the runner's server is used: a second Vite server on the same root re-optimises
 // dependencies under the first and aborts a navigation. Run on its own, the script starts a server of its own.
-const server = process.env.TEST_BASE_URL ? null : await createServer({ root: new URL("../../", import.meta.url).pathname, logLevel: "error", server: { port: 0, host: "127.0.0.1" } });
+const server = process.env.TEST_BASE_URL ? null : await createServer({ root: new URL("../../", import.meta.url).pathname, logLevel: "error", server: { port: 0, host: "127.0.0.1", watch: null, hmr: false } });
 await server?.listen();
 const base = `${process.env.TEST_BASE_URL ?? `http://127.0.0.1:${server.httpServer.address().port}`}/lab/band/index.html`;
 const browser = await chromium.launch({ executablePath: chrome, headless: true, args: ["--disable-gpu"] });
@@ -32,6 +32,9 @@ const state = {
 const failures = [];
 // One page for the whole run (a fresh page per case exhausts headless Chrome on some Macs); a fresh navigation resets the stores.
 const page = await browser.newPage();
+await page.route("**/apps/dev.mini.browser/**", route => route.fulfill({ contentType: "text/html", body: "<p>Page</p>" }));
+await page.route("**/api/v1/**", route => route.fulfill({ status: 404, json: {} }));
+await page.route("**/api/v1/dev/shell-token", route => route.fulfill({ json: { token: "lab" } }));
 try {
   for (const w of [700, 720, 800, 900, 1000, 1100, 1280, 1440]) for (const sb of ["full", "rail", "hidden", "rail+macOS", "hidden+macOS"]) {
     const traffic = sb.endsWith("+macOS");
@@ -70,6 +73,24 @@ try {
       check(m.layouts === (w >= 1100), "the pane-count buttons show exactly where more than one pane can exist");
       check(m.forward === (w >= 1000), "Forward is its own button from 1000 px up and lives in More below");
       check(m.pill ? m.pill.w >= 36 : false, "the address pill is there");
+      await page.evaluate(() => window.__lab.fake("b1", () => ({ rows: [] })));
+      for (const centered of [true, false]) {
+        await page.evaluate(on => { window.__lab.toolbar.addressPalette.value = on; }, centered);
+        await page.locator(".bb-text").click({ timeout: 3000 });
+        const field = page.locator(".bb-field");
+        await field.locator("input:focus").waitFor({ timeout: 3000 });
+        const before = await field.boundingBox();
+        await page.keyboard.type("example");
+        check(await field.locator("input").inputValue({ timeout: 3000 }) === "example", "typing replaces the selected URL");
+        const after = await field.boundingBox();
+        check(before && after && before.x === after.x && before.width === after.width && before.y === after.y, "typing keeps the address field still");
+        if (before) {
+          check(before.x >= 0 && before.x + before.width <= w, "the field fits the window");
+          check(centered ? Math.abs(before.x + before.width / 2 - w / 2) < 1 : Math.abs(before.x - m.pill.l) < 1, "the address follows its placement setting");
+        }
+        await page.keyboard.press("Escape");
+        await field.waitFor({ state: "detached", timeout: 3000 });
+      }
     }
     if (shots) await page.screenshot({ path: `${shots}/band-${w}-${sb}.png`, clip: { x: 0, y: 0, width: w, height: 120 } });
   }

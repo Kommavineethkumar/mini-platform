@@ -48,12 +48,14 @@ const SAME_VISIT_MS = 30 * 60_000;
  */
 export function mergeHistory(local: HistoryEntry[], remote: HistoryEntry[]): HistoryEntry[] {
   if (!remote.length) return local;
-  const byKey = new Map<string, number[]>();
+  const byKey = new Map<string, HistoryEntry[]>();
   for (const r of remote) {
     const k = keyOf(r);
-    (byKey.get(k) ?? byKey.set(k, []).get(k)!).push(r.visitedAt);
+    (byKey.get(k) ?? byKey.set(k, []).get(k)!).push(r);
   }
-  const keep = local.filter((l) => !(byKey.get(keyOf(l)) ?? []).some((t) => Math.abs(t - l.visitedAt) < SAME_VISIT_MS));
+  // Older local agent rows can lack the run id that the host recorded.
+  const keep = local.filter((l) => !(byKey.get(keyOf(l)) ?? []).some((r) =>
+    l.by === r.by && l.profile === r.profile && (!l.run || l.run === r.run) && Math.abs(r.visitedAt - l.visitedAt) < SAME_VISIT_MS));
   return mergeByTime(keep, remote);
 }
 

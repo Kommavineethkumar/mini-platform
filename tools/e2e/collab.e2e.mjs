@@ -37,6 +37,9 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { chromePath } from "../chrome-path.mjs";
+
+const CHROME = chromePath();
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -304,7 +307,7 @@ async function sdkRoom(h, room, { bareWorkspaceId = false, count, trace, options
     records.sort((a, b) => (a.id < b.id ? -1 : a.id === b.id ? 0 : 1));
     return [...(Array.isArray(legacy) ? legacy : []), ...records.map((record) => record.op)];
   };
-  return { room: r, scope, statuses, queue, close: () => { r.close(); events.close(); } };
+  return { room: r, scope, statuses, queue, events, close: () => { r.close(); events.close(); } };
 }
 /**
  * `mini.messages` as the app on host `h` has it: the real SDK (makeMessages) with the app token, the app's kv (where its
@@ -513,6 +516,54 @@ async function sdkLivePeerWrite() {
     must(false, `A's open room never showed B's write (A's app socket carried it after ${m.shellScope.appSocketMs} ms); ${cause}`, m);
   }
   return m;
+}
+
+async function sdkRoomReplacement() {
+  const room = roomName("replacement");
+  const m = {};
+  metrics.scenarios["sdk-room-replacement"] = m;
+  const reader = await sdkRoom(B, room);
+  try {
+    await postOps(A, room, [{ op: "set", id: "before", value: { v: 1 } }]);
+    await until("B to see the original write", () => reader.room.get("before")?.seq === 1, 5000, 10);
+    const start = now();
+    const result = await pcall("DELETE", `/orgs/${ORG}/collab/workspace/${WS}/${APP}/${room}`, opToken);
+    must(result.deleted, "Portal did not delete the room");
+    await B.rec.wait("B's app socket to carry the deletion", (ev) =>
+      ev.type === "portal.collab.ops" && ev.target?.id === `${APP}/${room}` && ev.data?.deleted === true, 5000, start);
+    await until("B to clear the deleted room", () => !reader.room.get("before"), 5000, 10);
+    m.clearMs = r1(now() - start);
+    await postOps(A, room, [{ op: "set", id: "after", value: { v: 2 } }]);
+    await until("B to see the replacement at the reused sequence", () => reader.room.get("after")?.seq === 1, 5000, 10);
+    must(!reader.room.get("before") && reader.room.get("after").value.v === 2, "B mixed the two rooms");
+    const disconnected = await sdkRoom(B, room);
+    try {
+      must(disconnected.room.get("after")?.seq === 1, "B could not reopen the replacement");
+      // Finish the initial socket handshake before interrupting it. Otherwise its
+      // in-flight hello read can fetch the replacement during the simulated gap.
+      await postOps(A, room, [{ op: "set", id: "after", value: { v: 2 } }]);
+      await until("B's second socket to catch up", () => disconnected.room.get("after")?.seq === 2, 5000, 10);
+      disconnected.events.close();
+      await pcall("DELETE", `/orgs/${ORG}/collab/workspace/${WS}/${APP}/${room}`, opToken);
+      await postOps(A, room, [{ op: "set", id: "fresh", value: {} }, { op: "set", id: "after", value: { v: 3 } }]);
+      await until("live reader to see the second replacement", () => reader.room.get("after")?.value.v === 3, 5000, 10);
+      must(disconnected.room.get("after")?.value.v === 2, "the disconnected reader received a live change");
+      const rejoin = now();
+      disconnected.events.reconnect();
+      await until("B to detect reused row and revision after a socket gap", () => disconnected.room.get("after")?.value.v === 3, 5000, 10);
+      m.rejoinMs = r1(now() - rejoin);
+      disconnected.events.close();
+      await pcall("DELETE", `/orgs/${ORG}/collab/workspace/${WS}/${APP}/${room}`, opToken);
+      await postOps(A, room, [{ op: "set", id: "fresh", value: {} }, { op: "set", id: "after", value: { v: 4 } }]);
+      const refused = await disconnected.room.update("after", { v: "stale draft" }).then(() => false, () => true);
+      must(refused, "a stale writer overwrote a new room at the same sequence");
+      must(disconnected.room.unsent().some((w) => w.id === "after" && w.code === "room_replaced" && w.value?.v === "stale draft"),
+        "B lost the rejected edit instead of retaining it locally");
+      const current = await getRoom(A, room);
+      must(current.head === 2 && current.entries.after.value.v === 4, "the stale edit changed Portal state");
+    } finally { disconnected.close(); }
+    return m;
+  } finally { reader.close(); }
 }
 
 async function portalRestart() {
@@ -922,7 +973,6 @@ async function rolloutRehearsal() {
  */
 async function notesUiLive() {
   if (APP !== "dev.mini.notes") throw new Inconclusive(`skipped: drives the Notes UI, and --app is ${APP}`);
-  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
   const { chromium } = await import("playwright-core");
   const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
@@ -969,7 +1019,6 @@ async function notesUiLive() {
  */
 async function notesBrief() {
   if (APP !== "dev.mini.notes") throw new Inconclusive(`skipped: drives the Notes UI, and --app is ${APP}`);
-  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
   const { chromium } = await import("playwright-core");
   const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
@@ -1088,7 +1137,6 @@ async function notesBrief() {
 /** Chrome driven by playwright-core, for the checks that drive the Canvas UI. Inconclusive without Chrome or with another --app. */
 async function canvasBrowser() {
   if (APP !== "dev.mini.canvas") throw new Inconclusive(`skipped: drives the Canvas UI, and --app is ${APP}`);
-  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
   const { chromium } = await import("playwright-core");
   return chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
@@ -1603,7 +1651,6 @@ const PORTAL = "dev.mini.portal";
  * composer and B's history has it. Screenshots: full width, 560 px dark, 320 px.
  */
 async function portalMessagesUi() {
-  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
   const pkg = resolve(root, "packages", `${PORTAL}.minipkg`);
   if (!existsSync(pkg)) throw new Inconclusive(`packages/${PORTAL}.minipkg is missing: pack Portal (node tools/pack-apps.mjs --apps portal)`);
@@ -1752,7 +1799,6 @@ async function startMockModel() {
  * reply stored once in the thread.
  */
 async function messagesOwnBots() {
-  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=): the MailWatcher runs only in an open Agent view`);
   const pkg = resolve(root, "packages", `${AGENT}.minipkg`);
   if (!existsSync(pkg)) throw new Inconclusive(`packages/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
@@ -2776,7 +2822,6 @@ async function fedLockout() {
 
 /** Mail from another portal to a bot: the Agent's MailWatcher holds it for the owner, and no run starts. */
 async function fedBotRemote() {
-  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=): the MailWatcher runs only in an open Agent view`);
   const pkg = resolve(root, "packages", `${AGENT}.minipkg`);
   if (!existsSync(pkg)) throw new Inconclusive(`packages/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
@@ -3010,7 +3055,6 @@ async function browserWalkthrough() {
   if (!process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM) throw new Inconclusive("skipped: set MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM to a Chromium binary so the hosts can open real tabs");
   const enginePkg = resolve(root, "packages", `${ENGINE}.minipkg`);
   if (!existsSync(enginePkg)) throw new Inconclusive(`skipped: packages/${ENGINE}.minipkg is missing (node tools/pack-apps.mjs browser-chromium)`);
-  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
   const m = (metrics.scenarios["browser-walkthrough"] = { claims: {} });
   const claim = (k, v) => { m.claims[k] = v; say(`browser-walkthrough: ${k}: ${JSON.stringify(v)}`); };
@@ -3075,6 +3119,7 @@ async function browserWalkthrough() {
     const quiet = async (path, after, ms = 5000) => { await sleep(ms); return bob(path, after).length === 0; };
 
     const va = await openBrowser(A), vb = await openBrowser(B);
+    vb.page.on("crash", () => say("browser-walkthrough: follower renderer crashed"));
     // Alice signs in to the test site in her own Browser; Bob never does
     await openTab(A, "/signin");
     await until("Alice's signed-in guide page", () => alice("/guide").length > 0, 30000, 200);
@@ -3219,9 +3264,9 @@ async function browserWalkthrough() {
     await until("Alice's later page", () => alice("/later").length > 0, 30000, 200);
     await sharePage();
     const revokedQuiet = await quiet("/later", t0, 5000);
-    // the room is readable by every workspace member: revocation is enforced by Bob's Browser, not by the room
-    const laterInRoom = (await getRoom(B, room)).entries?.step?.value?.url ?? null;
-    claim("revocation", { followedAfterRemoval: !revokedQuiet, bobBar: await barText(vb), stepReadableByBobsHost: laterInRoom });
+    const readable = !!(await getRoom(B, room)).entries?.step?.value;
+    claim("revocation", { followedAfterRemoval: !revokedQuiet, bobBar: await barText(vb), stepReadableByBobsHost: readable });
+    must(!readable, "Bob's host could still read a shared page after he was removed");
     must(revokedQuiet, "Bob's Browser followed a step after he was removed");
 
     // ---- Alice invites him again, then leaves: Bob sees the presenter is away
@@ -3230,7 +3275,16 @@ async function browserWalkthrough() {
     await until("Bob following again", () => bob("/later", t0).length > 0, 20000, 200);
     const leftAt = Date.now();
     await va.page.close();
-    await until("Bob's 'presenter is away' banner", async () => /away/.test(await barText(vb)), 60000, 500);
+    try {
+      await until("Bob's 'presenter is away' banner", async () => {
+        if (vb.page.isClosed()) throw new Error("Follower closed with the presenter");
+        return /away/.test(await vb.f().locator('.prompt-t[role="status"]').first().textContent({ timeout: 3000 }));
+      }, 60000, 500);
+    } catch (error) {
+      await shot(vb, "B-missing-away");
+      claim("missingAway", { closed: vb.page.isClosed(), connected: browser.isConnected(), error: error.message.slice(0, 200) });
+      throw error;
+    }
     claim("presenterLeaving", { awayShownAfterMs: Date.now() - leftAt, bobBar: await barText(vb) });
     await shot(vb, "B-presenter-away");
 
@@ -3246,7 +3300,6 @@ async function browserWalkthrough() {
 
 /** Two real host profiles, the packaged Team board, and one Portal review rule. */
 async function boardReviewRun({ workerOnly = false, settingsOnly = false } = {}) {
-  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
   if (!workerOnly && !existsSync(CHROME)) throw new Inconclusive("Chrome is required for the Team board review UI");
   const { chromium } = await import("playwright-core");
   const key = "dev.mini.teamboard";
@@ -3373,6 +3426,7 @@ const SCENARIOS = [
   { name: "converge-props", run: convergeProps },
   { name: "delete-vs-late-write", run: deleteVsLateWrite },
   { name: "sdk-live-peer-write", run: sdkLivePeerWrite },
+  { name: "sdk-room-replacement", run: sdkRoomReplacement },
   { name: "notes-ui-live", run: notesUiLive },
   { name: "notes-brief", run: notesBrief },
   { name: "canvas-ui-live", run: canvasUiLive },

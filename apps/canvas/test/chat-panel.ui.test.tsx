@@ -267,3 +267,45 @@ it("fades the message log at the edge that hides messages", async () => {
   expect(log.dataset.more).toBe("both");
   vi.restoreAllMocks();
 });
+
+it("does not save unfinished Canvas chat text while the keyboard is composing", async () => {
+  const send = vi.fn(async () => undefined);
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: {}, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  const write = vi.fn(async () => true);
+  const kv: import("@mini/sdk").Kv = {
+    get: async () => undefined, set: vi.fn(async () => {}), delete: vi.fn(async () => {}),
+    list: async () => [], compareExchange: write,
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}}
+    draftStorage={{ kv, key: "draft", workspace: "fixture-workspace" }} />, root));
+  const input = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  const save = [...root.querySelectorAll("button")].find(button => button.textContent === "Save draft on this device");
+  if (!input || !save) throw new Error("Missing chat draft controls");
+  await vi.waitFor(() => expect(input.disabled).toBe(false));
+  const type = (text: string) => {
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(() => type("Earlier wording"));
+  await act(() => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    type("途中");
+    save.click();
+  });
+  expect(write).not.toHaveBeenCalled();
+  expect(input.value).toBe("途中");
+  await act(() => {
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    type("完成した文字");
+    save.click();
+  });
+  expect(write).toHaveBeenCalledExactlyOnceWith("draft", undefined,
+    expect.objectContaining({ text: "完成した文字", picked: [] }), "fixture-workspace");
+  expect(send).not.toHaveBeenCalled();
+});

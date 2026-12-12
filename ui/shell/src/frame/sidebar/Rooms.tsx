@@ -15,7 +15,7 @@ import { paneLaneName, paneLanes, zipLanes } from "../../state/paneLanes";
 import { closedName, hallway, kinGraph, kinLabel, kinMarkLabel, kinRelLabel, kinThreadListed, paneKeyOf, panesShowing, roomFromArrangement, roomRows, LIST_ROWS, type KinGraph, type KinRelative, type PaneKey, type Room } from "../../state/rooms";
 import {
   acceptSuggestion, armRooms, currentRoom, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, hideKin, kinShown, leaveRoom, moveEntryToHallway, moveEntryToRoom, placeRoom, renameRoomTo,
-  placeRooms, roomEntries, roomFromStack, rooms, roomsFlat, saveAsRoom, setKinAll, setRoomsFlat, kinShowsAll, suggestion, toggleKin, unplaceRoom,
+  hiddenKinKeys, placeRooms, roomEntries, roomFromStack, roomLayoutEntries, rooms, roomsFlat, saveAsRoom, setKinAll, setRoomsFlat, kinShowsAll, suggestion, toggleKin, unplaceRoom,
 } from "../../state/roomsStore";
 import { allTabs, staysWords, todayStrips, type StaySpan } from "../../state/roomsToday";
 import { placeInView } from "../../state/drift";
@@ -65,7 +65,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const cur = currentRoom.value;
   const list = rooms.value;
   const others = list.filter((r) => r.id !== cur?.id);
-  const live = roomEntries.value;
+  const live = roomLayoutEntries.value;
   const l = layout.value;
   const maxCols = maxPanes.value as Mode;
   const cols = l.items.filter((i) => i.slot === "pane").length;
@@ -88,17 +88,18 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   // ---- Kin (lab): a small mark on rows that have kin, "Show kin" in the row menu and on K, the thread listed under the row
   // and every row on it lit (the chain it was opened from and what was opened from it), the rest dimmed.
   const kinOn = labKin.value;
-  const graph: KinGraph | null = kinOn ? kinGraph(live, list) : null;
-  const shownKey = graph && kinShown.value && live.some((e) => keyOf(e) === kinShown.value) ? kinShown.value : null;
+  const graph: KinGraph | null = kinOn ? kinGraph(live, list, hiddenKinKeys.value) : null;
+  const requestedKey = graph && kinShown.value && live.some((e) => keyOf(e) === kinShown.value) ? kinShown.value : null;
   // What the listed thread leaves out (more than 12 opened from one tab, more steps, more than 24 in all): said, not listed,
   // until "Show all" lists the whole of it (up to KIN_THREAD_ALL_MAX).
-  const listed = shownKey && graph ? kinThreadListed(graph, shownKey, kinShowsAll(shownKey)) : null;
+  const listed = requestedKey && graph ? kinThreadListed(graph, requestedKey, kinShowsAll(requestedKey)) : null;
   const thread = listed?.list ?? [];
+  const shownKey = thread.length ? requestedKey : null;
   const threadMore = listed?.more ?? 0;
   const threadAll = listed?.all ?? false;
   const kinBy = new Map(thread.map((r) => [r.key, r] as const));
   // Spec 3.8: a relative on screen in a pane gets a ring on its cell in the big miniature.
-  const ring = shownKey ? panesShowing(l, live, new Set(thread.filter((r) => r.entry && !r.private).map((r) => r.key)), maxCols) : undefined;
+  const ring = shownKey ? panesShowing(l, roomEntries.value, new Set(thread.filter((r) => r.entry && !r.private).map((r) => r.key)), maxCols) : undefined;
   const menuFor = (m: MenuAt) => {
     const k = keyOf(m.e);
     if (graph?.of(k).length) onMenu({ ...m, kin: { run: () => { toggleKin(k); }, shown: shownKey === k } });
@@ -150,7 +151,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   }, []);
 
   // ---- the room you are in, or Loose
-  const loose = !cur && !empty ? roomFromArrangement(l, live, { maxCols, now: 0 }, { id: "rm_loose000", name: "Loose", origin: "save", focusedId: fid }) : null;
+  const loose = !cur && !empty ? roomFromArrangement(l, roomEntries.value, { maxCols, now: 0 }, { id: "rm_loose000", name: "Loose", origin: "save", focusedId: fid }) : null;
   const top = cur ? (
     <section class="rm-here" aria-label={`In ${cur.name}`}>
       <header class="rm-head">
@@ -615,7 +616,7 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
  * in. Picking a row brings it up as anywhere else in the sidebar; "Rooms" (or Escape) goes back to the rooms.
  */
 function AllTabs({ onMenu }: { onMenu: (m: MenuAt) => void }) {
-  const rows = allTabs(rooms.value, roomEntries.value, appName);
+  const rows = allTabs(rooms.value, roomLayoutEntries.value, appName);
   const back = () => {
     setRoomsFlat(false);
     requestAnimationFrame(() => document.querySelector<HTMLElement>(".rm-flat-tgl")?.focus());

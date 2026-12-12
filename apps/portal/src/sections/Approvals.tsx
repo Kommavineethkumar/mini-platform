@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Field, Icon, Pill, Segmented, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, RiskPill, StatusPill, Who, confirmDialog, run, useBusy, useNow, useResource, PageHead } from "../kitx";
 import { can } from "../perms";
+import { toPortalError } from "../host";
 import { useSession } from "../session";
 import { slaCountdown, waited } from "../sla";
 import { bare, fmtTime } from "../util";
@@ -12,6 +13,15 @@ import type { AgentRequest, Device } from "../types";
 import { defaultKind, jointToDecide, reasonError, pendingDevices, totalWaiting, waitingLine, type QueueCounts, type QueueKind } from "../approvalsQueue";
 import { DeviceRows, JointRows, ListingDecision, ListingRows, ProjectAccessRows, QueueChips } from "./ApprovalsQueue";
 import { PORTAL_DECISION, PORTAL_OFFER_LABEL, decidedWords, noLineSentence, portalCard, type PortalOffer } from "../approvalCard";
+
+type DecisionCheck = {
+  reviewed: string;
+  reason: string;
+  state: "sending" | "check" | "recorded";
+  notice: string;
+  recordedReviewerId?: string;
+};
+const requestContents = (r: AgentRequest) => JSON.stringify([r.id, r.userId, r.summary, r.risk, r.createdAt, r.expiresAt, r.routedToRole, r.detail]);
 
 export function Approvals() {
   const s = useSession();
@@ -29,12 +39,21 @@ export function Approvals() {
   const [listingSel, setListingSel] = useState("");
   const [picked, setPicked] = useState<QueueKind | null>(s.nav.params.id ? "agent" : null);
   const now = useNow(30_000);
+  const checks = useRef(new Map<string, DecisionCheck>());
+  const [, updateChecks] = useState(0);
+  const updateCheck = (key: string, value?: DecisionCheck) => {
+    if (value) checks.current.set(key, value);
+    else checks.current.delete(key);
+    updateChecks(n => n + 1);
+  };
+
 
   const all = res.data ?? [];
   const waiting = all.filter((r) => r.status === "pending").sort((a, b) => a.expiresAt - b.expiresAt);
   const decided = all.filter((r) => r.status !== "pending").sort((a, b) => (b.decidedAt ?? b.createdAt) - (a.decidedAt ?? a.createdAt));
   const list = tab === "waiting" ? waiting : decided;
   const cur = all.find((r) => r.id === sel) ?? list[0];
+  const checkKey = JSON.stringify([s.account, org, s.me?.user.id, cur?.id, cur?.createdAt]);
   useEffect(() => { if (sel && all.find((r) => r.id === sel)?.status !== "pending" && tab === "waiting" && all.length) setSel(""); }, [all.length]);
 
   const listingList = listings.data ?? [];
@@ -84,7 +103,8 @@ export function Approvals() {
       </div>
       <div style={{ flex: 1, minWidth: 0, overflow: "auto" }}>
         <div style={{ padding: "var(--sp-5) var(--sp-5) 0" }}><WorkspaceAccessRequests org={org} /><BlockedEscalation org={org} /></div>
-        {kind === "agent" ? (cur ? <Detail key={cur.id} r={cur} now={now} onDecided={refresh} /> : (
+        {kind === "agent" ? (cur ? <Detail key={checkKey} r={cur} now={now} onDecided={refresh}
+          getCheck={() => checks.current.get(checkKey)} setCheck={value => updateCheck(checkKey, value)} /> : (
           <div style={{ height: "100%", display: "grid", placeItems: "center" }}><EmptyState icon="hand" title="Select a request" sub="Pick one from the list to see what the agent wants to do." /></div>
         )) : kind === "listings" && curListing ? <ListingDecision key={curListing.id} listing={curListing} onDecided={after(listings)} /> : null}
       </div>
@@ -92,9 +112,14 @@ export function Approvals() {
   );
 }
 
-function Detail({ r, now, onDecided }: { r: AgentRequest; now: number; onDecided: () => unknown }) {
+function Detail({ r, now, onDecided, getCheck, setCheck }: {
+  r: AgentRequest; now: number; onDecided: () => unknown;
+  getCheck: () => DecisionCheck | undefined; setCheck: (value?: DecisionCheck) => void;
+}) {
   const s = useSession();
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(() => getCheck()?.reason ?? "");
+  const [checked, setChecked] = useState(false);
+  const check = getCheck();
   const [busy, wrap] = useBusy();
   const pending = r.status === "pending";
   const sla = slaCountdown(r.createdAt, r.expiresAt, now);
@@ -104,24 +129,79 @@ function Detail({ r, now, onDecided }: { r: AgentRequest; now: number; onDecided
   // rest of its task where the card offers that, or not; never for good.
   const card = portalCard(r, who);
   const taskOffered = card.offers.includes("task");
+  const recordedReviewer = check?.recordedReviewerId ? s.nameOf(check.recordedReviewerId) : undefined;
 
   const [err, setErr] = useState<string | null>(null);
-  const review = useMemo(() => new AbortController(), [s.account, s.org.id, s.me?.user.id, r.id, pending, needsAdmin]);
+  const reviewed = requestContents(r);
+  const review = useMemo(() => new AbortController(), [s.account, s.org.id, s.me?.user.id, reviewed, pending, needsAdmin]);
   useLayoutEffect(() => () => review.abort(), [review]);
-  const decide = (offer: PortalOffer) => wrap(async () => {
-    if (review.signal.aborted || !pending || needsAdmin) return;
+  const inFlight = useRef(false);
+  const decide = async (offer: PortalOffer) => {
+    if (review.signal.aborted || !pending || needsAdmin || inFlight.current || getCheck()) return;
     const account = api.getAccount();
     // Denying needs a reason the requester will read (the portal stores it as the decision's note); approving does not.
     const e = reasonError(offer === "deny" ? "sendBack" : "approve", note);
     setErr(e);
     if (e) return;
-    if (offer === "once" && r.risk === "high" && !(await confirmDialog({ title: "Allow a high-risk action once?", body: `${who}'s agent will be allowed to do this one time: ${card.title}`, confirmLabel: "Allow once", danger: false, signal: review.signal }))) return;
-    if (review.signal.aborted || account !== api.getAccount()) return;
-    const done = offer === "deny" ? `Not allowed for ${who}` : offer === "task" ? `Allowed for this task for ${who}` : `Allowed once for ${who}`;
-    // `allow_task` is refused by the Portal unless the Mac's card offered it, and the Mac checks again against its own card.
-    const decision = PORTAL_DECISION[offer];
-    await run({ done, signal: review.signal }, () => api.decideAgentRequest(r.id, { decision, note: note.trim() || undefined }), onDecided);
-  });
+    inFlight.current = true;
+    try {
+      await wrap(async () => {
+        if (offer === "once" && r.risk === "high" && !(await confirmDialog({ title: "Allow a high-risk action once?", body: `${who}'s agent will be allowed to do this one time: ${card.title}`, confirmLabel: "Allow once", danger: false, signal: review.signal }))) return;
+        if (review.signal.aborted || account !== api.getAccount()) return;
+        const done = offer === "deny" ? `Not allowed for ${who}` : offer === "task" ? `Allowed for this task for ${who}` : `Allowed once for ${who}`;
+        // `allow_task` is refused by the Portal unless the Mac's card offered it, and the Mac checks again against its own card.
+        const decision = PORTAL_DECISION[offer];
+        const sent: DecisionCheck = { reviewed, reason: note, state: "sending", notice: "Waiting for Portal to confirm this decision." };
+        setChecked(false);
+        setCheck(sent);
+        await run({ done, signal: review.signal, fail: error => getCheck()?.notice || toPortalError(error).message }, async () => {
+          try {
+            const receipt = await api.decideAgentRequest(r.id, { decision, note: note.trim() || undefined });
+            setCheck({ ...sent, state: "recorded", notice: "Portal confirmed the decision." });
+            return receipt;
+          } catch (error) {
+            const { status } = toPortalError(error);
+            if (status === 0 || status === 408 || status >= 500) {
+              setCheck({ ...sent, state: "check", notice: "Portal did not confirm this decision. Check the request before deciding again." });
+            } else setCheck();
+            throw error;
+          }
+        }, onDecided);
+      });
+    } finally {
+      inFlight.current = false;
+    }
+  };
+
+  const checkCurrent = async () => {
+    const held = getCheck();
+    if (review.signal.aborted || !pending || held?.state !== "check" || inFlight.current) return;
+    const account = api.getAccount();
+    const current = () => !review.signal.aborted && account === api.getAccount() && getCheck() === held;
+    inFlight.current = true;
+    try {
+      await wrap(async () => {
+        const latest = await api.readAgentRequest(s.account, r.id);
+        if (!current()) return;
+        if (!latest || bare(latest.orgId) !== bare(s.org.id) || requestContents(latest) !== held.reviewed || reviewed !== held.reviewed) {
+          setCheck({ ...held, notice: "Could not verify the original request. Check again before deciding." });
+        } else if (latest.status === "pending") {
+          setCheck();
+          setChecked(true);
+        } else if (latest.status === "allowed" || latest.status === "denied" || latest.status === "expired") {
+          setCheck({
+            ...held, state: "recorded", notice: `Portal recorded: ${decidedWords(latest)}.`,
+            recordedReviewerId: latest.decidedBy ?? undefined,
+          });
+          await onDecided();
+        } else {
+          setCheck({ ...held, notice: "Could not verify the original request. Check again before deciding." });
+        }
+      });
+    } catch {
+      if (current()) setCheck({ ...held, notice: "Could not check this request. Try the check again." });
+    } finally { inFlight.current = false; }
+  };
 
   return (
     <div style={{ padding: "22px 26px", display: "flex", flexDirection: "column", gap: "var(--sp-4)", minHeight: "100%", boxSizing: "border-box" }}>
@@ -173,11 +253,16 @@ function Detail({ r, now, onDecided }: { r: AgentRequest; now: number; onDecided
         <>
           {needsAdmin && <Note icon="lock">This request is routed to admins. An owner or admin needs to decide it.</Note>}
           <Note icon="info">{noLineSentence(who, taskOffered)}</Note>
-          <Field label="Reason" value={note} onInput={(v) => { setNote(v); if (err) setErr(null); }} placeholder="Required when denying" error={err ?? undefined} hint={`${who} sees your decision and this reason.`} />
+          {(check || checked) && <p role="status">
+            {check?.notice ?? "The same request is still pending. Review it before deciding again."}
+            {recordedReviewer && recordedReviewer !== "Someone" ? ` Reviewer: ${recordedReviewer}.` : ""}
+          </p>}
+          {check?.state === "check" && <Button disabled={busy} onClick={() => void checkCurrent()}>Check request status</Button>}
+          <Field label="Reason" disabled={busy || !!check} value={note} onInput={(v) => { setNote(v); if (err) setErr(null); }} placeholder="Required when denying" error={err ?? undefined} hint={`${who} sees your decision and this reason.`} />
           <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end", alignItems: "center", marginTop: "auto" }}>
-            <span class="muted" style={{ fontSize: "var(--fs-sm)", marginRight: "auto" }}>Decided by you · written to the audit log</span>
+            <span class="muted" style={{ fontSize: "var(--fs-sm)", marginRight: "auto" }}>{check?.state !== "recorded" && "Decided by you · written to the audit log"}</span>
             {card.offers.map((o) => (
-              <Button key={o} kind={o === "once" ? "primary" : undefined} disabled={busy || needsAdmin} onClick={() => decide(o)}>
+              <Button key={o} kind={o === "once" ? "primary" : undefined} disabled={busy || needsAdmin || !!check} onClick={() => void decide(o)}>
                 {o === "task" ? card.taskLabel ?? PORTAL_OFFER_LABEL.task : PORTAL_OFFER_LABEL[o]}
               </Button>
             ))}

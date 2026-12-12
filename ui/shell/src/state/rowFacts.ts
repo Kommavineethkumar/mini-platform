@@ -118,7 +118,8 @@ export function rowView(f: RowFacts, show: RowShow, pane?: PaneName | null): Row
     detail: show.detail && !f.redacted && f.detail.toLowerCase() !== f.title.toLowerCase() ? f.detail : "",
     engine: show.engine ? f.engine : null,
     agentMark: show.agent && f.agent,
-    spinner: show.activity && f.loading,
+    // The Browser shows page progress above the webview. Keep agent activity distinct.
+    spinner: show.activity && f.loading && (f.agent || f.kind !== "tab" || f.appId !== "dev.mini.browser"),
     spinnerAgent: f.agent,
     audible: show.audio && f.audible,
     // A waiting permission stays visible whatever the toggles say; only the tab in front (its card is in view) has no mark.
