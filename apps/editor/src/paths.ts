@@ -55,7 +55,7 @@ export function langOf(name: string): Lang {
 export const LANG_LABEL: Record<string, string> = { javascript: "JavaScript", jsx: "JSX", typescript: "TypeScript", tsx: "TSX", rust: "Rust", markdown: "Markdown", json: "JSON", css: "CSS", html: "HTML" };
 
 export const MAX_OPEN_BYTES = 2 * 1024 * 1024;
-export const looksBinary = (text: string): boolean => text.includes("\0") || text.includes("���");
+export const looksBinary = (text: string): boolean => text.includes("\0");
 
 // ---------------------------------------------------------------- open.url (CONTRACT § 3.8)
 

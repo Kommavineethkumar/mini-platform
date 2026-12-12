@@ -5,6 +5,7 @@
 // app tokens, capability checks against the manifest, storage.kv, host.fs (confined to ${workspace}), host.pty (real
 // PTYs through python3), actions/invoke (worker.js executed in Node with a ctx), ui actions via the shell page, events
 // WS, and a tiny shell page (/shell) that performs the bridge handshake with an app iframe. NOT the product.
+import { isUtf8 } from "node:buffer";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -227,7 +228,9 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
         const buf = Buffer.alloc(n);
         let actual;
         try { actual = readSync(fd, buf, 0, n, offset); } finally { closeSync(fd); }
-        const data = a.encoding === "base64" ? buf.subarray(0, actual).toString("base64") : buf.subarray(0, actual).toString("utf8");
+        const bytes = buf.subarray(0, actual);
+        if (a.encoding !== "base64" && !isUtf8(bytes)) throw new CapError(400, "invalid_input", 'file is not valid UTF-8 text; read it with encoding "base64"');
+        const data = bytes.toString(a.encoding === "base64" ? "base64" : "utf8");
         return ranged ? { size: st.size, offset, length: actual, eof: offset + actual >= st.size, content: data, data, encoding: a.encoding === "base64" ? "base64" : "utf8" } : { content: data };
       }
       case "host.fs/write": { const p = confine(app, a.path, true); if (a.createDirs) mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, a.content, a.encoding === "base64" ? "base64" : "utf8"); return {}; }
