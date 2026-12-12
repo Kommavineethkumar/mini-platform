@@ -49,7 +49,8 @@ export function AgentsStrip({ c, s, run, onOpen }: { c: Controller; s: UiState; 
               <button key={n.id} type="button" class="ag-strip-chip" data-state={n.queued ? "queued" : n.state} title={n.task} aria-label={`${n.name}: ${agentStateWord(n).toLowerCase()}. Open it`} onClick={() => open(n.id)}>
                 <AgentFace s={s} role={n.role} botId={n.botId} id={n.id} kind={n.kind} state={n.state} queued={n.queued} size="xs" />
                 <span class="ag-strip-name">{n.name}</span>
-                {n.state === "waiting" && <span class="ag-strip-state">{agentStateWord(n)}</span>}
+                {/* "Waiting for you" is the summary's words already ("1 waiting for you"): the chip leaves them to it and shows the face, its badge, the name and the time. */}
+                {n.state === "waiting" && (n.queued || !counts.waiting) && <span class="ag-strip-state">{agentStateWord(n)}</span>}
                 <AgentTime node={n} class="ag-strip-time" />
               </button>
             ))}

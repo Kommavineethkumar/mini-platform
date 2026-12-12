@@ -55,6 +55,16 @@ export function cardWhy(name: string, why: string | undefined, picked = false): 
   return said.startsWith(`${name} `) ? said : `${name} · ${said}`;
 }
 
+/**
+ * Where the budget stands on its slider, in percent: the kit's range (`.mini-range`, controls.css) fills its track up to
+ * `--p` in the token accent and leaves the rest in --faint, so the slider follows the theme in light and dark.
+ */
+export function budgetPercent(budget: number): number {
+  const span = BUDGET_MAX - BUDGET_MIN;
+  if (span <= 0) return 0;
+  return Math.round((Math.min(BUDGET_MAX, Math.max(BUDGET_MIN, budget)) - BUDGET_MIN) / span * 1000) / 10;
+}
+
 const COLUMNS: [CardState, string][] = [["queue", "Queue"], ["working", "Working"], ["done", "Done"], ["need", "Needs you"]];
 const MEMBER_OPTIONS: { value: CrewId | "auto"; label: string }[] = [{ value: "auto", label: "Whoever fits" }, ...CREW.map((m) => ({ value: m.id, label: `${m.name} (${m.role.toLowerCase()})` }))];
 
@@ -155,8 +165,10 @@ function Card({ desk, card, view, live }: { desk: NightCrewDesk; card: CrewCard;
 
 function Board({ desk, board, view }: { desk: NightCrewDesk; board: CrewBoard; view: NightCrewHostView }) {
   const done = board.cards.some((c) => c.state === "done");
-  // All four columns stand in every state, Working too while nothing runs, so the tracks keep their width when a night
-  // starts or ends and a card does not jump sideways.
+  const empty = !board.cards.length;
+  // All four columns stand in every state, the empty board and Working while nothing runs included, so the tracks keep
+  // their width when the first card is added or a night starts or ends, and nothing jumps. An empty board says so once,
+  // quietly, under Queue; the other columns stay blank rather than repeat it.
   return (
     <div class="nc-board">
       {COLUMNS.map(([state, name]) => {
@@ -164,7 +176,7 @@ function Board({ desk, board, view }: { desk: NightCrewDesk; board: CrewBoard; v
         return (
           <section class={`nc-col is-${state}`} aria-label={name}>
             <h3 class="nc-colh">{name}<span class="muted num">{cards.length}</span>{state === "done" && done && !desk.running && <button type="button" class="nc-link" onClick={() => desk.clearDone()}>Clear</button>}</h3>
-            {cards.length ? <ul>{cards.map((c) => <Card desk={desk} card={c} view={view} live={desk.running} />)}</ul> : <p class="muted nc-none">{state === "queue" ? "Nothing queued." : state === "need" ? "Nothing waits on you." : state === "working" ? "Nobody is on a card." : "Nothing yet."}</p>}
+            {cards.length ? <ul>{cards.map((c) => <Card desk={desk} card={c} view={view} live={desk.running} />)}</ul> : empty ? state === "queue" && <p class="muted nc-none">Nothing queued yet.</p> : <p class="muted nc-none">{state === "queue" ? "Nothing queued." : state === "need" ? "Nothing waits on you." : state === "working" ? "Nobody is on a card." : "Nothing yet."}</p>}
           </section>
         );
       })}
@@ -256,7 +268,7 @@ export function NightCrew({ host, view }: { host: NightCrewHost; view: NightCrew
       </header>
       <div class="nc-ctl">
         <label class="nc-budget" for="nc-budget">Budget for the night <b class="num">{`${tokensLabel(board.budget)} tokens`}</b></label>
-        <input id="nc-budget" type="range" min={BUDGET_MIN} max={BUDGET_MAX} step={BUDGET_STEP} value={board.budget} disabled={desk.running || desk.elsewhere}
+        <input id="nc-budget" class="mini-range" type="range" style={{ "--p": `${budgetPercent(board.budget)}%` } as never} min={BUDGET_MIN} max={BUDGET_MAX} step={BUDGET_STEP} value={board.budget} disabled={desk.running || desk.elsewhere}
           aria-valuetext={`${tokensLabel(board.budget)} tokens, ${crew.length ? `${tokensLabel(shareOf(board))} each` : "nobody on duty"}`}
           onInput={(e) => desk.setBudget(Number((e.target as HTMLInputElement).value))} />
         {desk.running
@@ -271,7 +283,7 @@ export function NightCrew({ host, view }: { host: NightCrewHost; view: NightCrew
         <div>
           <Crew desk={desk} board={board} />
           <AddTask desk={desk} />
-          {board.cards.length ? <Board desk={desk} board={board} view={view} /> : <Empty icon="kanban" title="The board is empty" sub="Add a task, and the colleague whose work it is takes it when you run the night." />}
+          <Board desk={desk} board={board} view={view} />
         </div>
         <Standup board={board} view={view} />
       </div>

@@ -89,20 +89,42 @@ export const templateById = (id: string): BotTemplate => BOT_TEMPLATES.find((t) 
 export const templateKey = (t: Pick<BotTemplate, "title">): string => t.title.trim().replace(/\s+/g, " ").toLowerCase();
 
 /**
- * The templates as a list to choose from: each name once. A blueprint and an archetype can share a name ("Morning
- * Briefing" is both), and listing both read as the same template twice. The first of a name keeps its place, unless
- * `current` (the template a draft is on) is a later one of that name: then that one stands in its place, so the choice
- * the draft is on is always listed. Every template is still reachable by id (`templateById`).
+ * Blueprints and archetypes that are the same job under two names (settings to start from, and the ready-to-run bot with
+ * triggers and tests): listed side by side they read as near-duplicates, so each pair is one choice. Blueprint id first,
+ * archetype template id second. Both stay reachable by id (`templateById`); the Fleet's ready-made list still offers
+ * every archetype.
+ */
+export const TEMPLATE_PAIRS: readonly (readonly [blueprint: string, archetype: string])[] = [
+  ["triage", archetypeTemplate("board-inbox-triage")],
+  ["watcher", archetypeTemplate("ci-build-watchdog")],
+  ["reviewer", archetypeTemplate("pr-diff-reviewer")],
+  ["research", archetypeTemplate("research-scout")],
+];
+
+/** The choice a template is listed as: its name, or for the archetype of a pair, its blueprint's name. */
+export function choiceKey(t: Pick<BotTemplate, "id" | "title">): string {
+  const pair = TEMPLATE_PAIRS.find(([, archetype]) => archetype === t.id);
+  const blueprint = pair ? BOT_TEMPLATES.find((x) => x.id === pair[0]) : undefined;
+  return templateKey(blueprint ?? t);
+}
+
+/**
+ * The templates as a list to choose from: each choice once. A blueprint and an archetype can share a name ("Morning
+ * briefing" is both) or be one job under two names (`TEMPLATE_PAIRS`), and listing both read as the same template twice.
+ * The first of a choice (the blueprint) keeps its place, unless `current` (the template a draft is on) is a later one of
+ * that choice: then that one stands in its place, so the choice the draft is on is always listed. Every template is
+ * still reachable by id (`templateById`).
  */
 export function templateChoices(current?: string): BotTemplate[] {
   const chosen = current ? BOT_TEMPLATES.find((t) => t.id === current) : undefined;
+  const chosenKey = chosen ? choiceKey(chosen) : undefined;
   const seen = new Set<string>();
   const out: BotTemplate[] = [];
   for (const t of BOT_TEMPLATES) {
-    const key = templateKey(t);
+    const key = choiceKey(t);
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push(chosen && templateKey(chosen) === key ? chosen : t);
+    out.push(chosen && chosenKey === key ? chosen : t);
   }
   return out;
 }

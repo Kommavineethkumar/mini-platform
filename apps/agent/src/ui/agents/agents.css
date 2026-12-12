@@ -76,9 +76,15 @@
    (at md the 28% dot and its 4px halo came to 16px, a quarter of the face and twice the working dot). The rings are
    the plain needs-you rule's; larger faces keep their wider ringed dot above. */
 :is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"], [data-size="md"]) .ag-face-state[data-state="needs-you"] { width: var(--sp-15); height: var(--sp-15); min-width: var(--sp-15); min-height: var(--sp-15); max-width: var(--sp-15); max-height: var(--sp-15); }
+/* On a face of 20px and below (xs 16, sm 20) even that ringed dot came to about 60% of the face. There the needs-you
+   dot is a 5px dot with only its one-pixel ground ring and no halo, a touch under the working pip there (6px): it
+   reads as that pip, still. Its stillness and the words beside the face ("Waiting for you", "needs your approval") tell it apart. The 28px
+   face keeps the 6px dot, ring and halo above. */
+:is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"]) .ag-face-state[data-state="needs-you"] { width: 5px; height: 5px; min-width: 5px; min-height: 5px; max-width: 5px; max-height: 5px; box-shadow: 0 0 0 1px var(--bot-ground, var(--ground-solid)); }
 
-/* The attention dot beside the strip's count while someone waits on the person: the needs-you dot's own shape and colour. */
-.ag-attn-dot { flex: none; box-sizing: border-box; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1px var(--bot-ground, var(--ground-solid)), 0 0 0 var(--sp-05) var(--agent); }
+/* The attention dot beside the strip's count (and on the inspector's Agents tab, Inspector.tsx) while someone waits on
+   the person: the needs-you colour at the small dot's size, a plain 6px dot with no ring, beside words that say it. */
+.ag-attn-dot { flex: none; box-sizing: border-box; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--agent); }
 
 
 /* The Agents list (inspector): a tree of rows, each a button that opens the sub-agent in place. */
@@ -225,6 +231,7 @@
   .ag-face-state[data-state="trouble"] .ag-face-pip { background: Highlight; }
   .ag-face-state[data-state="thinking"] { border-color: CanvasText; }
   .ag-face-state[data-state="needs-you"], .ag-attn-dot { forced-color-adjust: none; background: CanvasText; outline: 1px solid CanvasText; outline-offset: 1px; box-shadow: none; }
+  :is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"]) .ag-face-state[data-state="needs-you"] { box-shadow: none; }
 }
 
 /* A request shown in the thread, a sub-agent's (.child-ask) or the run's own (.own-ask): who asks, then the card. */

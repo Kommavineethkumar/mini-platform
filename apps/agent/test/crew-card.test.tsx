@@ -83,7 +83,7 @@ describe("Labs: Crew", () => {
     expect(members.map((m) => m.getAttribute("data-phase"))).toEqual(["returned", "retrying", "queued"]);
     expect(members[0]!.querySelector(".crew-mtitle")!.textContent).toBe("Compare Notewise seat pricing and limits…");
     expect(members[0]!.querySelector(".crew-msnip")!.textContent).toBe("Notewise undercuts our Team plan.");
-    expect(members[0]!.querySelector(".crew-mmeta")!.textContent).toMatch(/31K tokens · \$0\.\d{3}/);
+    expect(members[0]!.querySelector(".crew-mmeta")!.textContent).toMatch(/31k tokens · \$0\.\d{3}/);
     expect(members[1]!.querySelector(".crew-mline")!.textContent).toBe("Fetch page, attempt 2");
     expect(members[2]!.querySelector(".crew-mline")!.textContent).toBe("Waiting for a free slot");
     // Each sub-agent keeps one colour on its plan line and its card.
@@ -110,7 +110,7 @@ describe("Labs: Crew", () => {
     expect(summary.textContent).toContain("Merged 3 results");
     expect(summary.querySelector(".crew-sbody")!.textContent).toContain("We charge more than Notewise for a smaller package.");
     const stats = Object.fromEntries([...summary.querySelectorAll(".crew-stats div")].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]));
-    expect(stats.Tokens).toBe("77K");
+    expect(stats.Tokens).toBe("77k");
     expect(stats["Wall time"]).toBe("8s");
     expect(stats["One after another"]).toBe("23s");
     expect(summary.querySelector(".crew-speed")!.textContent).toBe("2.8× faster than one after another");

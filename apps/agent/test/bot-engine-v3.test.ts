@@ -308,8 +308,8 @@ describe(".bot.json packs", () => {
     const scout = r.plan.find((p) => p.slug === "research-scout")!;
     expect(scout).toMatchObject({ action: "update", botId: "bot_old", addedScopes: ["notes.create.v1"] });
     const incident = r.plan.find((p) => p.slug === "incident-responder")!;
-    const reviewer = r.conversations.find((c) => c.title === "PR & Diff Reviewer")!;
-    expect(reviewer.botHandoffs![0]).toMatchObject({ targetBotId: incident.botId, targetBotTitle: "Incident Responder", whenJson: { verdict: "REQUEST_CHANGES" } });
+    const reviewer = r.conversations.find((c) => c.title === "PR and diff reviewer")!;
+    expect(reviewer.botHandoffs![0]).toMatchObject({ targetBotId: incident.botId, targetBotTitle: "Incident responder", whenJson: { verdict: "REQUEST_CHANGES" } });
     const updated = r.conversations.find((c) => c.id === "bot_old")!;
     expect(updated.items).toHaveLength(1); // the chat stays
     expect(updated.botHealth).toMatchObject({ totalRuns: 9 }); // health is never replaced by a pack

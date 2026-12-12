@@ -279,7 +279,12 @@ describe("ids, helpers and waiting", () => {
     expect(the(".mini-bot", nth(rows, 0)).getAttribute("data-state")).toBe("needs-you");
     expect(the(".mini-bot", nth(rows, 1)).getAttribute("data-state")).toBe("thinking");
     expect(all(".ag-strip-chip").map((b) => b.getAttribute("aria-label"))).toEqual(["Researcher: waiting for you. Open it", "Explore: queued. Open it"]);
-    expect(text(".ag-strip-chip .ag-strip-state")).toEqual(["Waiting for you", "Queued"]);
+    // The strip's summary already says "1 waiting for you": the waiting chip shows its face, name and time, not the words
+    // again. The queued chip keeps its word. Its accessible name still says it.
+    expect(text(".ag-strip-chip .ag-strip-state")).toEqual(["Queued"]);
+    expect(one(".ag-strip-chip[data-state=\"waiting\"] .ag-strip-state")).toBeNull();
+    expect(one(".ag-strip-chip[data-state=\"waiting\"] .ag-strip-name")?.textContent).toBe("Researcher");
+    expect(one(".ag-strip-chip[data-state=\"waiting\"] .ag-strip-time")).not.toBeNull();
     await click(row("Researcher"));
     expect(text(".ag-agent-pills .mini-pill, .ag-agent-pills > *").some((t) => t === "Waiting for you")).toBe(true);
     const facts = Object.fromEntries(all(".ag-agent-facts > div").map((d) => [the("dt", d).textContent, the("dd", d).textContent]));
@@ -436,7 +441,7 @@ describe("the transcript cards", () => {
     expect(the(".sub-name", card).textContent).toBe("Researcher");
     expect(card.hasAttribute("data-going")).toBe(true);
     // In the order they are drawn (no CSS `order`), so Tab meets them left to right and View, at the line's end, last.
-    expect(text(".sub-acts button", card)).toEqual(["Cancel child", "Open trace", "View"]);
+    expect(text(".sub-acts button", card)).toEqual(["Cancel sub-agent", "Open trace", "View"]);
     expect(the(".sub-acts", card).lastElementChild?.textContent).toBe("View");
     await click(byLabel("View Researcher in the agents list", card));
     expect(seen).toEqual([["r1", "st_res"]]);

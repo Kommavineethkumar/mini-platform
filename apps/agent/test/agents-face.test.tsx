@@ -235,8 +235,16 @@ describe("state marks are told apart by shape as well as colour", () => {
     expect(css).not.toContain("var(--warn)"); // no near-orange second colour
     expect(rule('.ag-face-state[data-state="trouble"] {')).toContain("transform: rotate(45deg)");
     expect(rule('.ag-face-state[data-state="trouble"] .ag-face-pip {')).toContain("background: var(--danger)");
-    // The strip's attention dot is the waiting dot's shape and colour.
-    expect(rule(".ag-attn-dot {")).toContain("0 0 0 var(--sp-05) var(--agent)");
+    // The strip's (and the Agents tab's) attention dot is the waiting colour at the small dot's size, with no heavy ring.
+    const attn = rule(".ag-attn-dot {");
+    expect(attn).toContain("background: var(--agent)");
+    expect(attn).toContain("width: var(--sp-15)");
+    expect(attn).not.toContain("box-shadow");
+    // On faces of 20px and below the waiting dot is about the working pip's size, a ground ring only (no halo).
+    const chip = rule(':is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"]) .ag-face-state[data-state="needs-you"] {');
+    expect(chip).toContain("width: 5px");
+    expect(chip).toContain("box-shadow: 0 0 0 1px var(--bot-ground, var(--ground-solid));");
+    expect(chip).not.toContain("var(--agent)");
     // Forced colours keep the waiting ring as an outline.
     expect(css).toContain('.ag-face-state[data-state="needs-you"], .ag-attn-dot { forced-color-adjust: none; background: CanvasText; outline: 1px solid CanvasText;');
   });

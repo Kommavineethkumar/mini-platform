@@ -21,7 +21,7 @@ import { Markdown } from "../markdown";
 import { AskCard, LiveDur, QuietLiveSteps, RequestCard, STATUS_LABEL, StepsBlock } from "../parts";
 import { runEnd } from "../run/summary";
 import { SurfaceCard } from "../SurfaceCard";
-import { AgentsUsed, ResultCards } from "./Results";
+import { AgentsUsed, ResultCards, runEnded } from "./Results";
 
 /** One exchange: what the person asked and the runs that answered it. */
 export interface Turn {
@@ -180,9 +180,11 @@ export function liveSince(view: Pick<UiState, "runs"> | undefined, run: Run, sta
  * is not drawn here: the strip above the composer shows them while the run is going, its result line once it ended.
  * While the run works, the opened list leaves out the step the line already names (it would say the same words again,
  * right under them); a run whose only step is that one has nothing more to open. `open`/`onOpen` let the run's block
- * know whether the steps are on show.
+ * know whether the steps are on show. An ended run's steps that started sub-agents are left out of the opened list
+ * (`omit`): they are the one line placed after the words that led to them, in the same place whether the list is open
+ * or not, so opening the list never moves them above those words.
  */
-export function Activity({ c, run, open: shown, onOpen }: { c: Controller; run: Run; open?: boolean; onOpen?: (open: boolean) => void }) {
+export function Activity({ c, run, open: shown, onOpen, omit }: { c: Controller; run: Run; open?: boolean; onOpen?: (open: boolean) => void; /** Steps the run's block shows elsewhere (an ended run's sub-agent steps, as the line after the words that led to them). */ omit?: ReadonlySet<string> }) {
   const [own, setOwn] = useState(false);
   const open = shown ?? own;
   const setOpen = (v: boolean) => { setOwn(v); onOpen?.(v); };
@@ -201,7 +203,7 @@ export function Activity({ c, run, open: shown, onOpen }: { c: Controller; run: 
   const named = live ? [...tools].reverse().find((t) => t.status === "running") : undefined;
   // Nor, while the run waits, the step its handoff card shows: "Wants to: Create a note" would only repeat the card.
   const carded = waits && view?.session ? handoffStep(view, run) : undefined;
-  const listed = tools.filter((t) => t !== named && t !== carded);
+  const listed = tools.filter((t) => t !== named && t !== carded && !omit?.has(t.id));
   const held = waits && view?.runs ? childRequest(view, run)?.run : undefined;
   const since = going ? liveSince(view, run, status, tools, held) : run.startedAt;
   const inner = (
@@ -320,6 +322,10 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
   const [stepsOpen, setStepsOpen] = useState(false);
   const tools = toolsOf(run);
   const live = run.status === "running";
+  // A run held only on a sub-agent that waits on the person is not writing: what it wrote before it handed the work off
+  // is its lead-in to the handoff card, read before the card as for a run that waits on its own question.
+  const held = live && shownRunStatus(s, run) === "waiting";
+  const writing = live && !held;
   // What the person answered stays as a quiet line where its card was: after the words that led to it. The sub-agents
   // the run used are one line after the words that led to the first of them.
   // A sub-agent's answer is read from its own run, so those not in memory are read once.
@@ -332,22 +338,25 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
   const agentSteps = new Set(run.steps.filter(startsAgents).map((st) => st.id));
   const agentAt = run.segments.flatMap((x) => (x.type === "step" && agentSteps.has(x.stepId) ? [x.stepId] : []))[0];
   const cuts = new Set([...answered.keys(), ...(agentAt ? [agentAt] : [])]);
-  const pieces = live ? [] : replyPieces(run, cuts);
+  const pieces = writing ? [] : replyPieces(run, cuts);
   const placed = new Set(pieces.flatMap((p) => ("stepId" in p ? [p.stepId] : [])));
-  const used = <AgentsUsed c={c} s={s} run={run} stepsShown={stepsOpen} />;
+  // Once the run has ended its sub-agents are the line after the words that led to them, whether its steps are open or
+  // not: the opened list leaves those steps out, so the order reads the same both ways (text first, then what it led to).
+  const omit = runEnded(run) && agentSteps.size ? agentSteps : undefined;
+  const used = <AgentsUsed c={c} s={s} run={run} />;
   return (
     <div class="pn-run" data-run={run.id} data-status={run.status}>
       <ReplyBy s={s} conv={conv} live={live || run.status === "waiting"} />
-      <Activity c={c} run={run} open={stepsOpen} onOpen={setStepsOpen} />
+      <Activity c={c} run={run} open={stepsOpen} onOpen={setStepsOpen} omit={omit} />
       {tools.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
       <ResultCards c={c} run={run} />
-      {live && [...answered].map(([id, lines]) => <Answered key={id} lines={lines} />)}
-      {live && <StreamingReply c={c} run={run} />}
+      {writing && [...answered].map(([id, lines]) => <Answered key={id} lines={lines} />)}
+      {writing && <StreamingReply c={c} run={run} />}
       {pieces.map((p, i) => ("text" in p
         ? <div key={i} class="msg-agent pn-reply"><Markdown text={p.text} /></div>
         : <Fragment key={p.stepId}><Answered lines={answered.get(p.stepId)} />{p.stepId === agentAt && used}</Fragment>))}
-      {(live || !agentAt || !placed.has(agentAt)) && used}
-      {!live && [...answered].filter(([id]) => !placed.has(id)).map(([id, lines]) => <Answered key={id} lines={lines} />)}
+      {(writing || !agentAt || !placed.has(agentAt)) && used}
+      {!writing && [...answered].filter(([id]) => !placed.has(id)).map(([id, lines]) => <Answered key={id} lines={lines} />)}
       {needs}
       {run.status === "error" && run.error && <div class="pn-error" role="alert">{run.error}</div>}
     </div>

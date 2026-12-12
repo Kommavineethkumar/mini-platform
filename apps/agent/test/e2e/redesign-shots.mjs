@@ -366,6 +366,18 @@ try {
     log("stop beside send?", what, r);
     notes.push(`${what}: ${r}`);
   };
+  /**
+   * The cards brought into view (run in the page): the first card at the top of the thread, unless that leaves the thread
+   * a little short of its end, where a person who scrolled up to the cards would be at the bottom anyway. The thread is
+   * then scrolled to its end, so its last line (the run's foot) is in full and not cut at the scroller's edge under the
+   * bottom fade (which shows only while there is more below).
+   */
+  const cardsInView = () => {
+    const el = document.querySelector(".sub-card, .fan-card");
+    el?.scrollIntoView({ block: "start" });
+    const n = document.querySelector(".ag-scroll");
+    if (n && n.scrollHeight - n.scrollTop - n.clientHeight < n.clientHeight / 3) n.scrollTop = n.scrollHeight;
+  };
   /** The inspector a hand-off opened is put away, so the thread and the composer are what the picture shows. */
   const closeInspector = async (t) => {
     await t.page.keyboard.press("Escape");
@@ -448,7 +460,7 @@ try {
       // A finished run's steps fold to their head: open every folded block first, so the cards are on screen.
       await t.frame().evaluate(() => { for (const b of document.querySelectorAll('.steps-toggle[aria-expanded="false"]')) b.click(); });
       await sleep(200);
-      await t.frame().evaluate(() => { const el = document.querySelector(".sub-card, .fan-card"); el?.scrollIntoView({ block: "start" }); });
+      await t.frame().evaluate(cardsInView);
       await sleep(400);
     });
     await t.shot("8-done-cards");
@@ -462,7 +474,7 @@ try {
       // A finished run's steps fold to their head: open every folded block first, so the cards are on screen.
       await n.frame().evaluate(() => { for (const b of document.querySelectorAll('.steps-toggle[aria-expanded="false"]')) b.click(); });
       await sleep(200);
-      await n.frame().evaluate(() => { const el = document.querySelector(".sub-card, .fan-card"); el?.scrollIntoView({ block: "start" }); });
+      await n.frame().evaluate(cardsInView);
       await sleep(400);
     });
     await n.shot("8-done-cards");

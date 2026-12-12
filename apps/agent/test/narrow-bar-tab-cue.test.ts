@@ -32,17 +32,17 @@ describe("the header bar in a phone-width pane", () => {
 });
 
 describe("the inspector's tab row when it holds fewer tabs than there are", () => {
-  it("draws a quiet chevron beside the row on the side with more tabs, and none without overflow", () => {
+  it("draws a quiet chevron on the side that cuts a tab, and none when every tab is whole", () => {
     const base = rule(".ag-insp-tabrow::before, .ag-insp-tabrow::after");
     expect(base).toContain('content: ""');
     expect(base).toContain("display: none");
     expect(base).toContain("border: solid var(--ag-tabs-cue)");
     expect(base).toContain("pointer-events: none");
     expect(rule(".ag-insp-tabrow")).toContain("--ag-tabs-cue: var(--muted)");
-    const end = rule('.ag-insp-tabrow:has(> .ag-insp-tabs > .mini-tabs:is([data-more-x="end"], [data-more-x="both"]))::after');
+    const end = rule('.ag-insp-tabrow:is([data-cut="end"], [data-cut="both"])::after');
     expect(end).toContain("display: block");
     expect(end).toContain("rotate(-45deg)");
-    const start = rule('.ag-insp-tabrow:has(> .ag-insp-tabs > .mini-tabs:is([data-more-x="start"], [data-more-x="both"]))::before');
+    const start = rule('.ag-insp-tabrow:is([data-cut="start"], [data-cut="both"])::before');
     expect(start).toContain("display: block");
     expect(start).toContain("rotate(135deg)");
   });

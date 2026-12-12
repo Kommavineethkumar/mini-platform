@@ -591,7 +591,7 @@ describe("6 · Inspector", () => {
     const { c } = await openOn();
     await click(tab("Context"));
     const body = (pane().querySelector(".ag-inspector-body") as HTMLElement);
-    expect(body.querySelector(".ag-ctx-breakdown")!.textContent).toContain("1.0K of 10K tokens (10%)");
+    expect(body.querySelector(".ag-ctx-breakdown")!.textContent).toContain("1k of 10k tokens (10%)");
     expect(body.querySelector(".ag-ctx-bar")!.getAttribute("aria-label")).toBe("Instructions 10%, Tools 20%, Memory 5%, Pinned 5%, Messages 50%, Tool results 10%");
     expect([...body.querySelectorAll(".ag-ctx-legend li")].map((li) => li.getAttribute("data-part"))).toEqual(["system", "tools", "memory", "pinned", "history", "toolResults"]);
     expect(body.querySelector(".ag-pin-list")!.textContent).toContain("Ship date");

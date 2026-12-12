@@ -102,10 +102,13 @@ describe("the Bots page with no bot yet", () => {
     expect(says.split(". ")).toHaveLength(1);
     expect(button("New bot")).toBeDefined();
     expect(all(".bots-template b").map((b) => b.textContent)).toEqual(TEMPLATES.map((t) => t.title));
-    // A blueprint and an archetype share the name Morning Briefing: it is listed once.
+    // A blueprint and an archetype share the name Morning briefing: it is listed once.
     const names = all(".bots-template b").map((b) => b.textContent?.trim().toLowerCase());
     expect(names.filter((n) => n === "morning briefing")).toHaveLength(1);
     expect(new Set(names).size).toBe(names.length);
+    // A blueprint and the archetype of the same job are one choice too: the blueprint is listed, not both side by side.
+    expect(names).toEqual(expect.arrayContaining(["board triage", "repo and build watcher", "code reviewer", "research digest"]));
+    for (const twin of ["board and inbox triage", "ci and build watchdog", "pr and diff reviewer", "research scout"]) expect(names).not.toContain(twin);
   });
 
   it("draws each template as the bot it makes: one flat disc in its hue with its initial, drawn by CSS (no orb, no text)", async () => {

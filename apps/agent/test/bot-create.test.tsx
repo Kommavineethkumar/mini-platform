@@ -310,7 +310,7 @@ describe("the create flow", () => {
   it("opens on the template it was asked for", async () => {
     await flow(stub(), "reviewer");
     expect(one('[role="radio"][data-template="reviewer"]')?.getAttribute("aria-checked")).toBe("true");
-    expect(preview()?.querySelector(".bot-welcome-name")?.textContent).toBe("Code Reviewer");
+    expect(preview()?.querySelector(".bot-welcome-name")?.textContent).toBe("Code reviewer");
   });
 
   it("puts a chosen picture in the preview and on the bot", async () => {
@@ -469,7 +469,7 @@ describe("write the instructions for me", () => {
 });
 
 describe("a ready-made bot", () => {
-  // The first archetype the template list offers under its own name (Morning Briefing's name is the blueprint's there).
+  // The first archetype the template list offers under its own name (Morning briefing's name is the blueprint's there).
   const listed = BOT_ARCHETYPES.find((a) => templateChoices().some((t) => t.id === `archetype:${a.slug}`));
   if (!listed) throw new Error("no archetype listed under its own name");
   const first = listed;
@@ -600,10 +600,10 @@ describe("where a bot is made", () => {
     expect(one(".bs-main .bot-create")).toBeTruthy();
     expect(chosen()).toBe("reviewer");
     await step("Identity");
-    expect(ctl("Bot name").value).toBe("Code Reviewer");
+    expect(ctl("Bot name").value).toBe("Code reviewer");
     await click(button("Create bot"));
     await settle(60);
-    expect(bots(c).map((b) => b.title)).toEqual(["Code Reviewer"]);
+    expect(bots(c).map((b) => b.title)).toEqual(["Code reviewer"]);
     expect(c.state.studioBotId).toBe(bots(c)[0]?.id);
     expect(all('.bs-tabs [role="tab"]')).toHaveLength(6);
   });
@@ -652,14 +652,14 @@ describe("the templates to start from", () => {
     });
   });
 
-  it("lists each template name once (Morning Briefing is a blueprint and an archetype), and the one the draft is on in its place", async () => {
+  it("lists each template name once (Morning briefing is a blueprint and an archetype), and the one the draft is on in its place", async () => {
     await flow();
     const titles = () => all('[role="radiogroup"][aria-label="Start from"] [role="radio"] b').map((b) => b.textContent?.trim().toLowerCase());
     expect(titles().filter((t) => t === "morning briefing")).toHaveLength(1);
     expect(new Set(titles()).size).toBe(titles().length);
     await act(() => render(null, root));
     await flow(stub(), "archetype:morning-briefing");
-    const row = all('[role="radiogroup"][aria-label="Start from"] [role="radio"]').filter((r) => r.querySelector("b")?.textContent === "Morning Briefing");
+    const row = all('[role="radiogroup"][aria-label="Start from"] [role="radio"]').filter((r) => r.querySelector("b")?.textContent === "Morning briefing");
     expect(row.map((r) => [r.getAttribute("data-template"), r.getAttribute("aria-checked")])).toEqual([["archetype:morning-briefing", "true"]]);
   });
 

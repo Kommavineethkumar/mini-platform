@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { heroGrow } from "../src/ui/Composer";
 import { Composer } from "../src/ui/parts";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -135,6 +136,37 @@ describe("the new-chat (hero) composer's tool row", () => {
     expect(root.querySelector(".composer.hero .bar .composer-review")).toBeNull();
     expect(root.querySelector(".composer.hero .bar")?.children.length).toBe(before);
     expect(root.querySelector(".composer.hero .bar")?.lastElementChild?.getAttribute("aria-label")).toBe("Send");
+  });
+
+  it("grows the card downwards as lines are typed, so typing never moves it up (it rose 15px at a second line)", async () => {
+    // The stack is centred by two equal spacers; what the box grows past one line is taken from the lower one.
+    expect(rule(agentCss, ".composer-wrap.hero::before, .composer-wrap.hero::after")).toContain("flex: 1 0 0");
+    expect(rule(agentCss, "\n.composer-wrap.hero::after")).toContain("margin-top: calc(-1 * var(--hero-grow))");
+    expect(rule(agentCss, ".composer-wrap.hero")).toContain("--hero-grow: 0px");
+    expect(rule(agentCss, ".composer-wrap.hero .composer-inner")).toContain("margin: 0 auto");
+    // The growth is the box's height less one line and its padding (what an empty box measures).
+    const el = document.createElement("textarea");
+    el.style.lineHeight = "30px";
+    el.style.paddingTop = "8px";
+    el.style.paddingBottom = "12px";
+    document.body.append(el);
+    expect(heroGrow(el, 50)).toBe(0);
+    expect(heroGrow(el, 80)).toBe(30);
+    expect(heroGrow(el, 40)).toBe(0);
+    el.remove();
+    // The hero composer writes it on its wrap; the chat's composer does not.
+    const c = stub();
+    await act(async () => { render(<Composer c={c as never} s={state({ conv: undefined, models: [{ id: "m" }], modelsLoaded: true }) as never} compact={false} hero={{ tagline: "works through 2 apps", starters: [] }} />, root); });
+    await type("Sum up my notes");
+    expect(root.querySelector<HTMLElement>(".composer-wrap.hero")?.style.getPropertyValue("--hero-grow")).toMatch(/^\d+px$/);
+  });
+});
+
+describe("the new-chat (hero) header", () => {
+  it("stands where the chat header does: no top offset or side inset of its own", () => {
+    const head = rule(agentCss, ".ag-hero .ag-head");
+    expect(head).toContain("top: 0; left: 0; right: 0");
+    expect(head).not.toContain("padding: 0;");
   });
 });
 

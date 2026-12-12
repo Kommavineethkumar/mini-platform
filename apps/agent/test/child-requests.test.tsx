@@ -11,7 +11,8 @@ import { botStanding } from "../src/ui/bot";
 import { answeredLine, childAskLine, childRequest, childRequests, heldStep, shownRunStatus, stepHeldOnPerson, withoutHeldStep } from "../src/ui/childRequests";
 import { Controller } from "../src/ui/controller";
 import { Panel } from "../src/ui/Panel";
-import { RunBody, childLine, fanoutChildState } from "../src/ui/parts";
+import { READ_ONLY_CHILD } from "../src/core/subagents";
+import { READ_ONLY_NOTE, RunBody, StepRow, childLine, fanoutChildState } from "../src/ui/parts";
 import type { FamilyView } from "../src/ui/agents/family";
 
 const NOW = Date.now();
@@ -232,7 +233,7 @@ describe("a step whose sub-agent is held on the person", () => {
     expect(stepHeldOnPerson(fan("waiting"), runs, NOW)).toBe(false);
   });
 
-  it("the delegate's row has no spinner and says Waiting for you; the card says so too", async () => {
+  it("the delegate's row has no spinner and waits; with the request card right under it, the word is said once, by the card", async () => {
     const { c } = await setup();
     const p = parent();
     await act(() => c.set({ runs: { ...c.state.runs, parent: p, child: child() } }));
@@ -241,11 +242,24 @@ describe("a step whose sub-agent is held on the person", () => {
     expect(row.classList.contains("waiting")).toBe(true);
     expect(row.hasAttribute("data-held")).toBe(true);
     expect(row.querySelector(".mini-spin")).toBeNull();
-    expect(one(".step-held", row).textContent).toBe("Waiting for you");
+    // The card under the block heads itself "Worker needs your approval": the row keeps its dot, not a second word.
+    expect(one(".child-ask-lead").textContent).toBe("Worker needs your approval");
+    expect(row.querySelector(".step-held")).toBeNull();
     expect(row.querySelector(".run-clock")).toBeNull();
+    // The head keeps the dot and the time; its word is read aloud, not drawn.
     const head = one(".sub-card .sub-head");
+    expect(one(".sub-state", head).classList.contains("visually-hidden")).toBe(true);
     expect(head.textContent).toContain("Waiting for you");
+    expect(one(".run-clock", head).textContent).not.toBe("");
     expect(head.querySelector(".mini-spin")).toBeNull();
+  });
+
+  it("a held row with no card under it (a trace, a list of its own) still says Waiting for you", async () => {
+    const { c } = await setup();
+    await act(() => c.set({ runs: { ...c.state.runs, parent: parent(), child: child() } }));
+    await act(() => render(<StepRow step={delegate()} c={c} runId="parent" />, root));
+    expect(one('button.step[data-step-id="d1"] .step-held').textContent).toBe("Waiting for you");
+    expect(one(".sub-card .sub-state").classList.contains("visually-hidden")).toBe(false);
   });
 
   it("a delegate whose child works keeps its spinner and its time", async () => {
@@ -272,8 +286,10 @@ describe("a step whose sub-agent is held on the person", () => {
     await act(() => render(<RunBody run={p} c={c} />, root));
     const row = one('.steps button.step[data-step-id="f1"]');
     expect(row.querySelector(".mini-spin")).toBeNull();
-    expect(one(".step-held", row).textContent).toBe("Waiting for you");
+    // Its card is right under the block: the row drops the word, the child keeps its face's dot and says it aloud only.
+    expect(row.querySelector(".step-held")).toBeNull();
     expect(one(".fan-status").textContent).toBe("Waiting for you");
+    expect(one(".fan-status").classList.contains("visually-hidden")).toBe(true);
     expect(one(".fan-head").querySelector(".mini-spin")).toBeNull();
   });
 });
@@ -292,9 +308,9 @@ describe("a sub-agent's request in the full chat", () => {
     expect(one(".mini-approval-badge", card).textContent).toBe("Agent · Worker");
     // It sits right after the steps block holding the delegate step.
     expect(one(".steps").nextElementSibling).toBe(card);
-    // The foot waits for you: no "Working…" with a spinner.
+    // The foot neither works ("Working…" with a spinner) nor repeats "Waiting for you": the card above is the status.
     expect(maybe(".run-working")).toBeNull();
-    expect(one(".run-waiting").textContent).toContain("Waiting for you");
+    expect(maybe(".run-waiting")).toBeNull();
     // Review opens the child's own request (in the shell, its review dialog; here, Requests).
     await press(reviewOf(card));
     expect(views).toContainEqual({ app: "core", view: "requests", params: { id: "req_child" } });
@@ -379,6 +395,26 @@ describe("a sub-agent's request in the side panel", () => {
   });
 });
 
+describe("the lead line before a sub-agent's handoff card in the side panel", () => {
+  it("shows what the run wrote before it handed the work off, between Waiting for you and the card", async () => {
+    const { c } = await setup();
+    const p = parent({ segments: [{ type: "text", text: "A helper will file it." }, { type: "step", stepId: "d1" }] });
+    await c.store.saveRun(p);
+    await c.store.saveRun(child());
+    await c.store.saveConversation(chat(), { raw: true });
+    await act(async () => { c.set({ convs: await c.store.listConversations() }); await c.open("conv_1"); });
+    await act(async () => { await c.loadRun("child"); });
+    await act(() => render(<Panel c={c} />, root));
+    const block = one(".pn-run");
+    const order = [...block.children].map((el) => (el.classList.contains("pn-reply") ? `reply:${el.textContent}` : el.className.split(" ")[0]));
+    expect(order).toEqual(["pn-act", "reply:A helper will file it.", "pn-handoff"]);
+    expect(one(".pn-act-t").textContent).toBe("Waiting for you");
+    // Said once: the run is not writing, so no live copy of the same words streams beside it.
+    expect(all(".pn-reply").map((x) => x.textContent)).toEqual(["A helper will file it."]);
+    expect(all(".pn-reply[data-live]")).toHaveLength(0);
+  });
+});
+
 describe("a sub-agent's row and its card, and the run's own request", () => {
   it("reads the row as the task alone, with the report as one muted line in the card once it is done", async () => {
     const { c } = await setup();
@@ -442,6 +478,43 @@ describe("a sub-agent's row and its card, and the run's own request", () => {
     expect(card.getAttribute("aria-label")).toBe("The agent needs your approval");
     expect(one(".child-ask-lead", card).textContent).toBe("The agent needs your approval");
     expect(maybe(".child-ask")).toBeNull();
+    // The card stands for its step: no "Wants to: Create a note" row above it, and a block of nothing has no head.
+    expect(maybe('button.step[data-step-id="ow"]')).toBeNull();
+    expect(maybe(".steps")).toBeNull();
+    expect(root.textContent).not.toContain("Wants to:");
+    expect(maybe(".run-waiting")).toBeNull();
+  });
+
+  it("hides the run's own held step from its block's steps and groups alike, and keeps the rest", async () => {
+    const { c } = await setup();
+    const list = step("l1", { action: "notes.list.v1", title: "List notes" });
+    const own = approval({ id: "ow", request: "req_own" });
+    const p = going("parent", { status: "waiting", steps: [list, own], segments: [{ type: "step", stepId: "l1" }, { type: "step", stepId: "ow" }] });
+    await act(() => c.set({ runs: { ...c.state.runs, parent: p } }));
+    await act(() => render(<RunBody run={p} c={c} />, root));
+    expect(one(".steps-sum").textContent).toBe("1 search");
+    expect(one('button.step[data-step-id="l1"]').textContent).toContain("List notes");
+    expect(maybe('button.step[data-step-id="ow"]')).toBeNull();
+    expect(one(".steps").nextElementSibling?.classList.contains("own-ask")).toBe(true);
+    // Answered, the step is back in its block (and the card is gone).
+    const done = { ...p, status: "running" as const, steps: [list, { ...own, status: "running" as const }] };
+    await act(() => c.set({ runs: { ...c.state.runs, parent: done } }));
+    await act(() => render(<RunBody run={done} c={c} />, root));
+    expect(maybe('button.step[data-step-id="ow"]')).not.toBeNull();
+    expect(maybe(".own-ask")).toBeNull();
+  });
+
+  it("leaves the engine's note about a read-only sub-agent out of its report line", async () => {
+    expect(READ_ONLY_NOTE).toBe(READ_ONLY_CHILD);
+    const { c } = await setup();
+    const report = `Status: finished.\n${READ_ONLY_CHILD}\n\nThere are three notes. Two are open.`;
+    const d = delegate({ status: "ok", endedAt: NOW - 1000, subRole: "explore", output: { report }, summary: "1 step · There are three notes. Two are open." });
+    const p = run("parent", { steps: [d], segments: [{ type: "step", stepId: "d1" }] });
+    await act(() => c.set({ runs: { ...c.state.runs, parent: p, child: run("child", { parentRunId: "parent", steps: [step("x")] }) } }));
+    await act(() => render(<RunBody run={p} c={c} />, root));
+    const toggle = one<HTMLButtonElement>(".steps-toggle");
+    if (toggle.getAttribute("aria-expanded") !== "true") await press(toggle);
+    expect(one(".sub-card .sub-said").textContent).toBe("There are three notes. Two are open.");
   });
 });
 

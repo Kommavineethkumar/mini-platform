@@ -1,0 +1,125 @@
+// @vitest-environment happy-dom
+// The chat's header at a narrow width (a phone, a third-width pane): one row holding the list toggle, the run's state,
+// Stop, Following, More and New chat; every other button of the wide bar is under More, under its own name, as a menu
+// the keyboard can use. At a wide width the bar is as it was, with no More.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Chat, HEADER_COMPACT_MAX } from "../src/ui/Chat";
+import { Controller } from "../src/ui/controller";
+
+function stub() {
+  const data = new Map<string, unknown>();
+  const mini = {
+    context: { workspace: "test" }, settings: {}, on: () => () => {},
+    kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
+    model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
+    cap: async (cap: string, op: string, arg: { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } }) => {
+      if (cap === "storage.kv" && op === "compareExchange") {
+        const expected = arg.expected.present ? arg.expected.value : undefined;
+        if (JSON.stringify(data.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
+        if (arg.replacement.present) data.set(arg.key, structuredClone(arg.replacement.value)); else data.delete(arg.key);
+        return { swapped: true };
+      }
+      return { actions: [] };
+    },
+    capStream: async function* () { yield { type: "text", text: "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
+    actions: { list: async () => [] },
+    activity: { list: async () => [] },
+    ui: { setTitle() {}, island() {}, toast() {}, openView() {} },
+    invoke: async () => ({ status: "ok", output: {} }),
+  };
+  return { mini };
+}
+
+const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
+
+let root: HTMLElement;
+const controllers: Controller[] = [];
+const wasWidth = window.innerWidth;
+const setWidth = (w: number) => Object.defineProperty(window, "innerWidth", { configurable: true, value: w });
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  for (const c of controllers.splice(0)) c.dispose();
+  setWidth(wasWidth);
+  vi.restoreAllMocks();
+});
+
+/** A controller with a chat open (a bot's, which is a chat like any other here). */
+async function setup() {
+  const c = new Controller(stub().mini as never, init);
+  controllers.push(c);
+  await c.load();
+  await act(async () => { await c.createBot("Scout", "Researcher"); });
+  return c;
+}
+
+const header = () => {
+  const h = document.querySelector<HTMLElement>("header.ag-topbar");
+  if (!h) throw new Error("no header");
+  return h;
+};
+/** The names of the header's buttons, in order. */
+const names = () => [...header().querySelectorAll<HTMLButtonElement>("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim() ?? "");
+const menu = () => document.querySelector<HTMLElement>('[role="menu"][aria-label="More"]');
+const menuItems = () => [...(menu()?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+
+describe("the chat's header", () => {
+  it("is the full bar at a wide width, with no More", async () => {
+    setWidth(1280);
+    const c = await setup();
+    await act(() => render(<Chat c={c} />, root));
+    const n = names();
+    expect(n).toEqual(expect.arrayContaining(["Playbooks", "Bots", "Bot mail", "Bot work", "Appearance", "Memory", "New chat"]));
+    expect(n).not.toContain("More");
+    expect(header().classList.contains("ag-topbar-compact")).toBe(false);
+  });
+
+  it("keeps its essentials on one row at 360px and puts the rest under More", async () => {
+    setWidth(360);
+    expect(360).toBeLessThanOrEqual(HEADER_COMPACT_MAX);
+    const c = await setup();
+    const id = c.state.conv?.id ?? "";
+    await act(() => c.set({ session: { ...c.state.session, running: true, conversationId: id } }));
+    await act(() => render(<Chat c={c} />, root));
+    expect(header().classList.contains("ag-topbar-compact")).toBe(true);
+    const n = names();
+    // In the bar: the list toggle, Stop (a square button still named Stop), More and New chat, in that order.
+    expect(n[0]).toMatch(/chats$/);
+    expect(n.indexOf("Stop")).toBeGreaterThan(0);
+    expect(n.indexOf("More")).toBeGreaterThan(n.indexOf("Stop"));
+    expect(n.at(-1)).toBe("New chat");
+    for (const gone of ["Playbooks", "Bots", "Bot mail", "Bot work", "Appearance", "Memory", "Side question"]) expect(n).not.toContain(gone);
+    const more = [...header().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === "More");
+    expect(more?.getAttribute("aria-haspopup")).toBe("menu");
+    expect(more?.getAttribute("aria-expanded")).toBe("false");
+    await act(() => { more?.click(); });
+    expect(more?.getAttribute("aria-expanded")).toBe("true");
+    const labels = menuItems().map((b) => b.textContent?.trim());
+    expect(labels).toEqual(expect.arrayContaining(["Playbooks", "Bots", "Bot mail", "Bot work", "Side question", "Appearance", "Memory"]));
+    // A row does what the wide bar's button did: Bots opens the Bots page, and the menu closes.
+    await act(() => { menuItems().find((b) => b.textContent?.trim() === "Bots")?.click(); });
+    expect(menu()).toBeNull();
+    await act(() => { more?.click(); });
+    expect(menuItems().find((b) => b.textContent?.trim() === "Bots")?.getAttribute("aria-current")).toBe("true");
+  });
+
+  it("opens More from the keyboard and closes it with Escape", async () => {
+    setWidth(360);
+    const c = await setup();
+    await act(() => render(<Chat c={c} />, root));
+    const more = [...header().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === "More");
+    if (!more) throw new Error("no More");
+    more.focus();
+    // A button's Enter is its click.
+    await act(() => { more.click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(menu()).not.toBeNull();
+    expect(menuItems().length).toBeGreaterThan(4);
+    await act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(menu()).toBeNull();
+  });
+});

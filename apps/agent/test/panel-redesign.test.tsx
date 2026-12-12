@@ -2,6 +2,9 @@
 // The side panel as a calm transcript: earlier turns folded to a line, the latest whole, every tool step of a run under
 // one activity line (live status while it works, a summary once it ended), a handoff card when a step waits on the
 // person, and the reply attributed to the bot in a bot's chat (a plain chat has no by-line).
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -569,9 +572,14 @@ describe("what a run left, drawn", () => {
     // The sub-agents line opens the full view of the chat on its Agents tab, at this run's list.
     await click(agents);
     expect(views.at(-1)).toEqual({ view: "main", slot: "full-page", params: { conversationId: "conv_1", agents: "1", agentRun: "r1" } });
-    // While the opened steps show the sub-agent as a row of its own, the line steps back rather than say it twice.
+    // Opened, the steps keep one order with the folded view (panel-4/5): the words first, then the sub-agents line they
+    // led to. The opened list leaves the sub-agent's step out (it is that line), so it never jumps above the words.
     await click(one("button.pn-act-line"));
-    expect(maybe(".pn-agents")).toBeNull();
+    const opened = [...block.children].map((el) => (el.classList.contains("msg-agent") ? `reply:${el.textContent}` : el.className.split(" ")[0]));
+    expect(opened).toEqual(["pn-act", "pn-results", "reply:Checking the recipes.", "pn-agents", "reply:None has run yet."]);
+    const listed = all(".pn-act-steps .step");
+    expect(listed).toHaveLength(5);
+    expect(maybe('.pn-act-steps [data-step-id="sub"]')).toBeNull();
     await click(one("button.pn-act-line"));
     expect(maybe(".pn-agents")).not.toBeNull();
   });
@@ -724,5 +732,19 @@ describe("faces where rows had none", () => {
     const faces = all(".mini-bot");
     expect(faces.map((f) => f.getAttribute("data-state"))).toEqual(["working", "idle", "idle"]);
     expect(must(faces[0]).style.getPropertyValue("--bot-h")).toBe(must(faces[1]).style.getPropertyValue("--bot-h"));
+  });
+});
+
+const panelCss = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../src/ui/panel.css"), "utf8");
+describe("the waiting line and the handoff title share one dot column", () => {
+  const css = panelCss;
+  const rule = (sel: string) => css.split("\n").find((l) => l.startsWith(`${sel} {`)) ?? "";
+  it("draws both dots a dot's width wide on the text edge, with the same gap before their words", () => {
+    // The waiting line's dot box is the dot itself (not the 16px icon box it was centred in), so it stands on the edge.
+    expect(rule(".ag-panel .pn-act[data-waiting] .pn-act-line > .sicon")).toContain("width: var(--sp-15);");
+    expect(rule(".ag-panel .pn-dot")).toContain("width: var(--sp-15);");
+    // The same gap after each dot: one edge for "Waiting for you" and "The agent needs you".
+    expect(rule(".ag-panel .pn-act-line")).toContain("gap: var(--sp-15);");
+    expect(rule(".ag-panel .pn-handoff-title")).toContain("gap: var(--sp-15);");
   });
 });

@@ -1,14 +1,15 @@
 // @vitest-environment happy-dom
 // Labs: The night crew in a real DOM, with the engine's real `runTurn` on a fake platform. Nothing runs until Run the night
 // is pressed; the standup lists what needs you first; Stop ends every colleague at once; the board is kept on this device.
+import { readFileSync } from "node:fs";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runTurn } from "../src/core/engine-entry";
-import { BOARD_KEY, readBoard, type CrewBoard, type CrewCard } from "../src/core/nightcrew";
+import { BOARD_KEY, BUDGET_MAX, BUDGET_MIN, readBoard, type CrewBoard, type CrewCard } from "../src/core/nightcrew";
 import { paletteCommands } from "../src/ui/CommandPalette";
 import { Controller } from "../src/ui/controller";
-import { NightCrew, cardWhy, crewTokens, standupHeadline } from "../src/ui/NightCrew";
+import { NightCrew, budgetPercent, cardWhy, crewTokens, standupHeadline } from "../src/ui/NightCrew";
 import type { NightCrewHost } from "../src/ui/nightCrewDesk";
 import { FakePlatform, action, done, text } from "./fake";
 
@@ -51,7 +52,16 @@ describe("Labs: The night crew view", () => {
     await act(() => render(<NightCrew host={hostFor(p)} view={view} />, root));
     await until(() => !!root.querySelector(".nc-page h2"), "the board");
     expect(button("Run the night")?.disabled).toBe(true);
-    expect(root.textContent).toContain("The board is empty");
+    // The empty board stands in the same four columns as every other state, so adding the first card moves nothing; it
+    // says so once, quietly, under Queue.
+    expect([...root.querySelectorAll(".nc-board > .nc-col")].map((c) => c.getAttribute("aria-label"))).toEqual(["Queue", "Working", "Done", "Needs you"]);
+    expect([...root.querySelectorAll(".nc-board .nc-none")].map((n) => n.textContent)).toEqual(["Nothing queued yet."]);
+    expect(must(root.querySelector(".nc-col.is-queue")).textContent).toContain("Nothing queued yet.");
+    expect(root.textContent).not.toContain("The board is empty");
+    // The budget slider is the kit's themed range, its track filled up to the value.
+    const slider = must(root.querySelector<HTMLInputElement>("#nc-budget"));
+    expect(slider.classList.contains("mini-range")).toBe(true);
+    expect(slider.style.getPropertyValue("--p")).toBe(`${budgetPercent(Number(slider.value))}%`);
     await addTask("Compare three Lisbon venues");
     await addTask("Write the invite for 12 people");
     expect(root.querySelectorAll(".nc-col.is-queue .nc-card")).toHaveLength(2);
@@ -259,5 +269,24 @@ describe("Labs: the night crew's words", () => {
     expect(crewTokens(7_700)).toBe("7.7k");
     expect(crewTokens(23_100)).toBe("23k");
     expect(crewTokens(400)).toBe("400");
+  });
+
+  it("places the budget on its slider from the bottom of the range to the top", () => {
+    expect(budgetPercent(BUDGET_MIN)).toBe(0);
+    expect(budgetPercent(BUDGET_MAX)).toBe(100);
+    expect(budgetPercent(BUDGET_MAX * 10)).toBe(100);
+    expect(budgetPercent(0)).toBe(0);
+  });
+});
+
+describe("Labs: the night crew's styles", () => {
+  const css = readFileSync("src/ui/agent.css", "utf8");
+  it("sizes every board and standup link one way, at the meta size", () => {
+    const sizes = [...css.matchAll(/^([^{}\n]*\.nc-(?:link|more)[^{}\n]*)\{([^}]*)\}/gm)].flatMap((m) => [...m[2].matchAll(/font-size:\s*([^;]+);/g)].map((f) => `${m[1].trim()} ${f[1]}`));
+    expect(sizes).toEqual([".nc-more, .nc-link var(--fs-meta)"]);
+  });
+  it("leaves the budget slider's track and thumb to the kit's themed range", () => {
+    expect(css).toMatch(/\.nc-ctl \.mini-range \{/);
+    expect(css).not.toMatch(/\.nc-ctl input\[type="range"\]/);
   });
 });

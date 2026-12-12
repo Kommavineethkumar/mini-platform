@@ -103,15 +103,14 @@ export function agentsUsedLine(n: number, counts: string): string {
  * The sub-agents an ended run used, as one muted line like the activity line over it: no box, its faces, the count and
  * how they stand, and a chevron. It opens the full Agent view, where the Agents list is. It reads the family itself
  * (`useFamily` asks once for the child runs this view lacks), so it does not lean on the strip being drawn. Nothing is
- * drawn while the run is going (the strip above the composer is the live view), nor while the run's opened steps already
- * show each sub-agent as a row of its own (`stepsShown`, when none of them started another).
+ * drawn while the run is going (the strip above the composer is the live view). It stays when the run's steps are opened:
+ * that list leaves the steps that started sub-agents out (`Activity`'s `omit`), so this line is where they are read.
  */
-export function AgentsUsed({ c, s, run, stepsShown }: { c: Controller; s: UiState; run: Run; stepsShown?: boolean }) {
+export function AgentsUsed({ c, s, run }: { c: Controller; s: UiState; run: Run }) {
   const { tree } = useFamily(c, s, run);
   if (!runEnded(run)) return null;
   const agents = flatFamily(tree);
   if (!agents.length) return null;
-  if (stepsShown && agents.length === tree.length) return null;
   const text = agentsUsedLine(agents.length, familyLine(familyCounts(tree)));
   const full = () => openView(c, { view: "main", slot: "full-page", params: agentsLaunchParams(run.conversationId, run.id) });
   return (

@@ -84,6 +84,9 @@
 .ag-panel .pn-act[data-going] .pn-act-line { color: var(--ink2); font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .ag-panel .pn-act[data-going] button.pn-act-line:hover { color: var(--ink); }
 .ag-panel .pn-act[data-waiting] .pn-act-line { color: var(--muted); }
+/* Its dot stands on the text edge, as the handoff title's dot under it does: the two dots share one column and the
+   words after them one edge (both a dot's width and the same gap in). */
+.ag-panel .pn-act[data-waiting] .pn-act-line > .sicon { width: var(--sp-15); }
 .ag-panel .pn-act[data-going] .pn-act-line [role="timer"] { flex: none; font-size: var(--fs-meta); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; color: var(--muted); }
 .ag-panel .pn-act[data-live] .pn-act-t { animation: pn-breathe var(--dur-loop) var(--ease-in-out) infinite alternate; }
 /* Opened: plain rows of a small icon and a quiet label. No panel behind the list and no rule down its side. */
@@ -140,7 +143,7 @@
    the one quiet raised card, with no wash or agent outline of its own. No box wraps the two. */
 .ag-panel .pn-handoff { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; padding: 0; border-radius: 0; background: transparent; box-shadow: none; animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 .ag-panel .pn-handoff-head { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
-.ag-panel .pn-handoff-title { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.ag-panel .pn-handoff-title { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .ag-panel .pn-handoff-title .pn-dot { flex: none; }
 .ag-panel .pn-handoff-t { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-title); font-weight: var(--fw-medium); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .ag-panel .pn-handoff-s { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }

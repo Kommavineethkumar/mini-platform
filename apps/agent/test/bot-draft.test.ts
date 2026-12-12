@@ -5,7 +5,7 @@ import { BOT_ARCHETYPES } from "../src/core/bot-pack";
 import { BOT_LIMITS } from "../src/core/bot-limits";
 import { ALL_BLUEPRINTS } from "../src/ui/bot";
 import type { Conversation } from "../src/core/types";
-import { BLANK_TEMPLATE, BOT_TEMPLATES, DRAFT_BOT_ID, archetypeSpec, draftBot, draftCreate, draftFaceTitle, draftProblem, editDraft, editIdentity, fillDraft, freeTitle, identityProblem, newDraft, pickTemplate, profileBot, profileDraft, profileSave, sameIdentity, templateById, templateChoices, templateKey, templateSeed } from "../src/ui/bots/draft";
+import { BLANK_TEMPLATE, BOT_TEMPLATES, DRAFT_BOT_ID, archetypeSpec, draftBot, draftCreate, draftFaceTitle, draftProblem, editDraft, editIdentity, fillDraft, freeTitle, identityProblem, newDraft, pickTemplate, profileBot, profileDraft, profileSave, sameIdentity, templateById, TEMPLATE_PAIRS, archetypeTemplate, choiceKey, templateChoices, templateKey, templateSeed } from "../src/ui/bots/draft";
 
 const fresh = () => newDraft("seed1");
 
@@ -42,14 +42,52 @@ describe("templates", () => {
   it("lists each name once to choose from: the first of a name keeps its place, unless the draft is on a later one", () => {
     const keys = templateChoices().map(templateKey);
     expect(new Set(keys).size).toBe(keys.length);
-    expect(new Set(BOT_TEMPLATES.map(templateKey))).toEqual(new Set(keys));
-    // Morning Briefing is a blueprint and an archetype: listed once, as the blueprint, where the blueprint is.
+    expect(new Set(BOT_TEMPLATES.map(choiceKey))).toEqual(new Set(keys));
+    // Morning briefing is a blueprint and an archetype: listed once, as the blueprint, where the blueprint is.
     const at = templateChoices().findIndex((t) => templateKey(t) === "morning briefing");
     expect(templateChoices()[at]?.id).toBe("morning");
     const on = templateChoices("archetype:morning-briefing");
     expect(on[at]?.id).toBe("archetype:morning-briefing");
     expect(on).toHaveLength(templateChoices().length);
     expect(templateById("archetype:morning-briefing").kind).toBe("archetype");
+  });
+
+  it("lists a blueprint and the archetype of the same job as one choice, the blueprint, unless the draft is on the archetype", () => {
+    expect(TEMPLATE_PAIRS.map(([b, a]) => [b, a])).toEqual([
+      ["triage", "archetype:board-inbox-triage"],
+      ["watcher", "archetype:ci-build-watchdog"],
+      ["reviewer", "archetype:pr-diff-reviewer"],
+      ["research", "archetype:research-scout"],
+    ]);
+    const ids = templateChoices().map((t) => t.id);
+    for (const [blueprint, archetype] of TEMPLATE_PAIRS) {
+      // Both ids are real templates, of their own kinds, and still resolve.
+      expect(templateById(blueprint)).toMatchObject({ id: blueprint, kind: "blueprint" });
+      expect(templateById(archetype)).toMatchObject({ id: archetype, kind: "archetype" });
+      expect(ids).toContain(blueprint);
+      expect(ids).not.toContain(archetype);
+      // Opened on the archetype, the archetype takes the blueprint's slot and the blueprint is not listed beside it.
+      const on = templateChoices(archetype).map((t) => t.id);
+      expect(on.indexOf(archetype)).toBe(ids.indexOf(blueprint));
+      expect(on).not.toContain(blueprint);
+      expect(on).toHaveLength(ids.length);
+    }
+    // The near-duplicate names are gone from the list; archetypes of their own job still stand.
+    const titles = templateChoices().map((t) => t.title);
+    for (const gone of ["Board and inbox triage", "CI and build watchdog", "PR and diff reviewer", "Research scout"]) expect(titles).not.toContain(gone);
+    for (const kept of ["Release notes drafter", "Incident responder", "Standup and check-in prep"]) expect(titles).toContain(kept);
+    // Every archetype is still a template, reachable by id.
+    expect(BOT_ARCHETYPES.every((a) => templateById(archetypeTemplate(a.slug)).kind === "archetype")).toBe(true);
+  });
+
+  it("names every template in sentence case, acronyms kept", () => {
+    const titles = BOT_TEMPLATES.map((t) => t.title);
+    expect(titles).toEqual(expect.arrayContaining(["Morning briefing", "Board triage", "Repo and build watcher", "Research digest", "Code reviewer", "PR and test watchdog", "Docs maintainer", "PR and diff reviewer", "CI and build watchdog"]));
+    for (const t of titles) {
+      expect(t).not.toContain("&");
+      // After the first word, only acronyms (all capitals) keep a capital.
+      for (const w of t.split(" ").slice(1)) expect(w === w.toLowerCase() || w === w.toUpperCase()).toBe(true);
+    }
   });
 });
 
@@ -84,7 +122,7 @@ describe("a draft", () => {
   });
 
   it("does not call a field edited when it is set to what it already was", () => {
-    const d = editDraft(pickTemplate(fresh(), "reviewer"), { name: "Code Reviewer" });
+    const d = editDraft(pickTemplate(fresh(), "reviewer"), { name: "Code reviewer" });
     expect(d.edited).toEqual([]);
   });
 

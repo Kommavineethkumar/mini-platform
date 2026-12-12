@@ -30,10 +30,10 @@ it("leads the footer with the steps, the time and nothing changed", async () => 
   await show({ ...base, status: "done", endedAt: 4300 });
   const foot = root.querySelector(".run-foot");
   expect(foot?.querySelector(".run-summary")?.textContent).toBe("4 steps · 3s · nothing changed on your Mac");
-  expect(foot?.textContent).toContain("1.2K in / 300 out");
+  expect(foot?.textContent).toContain("1.2k in / 300 out");
   expect(foot?.textContent).toContain("sonnet");
   // Tokens and model are the facts' tooltip and stay in the text a screen reader reads.
-  expect(foot?.querySelector(".run-facts")?.getAttribute("title")).toContain("1.2K in / 300 out");
+  expect(foot?.querySelector(".run-facts")?.getAttribute("title")).toContain("1.2k in / 300 out");
   // The time is said once.
   expect(foot?.textContent?.match(/\b3s\b/g)).toHaveLength(1);
 });

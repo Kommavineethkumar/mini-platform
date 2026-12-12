@@ -213,8 +213,14 @@ export function preciseDur(ms: number): string {
   return `${m} min ${Math.round((ms % 60_000) / 1000)} s`;
 }
 
+/**
+ * A token count as people read it everywhere in the Agent: "850", "1.2k", "18k". One helper, always a lowercase "k", so
+ * a sub-agent's card, the run's foot and the Agents list never disagree ("3.2K" beside "7.7k"); a whole thousand drops
+ * its ".0" ("1k", not "1.0k").
+ */
 export function kTokens(n: number): string {
-  return n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}K` : String(n);
+  if (n < 1000) return String(n);
+  return `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1).replace(/\.0$/, "")}k`;
 }
 
 export const attIcon = (kind: string) => (kind === "page" ? "doc" : kind === "terminal" ? "term" : kind === "skill" ? "wand" : kind === "image" ? "eye" : "file");

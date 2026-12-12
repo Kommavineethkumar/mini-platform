@@ -726,6 +726,17 @@ export interface HeroStarter { slug: string; prompt: string }
 export interface ComposerHero { tagline: string; starters: HeroStarter[]; below?: ComponentChildren }
 /** How many chips fit under the hero card: skills first, then starters, then the built-in commands. */
 const HERO_CHIPS = 8;
+
+/**
+ * How far the hero's message box has grown past one line, in px: its height now less one line and its padding (what
+ * an empty box measures). The hero stack takes this back from the space below it, so typing never moves the card up.
+ */
+export function heroGrow(el: HTMLElement, height: number): number {
+  const cs = getComputedStyle(el);
+  const line = Number.parseFloat(cs.lineHeight);
+  const oneLine = (Number.isFinite(line) ? line : 0) + (Number.parseFloat(cs.paddingTop) || 0) + (Number.parseFloat(cs.paddingBottom) || 0);
+  return Math.max(0, Math.round(height - oneLine));
+}
 const REVIEW_TITLE = "See what this run will read, remove items, then launch";
 
 const UI_COMMANDS = new Set(UI_SLASH_COMMANDS.map((x) => x.name));
@@ -782,7 +793,14 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const el = ta.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(200, el.scrollHeight)}px`;
+    const height = Math.min(200, el.scrollHeight);
+    el.style.height = `${height}px`;
+    // The hero stack is centred on the box's one-line height; what it grows past that is taken from the space below it
+    // (agent.css, --hero-grow), so a typed second line grows the card downwards and never moves it up.
+    const wrap = el.closest<HTMLElement>(".composer-wrap");
+    if (!wrap) return;
+    if (hero) wrap.style.setProperty("--hero-grow", `${heroGrow(el, height)}px`);
+    else wrap.style.removeProperty("--hero-grow");
   }, [text, !!hero]);
   const pre = s.prefill;
   const convId = s.conv?.id;

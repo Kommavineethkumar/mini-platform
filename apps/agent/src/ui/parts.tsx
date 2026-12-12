@@ -70,6 +70,15 @@ export function StatusPill({ status, label }: { status: string; label?: string }
  */
 export const QuietLiveSteps = createContext(false);
 
+/**
+ * The steps of a block whose sub-agent's request card is drawn right under the block (`RunBody`'s `ChildAskCard`). The
+ * card heads itself "Worker needs your approval", so the step's row and the sub-agent's head above it do not say
+ * "Waiting for you" again: the row drops its right-hand word, the head keeps the orange dot and the time (the word stays
+ * for a screen reader).
+ */
+const NO_STEPS: ReadonlySet<string> = new Set();
+export const CardBelow = createContext<ReadonlySet<string>>(NO_STEPS);
+
 export function StepIcon({ s }: { s: Step["status"] }) {
   const quiet = useContext(QuietLiveSteps);
   // The colours are the stylesheet's (`.sicon[data-s]`): a finished check is faint, only failure and "needs you" are coloured.
@@ -307,6 +316,14 @@ function shownChars(step: Step, family: ReturnType<typeof stepFamily>): number {
 const SUB_LOST = "The run that started it ended before it reported back.";
 
 /**
+ * The engine's note to the parent model about a read-only sub-agent (core/subagents.ts `READ_ONLY_CHILD`, the same words;
+ * a test holds them equal). It heads the stored report, so the card's report line read it instead of what the sub-agent
+ * said ("The sub-agent could only read; it had none of your tools…"): it is for the model, and is left out here, as the
+ * step's summary (`reportSummary`) leaves it out.
+ */
+export const READ_ONLY_NOTE = "The sub-agent could only read; it had none of your tools that change things. Anything it says it could not do is about its tools, not yours.";
+
+/**
  * Where the engine cuts a sub-agent's report (core/loop.ts, through `reportSummary`): a sub-task's step summary keeps 80
  * characters of it, a parallel child's summary 200. The engine now cuts on a word and ends the cut in "…" itself; runs
  * stored before that carry the cut unmarked, often mid-word, at exactly that length.
@@ -334,7 +351,7 @@ export function markCut(text: string, max: number): string {
  */
 function subReport(step: Step): string {
   const full = (step.output as { report?: unknown } | null | undefined)?.report;
-  if (typeof full === "string" && full.trim()) return withoutEngineIds(childLine(full));
+  if (typeof full === "string" && full.trim()) return withoutEngineIds(childLine(full.replace(READ_ONLY_NOTE, "")));
   if (!step.summary) return "";
   return withoutEngineIds(childLine(markCut(step.summary.replace(/^\d+ steps? · /, ""), STEP_REPORT_CHARS)));
 }
@@ -368,6 +385,9 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
   const who = agentName(c?.state?.convs, step.subRole, step.subBotId, step.subBotTitle);
   const role = roleName(step.subRole);
   const view = useContext(AgentViewContext);
+  // Its request card is right under the block, headed "Worker needs your approval": the head keeps the dot and the time.
+  const cardBelow = useContext(CardBelow);
+  const quietWait = state === "waiting" && cardBelow.has(step.id);
   // The list is the family of the run a person started, so a card inside a sub-agent's own steps points up to that run.
   const rootId = view && c ? familyRootId(c.state.runs, starterId ?? leadRunOf(c, step)?.id) : undefined;
   // What it reported, once it is done, as one muted line under its head (the row above it reads as the task only).
@@ -381,14 +401,14 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
         <b class="sub-name">{who}</b>
         {role && role !== who && <span class="sub-role">{role}</span>}
         {/* The state is a word, not a pill: muted, agent-ink while it waits on you, danger-ink when it failed or was lost (the stylesheet's). */}
-        <span class="sub-state" data-state={state}>{AGENT_STATE_WORD[state]}</span>
+        <span class={quietWait ? "sub-state visually-hidden" : "sub-state"} data-state={state}>{AGENT_STATE_WORD[state]}</span>
         <AgentTime class="run-clock" node={{ state, startedAt: sub?.startedAt ?? step.startedAt, endedAt: sub?.endedAt ?? step.endedAt ?? (going ? undefined : starter?.endedAt) }} />
         {counts && <span class="visually-hidden">{counts}</span>}
-        {/* In the order they are drawn, so Tab reads them left to right: Cancel child and Open trace, then View at the end. */}
+        {/* In the order they are drawn, so Tab reads them left to right: Cancel sub-agent and Open trace, then View at the end. */}
         <span class="sub-acts">
           {subRunId && c && (
             <span class="sub-more">
-              {going && <LinkButton tone="muted" label={`Cancel child: ${who}`} onClick={() => void c.requestStop(subRunId)}>Cancel child</LinkButton>}
+              {going && <LinkButton tone="muted" label={`Cancel sub-agent: ${who}`} onClick={() => void c.requestStop(subRunId)}>Cancel sub-agent</LinkButton>}
               <LinkButton tone="muted" label={`Open trace of ${name}`} onClick={() => openRun(c, subRunId)}>Open trace</LinkButton>
             </span>
           )}
@@ -448,6 +468,9 @@ function FanoutChildCard({ child, stepId, c, rootId }: { child: FanoutChild; ste
   // The report is clamped to a few lines here, so it is shown as plain words; the Agents list draws it in full.
   const report = childLine(child.summary && markCut(child.summary, CHILD_REPORT_CHARS));
   const acts = !!(view && rootId) || !!(child.subRunId && c);
+  // Its request card is right under the block: the word is said there ("Worker needs your approval"), the dot stays here.
+  const cardBelow = useContext(CardBelow);
+  const quietWait = state === "waiting" && !queued && cardBelow.has(stepId);
   return (
     <li class={`fan-child ${child.status}`} data-status={child.status} aria-label={`${who}: ${child.task}`}>
       <div class="fan-head">
@@ -455,7 +478,7 @@ function FanoutChildCard({ child, stepId, c, rootId }: { child: FanoutChild; ste
           ? <AgentFace s={c.state} role={child.role} id={pieceId} state={state} queued={queued} size="xs" />
           : <Icon name="agent" size={12} color="var(--agent)" />}
         <span class="fan-name">{who}</span>
-        <span class="fan-status" data-state={state} data-queued={queued ? "" : undefined}>{agentStateWord({ state, queued })}</span>
+        <span class={quietWait ? "fan-status visually-hidden" : "fan-status"} data-state={state} data-queued={queued ? "" : undefined}>{agentStateWord({ state, queued })}</span>
       </div>
       <div class="fan-task" title={child.task}>{child.task}</div>
       <div class="fan-meta muted num">
@@ -653,6 +676,8 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   // A step that hands work to a sub-agent held on the person waits for them, not works: no spinner, and it says so.
   const held = !compact && stepHeldOnPerson(step, c?.state?.runs, Date.now());
   const shownStatus = held ? "waiting" : step.status;
+  // The request card right under the block says it ("Worker needs your approval"): the row then keeps only its dot.
+  const cardBelow = useContext(CardBelow).has(step.id);
   useEffect(() => {
     // The sub-agent's steps are grouped under this one; load them when the run is not in memory.
     if (step.subRunId && c && !sub && typeof c.loadRun === "function") void c.loadRun(step.subRunId);
@@ -676,7 +701,7 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
         <span class="t" title={`${title}${!compact && said && step.status === "ok" ? ` · ${said}` : ""}`}>{title}{!compact && said && step.status === "ok" && <span class="muted"> · {said}</span>}</span>
         {!compact && step.simulated && <Pill kind="warn">Simulated</Pill>}
         {/* Held on the person, it says so. The row keeps no clock of its own: the run's foot and a sub-agent's head hold the time. */}
-        {held && <span class="step-held">{AGENT_STATE_WORD.waiting}</span>}
+        {held && !cardBelow && <span class="step-held">{AGENT_STATE_WORD.waiting}</span>}
         {/* Failure and denial are said in a word, not only in colour. */}
         {!compact && (step.status === "error" || step.status === "denied") && <span class="step-state">{step.status === "error" ? "Failed" : "Denied"}</span>}
         <span class="a">{compact ? shortAction(step.action).split(".").pop() : fanout ? "parallel" : step.virtual ? VIRTUAL_LABEL[step.virtual] : step.action}</span>
@@ -742,13 +767,16 @@ export function StepList({ steps, groups, c, compact, trace, marks }: { steps: S
 }
 
 /**
- * The steps counted by kind for a block's head, parted by the head's one separator: "1 read · 3 sub-tasks". Steps of no
- * named kind are "other steps", and when that is all there is, just "steps" ("2 steps").
+ * The steps counted by kind for a block's head, parted by the head's one separator: "2 searches · 3 sub-tasks". Reads are
+ * counted in the words their own row uses ("Explored 2 searches", `exploreCounts`: files, searches, pages), so the head
+ * and the row under it never name the same two steps "2 reads" and "2 searches". Steps of no named kind are "other
+ * steps", and when that is all there is, just "steps" ("2 steps").
  */
 export function headFamilies(steps: readonly Step[]): string {
   const parts = familySummary(steps).split(", ").filter(Boolean);
   if (parts.length === 1 && /^\d+ other$/.test(parts[0] ?? "")) return `${steps.length} step${steps.length === 1 ? "" : "s"}`;
-  return parts.map((p) => p.replace(/^(\d+) other$/, (_, n: string) => `${n} other step${n === "1" ? "" : "s"}`)).join(" · ");
+  const reads = exploreCounts(steps.filter((x) => stepFamily(x) === "read"));
+  return parts.flatMap((p) => (/^\d+ reads?$/.test(p) && reads ? reads.split(", ") : [p.replace(/^(\d+) other$/, (_, n: string) => `${n} other step${n === "1" ? "" : "s"}`)])).join(" · ");
 }
 
 export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; groups?: StepGroup[]; run: Run; c: Controller; compact?: boolean }) {
@@ -995,6 +1023,27 @@ function OwnAskCard({ step, run, c, by }: { step: Step; run: Run; c: Controller;
   );
 }
 
+/**
+ * A run's steps block beside the cards drawn right under it. The run's own request card ("The agent needs your approval",
+ * then "Create a note") stands for its step, so the step's row ("Wants to: Create a note") steps aside while the card
+ * shows (`withoutHeldStep`, as a sub-agent's card does), from the steps and their groups alike; a block left with no step
+ * is not drawn (no head over nothing). A sub-agent's card under the block quiets that step's "Waiting for you" (`CardBelow`).
+ */
+function HeldStepsBlock({ steps, groups, run, c, compact, asking, below, now }: { steps: Step[]; groups?: StepGroup[]; run: Run; c: Controller; compact?: boolean; asking: boolean; below: readonly ChildRequest[]; now: number }) {
+  const shown = asking ? withoutHeldStep(steps, run, now) : steps;
+  const kept = new Set(shown.map((x) => x.id));
+  const shownGroups = groups && shown.length !== steps.length
+    ? groups.flatMap((g): StepGroup[] => {
+      if (g.kind === "step") return kept.has(g.step.id) ? [g] : [];
+      const rest = g.steps.filter((x) => kept.has(x.id));
+      return rest.length > 1 ? [{ kind: "explore", steps: rest }] : rest.map((x) => ({ kind: "step", step: x }));
+    })
+    : groups;
+  if (!shown.length) return null;
+  const ids = below.length ? new Set(below.flatMap((r) => (r.viaStepId ? [r.viaStepId] : []))) : NO_STEPS;
+  return <CardBelow.Provider value={ids}><StepsBlock steps={shown} groups={shownGroups} run={run} c={c} compact={compact} /></CardBelow.Provider>;
+}
+
 export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, menu, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const groups = groupSegments(run);
   const live = isLiveRun(run);
@@ -1014,6 +1063,9 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
   const maxSteps = run.reason === "max_steps";
   // A step at work has the one spinner on screen; the foot then keeps only the run's clock.
   const stepLive = run.steps.some((s) => s.kind === "tool" && s.status === "running");
+  // A request or question card is on screen (the run's own, or a sub-agent's): the card is the run's status, so the foot
+  // does not say "Waiting for you" under it again.
+  const cardShown = held.length > 0 || (!!waiting && grouped.has(waiting.id));
   return (
     <>
       {run.cost && <div class="muted num" aria-label="Run cost" style={{ fontSize: "var(--fs-meta)" }}>{costLabel(run.cost, run.costBudgetUsd)}</div>}
@@ -1029,7 +1081,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
             : <ZoomedReply text={g.text} />}</div>
         ) : (
           <>
-            <StepsBlock key={i} steps={g.steps} groups={g.groups} run={run} c={c} compact={compact} />
+            <HeldStepsBlock key={i} steps={g.steps} groups={g.groups} run={run} c={c} compact={compact} asking={!!waiting && g.steps.includes(waiting)} below={heldIn(g.steps)} now={now} />
             {g.steps.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
             {waiting && g.steps.includes(waiting) && <OwnAskCard key={waiting.id} step={waiting} run={run} c={c} by={by} />}
             {heldIn(g.steps).map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}
@@ -1045,7 +1097,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
       {status === "running" && !lastIsText && (
         <div class="run-working" role="status">{by ? by.face : stepLive ? null : <Spinner color="var(--muted)" />} {by ? `${by.line}…` : groups.length ? "Working…" : "Thinking…"}{!compact && <RunClock run={run} />}</div>
       )}
-      {!compact && status === "waiting" && <div class="run-waiting muted" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
+      {!compact && status === "waiting" && !cardShown && <div class="run-waiting muted" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
       {run.status === "interrupted" && (
         <div class="run-stopped" role="status">
           <span>Interrupted. Resume from the last saved step?</span>

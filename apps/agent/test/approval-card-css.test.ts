@@ -24,6 +24,19 @@ describe("agent.css and the approval card", () => {
     const label = rule(/\.req\.mini-approval \.mini-approval-cell > \.cap/);
     expect(label).toMatch(/text-transform:\s*none/);
     expect(label).toMatch(/color:\s*var\(--muted\)/);
+    // "Agent · Worker": the badge is a flex row, which drops the spaces around its dot, so a gap puts them back.
+    expect(badge).toMatch(/gap:\s*var\(--sp-1\)/);
+    // An ordinary risk is plain muted words; an elevated one keeps the kit's ink.
+    expect(rule(/\.req\.mini-approval \.mini-approval-risk\[data-risk="low"\]/)).toMatch(/color:\s*var\(--muted\)/);
+    expect(css).not.toMatch(/\.req\.mini-approval \.mini-approval-risk\[data-risk="(medium|high)"\]/);
+    // The values are body text at regular weight: the title stays the strongest line.
+    const val = rule(/\.req\.mini-approval \.mini-approval-cell > dd:not\(\.cap\)/);
+    expect(val).toMatch(/font-weight:\s*var\(--fw-regular\)/);
+    expect(val).toMatch(/font-size:\s*var\(--fs-body\)/);
+    // Review leading the row stands on the labels' edge: pulled back by exactly its own side padding.
+    const review = rule(/\.req\.mini-approval \.mini-approval-verbs > \.btn\.ghost\[data-action="review"\]:first-child/);
+    expect(review).toMatch(/margin-inline-start:\s*calc\(var\(--sp-2\) \* -1\)/);
+    expect(review).toMatch(/padding-inline:\s*var\(--sp-2\)/);
     // Nothing in the Agent's sheet restyles the kit's card for everyone.
     const selectors = [...css.matchAll(/([^{}]+)\{/g)].flatMap((m) => (m[1] ?? "").replace(/\/\*[\s\S]*?\*\//g, "").split(",")).map((x) => x.trim()).filter((x) => x.includes(".mini-approval"));
     expect(selectors.length).toBeGreaterThan(0);

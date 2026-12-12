@@ -679,13 +679,29 @@ export function BackgroundTasks({ c, run }: { c: Pick<Controller, "refreshBackgr
   </div>)}</section>;
 }
 
+/** Which edges of a tab row have a tab past them, from the tabs' own boxes: "" when every tab fits whole. Only a tab the
+ *  edge actually cuts (or one wholly past it) counts, so a row whose tabs all fit never shows the overflow cue. */
+export function tabRowMore(scrollLeft: number, width: number, tabs: readonly { left: number; width: number }[]): "" | "start" | "end" | "both" {
+  const start = tabs.some((t) => t.left < scrollLeft - 0.5);
+  const end = tabs.some((t) => t.left + t.width > scrollLeft + width + 0.5);
+  return start && end ? "both" : start ? "start" : end ? "end" : "";
+}
+
+/** The room the overflow chevron takes beside the last whole tab on a cut edge: its gap (--sp-1) and its 6px box. */
+export const TAB_CUE_ROOM = 10;
+
 /** Where a scrolled tab row is cut, in px in from each edge of its box: `*Cut` is where the first tab cut by that edge
  *  begins (0 when no tab crosses it), `*Full` where the last whole tab before it ends. The row is drawn up to `*Full`
- *  and not at all past `*Cut` (agent.css, .ag-insp-tabs), so every tab it shows is whole: no stub of a cut label. */
-export function tabRowCuts(scrollLeft: number, width: number, tabs: readonly { left: number; width: number }[]): { startCut: number; startFull: number; endCut: number; endFull: number } {
+ *  and not at all past `*Cut` (agent.css, .ag-insp-tabs), so every tab it shows is whole: no stub of a cut label.
+ *  On an edge that cuts a tab, `reserve` px at that edge are kept for the overflow chevron, which is drawn in the blank
+ *  past the last whole tab (so it never takes width from the row, and the row never changes size when it comes). */
+export function tabRowCuts(scrollLeft: number, width: number, tabs: readonly { left: number; width: number }[], reserve = 0): { startCut: number; startFull: number; endCut: number; endFull: number } {
   const start = scrollLeft, end = scrollLeft + width;
+  const more = tabRowMore(scrollLeft, width, tabs);
+  const endAt = more === "end" || more === "both" ? end - reserve : end;
+  const startAt = more === "start" || more === "both" ? start + reserve : start;
   let endCut = 0, endFull = 0, startCut = 0, startFull = 0;
-  const after = tabs.findIndex((t) => t.left + t.width > end + 0.5);
+  const after = tabs.findIndex((t) => t.left + t.width > endAt + 0.5);
   const t = tabs[after];
   if (t) {
     const prev = tabs[after - 1];
@@ -693,7 +709,7 @@ export function tabRowCuts(scrollLeft: number, width: number, tabs: readonly { l
     endFull = Math.max(endCut, end - (prev ? prev.left + prev.width : start));
   }
   let before = -1;
-  tabs.forEach((x, i) => { if (x.left < start - 0.5) before = i; });
+  tabs.forEach((x, i) => { if (x.left < startAt - 0.5) before = i; });
   const u = tabs[before];
   if (u) {
     const next = tabs[before + 1];
@@ -708,14 +724,20 @@ export function tabRowCuts(scrollLeft: number, width: number, tabs: readonly { l
 function InspectorTabs({ tabs, tab, onChange }: { tabs: { value: InspectorTab; label: ComponentChildren }[]; tab: InspectorTab; onChange: (t: InspectorTab) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const measure = () => {
+    const row = ref.current?.parentElement;
     const list = ref.current?.querySelector<HTMLElement>(".mini-tabs");
-    if (!list) return;
+    if (!list || !row) return;
     const boxes = Array.from(list.querySelectorAll<HTMLElement>(':scope > [role="tab"]'), (b) => ({ left: b.offsetLeft, width: b.offsetWidth }));
-    const cuts = tabRowCuts(list.scrollLeft, list.clientWidth, boxes);
-    list.style.setProperty("--ag-tabs-start-cut", `${cuts.startCut}px`);
-    list.style.setProperty("--ag-tabs-start-full", `${cuts.startFull}px`);
-    list.style.setProperty("--ag-tabs-end-cut", `${cuts.endCut}px`);
-    list.style.setProperty("--ag-tabs-end-full", `${cuts.endFull}px`);
+    // One measure decides both the mask and the chevron, from the tabs' boxes: the chevron shows only on an edge that
+    // really cuts a tab, and with every tab whole the row and its underline run the full width with no cue.
+    const more = tabRowMore(list.scrollLeft, list.clientWidth, boxes);
+    const cuts = tabRowCuts(list.scrollLeft, list.clientWidth, boxes, TAB_CUE_ROOM);
+    if (more) row.dataset.cut = more;
+    else delete row.dataset.cut;
+    row.style.setProperty("--ag-tabs-start-cut", `${cuts.startCut}px`);
+    row.style.setProperty("--ag-tabs-start-full", `${cuts.startFull}px`);
+    row.style.setProperty("--ag-tabs-end-cut", `${cuts.endCut}px`);
+    row.style.setProperty("--ag-tabs-end-full", `${cuts.endFull}px`);
   };
   useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ inline: "nearest", block: "nearest" }); measure(); }, [tab]);
   // Labels change (the Agents count, its dot), so the cut is measured again on every render, on scroll and on resize.
@@ -729,9 +751,10 @@ function InspectorTabs({ tabs, tab, onChange }: { tabs: { value: InspectorTab; l
     for (const b of list.querySelectorAll<HTMLElement>(':scope > [role="tab"]')) ro?.observe(b);
     return () => { list.removeEventListener("scroll", measure); ro?.disconnect(); };
   }, [tabs.length]);
-  // `.ag-insp-tabrow` draws a quiet chevron outside the row on a side with more tabs past it (agent.css, from the kit's
-  // data-more-x on the row): the cut tab is not drawn, so without it nothing said there were more. It is drawn by CSS,
-  // so it is neither read nor focused; the arrow keys already move through every tab. With no overflow it is not there.
+  // `.ag-insp-tabrow` draws a quiet chevron on a side with a cut tab past it (agent.css, from `data-cut` measured above),
+  // in the blank just past the last whole tab: the cut tab is not drawn, so without it nothing said there were more. It
+  // is drawn by CSS, so it is neither read nor focused; the arrow keys already move through every tab. With every tab
+  // whole there is no chevron, and as it is laid over the row, it never takes room from the tabs.
   return (
     <div class="ag-insp-tabrow">
       <div ref={ref} class="ag-insp-tabs" style={{ flex: 1, minWidth: 0, overflowX: "auto" }}>
