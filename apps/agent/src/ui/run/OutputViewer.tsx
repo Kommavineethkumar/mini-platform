@@ -51,8 +51,16 @@ export function parseMatches(text: string): Match[] {
 
 interface OutputViewerProps { store: KvStore; outputRef: string; title: string; totalChars?: number; onClose: () => void }
 
+const outputStores = new WeakMap<KvStore, number>();
+let nextOutputStore = 0;
+
 export function OutputViewer(props: OutputViewerProps) {
-  return <StepOutput key={props.outputRef} {...props} />;
+  let storeId = outputStores.get(props.store);
+  if (storeId === undefined) {
+    storeId = ++nextOutputStore;
+    outputStores.set(props.store, storeId);
+  }
+  return <StepOutput key={`${storeId}:${props.outputRef}`} {...props} />;
 }
 
 function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputViewerProps) {
