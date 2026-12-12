@@ -833,9 +833,9 @@ export function App() {
       {showList && (
         <section class="list" aria-label="Notes list" data-mini-region="note-list" data-mini-region-label="Notes list">
           {inTrash ? (
-            <div class="list-head trash-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header"><TrashListHead {...list} /></div>
+            <div class="list-head trash-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header">{TrashListHead(list)}</div>
           ) : (
-            <div class="list-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header"><NoteListHead {...list} /></div>
+            <div class="list-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header">{NoteListHead(list)}</div>
           )}
           <NoteListNotices {...list} />
           <div class="scroll" data-mini-region="note-list/items" data-mini-region-label="Notes"><NoteListItems {...list} /></div>
