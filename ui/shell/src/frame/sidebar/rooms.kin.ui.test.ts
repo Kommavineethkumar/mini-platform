@@ -518,10 +518,11 @@ describe("Kin in Rooms: a tab opened from a Terminal session that has ended", ()
     draw();
     expect(rowOf("t5").querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("Opened from a Terminal session that ended");
     press(btnOf("t5"), "k");
-    const panel = root.querySelector<HTMLElement>("section.rm-kin")!;
+    const panel = root.querySelector<HTMLElement>("section.rm-kin");
+    if (!panel) throw new Error("no thread panel");
     const items = [...panel.querySelectorAll<HTMLButtonElement>(".rm-kin-item")];
     expect(items.map((b) => b.querySelector(".t")?.textContent)).toEqual(["A Terminal session that ended"]);
-    expect(items[0]!.getAttribute("aria-label")).toContain("A Terminal session that ended");
+    expect(items[0]?.getAttribute("aria-label")).toContain("A Terminal session that ended");
     expect(panel.textContent).not.toContain("Something now closed");
     expect(panel.querySelector(".rm-kin-reopen, .rm-kin-open, .rm-kin-beside")).toBeNull();
     expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
