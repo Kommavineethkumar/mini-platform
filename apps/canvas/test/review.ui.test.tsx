@@ -59,6 +59,18 @@ it("does not post an old shape comment after closing Inspect", async () => {
     expect.objectContaining({ frame: F, shape: R, text: "Reviewed after reopening" }));
 });
 
+it("does not call the inspected shape comment list empty while offline", async () => {
+  const { el, room, props } = mount();
+  const offline = { ...props.comments, room, status: "offline" as const };
+  await act(() => render(<ReviewPanel {...props} comments={offline} />, el));
+  expect(el.textContent).toContain("Comments may be out of date");
+  expect(el.textContent).not.toContain("No comments pinned");
+  await act(() => render(<ReviewPanel {...props} comments={{ ...offline, status: "live" }} />, el));
+  expect(el.textContent).toContain("No comments pinned");
+  expect(el.textContent).not.toContain("Comments may be out of date");
+  expect(room.update).not.toHaveBeenCalled();
+});
+
 const input = (el: HTMLElement, label: string) => {
   const found = el.querySelector<HTMLInputElement | HTMLTextAreaElement>(`input[aria-label="${label}"], textarea[aria-label="${label}"]`);
   if (!found) throw new Error(`no field ${label}`);

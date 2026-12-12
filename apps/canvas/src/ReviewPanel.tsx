@@ -32,7 +32,7 @@ export interface ReviewPanelProps {
   frameName(id: ShapeId): string;
   /** The threads whose marker is on the one selected shape. */
   threads: readonly ThreadView[];
-  comments: { room: FeedbackRoom | null; readOnly: boolean; full: boolean };
+  comments: { room: FeedbackRoom | null; readOnly: boolean; full: boolean; status?: FeedbackRoom["status"] };
   me: Author;
   onOpenComments(frame: ShapeId): void;
   onClose(): void;
@@ -233,7 +233,7 @@ function PinnedComments(p: ReviewPanelProps & {
   const box = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   useLayoutEffect(() => { composing.current = false; }, [p.drafts]);
-  const { room } = p.comments;
+  const { room, status } = p.comments;
   const { frame } = p;
   const canWrite = !!room && !p.comments.readOnly && !p.comments.full && !!frame;
   const read = () => p.drafts.get(p.draftKey) ?? emptyComment;
@@ -262,9 +262,10 @@ function PinnedComments(p: ReviewPanelProps & {
   return (
     <Section title="Comments here">
       <ErrorNote error={problem} />
+      {status === "offline" && <p class="chat-note" role="status">You’re offline. Comments may be out of date.</p>}
       {p.threads.length > 0
         ? <p class="chat-note" role="status">{open ? plural(open, "open thread") : "Every thread here is resolved"}</p>
-        : <p class="chat-note">No comments pinned to this {p.kind.toLowerCase()} yet.</p>}
+        : status !== "offline" && <p class="chat-note">No comments pinned to this {p.kind.toLowerCase()} yet.</p>}
       {p.threads.length > 0 && (
         <ol class="review-threads" aria-label="Threads pinned here">
           {p.threads.map((v) => (
