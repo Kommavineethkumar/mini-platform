@@ -16736,3 +16736,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the local cleanup reply is lost, read back the exact journal and keep the known Portal receipt only if that record is gone. Never resend or remove a replacement.
 
 **Verification:** 36 focused Agent tests and TypeScript passed. No live Portal request.
+
+## Prompt 1945: Show Browser Forget feedback only on the original page
+
+**Status:** Verified on main (e753a2bc7). Not deployed.
+
+**Prompt:** Keep the existing local removal scoped to the original reviewed tab, address and profile, and do not show its late result on a page opened afterward.
+
+**Verification:** 38 rendered Browser tests and full TypeScript passed. No live page data touched.
