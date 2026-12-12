@@ -209,6 +209,36 @@ describe("Notes in a team workspace", () => {
     expect(net.log).toHaveLength(writes);
   });
 
+  it("keeps the Notes conflict draft and review when edit access is lost", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    const c = await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await act(() => {
+      const ta = textarea();
+      ta.value = "Local draft should survive";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await asha.update("n_a", note("n_a", "Teammate revision"));
+    await vi.waitFor(() => expect(byText("Keep mine")).toBeTruthy());
+    const old = byText("Keep mine");
+    if (!old) throw new Error("Missing conflict choice");
+    const writes = net.log.length;
+    await act(() => { c.setScope(teamScope("guest")); old.click(); });
+    await tick();
+    expect(asha.get("n_a")?.value.text).toBe("Teammate revision");
+    expect(net.log).toHaveLength(writes);
+    expect(textarea().value).toBe("Local draft should survive");
+    expect(byText("Keep mine")?.disabled).toBe(true);
+    expect(byText("Keep both")?.disabled).toBe(true);
+    expect(byText("Keep theirs")?.disabled).toBe(false);
+    await act(() => { c.setScope(teamScope("member")); });
+    await vi.waitFor(() => expect(byText("Keep mine")?.disabled).toBe(false));
+    await click(byText("Keep mine"));
+    expect(asha.get("n_a")?.value.text).toBe("Local draft should survive");
+    expect(net.log).toHaveLength(writes + 1);
+  });
+
   it("syncs notes and the pinned order between teammates", async () => {
     const asha = await teammate();
     await asha.update("n_a", note("n_a", "Asha's plan"));

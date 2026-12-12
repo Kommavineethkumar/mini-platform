@@ -434,6 +434,10 @@ export function App() {
     const open = selRef.current;
     if (!c || c !== reviewed || open.kind !== "note" || open.id !== c.id || workspace.current !== mini.context?.workspace) return;
     const mine = pending.current ?? c.mine;
+    if (choice !== "theirs" && (readOnlyRef.current || roomRef.current?.capabilities.canWrite === false)) {
+      setConflictErr("You no longer have edit access. Your unsaved text is still here to copy.");
+      return;
+    }
     const remote = remoteOf(c.id);
     if (roomRef.current?.status === "live" && !remote?.pending &&
         (c.deleted !== !remote || (remote && (remote.seq !== c.theirsSeq || remote.text !== c.theirs)))) {
@@ -2043,7 +2047,7 @@ export function App() {
                     }}
                     onUndo={batonUndoTake} onClose={() => setBatonReview(false)} />
                 )}
-                {conflict && sel.kind === "note" && conflict.id === sel.id && <ConflictBanner conflict={conflict} onChoose={(c) => void settle(c, conflict)} error={conflictErr} />}
+                {conflict && sel.kind === "note" && conflict.id === sel.id && <ConflictBanner conflict={conflict} onChoose={(c) => void settle(c, conflict)} error={conflictErr} readOnly={readOnly} />}
                 <div class={`panes mode-${mode}`} data-mini-region="editor/body" data-mini-region-label="Note text">
                   {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onClick={openLinkInWrite} onInput={(e) => { if (!readOnlyRef.current) { batonTyped(); onInput((e.target as HTMLTextAreaElement).value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
                   {showPreview && (
