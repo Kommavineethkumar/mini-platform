@@ -381,3 +381,27 @@ it("keeps an in-flight channel preview when a list refresh returns the same mess
     expect(read).toHaveBeenCalledTimes(1);
   } finally { finish(); spy.mockRestore(); }
 });
+
+it("does not open a late direct-message reply over a conversation selected afterward", async () => {
+  seedTeam();
+  fake.hist.c1 = [msg("c1", 3, PRIYA, `Ask @{${PRIYA}} about the mockups`)];
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const create = sdk.mini.messages.create;
+  const held = vi.spyOn(sdk.mini.messages, "create").mockImplementation(async input => { await pending; return create(input); });
+  const rowNamed = (title: string) => need(rows().find(row => row.querySelector(".tb-in-title")?.textContent === title));
+  const selected = () => rows().find(row => row.getAttribute("aria-current") === "true")?.querySelector(".tb-in-title")?.textContent;
+  try {
+    await mount(TEAM);
+    await click(rowNamed("# design"));
+    const mention = need(host.querySelector('button[aria-label="@Priya Raman: message Priya Raman"]'));
+    await click(mention);
+    expect(held).toHaveBeenCalledExactlyOnceWith({ kind: "dm", members: [PRIYA] });
+    await click(rowNamed("Launch"));
+    expect(selected()).toBe("Launch");
+    await act(async () => { finish(); await pending; });
+    await flush();
+    expect(selected()).toBe("Launch");
+    expect(fake.created).toHaveLength(1);
+  } finally { finish(); held.mockRestore(); }
+});
