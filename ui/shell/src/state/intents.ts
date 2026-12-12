@@ -72,6 +72,8 @@ export function rememberedChoice(defaults: unknown, intent: string, data: Record
 
 /** A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. */
 export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) => intent === "open.url" && handlers.length === 1;
+/** The one handler a sender named (a Lasso shortcut's `handler`) opens a view: it is used at once, with no chooser of one. */
+export const pinnedView = (handlers: readonly IntentHandler[]) => handlers.length === 1 && handlers[0]?.kind === "view";
 
 /** The app id of a handler id (`<appId>/<action>` or `<appId>/view:<view>`, the host's `handler_id`). */
 export const handlerApp = (handlerId: string) => handlerId.split("/")[0] ?? handlerId;

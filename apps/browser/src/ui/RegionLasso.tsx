@@ -1,10 +1,10 @@
 // Flow BRW-22, lasso a region of the page: the layer the person drags over and the card that asks what to do with the part
-// (src/regionLasso.ts). The layer shows the picture of the page taken when Lasso started, so what is dragged over is exactly what is
+// (src/regionLasso.ts): ask the Agent about its picture, copy the image, or save the text shown in it to Notes. The layer shows the picture of the page taken when Lasso started, so what is dragged over is exactly what is
 // cut out; it covers the page area only, and holds the page occlusion while it is up (native pages draw above the Browser's own DOM).
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { REGION_TIP, regionOf, type Point } from "../core/regionLasso";
-import { askAboutRegion, cancelRegionLasso, copyRegion, dropStaleRegion, finishRegion, regionLasso } from "../regionLasso";
+import { askAboutRegion, cancelRegionLasso, copyRegion, dropStaleRegion, finishRegion, regionLasso, saveRegionText } from "../regionLasso";
 import { occlude } from "../shell";
 import { activeTab, tabs } from "../state";
 
@@ -46,14 +46,16 @@ function Layer() {
       {drawn && <div class={`region-rect${st.phase === "picked" ? " picked" : ""}`} style={{ left: drawn.x - b.x, top: drawn.y - b.y, width: drawn.w, height: drawn.h }} />}
       {st.phase === "picked" && (
         <div class="region-card" role="dialog" aria-label="Region selected" onPointerDown={(e) => e.stopPropagation()}
-          style={{ left: Math.max(8, Math.min(st.rect.x - b.x, b.w - 300)), top: Math.min(st.rect.y - b.y + st.rect.h + 8, b.h - 96) }}>
+          style={{ left: Math.max(8, Math.min(st.rect.x - b.x, b.w - 300)), top: Math.max(8, Math.min(st.rect.y - b.y + st.rect.h + 8, b.h - 176)) }}>
           <h4 class="region-title">Region selected <span class="muted">· {st.share} of the page</span></h4>
           <div class="region-acts">
             <Button kind="primary" size="sm" icon="agent" onClick={() => void askAboutRegion()}>Ask about it</Button>
             <Button size="sm" icon="copy" onClick={() => void copyRegion()}>Copy image</Button>
+            <Button size="sm" icon="note" busy={!!st.reading} onClick={() => void saveRegionText()}>Save text to Notes</Button>
             <Button size="sm" kind="ghost" onClick={cancelRegionLasso}>Cancel</Button>
           </div>
-          <p class="muted region-hint">The Agent gets the picture as a draft; nothing is sent until you send it.</p>
+          {st.notice && <p class="region-notice" role="status">{st.notice}</p>}
+          <p class="muted region-hint">The Agent gets the picture as a draft; Notes gets the text in it. Nothing is sent or saved until you say so there.</p>
         </div>
       )}
     </div>

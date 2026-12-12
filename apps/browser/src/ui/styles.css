@@ -810,3 +810,4 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .region-title { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .region-acts { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
 .region-hint { margin: var(--sp-15) 0 0; font-size: var(--fs-micro); }
+.region-notice { margin: var(--sp-15) 0 0; font-size: var(--fs-sm); color: var(--ink); }

@@ -182,6 +182,7 @@ describe("the sheet", () => {
     await mount();
     expect(host.querySelector(".capture-from")?.textContent).toBe("From the Agent");
     expect(radios("Save as")).toEqual(["Clip", "All of it"]);
+    expect(group("Save as")?.textContent).toContain("The part you chose, as a quote");
     expect(host.textContent).toContain("A link back to where this came from is kept with a new note.");
     expect(host.textContent).not.toContain("Private tabs");
     await click(radio("Save as", "All of it"));
@@ -196,6 +197,36 @@ describe("the sheet", () => {
     expect(host.querySelector("blockquote.capture-preview")?.textContent).toBe("remind me about the ring buffer");
     await click(button("Save"));
     expect(writes()[0]![1]).toMatchObject({ text: "Said to Voice\n\nremind me about the ring buffer", kind: "transcript", app: "Voice" });
+  });
+
+  it("reads right for every sender: a lassoed region, the shell's Lasso, a Reader document", async () => {
+    // The Browser's lassoed region: the text in it, as a clip that cites the page.
+    sdk.params = { capture: { url: URL_A, title: "Ring buffers", selection: "Departs 09:40", app: "Browser", prefer: "clip" }, kinFrom: { id: "t7", appId: "dev.mini.browser" } };
+    await mount();
+    expect(group("Save as")?.textContent).toContain("The text, as a quote");
+    expect(group("Save as")?.textContent).not.toContain("you chose");
+    expect(host.textContent).toContain("Private tabs cannot be saved.");
+    render(null, host);
+    // The shell's Lasso in the Editor: share.text with the file's title and the app, no address.
+    sdk.params = { intent: "share.text", data: { text: "fn wrap(i) { i % n }", title: "ring.rs", sourceTitle: "ring.rs", app: "Editor" }, from: "dev.mini.editor" };
+    await mount();
+    expect(host.querySelector(".capture-from")?.textContent).toBe("From the Editor");
+    expect(radios("Save as")).toEqual(["Clip"]);
+    expect(host.textContent).toContain("Where it came from is kept as the source.");
+    expect(host.textContent).not.toContain("Private tabs");
+    expect(host.textContent).not.toContain("page address");
+    render(null, host);
+    // A link another app shared: no private tabs to speak of.
+    sdk.params = { intent: "share.url", data: { url: URL_A, title: "Ring buffers" }, from: "dev.mini.agent" };
+    await mount();
+    expect(host.textContent).toContain("The page address and title are kept as the source.");
+    expect(host.textContent).not.toContain("Private tabs");
+    render(null, host);
+    // A Reader document: a bookmark is a file and a page, not an address.
+    sdk.params = { capture: { title: "Paper", path: "papers/a.pdf", page: 3, app: "Reader", prefer: "bookmark" } };
+    await mount();
+    expect(group("Save as")?.textContent).toContain("The title, file and page only");
+    expect(group("Save as")?.textContent).not.toContain("address");
   });
 
   it("shows why a save failed and keeps the sheet", async () => {

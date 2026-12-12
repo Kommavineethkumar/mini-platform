@@ -179,8 +179,14 @@ function kept(c: Capture, mode: CaptureMode): string {
   return mode === "clip" ? (c.quoted ? c.selection.trim() : quote(c.selection)) : mode === "page" ? c.pageText.trim() : "";
 }
 
-/** The first line of a new note: the page's title, else its site. */
-export const captureTitle = (c: Capture): string => c.title || hostOf(c.url) || "Capture";
+/** The first line of a new note: the page's title, else its site, else the document, else the start of the text kept. */
+export const captureTitle = (c: Capture): string =>
+  c.title || hostOf(c.url) || (c.doc ? docWhere(c.doc) : "") || startOf(c.selection || c.pageText) || "Capture";
+/** The first words of a text with no title (a selection from an app that names none): one line, at most 60 characters. */
+const startOf = (s: string): string => {
+  const line = s.replace(/^[>\s]+/, "").split("\n")[0]?.replace(/\s+/g, " ").trim() ?? "";
+  return line.length > 60 ? `${line.slice(0, 59).trimEnd()}…` : line;
+};
 
 /**
  * The input of `notes.create.v1` for a new note: the title, the person's own line, then what was kept. The worker adds the

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IntentHandler } from "@mini/types";
-import { choiceNoun, defaultKey, fitting, handlerApp, linkChoices, linkKind, opensDirectly, pickIndex, rememberedChoice, rememberedFor, summarize, withDefault } from "./intents";
+import { choiceNoun, defaultKey, fitting, handlerApp, linkChoices, linkKind, opensDirectly, pickIndex, pinnedView, rememberedChoice, rememberedFor, summarize, withDefault } from "./intents";
 import { parseAppMessage } from "./bridgeMsg";
 
 const h = (id: string, extra: Partial<IntentHandler> = {}): IntentHandler => ({ id, intent: "open.url", appId: id.split("/")[0]!, appName: id, title: id, kind: "view", icon: "", ...extra });
@@ -33,6 +33,12 @@ describe("intent chooser logic", () => {
     expect(rememberedFor(old, "share.url", [agent, sheet, h("dev.mini.notes/view:main", { intent: "share.url" })])).toBeUndefined();
     // The app is gone: nothing else is chosen.
     expect(rememberedFor(old, "share.url", [agent])).toBeUndefined();
+  });
+  it("a handler the sender named is used at once only when it opens a view", () => {
+    expect(pinnedView([h("dev.mini.notes/view:capture", { intent: "share.text" })])).toBe(true);
+    expect(pinnedView([h("dev.mini.notes/notes.create.v1", { intent: "create.note", kind: "action" })])).toBe(false);
+    expect(pinnedView([])).toBe(false);
+    expect(pinnedView([h("a/view:x"), h("b/view:y")])).toBe(false);
   });
   it("summarizes what is sent", () => {
     expect(summarize("share.url", { url: "https://example.com/a", title: "A page" })).toBe("A page · example.com");

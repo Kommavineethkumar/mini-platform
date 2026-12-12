@@ -66,7 +66,12 @@ export async function loadEntries(mini: StreamMini, o: { onWaiting?: () => void;
   return { kind: "ok", value: { entries: entriesFrom(r.value), capped: raw.length >= NOTES_LIST_LIMIT } };
 }
 
-/** Add one entry: a new note in Notes, marked as sent from the Agent. The new entry, or null when Notes did not return it. */
+/**
+ * Add one entry: a new note in Notes, marked as sent from the Agent. The new entry, or null when Notes did not return it.
+ * Straight to `notes.create.v1`, not through Notes' "Save to Notes" sheet: the person wrote this entry in Stream's own box (a view
+ * of their notes) and pressed Post, so there is nothing from elsewhere to choose from or cite, and Mini still asks first when its
+ * rules say so (`invokeAction`). Companions never write here: they are made with Notes reads only.
+ */
 export async function postEntry(mini: StreamMini, text: string, o: { onWaiting?: () => void; signal?: AbortSignal } = {}): Promise<Outcome<StreamEntry | null>> {
   const workspace = mini.context?.workspace;
   const r = await invokeAction(mini, "notes.create.v1", { text, app: STREAM_APP, ...(workspace ? { expectedWorkspace: workspace } : {}) }, o);

@@ -1,9 +1,17 @@
 // Flow BRW-22, lasso a region of the page: the rules. The person chooses "Lasso a region…" in the Browser's menu, drags a rectangle over
-// the page, and picks what to do with the picture of that part: ask the Agent about it (one `ask.agent` intent, which arrives there as a
-// draft the person sends, the same hand-off as the shell's Lasso picture) or copy the image. Pure: the live half is src/regionLasso.ts.
+// the page, and picks what to do with that part: ask the Agent about its picture (one `ask.agent` intent, which arrives there as a
+// draft the person sends, the same hand-off as the shell's Lasso picture), copy the image, or save the text shown in it to Notes.
+// Pure: the live half is src/regionLasso.ts.
+//
+// "Save text to Notes": Notes keeps text, not pictures, so what goes there is the page's own text inside the region, read from the
+// page when the person presses it (`regionTextScript`) and handed to Notes' capture sheet as a clip citing the page, the way
+// "Save selection to Notes" does (integrations.ts). A region with no text in it (a picture, a canvas, a video) saves nothing and
+// says so (`NO_REGION_TEXT`). Text inside frames and closed shadow roots is not read.
 //
 // Left out: "Copy text (OCR)". Reading text out of a picture on the device needs the platform's text recognition (Vision on macOS,
 // Windows.Media.Ocr), which the host does not offer; the picture can still be asked about.
+import { citedPageOf, citedTabOf } from "./kinCited";
+import type { Tab } from "./types";
 import { hostOf, isWebUrl } from "./url";
 
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -49,4 +57,77 @@ export function regionAsk(page: { url: string; title: string }, picture: RegionP
       { kind: "text", title: `Page · ${host || "page"}`.slice(0, 80), text: `A part of “${(page.title || host || page.url).slice(0, 160)}”, pictured as the person sees it.`, url: page.url },
     ],
   };
+}
+
+// ---------------------------------------------------------------- the text in the region, for Notes
+
+/** The most text "Save text to Notes" reads out of a region: Notes' own cap on a capture's chosen text. */
+export const REGION_TEXT_MAX = 20_000;
+/** What the card says when the region holds no text. */
+export const NO_REGION_TEXT = "This area has no text to keep. Notes keeps text.";
+export const REGION_TEXT_FAILED = "Couldn't read the text in that part of the page.";
+
+/** The region as shares of the page area (0..1), so the page can find it in its own CSS pixels whatever the zoom. */
+export interface RegionShare { x: number; y: number; w: number; h: number }
+export function regionFraction(r: Rect, bounds: Rect): RegionShare {
+  const f = (v: number, of: number) => (of > 0 ? Math.round(Math.max(0, Math.min(1, v / of)) * 10_000) / 10_000 : 0);
+  return { x: f(r.x - bounds.x, bounds.w), y: f(r.y - bounds.y, bounds.h), w: f(r.w, bounds.w), h: f(r.h, bounds.h) };
+}
+
+/**
+ * The script run in the page to read the text drawn inside the region: each visible text node whose words sit inside it (a
+ * word counts when its middle does), in document order, a new line between blocks. Script, style and form fields are left
+ * out. Only numbers go into the script. What comes back is the page's own text and as untrusted as the rest of it.
+ */
+export function regionTextScript(f: RegionShare, max = REGION_TEXT_MAX): string {
+  const n = (v: number) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
+  // String.raw: the backslashes are the script's own.
+  return String.raw`(() => {
+  const W = innerWidth, H = innerHeight, L = ${n(f.x)} * W, T = ${n(f.y)} * H, R = L + ${n(f.w)} * W, B = T + ${n(f.h)} * H, MAX = ${Math.max(0, Math.floor(max))};
+  const mid = (r) => r.width > 0 && r.height > 0 && r.left + r.width / 2 >= L && r.left + r.width / 2 <= R && r.top + r.height / 2 >= T && r.top + r.height / 2 <= B;
+  const meets = (r) => r.width > 0 && r.height > 0 && r.right > L && r.left < R && r.bottom > T && r.top < B;
+  const root = document.body || document.documentElement;
+  if (!root) return "";
+  const skip = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|TEXTAREA|INPUT|SELECT|OPTION)$/;
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (t) => (!t.parentElement || skip.test(t.parentElement.tagName) || !/\S/.test(t.data) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+  const block = (el) => { let e = el; while (e && e !== root && /^inline/.test(getComputedStyle(e).display)) e = e.parentElement; return e; };
+  const range = document.createRange();
+  let out = "", last = null;
+  for (let t = walk.nextNode(); t && out.length < MAX; t = walk.nextNode()) {
+    range.selectNodeContents(t);
+    if (!meets(range.getBoundingClientRect())) continue;
+    const st = getComputedStyle(t.parentElement);
+    if (st.visibility !== "visible" || Number(st.opacity) === 0) continue;
+    let text;
+    if ([...range.getClientRects()].every(mid)) text = t.data;
+    else {
+      const words = [], re = /\S+/g;
+      for (let m = re.exec(t.data); m; m = re.exec(t.data)) {
+        range.setStart(t, m.index); range.setEnd(t, m.index + m[0].length);
+        if (mid(range.getBoundingClientRect())) words.push(m[0]);
+      }
+      text = words.join(" ");
+    }
+    text = text.replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    const b = block(t.parentElement);
+    out += (out ? (b !== last ? "\n" : " ") : "") + text;
+    last = b;
+  }
+  return out.slice(0, MAX);
+})()`;
+}
+
+/** The page's answer as text Notes may be handed: a string, line ends made `\n`, blank lines squeezed, cut. "" when none. */
+export function regionText(v: unknown, max = REGION_TEXT_MAX): string {
+  if (typeof v !== "string") return "";
+  return v.replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, max).trim();
+}
+
+/** The "Save to Notes" sheet's params for the text of a region: a clip that cites the page, and the tab the way the page's own save does. */
+export function regionCapture(tab: Pick<Tab, "id" | "url" | "title" | "private" | "agent">, text: string) {
+  const kinFrom = citedTabOf(tab);
+  const kinPage = kinFrom ? citedPageOf(tab) : undefined;
+  const capture = { url: tab.url, title: tab.title || hostOf(tab.url) || tab.url, selection: text, app: "Browser", prefer: "clip" };
+  return { capture, ...(kinFrom ? { kinFrom } : {}), ...(kinPage ? { kinPage } : {}) };
 }

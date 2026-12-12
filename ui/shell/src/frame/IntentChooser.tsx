@@ -15,7 +15,7 @@ import type { IntentHandler } from "@mini/types";
 import type { SeamPlace } from "@mini/types/seam";
 import { api, explain, hostUrl, shellToken } from "../api/client";
 import { appById, readSetting, failToast, toast } from "../state/store";
-import { DEFAULTS_KEY, choiceNoun, defaultKey, fitting, intentVerb, opensDirectly, pickIndex, rememberedChoice, summarize, withDefault } from "../state/intents";
+import { DEFAULTS_KEY, choiceNoun, defaultKey, fitting, intentVerb, opensDirectly, pickIndex, pinnedView, rememberedChoice, summarize, withDefault } from "../state/intents";
 import { recordIntentSeam } from "../state/seamsSession";
 import { handleCentrally, post, type FrameCtx } from "./bridge";
 import "./intents.css";
@@ -104,9 +104,11 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
     return fail("not_found", "No installed app handles this.", "none");
   }
   if (!choose) {
-    // A link only one app can open: there, at once (flow BRW-24; the chooser is for a real choice).
-    const only = opensDirectly(intent, handlers) ? handlers[0] : undefined;
-    if (only) return deliver(appId, intent, data, only, false, fromItem, place);
+    // A link only one app can open: there, at once (flow BRW-24; the chooser is for a real choice). So is a shortcut that names
+    // its handler when that handler opens a view (Lasso's "Save to Notes" opens Notes' sheet): the person chose it, and the view
+    // shows them everything before anything is done. One that names an action still goes through the choice.
+    const direct = opensDirectly(intent, handlers) || (!!only && pinnedView(handlers)) ? handlers[0] : undefined;
+    if (direct) return deliver(appId, intent, data, direct, false, fromItem, place);
     const remembered = rememberedChoice(await readDefaults(), intent, data, handlers);
     if (remembered) return deliver(appId, intent, data, remembered, true, fromItem, place);
   }

@@ -6,6 +6,8 @@
 import type { IconName } from "@mini/kit";
 
 export const LASSO_KEY = "lasso";
+/** Notes' "Save to Notes" sheet as an intent handler (`<appId>/view:<view>`, apps/notes/manifest.json `share.text`). */
+export const NOTES_CAPTURE = "dev.mini.notes/view:capture";
 /** The most selected text a shortcut ever sees; the rest is cut so a whole page can't be sent by accident. */
 export const MAX_SELECTION = 4000;
 
@@ -33,14 +35,16 @@ const ON_VALUES: readonly LassoOn[] = ["text", "image", "any"];
 /** Shortcut icons come from the kit's named set; these suit actions and are what the editor's picker offers. */
 export const LASSO_ICONS: readonly IconName[] = ["wand", "zap", "star", "agent", "search", "note", "link", "send", "copy", "book", "doc", "globe", "bookmark", "flag", "tag", "pin", "mail", "edit", "reader", "speaker", "list", "code", "layers", "bell"];
 
-// Same default engine as the Browser (apps/browser/src/core/url.ts SEARCH_URLS.duckduckgo); the intent is in docs/CONTRACT.md (`create.note`, {text, title?}).
+// Same default engine as the Browser (apps/browser/src/core/url.ts SEARCH_URLS.duckduckgo). "Save to Notes" opens Notes' capture sheet
+// (`share.text` to its `capture` view, docs/CONTRACT.md § 3.8), so the person sees what is kept and nothing is saved until they press
+// Save there, like every other "Save to Notes"; `create.note` stays the silent action for automations and custom shortcuts.
 export const BUILTIN_ACTIONS: readonly LassoAction[] = [
   { id: "summarize", label: "Summarize", icon: "list", enabled: true, builtin: true, on: "text", run: { kind: "prompt", template: "Summarize the following in a few short bullet points. Keep the key facts and leave out filler.\n\n{text}" } },
   { id: "translate", label: "Translate", icon: "globe", enabled: true, builtin: true, on: "text", run: { kind: "prompt", template: "Translate the following into the reader's language (English unless they have said otherwise). Reply with only the translation, nothing else.\n\n{text}" } },
   { id: "explain", label: "Explain", icon: "wand", enabled: true, builtin: true, on: "any", run: { kind: "prompt", template: "Explain the following in plain words, briefly: what it means and why it matters. Give an example only if it helps.\n\n{text}" } },
   { id: "copy", label: "Copy", icon: "copy", enabled: true, builtin: true, on: "text", run: { kind: "copy" } },
   { id: "search", label: "Search the web", icon: "search", enabled: true, builtin: true, on: "text", run: { kind: "url", template: "https://duckduckgo.com/?q={text}" } },
-  { id: "save-note", label: "Save to Notes", icon: "note", enabled: true, builtin: true, on: "text", run: { kind: "intent", intent: "create.note" } },
+  { id: "save-note", label: "Save to Notes", icon: "note", enabled: true, builtin: true, on: "text", run: { kind: "intent", intent: "share.text", handler: NOTES_CAPTURE } },
   { id: "ask-agent", label: "Ask the Agent", icon: "agent", enabled: true, builtin: true, on: "any", run: { kind: "prompt", template: "{text}", answer: "agent" } },
 ];
 const BUILTIN_IDS: readonly string[] = BUILTIN_ACTIONS.map((a) => a.id);
@@ -93,6 +97,15 @@ function parseRun(raw: unknown): LassoRun | null {
   }
 }
 
+/**
+ * A built-in saved before it changed, still as it was then, takes its new form: the built-in "Save to Notes" that sent
+ * `create.note` (a silent save) now opens Notes' sheet. One the person edited (another intent, a handler of their own) is theirs.
+ */
+function upgradedRun(id: string, run: LassoRun): LassoRun {
+  if (id === "save-note" && run.kind === "intent" && run.intent === "create.note" && !run.handler) return { ...(BUILTIN_ACTIONS.find((b) => b.id === id)?.run ?? run) };
+  return run;
+}
+
 function parseAction(raw: unknown): LassoAction | null {
   const r = rec(raw);
   if (!r) return null;
@@ -101,10 +114,11 @@ function parseAction(raw: unknown): LassoAction | null {
   const run = parseRun(r.run);
   if (!run) return null;
   const scope = parseScope(r.scope);
+  const builtin = BUILTIN_IDS.includes(id) && r.builtin === true;
   return {
     id, label, icon: str(r.icon, MAX_NAME)?.trim() || "wand", enabled: r.enabled !== false,
-    ...(BUILTIN_IDS.includes(id) && r.builtin === true ? { builtin: true } : {}),
-    on: ON_VALUES.includes(r.on as LassoOn) ? (r.on as LassoOn) : "text", run, ...(scope ? { scope } : {}),
+    ...(builtin ? { builtin: true } : {}),
+    on: ON_VALUES.includes(r.on as LassoOn) ? (r.on as LassoOn) : "text", run: builtin ? upgradedRun(id, run) : run, ...(scope ? { scope } : {}),
   };
 }
 

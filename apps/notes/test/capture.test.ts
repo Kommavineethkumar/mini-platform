@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import {
-  MAX_LINE, MAX_PAGE_TEXT, MAX_SELECTION, MAX_TITLE, TOO_LONG, appendBlock, appendedText, captureModes, createInput, defaultMode, kindFor, parseCapture, previewOf,
+  MAX_LINE, MAX_PAGE_TEXT, MAX_SELECTION, MAX_TITLE, TOO_LONG, appendBlock, appendedText, captureModes, captureTitle, createInput, defaultMode, kindFor, parseCapture, previewOf,
   sourceLine, undoOf,
 } from "../src/capture/capture";
 import { relayedSource } from "../src/capture/relay";
@@ -114,7 +114,12 @@ describe("what a choice writes", () => {
   });
   it("text with no web address is a plain note", () => {
     const t = parseCapture({ intent: "share.text", data: { text: "just words" } })!;
-    expect(createInput(t, "clip", "")).toEqual({ text: "Capture\n\n> just words", kind: "note" });
+    // With no title and no address, the note is named by the start of the text (as Lasso's old silent save named it).
+    expect(createInput(t, "clip", "")).toEqual({ text: "just words\n\n> just words", kind: "note" });
+    const long = parseCapture({ intent: "share.text", data: { text: `> ${"word ".repeat(30)}\nmore` } });
+    const named = long ? captureTitle(long) : "";
+    expect(named).toBe(`${"word ".repeat(12).trim()}…`);
+    expect(named.length).toBeLessThanOrEqual(60);
   });
   it("cuts the person's line to one line of a fixed length", () => {
     const text = createInput(c, "bookmark", "x".repeat(MAX_LINE + 20)).text;
