@@ -20,10 +20,11 @@ async function loadMilestones(rows: ProjectRow[]) {
   let missing = 0;
   let incomplete = false;
   for (let i = 0; i < ids.length; i += 6) {
-    await Promise.all(ids.slice(i, i + 6).map(async (id) => {
+    const batch = ids.slice(i, i + 6);
+    await Promise.all(batch.map(async (id) => {
       try { out.set(id, await api.milestones(id)); } catch (e) { incomplete = true; if (api.isMissingRoute(e)) missing++; }
     }));
-    if (missing && i === 0 && out.size === 0) break; // an older portal: no milestones anywhere
+    if (i === 0 && missing === batch.length) break; // an older portal: no milestones anywhere
   }
   return { milestones: out, incomplete };
 }
