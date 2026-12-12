@@ -15,6 +15,7 @@ import { FORM_DIRTY_SCRIPT, createTabManager, pressureLevelOf, type LifeView } f
 import { hostOf, isInternal, isWebUrl } from "./core/url";
 import { pictureSize } from "./core/designPick";
 import { createLasso, cropBox, type LassoState, type PageRect } from "./lasso";
+import { seamPassages, withPassage } from "./seamPassage";
 import { KV, type Tab } from "./core/types";
 import { wakeNote, worthRestoring, type ScrollAt } from "./core/sleepWake";
 import { MiniApiError, type Bounds } from "@mini/sdk";
@@ -1485,7 +1486,11 @@ export function startPageEffects() {
     const t = activeTab.value, info = t ? pages.value[t.id] : undefined;
     return { tab: t, appVisible: visible.value, pageShown: !!info?.wvId && !info.loading && !info.failed && !info.askEngine && !cover.value && occlusionHolders().length === 0 };
   };
-  const lasso = createLasso({ state: lassoState, evalIn, container: () => container?.getBoundingClientRect() ?? null, report: (s) => mini.ui.reportSelection(s) });
+  const lasso = createLasso({ state: lassoState, evalIn, container: () => container?.getBoundingClientRect() ?? null, report: (s, page) => {
+    // Living seams: a selection in the page's own text is kept under a session id, so a quote or send made from it leads back to the passage.
+    const passage = page ? seamPassages.keep(page.tab.id, page.tab.url, page.text, page.spot) : null;
+    withPassage(page?.tab.id, passage, () => mini.ui.reportSelection(s));
+  } });
   // Lasso area picker: the shell sends the frame a dragged area; answer with a picture of that part of the page. A private tab, an agent
   // tab, a sleeping or covered page and a page that cannot be captured all answer null (the shell says so); no private pixels leave.
   // A host without the area picker (an older shell bridge, or a test double) simply never asks; starting the Browser must not depend on it.

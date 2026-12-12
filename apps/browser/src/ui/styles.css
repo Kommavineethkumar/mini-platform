@@ -243,6 +243,8 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .dll-name { font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dll-sub { font-size: var(--fs-micro); color: var(--muted); display: flex; align-items: center; gap: var(--sp-05); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .dll-card.fresh .dll-sub svg { color: var(--ok-ink); flex: none; }
+/* Ask from where it asked (Labs): where a landed download came from, one quiet line that ends in an ellipsis when it is long. */
+.dll-from { display: block; }
 .dll-acts { flex: none; display: flex; align-items: center; }
 @keyframes dll-land { from { transform: translateY(40%); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .dll-card.fresh { animation: none; } }

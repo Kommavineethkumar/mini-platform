@@ -609,14 +609,14 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boo
             }}>
               <input class="inp" name="reply" aria-label={`Reply to ${n.author.name}`} placeholder="Reply" value={p.getReply(n.id)} maxLength={4000} readOnly={p.busy || !p.mayEditReply(n.id)} onInput={(e) => { if (!p.busy && p.mayEditReply(n.id)) p.editReply(n.id, e.currentTarget.value); }} />
             </form>
-            {pending && p.replyCleanup(pending) ? <div aria-label="Confirmed reply cleanup">
+            {pending && p.replyCleanup(pending) ? <section aria-label="Confirmed reply cleanup">
               <p class="note-status" role="status">Portal confirmed this reply. Only the check on this device remains.</p>
               <LinkButton size="inline" disabled={p.busy} onClick={() => p.retryReplyCleanup(pending)}>Retry reply cleanup</LinkButton>
-            </div> : pending ? <div aria-label="Unconfirmed reply">
+            </section> : pending ? <section aria-label="Unconfirmed reply">
               <p class="note-status" role="status">Reply not confirmed. Reader will not send it again.</p>
               <LinkButton size="inline" disabled={p.busy} onClick={() => p.checkReply(pending)}>Check reply in Portal</LinkButton>
               <details><summary>View private reply</summary><p class="note-body">{pending.body}</p></details>
-            </div> : !p.mayEditReply(n.id) && <p class="note-status">{p.replyBlock || "Finish an open reply before starting another."}</p>}
+            </section> : !p.mayEditReply(n.id) && <p class="note-status">{p.replyBlock || "Finish an open reply before starting another."}</p>}
             {!pending && (saved ? <div aria-label="Saved reply draft">
               <p class="note-status">Saved privately on this device. Nothing was sent.</p>
               <button type="button" class="link" disabled={p.busy || !!p.getReply(n.id) || !p.mayEditReply(n.id)}

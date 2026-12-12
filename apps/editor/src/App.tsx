@@ -23,6 +23,7 @@ import { SessionStore, toSession } from "./session";
 import { wrapLinesOn } from "./settings";
 import { gravityLab, lightPlace, placeLights } from "./placeLight";
 import { useGravityPlace } from "./placePane";
+import { useGravityFront } from "./gravityFront";
 import { type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
 import { type DirState, Tree } from "./Tree";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
@@ -1439,6 +1440,8 @@ export function App() {
   const pinnedNow = !!tab && pins.has(tab.path);
   // Gravity, Pins as places (placePane.ts): tell the shell which pinned file this pane shows, so going back to it opens here.
   useGravityPlace(pinnedNow && tab ? tab.path : null, gravityLab);
+  // Gravity (gravityFront.ts): tell the shell what the open file links to, so tabs that sank and are cited in it can be offered back.
+  useGravityFront(tab ?? null, () => (tab ? stateOf(tab.path)?.doc.toString() ?? "" : ""), `${rev}:${tab?.dirty ? 1 : 0}:${tab?.mtime ?? 0}`, gravityLab);
   // The bar knows the pane: a dry run of a write, an open or the bar's Undo of a write, drawn from what the view already
   // holds and, for the Undo, the copies the Editor keeps for it, read from its own storage (BarDryRun.tsx).
   const keptSource = useMemo<KeptSource>(() => ({

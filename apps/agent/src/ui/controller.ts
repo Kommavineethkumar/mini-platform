@@ -105,6 +105,7 @@ import { runInverse, stepInverseScope, wayBack, type InverseOutcome, type StepIn
 import type { UndoHint } from "../core/undo-hint";
 import { snapshotLabel, type ReapplyResult } from "../core/replay";
 import { leashLedgerParams, reportRewound, stepsOfApps, stepsOfFiles, type RewoundStep } from "../core/replay-leash";
+import { RUN_WORDS, chatOfRun, parseReplayRunLaunch, placeOfRun, topRun } from "../core/replay-ledger";
 import { dropStepUndo, forgetStepUndos, liveStepUndo, pushStepUndo, runStepUndo, stepUndoLadder, stepUndoRecord, stepUndoneLine, type StepUndoKind } from "../core/replay-step-undo";
 import { addMark, removeMark, type AddMarkResult } from "../core/checkpoints";
 import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
@@ -1414,6 +1415,9 @@ export class Controller {
             if (shown && this.state.conv?.id === id) { this.applyLaunch(launch); this.applyReplayParams(args.params); }
             else if (hasLaunch(launch)) this.set({ error: "The chat this hand-off was for could not be opened, so nothing was added or sent." });
           });
+        } else if (parseReplayRunLaunch(args.params)) {
+          // Replay (labs): the Trust ledger's "See it in Replay" names a run, not a chat; the Agent finds its chat.
+          void this.openReplayRun(args.params);
         } else if (launch.source === "customs") {
           // Customs (labs): a question the person took to this Room starts a new chat here, so the chat on screen (perhaps
           // the other Room's, in a view this window kept) goes with it in no form; it waits as a draft and is never sent.
@@ -5892,6 +5896,31 @@ export class Controller {
     if (!at) { this.set({ error: "That step is no longer in this chat's turns, so Replay can't open at it." }); return; }
     if (replayLocked(this.state)) { this.set({ error: "Wait for the run to finish first." }); return; }
     this.focusReplay({ turn: at.turn, step: at.step, ...(l.rewind && !at.last ? { rewind: true } : {}) });
+  }
+
+  /**
+   * Opened from a rewind tick in the Trust ledger (view params `replay: { runId, from: "ledger" }`, core/replay-ledger.ts):
+   * the run's chat, with Replay's scrubber at the run's turn and the world view at its last tool step. A run a rewind set
+   * aside is named with its branch, which is never switched to here. It only looks; a rewind still needs Replay's own
+   * presses. Says why when it can't. False when the params are not this hand-off.
+   */
+  async openReplayRun(params: unknown): Promise<boolean> {
+    const l = parseReplayRunLaunch(params);
+    if (!l) return false;
+    if (!this.replayEnabled()) { this.set({ error: RUN_WORDS.off }); return true; }
+    const run = await topRun(l.runId, (id) => this.store.getRun(id));
+    if (!run) { this.set({ error: RUN_WORDS.gone }); return true; }
+    const convId = chatOfRun(run);
+    const shown = this.state.conv?.id === convId || (await this.open(convId).catch(() => false));
+    const conv = this.state.conv;
+    if (!shown || conv?.id !== convId) { this.set({ error: RUN_WORDS.chat }); return true; }
+    if (!this.replayEnabled()) { this.set({ error: RUN_WORDS.off }); return true; }
+    if (replayLocked(this.state)) { this.set({ error: RUN_WORDS.busy }); return true; }
+    const place = placeOfRun(conv, run);
+    if (place.kind === "branch") this.set({ error: RUN_WORDS.branch(place.label) });
+    else if (place.kind === "gone") this.set({ error: RUN_WORDS.left });
+    else this.focusReplay({ turn: place.turn, ...(place.step ? { step: place.step } : {}) });
+    return true;
   }
 
   // ---------------------------------------------------------------- v2: pinned context, rules, templates, mentions

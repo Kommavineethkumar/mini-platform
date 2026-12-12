@@ -18,6 +18,7 @@ import { loadOrgPolicy, startOrgPolicy } from "./orgPolicy";
 import { setRuntimeSource, startSiteLayout } from "./siteLayoutLive";
 import { loadProfiles } from "./profiles";
 import { placeSeams, seamTabNote, watchSeams } from "./seams";
+import { goToPassage, passageParams, seamPassages } from "./seamPassage";
 import { watchPointParts } from "./pointParts";
 import { startXrayHold } from "./xrayHold";
 import { startXrayCuts } from "./xrayCuts";
@@ -74,7 +75,19 @@ async function start() {
       const note = seamTabNote(params, tabs.value.tabs, (id) => { const o = ownerOf(owners.value, id, Date.now()); return !!o && o !== me && !pages.value[id]?.wvId; });
       if (note) { quietToast(note); return; }
     }
-    return handleViewParams(params, { resume: h.resume, id: h.id, redelivered: h.redelivered }).catch((e) => { quietToast((e as Error).message); throw e; });
+    const shown = handleViewParams(params, { resume: h.resume, id: h.id, redelivered: h.redelivered }).catch((e) => { quietToast((e as Error).message); throw e; });
+    // Living seams: once the tab is shown, a hand-back that names a passage (seamPassage.ts) finds it in the page. Not waited
+    // on, so the hand-off is answered as soon as the tab is up; not again for a hand-off a pop-out passes on.
+    if (passageParams(params) && !h.redelivered && !h.resume) {
+      void shown.then(() => goToPassage(params, {
+        passages: seamPassages,
+        tab: (id) => tabs.peek().tabs.find((t) => t.id === id),
+        run: (tabId, script) => evalIn(tabId, script),
+        toast: quietToast,
+        wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+      }), () => {});
+    }
+    return shown;
   });
   try {
     const init = await ready();

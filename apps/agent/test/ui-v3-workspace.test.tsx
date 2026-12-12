@@ -549,7 +549,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
       ? { restored:1, errors:[] }
       : { checkpointId:id, plan:[], restored:0, deleted:0, skipped:1, errors:[], conflicts:[], reviewedFiles:[seen], steps:[] });
     await show(c);
-    await click(byLabel("Inspector", root.querySelector(".ag-head")!));
+    await click(byLabel("Inspector", root.querySelector(".ag-head") as HTMLElement));
     const pane = () => need(root.querySelector<HTMLElement>("aside.ag-inspector"), "Inspector");
     const tab = (name: string) => need([...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(t => t.textContent === name), name);
     await click(tab("Changes"));
@@ -579,7 +579,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     const restore = vi.spyOn(c, "restoreCheckpointFiles").mockImplementationOnce(() => pending)
       .mockResolvedValue({ restored:1, errors:[] });
     await show(c);
-    await click(byLabel("Inspector", root.querySelector(".ag-head")!));
+    await click(byLabel("Inspector", root.querySelector(".ag-head") as HTMLElement));
     const pane = () => need(root.querySelector<HTMLElement>("aside.ag-inspector"), "Inspector");
     const tab = (name: string) => need([...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(t => t.textContent === name), name);
     try {

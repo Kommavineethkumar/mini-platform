@@ -34,6 +34,7 @@ import { appHold, ccOpen, ccPress } from "../../state/islandControlsStore";
 import { labIslandControls } from "../../state/labSignals";
 import { islandSettled, routeSettled, watchSettledExpiry } from "../../state/tideSettledIsland";
 import { noteTidePushed, resetTideGuard, routeTideAnswer, stopTideGuard, tideAnswerItems, tideCardOpen } from "./tideIslandApp";
+import { stopTideWait, tideWaitItems } from "./tideIslandWait";
 
 /** The geometry's `desktop` (outside full screen, where they are hidden): the native window draws traffic lights over the top left, which only macOS does. */
 const desktop = !!(window as any).__MINI__?.token && (window as any).__MINI__?.platform === "macos";
@@ -171,8 +172,9 @@ export function IslandHost() {
       const host = frameById(ISLAND_ITEM_ID);
       if (!host?.ready || presenter.value !== "app") return;
       // Tide: requests settled away from this window keep a quiet line last in the list (state/tideSettledIsland.ts), and one
-      // waiting request that may be answered in place carries its cells with Deny and a guarded Approve (./tideIslandApp.ts).
-      const items = tideAnswerItems([...buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value), ...islandSettled()]);
+      // waiting request that may be answered in place carries its cells with Deny and a guarded Approve (./tideIslandApp.ts),
+      // and the Needs you entry says how long it has waited and when it expires once that is near (./tideIslandWait.ts).
+      const items = tideWaitItems(tideAnswerItems([...buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value), ...islandSettled()]));
       // `hold`: One island as a controller (labs.islandcc) is on, so a press and hold on the app's pill opens the control centre.
       post(host, { type: "island.state", v: 1, now: Date.now(), items, reduceMotion: reduced(), hold: labIslandControls.peek() });
       noteTidePushed();
@@ -180,7 +182,7 @@ export function IslandHost() {
     let lastSig = "";
     const stopSettled = watchSettledExpiry();
     const stopState = effect(() => {
-      const items = tideAnswerItems([...buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value), ...islandSettled()]);
+      const items = tideWaitItems(tideAnswerItems([...buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value), ...islandSettled()]));
       const sig = `${labIslandControls.value ? 1 : 0}${JSON.stringify(items)}`;
       if (sig === lastSig) return;
       lastSig = sig;
@@ -327,7 +329,7 @@ export function IslandHost() {
       window.removeEventListener("keydown", onDown, true);
       window.removeEventListener("keyup", onUp, true);
       window.removeEventListener("blur", onBlur);
-      stopLayout(); stopDock(); stopState(); stopSettled(); stopRegister(); stopLoad(); stopTideCard(); stopTideGuard();
+      stopLayout(); stopDock(); stopState(); stopSettled(); stopRegister(); stopLoad(); stopTideCard(); stopTideGuard(); stopTideWait();
       if (hooks.pushSettings !== prevPush) hooks.pushSettings = prevPush;
       if (shell && saved) { shell.command = saved.command; shell.shortcut = saved.shortcut; shell.shortcutResult = saved.shortcutResult; shell.globalShortcuts = saved.globalShortcuts; }
       ctrl.reset();
