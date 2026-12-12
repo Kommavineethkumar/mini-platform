@@ -170,7 +170,7 @@ export function Main() {
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const [menu, setMenu] = useState<Menu>(null);
   const [pageMenu, setPageMenu] = useState<PageMenu | null>(null);
-  const [bookmarkAsk, setBookmarkAsk] = useState<{ url: string; title: string; edit?: { id: string; folder: string | null } } | null>(null);
+  const [bookmarkAsk, setBookmarkAsk] = useState<{ url: string; title: string; private?: boolean; edit?: { id: string; folder: string | null } } | null>(null);
   const [packetOpen, setPacketOpen] = useState(false);
   const [pointedOut, setPointedOut] = useState(false);
   const [packetChecksOpen, setPacketChecksOpen] = useState(false);
@@ -524,7 +524,8 @@ export function Main() {
     if (!t || !isWebUrl(t.url)) return;
     const ex = findBookmark(bookmarks.value, t.url);
     // BRW-16: a saved page opens the same sheet to edit it, with Remove.
-    setBookmarkAsk(ex ? { url: t.url, title: ex.title, edit: { id: ex.id, folder: ex.folder } } : { url: t.url, title: t.title || hostOf(t.url) });
+    // A bookmark saved from a private tab is marked so it is never handed to another app as a kept thing (core/kept.ts).
+    setBookmarkAsk(ex ? { url: t.url, title: ex.title, edit: { id: ex.id, folder: ex.folder } } : { url: t.url, title: t.title || hostOf(t.url), ...(t.private ? { private: true } : {}) });
   }
   async function removeBookmarkAsked(ask: NonNullable<typeof bookmarkAsk>) {
     const id = ask.edit?.id;
@@ -537,7 +538,7 @@ export function Main() {
     let missing = false;
     await mutateBookmarks((s) => {
       missing = choice.folder !== null && !s.folders.some((folder) => folder.id === choice.folder);
-      return missing ? s : bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now() });
+      return missing ? s : bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now(), private: !!ask.private });
     });
     if (missing) return "folder-missing" as const;
     const folder = choice.folder ? bookmarks.value.folders.find((f) => f.id === choice.folder)?.name ?? null : null;

@@ -5,12 +5,16 @@ export const emptyBookmarks = (): BookmarksState => ({ folders: [], items: [] })
 
 export const findBookmark = (s: BookmarksState, url: string) => s.items.find((b) => urlKey(b.url) === urlKey(url));
 
-export function addBookmark(s: BookmarksState, b: { id: string; url: string; title: string; folder?: string | null; at: number }): BookmarksState {
+/**
+ * Save a bookmark, or update the one already saved for the address. `private` says it was saved from a private tab: a new
+ * bookmark is marked (`Bookmark.private`); an existing one is not changed either way (the mark never comes off by saving).
+ */
+export function addBookmark(s: BookmarksState, b: { id: string; url: string; title: string; folder?: string | null; at: number; private?: boolean }): BookmarksState {
   const existing = findBookmark(s, b.url);
   if (existing) {
     return { ...s, items: s.items.map((x) => (x.id === existing.id ? { ...x, title: b.title || x.title, folder: b.folder === undefined ? x.folder : b.folder } : x)) };
   }
-  const item: Bookmark = { id: b.id, url: b.url, title: b.title || b.url, folder: b.folder ?? null, addedAt: b.at };
+  const item: Bookmark = { id: b.id, url: b.url, title: b.title || b.url, folder: b.folder ?? null, addedAt: b.at, ...(b.private ? { private: true as const } : {}) };
   return { ...s, items: [...s.items, item] };
 }
 

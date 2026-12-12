@@ -3,6 +3,7 @@
 import { addBookmark, addFolder, emptyBookmarks } from "./core/bookmarks";
 import { IMPORT_BATCHES_MAX, mergeBookmarkImport, parseBookmarkHtml, undoBookmarkImport, type ImportBatch } from "./core/bookmarkImport";
 import { searchHistory } from "./core/history";
+import { ABOUT_DEFAULT, ABOUT_MAX, LIST_DEFAULT, LIST_MAX, keptAboutPage, keptList, offsetOf } from "./core/kept";
 import { wakeEntries, type SidebarEntry } from "./core/sidebar";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { emptyTabs, tabsReducer } from "./core/tabs";
@@ -11,7 +12,16 @@ import { hostOf, normalizeWebUrl } from "./core/url";
 import { recentPagesWidget, tabsWidget } from "./widgets";
 import { GROUP_COLORS } from "./core/types";
 
-interface Ctx { cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any>; log?(...a: unknown[]): void }
+interface Ctx {
+  cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any>;
+  log?(...a: unknown[]): void;
+  /** Who is calling, as the host verified it (CONTRACT "Run context in handlers"). */
+  actor?: { kind?: string; appId?: string };
+  /** The agent run, when one invoked the action. */
+  task?: string;
+  /** The person's saved app settings over the manifest defaults. */
+  settings?: Record<string, unknown>;
+}
 
 const get = async <T>(ctx: Ctx, key: string): Promise<T | undefined> => (await ctx.cap("storage.kv", "get", { key }))?.value ?? undefined;
 const set = (ctx: Ctx, key: string, value: unknown) => ctx.cap("storage.kv", "set", { key, value });
@@ -30,6 +40,29 @@ async function updateSharedTabs<T>(ctx: Ctx, plan: (current: TabsState) => { sta
 class InvalidInput extends Error { code = "invalid_input"; }
 
 const id = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+
+/** Apps that may be shown highlight text through `kept.items`: Notes (the shelf) and the Browser itself. */
+const KEPT_HIGHLIGHT_APPS = new Set(["dev.mini.notes", "dev.mini.browser"]);
+
+/**
+ * `kept.items`: the stored highlights, or undefined when they may not be shown. Bookmarks go to every caller
+ * `browser.bookmarks.list.v1` answers (it does not look at the caller). Highlight text is new: no other action hands it out,
+ * so it goes only with Labs' Gathered highlights on, and only to the person or to Notes, never to an agent run, a guest
+ * agent or another app.
+ */
+async function keptHighlights(ctx: Ctx): Promise<unknown> {
+  if (ctx.settings?.labsGathered !== true) return undefined;
+  const a = ctx.actor;
+  const allowed = !ctx.task && (a?.kind === "user" || (a?.kind === "app" && KEPT_HIGHLIGHT_APPS.has(a.appId ?? "")));
+  if (!allowed) return undefined;
+  return (await get<unknown>(ctx, KV.highlights)) ?? {};
+}
+
+function keptLimit(v: unknown, fallback: number, max: number): number {
+  if (v === undefined || v === null) return fallback;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > max) throw new InvalidInput(`limit must be a whole number from 1 to ${max}.`);
+  return v;
+}
 
 export default {
   async "browser.tabs.list.v1"(_input: unknown, ctx: Ctx) {
@@ -147,6 +180,36 @@ export default {
       folders: b.folders.map((f) => f.name),
       bookmarks: b.items.map((x) => ({ id: x.id, url: x.url, title: x.title, folder: x.folder ? names.get(x.folder) ?? null : null, addedAt: x.addedAt })),
     };
+  },
+
+  /**
+   * `kept.items` v1 (Notes lists what each app keeps): bookmarks, and with Labs' Gathered highlights on the highlighted
+   * pages (core/kept.ts). Reads only; never history or tabs. Newest first, `query` words over title and address.
+   */
+  async "browser.kept.list.v1"(input: { source?: unknown; query?: unknown; limit?: unknown; cursor?: unknown } | undefined, ctx: Ctx) {
+    const source = input?.source;
+    if (source !== undefined && source !== null && typeof source !== "string") throw new InvalidInput("source must be the id of one of the sources listed.");
+    const query = input?.query;
+    if (query !== undefined && query !== null && (typeof query !== "string" || query.length > 500)) throw new InvalidInput("query must be text of at most 500 characters.");
+    const limit = keptLimit(input?.limit, LIST_DEFAULT, LIST_MAX);
+    let offset = 0;
+    if (input?.cursor !== undefined && input.cursor !== null) {
+      const at = typeof input.cursor === "string" ? offsetOf(input.cursor) : null;
+      if (at === null) throw new InvalidInput("cursor must be the nextCursor of an earlier answer.");
+      offset = at;
+    }
+    const [bookmarks, highlights] = await Promise.all([get<BookmarksState>(ctx, KV.bookmarks), keptHighlights(ctx)]);
+    return keptList({ bookmarks, highlights }, { source: source || undefined, query: (query as string | undefined) ?? "", limit, offset });
+  },
+
+  /** `kept.items` v1 "about": what the Browser keeps about a page (the bookmark, others from the site, its highlights). */
+  async "browser.kept.about.v1"(input: { subject?: { kind?: unknown; url?: unknown }; limit?: unknown } | undefined, ctx: Ctx) {
+    const subject = input?.subject;
+    if (!subject || typeof subject !== "object") throw new InvalidInput("subject must say what to look up, such as { kind: \"page\", url }.");
+    const limit = keptLimit(input?.limit, ABOUT_DEFAULT, ABOUT_MAX);
+    if (subject.kind !== "page") return { sections: [] };
+    const [bookmarks, highlights] = await Promise.all([get<BookmarksState>(ctx, KV.bookmarks), keptHighlights(ctx)]);
+    return keptAboutPage({ bookmarks, highlights }, subject.url, limit);
   },
 
   async "browser.bookmark.add.v1"(input: { url?: string; title?: string; folder?: string }, ctx: Ctx) {
