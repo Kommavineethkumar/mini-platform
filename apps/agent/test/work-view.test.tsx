@@ -578,10 +578,11 @@ it("retires an Agent Work report as soon as Check now is pressed", async () => {
     const check = must(button(root, "Check now"), "check");
     await act(() => { check.click(); old.click(); });
     expect(workAct).not.toHaveBeenCalled();
-    await act(() => render(<WorkView c={c} s={{ ...s, work: { ...must(s.work, "work"), error: "Synthetic queue read failed" } }} />, root));
+    const work = must(s.work, "work queue");
+    await act(() => render(<WorkView c={c} s={{ ...s, work: { ...work, error: "Synthetic queue read failed" } }} />, root));
     expect(button(root, "Post report")?.disabled).toBe(true);
     expect(root.textContent).toContain("Last confirmed work");
-    await act(() => render(<WorkView c={c} s={{ ...s, work: { ...must(s.work, "work") } }} />, root));
+    await act(() => render(<WorkView c={c} s={{ ...s, work: { ...work } }} />, root));
     await act(() => must(button(root, "Post report"), "fresh report").click());
     expect(workAct).toHaveBeenCalledExactlyOnceWith("post", "t1", "First review", { run: "run_1", hash: "x" });
   } finally {
