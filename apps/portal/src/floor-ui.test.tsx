@@ -144,14 +144,14 @@ describe("on Overview, for an admin", () => {
 });
 
 describe("on Home, for everyone else", () => {
-  it("reads notifications once for What needs me and Mentions inbox on mount and each task flush", async () => {
+  it("reads notifications once for Needs you on mount and each task flush", async () => {
     state.role = "member";
     render(h(Harness, { section: "home" }), root);
     await flush();
     const check = (count: number) => {
       expect(gets().filter((p) => p === "/orgs/acme/notifications")).toHaveLength(count);
       const title = `New mention ${count}`;
-      expect(root.querySelector('[data-testid="what-needs-me"]')?.textContent).toContain(title);
+      expect(root.querySelector('[data-testid="needs-you"]')?.textContent).toContain(title);
       expect(root.querySelector(".portal-row [aria-label='Unread']")?.parentElement?.textContent).toContain(title);
     };
     check(1);

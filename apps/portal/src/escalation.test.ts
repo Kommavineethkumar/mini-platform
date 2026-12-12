@@ -203,7 +203,7 @@ it.skipIf(!process.env.MINI_P59_LIVE)("renders a real host escalation in an alre
   document.body.append(root);
   try {
     await act(async () => { render(h(View, {}), root); });
-    await vi.waitFor(() => expect(root.textContent).toContain("No decisions are waiting on a deadline."));
+    await vi.waitFor(() => expect(root.textContent).toContain("Nothing is waiting on a decision."));
     const { event, ref } = await call<{ event: { type: string }; ref: string }>(process.env.MINI_P22_BRIDGE, "/send", "POST");
     expect(event.type).toBe("portal.invalidate");
     const onEvent = listeners.get(event.type);

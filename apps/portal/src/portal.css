@@ -44,7 +44,7 @@
 .pt-need-body p { margin: var(--sp-05) 0 0; }
 .pt-need-due { display: block; font-size: var(--fs-meta); color: var(--muted); }
 .pt-need-due[data-overdue] { color: var(--danger-ink); }
-.pt-need-dot { color: var(--accent); font-size: var(--fs-xs); }
+.pt-need-dot { color: var(--accent); font-size: var(--fs-micro); }
 .pt-need-presence { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
 .pt-need-empty { margin: 0; font-size: var(--fs-sm); }
 
