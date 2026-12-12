@@ -11,8 +11,8 @@ import { Controller } from "../src/ui/controller";
 import { CrewFace } from "../src/ui/NightCrew";
 import { Panel, stripRun } from "../src/ui/Panel";
 import { nearBottom } from "../src/ui/panel/follow";
-import { changedFiles, someOf, sourceHosts } from "../src/ui/panel/Results";
-import { activitySummary, handoffLine, handoffStep, leftOpenRequest, liveLine, liveReply, turnElapsed, turnsOf } from "../src/ui/panel/Thread";
+import { agentsUsedLine, changedFiles, someOf, sourceHosts } from "../src/ui/panel/Results";
+import { activitySummary, handoffLine, handoffStep, leftOpenRequest, liveLine, liveReply, replySplit, turnElapsed, turnsOf } from "../src/ui/panel/Thread";
 
 type Listener = (v: unknown) => void;
 interface Slot { present: boolean; value?: unknown }
@@ -207,7 +207,7 @@ describe("the panel's transcript, drawn", () => {
 
   it("a run that is working: one live status line with the step in hand and the time so far", async () => {
     const { c } = await setup();
-    await seed(c, chat({ lastStatus: "running" }), [run("r1", { status: "running", endedAt: undefined, startedAt: Date.now() - 5000, segments: [], steps: [step("a", "Read the page"), step("b", "Search the notes", { status: "running", endedAt: undefined })] })]);
+    await seed(c, chat({ lastStatus: "running" }), [run("r1", { status: "running", endedAt: undefined, startedAt: Date.now() - 5000, segments: [], steps: [step("a", "Read the page"), step("b", "Search the notes", { status: "running", endedAt: undefined, startedAt: Date.now() - 2000 })] })]);
     await show(c);
     const act1 = one(".pn-act");
     expect(act1.hasAttribute("data-live")).toBe(true);
@@ -219,14 +219,37 @@ describe("the panel's transcript, drawn", () => {
     // Still one line: the steps stay folded until asked for.
     expect(line.getAttribute("aria-expanded")).toBe("false");
     expect(all(".step")).toHaveLength(0);
+    // The clock times what the line names (the step in hand), not the whole run.
+    expect(one('[role="timer"]', line).textContent).toBe("2s");
     await click(line);
-    expect(all(".pn-act-steps .step.running")).toHaveLength(1);
+    // Opened, the list leaves out the step the line already names: its words are said once.
+    expect(all(".pn-act-steps .step.running")).toHaveLength(0);
+    expect(all(".pn-act-steps .step").map((r) => r.textContent)).toEqual([expect.stringContaining("Read the page")]);
+    expect(one(".pn-act-steps").textContent).not.toContain("Search the notes");
+  });
+
+  it("a live line on a step that started a sub-agent counts from the sub-agent's start, as the strip's chip does", async () => {
+    const { c } = await setup();
+    const now = Date.now();
+    const going = step("st_help", "Explore · Scout the recipes", { status: "running", endedAt: undefined, virtual: "delegate", subRunId: "r_sub", startedAt: now - 7400 });
+    await seed(c, chat({ lastStatus: "running" }), [
+      run("r_sub", { conversationId: "conv_sub", parentRunId: "r1", parentStepId: "st_help", status: "running", endedAt: undefined, startedAt: now - 6200 }),
+      run("r1", { status: "running", endedAt: undefined, startedAt: now - 9000, segments: [], steps: [going], resume: { heartbeatAt: now } as Run["resume"] }),
+    ]);
+    await show(c);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    const line = one(".pn-act-line");
+    expect(one(".pn-act-t", line).textContent).toBe("Explore · Scout the recipes");
+    expect(one('[role="timer"]', line).textContent).toBe(one(".ag-strip-chip .num").textContent);
+    // Its only step is the one the line names: there is nothing more to open.
+    expect(line.tagName).toBe("DIV");
+    expect(maybe(".pn-act-steps")).toBeNull();
   });
 
   it("a step that waits on the person: a handoff card right under the waiting line, and what was allowed as a line after it", async () => {
     const { c } = await setup();
     const ask = step("q", "Which folder", { status: "waiting", endedAt: undefined, virtual: "ask", request: "req_1", ask: { prompt: "Which folder should I use?", choices: [{ id: "a", label: "Work" }, { id: "b", label: "Home" }] } });
-    await seed(c, chat({ lastStatus: "waiting" }), [run("r1", { status: "waiting", endedAt: undefined, segments: [], steps: [step("a", "Read the page"), ask], grantsUsed: ["notes.create.v1"] })]);
+    await seed(c, chat({ lastStatus: "waiting" }), [run("r1", { status: "waiting", endedAt: undefined, segments: [{ type: "text", text: "Before I start I need one thing from you." }, { type: "step", stepId: "q" }], steps: [step("a", "Read the page"), ask], grantsUsed: ["notes.create.v1"] })]);
     await show(c);
     const card = one(".pn-handoff");
     expect(card.tagName).toBe("SECTION");
@@ -243,8 +266,11 @@ describe("the panel's transcript, drawn", () => {
     expect(maybe(".pn-act-line .mini-spin")).toBeNull();
     expect(one('.pn-act-line .sicon[data-s="waiting"] .sdot').closest(".sicon")?.getAttribute("aria-hidden")).toBe("true");
     expect(all(".pn-dot")).toEqual([one(".pn-handoff-title .pn-dot")]);
-    // The handoff card sits right under the waiting line, and what was allowed comes after it.
-    expect(one(".pn-act").nextElementSibling).toBe(card);
+    // The agent's lead-in is read first, then the card that answers it: waiting line, lead-in, card, what was allowed.
+    const lead = one(".pn-reply");
+    expect(lead.textContent).toContain("Before I start I need one thing from you.");
+    expect(one(".pn-act").nextElementSibling).toBe(lead);
+    expect(lead.nextElementSibling).toBe(card);
     expect(card.compareDocumentPosition(one(".pn-allowed")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(one(".ag-thread").lastElementChild).toBe(one(".pn-allowed"));
     // Allowed for this task: a line that opens, not a card.
@@ -425,6 +451,15 @@ describe("what a run left, as words", () => {
     expect(someOf(["a", "b"])).toBe("a, b");
   });
 
+  it("says who helped in one line, and splits a reply around the step that handed work off", () => {
+    expect(agentsUsedLine(1, "1 done")).toBe("1 sub-agent · 1 done");
+    expect(agentsUsedLine(3, "1 working · 2 done")).toBe("3 sub-agents · 1 working · 2 done");
+    expect(agentsUsedLine(2, "")).toBe("2 sub-agents");
+    const segs: Run["segments"] = [{ type: "text", text: "Checking." }, { type: "step", stepId: "a" }, { type: "step", stepId: "sub" }, { type: "text", text: "Done." }];
+    expect(replySplit({ segments: segs, steps: [step("a", "Read"), helper] })).toEqual({ before: "Checking.", after: "Done." });
+    expect(replySplit({ segments: segs, steps: [step("a", "Read")] })).toEqual({ before: "Checking.\n\nDone.", after: "" });
+  });
+
   it("reads the reply a run is writing as the text since its last step", () => {
     expect(liveReply({ segments: [{ type: "text", text: "Looking." }, { type: "step", stepId: "a" }, { type: "text", text: "Here it is" }] })).toBe("Here it is");
     expect(liveReply({ segments: [{ type: "text", text: "Looking." }, { type: "step", stepId: "a" }] })).toBe("");
@@ -446,42 +481,51 @@ describe("what a run left, as words", () => {
 });
 
 describe("what a run left, drawn", () => {
-  it("a finished run shows a card for its files, its sources and its sub-agents, each a button to the right place", async () => {
+  it("a finished run shows a card for its files and its sources, and a quiet line for its sub-agents, each a button to the right place", async () => {
     const { c, views } = await setup();
-    await seed(c, chat(), [run("r_sub", { conversationId: "conv_sub", parentRunId: "r1" }), run("r1", { steps: [...edits, helper], sources: cited })]);
+    const segments: Run["segments"] = [{ type: "text", text: "Checking the recipes." }, { type: "step", stepId: "sub" }, { type: "text", text: "None has run yet." }];
+    await seed(c, chat(), [run("r_sub", { conversationId: "conv_sub", parentRunId: "r1" }), run("r1", { steps: [...edits, helper], sources: cited, segments })]);
     await show(c);
     const group = one('.pn-results[role="group"]');
     const cards = all<HTMLButtonElement>("button.pn-card", group);
-    expect(cards.map((b) => b.getAttribute("data-result"))).toEqual(["files", "sources", "agents"]);
+    expect(cards.map((b) => b.getAttribute("data-result"))).toEqual(["files", "sources"]);
     expect(cards.every((b) => b.type === "button")).toBe(true);
-    const [files, sources, agents] = cards.map((b) => must(b));
+    const [files, sources] = cards.map((b) => must(b));
+    // The sub-agents are not a card: one muted line, no box, in plain words with the hyphen kept whole.
+    const agents = one<HTMLButtonElement>("button.pn-agents");
+    expect(agents.closest(".pn-results")).toBeNull();
+    expect(maybe(".num", agents)).toBeNull();
     expect(one(".pn-card-t", must(files)).textContent).toBe("4 files changed");
     expect(one(".pn-card-s", must(files)).textContent).toBe("plan.md, list.md, ideas.md and 1 more");
     // Three pages on two sites: the card counts what it lists.
     expect(one(".pn-card-t", must(sources)).textContent).toBe("2 sites cited");
     expect(one(".pn-card-s", must(sources)).textContent).toBe("example.com, docs.example.org");
     expect(one(".pn-card-s", must(sources)).textContent?.split(", ")).toHaveLength(2);
-    expect(one(".pn-card-t", must(agents)).textContent).toBe("1 sub-agent used");
-    expect(one(".pn-card-s", must(agents)).textContent).toBe("1 done");
-    expect(maybe(".ag-face-stack", must(agents))).not.toBeNull();
+    expect(one(".pn-agents-t", agents).textContent).toBe("1 sub-agent · 1 done");
+    expect(maybe(".ag-face-stack", agents)).not.toBeNull();
     // Who helped is said once for an ended run, on that card: not on the activity line, and not on a strip over the composer.
     expect(one(".pn-act-line").textContent).toContain("Worked for 2m 05s · 6 steps");
     expect(maybe(".pn-act-line .ag-face-stack")).toBeNull();
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(maybe(".ag-strip")).toBeNull();
     expect(all(".ag-face-stack")).toHaveLength(1);
-    // The cards sit under the activity line and above the reply.
+    // The cards sit under the activity line and above the reply; the sub-agents line comes after the words that led to
+    // it ("Checking the recipes."), before the rest of the reply.
     const block = one(".pn-turn .pn-run");
-    const order = [...block.children].map((el) => el.className.split(" ")[0]);
-    expect(order.indexOf("pn-results")).toBeGreaterThan(order.indexOf("pn-act"));
-    expect(order.indexOf("pn-results")).toBeLessThan(order.indexOf("msg-agent"));
+    const order = [...block.children].map((el) => (el.classList.contains("msg-agent") ? `reply:${el.textContent}` : el.className.split(" ")[0]));
+    expect(order).toEqual(["pn-act", "pn-results", "reply:Checking the recipes.", "pn-agents", "reply:None has run yet."]);
     await click(files);
     expect(views.at(-1)).toMatchObject({ view: "run", params: { runId: "r1" } });
     await click(sources);
     expect(views.at(-1)).toMatchObject({ view: "run", params: { runId: "r1" } });
-    // The sub-agents card opens the full view of the chat on its Agents tab, at this run's list.
+    // The sub-agents line opens the full view of the chat on its Agents tab, at this run's list.
     await click(agents);
     expect(views.at(-1)).toEqual({ view: "main", slot: "full-page", params: { conversationId: "conv_1", agents: "1", agentRun: "r1" } });
+    // While the opened steps show the sub-agent as a row of its own, the line steps back rather than say it twice.
+    await click(one("button.pn-act-line"));
+    expect(maybe(".pn-agents")).toBeNull();
+    await click(one("button.pn-act-line"));
+    expect(maybe(".pn-agents")).not.toBeNull();
   });
 
   it("the strip above the composer opens the full view on the Agents list of the run, and a chip on that sub-agent", async () => {
@@ -498,7 +542,7 @@ describe("what a run left, drawn", () => {
     // The going piece's chip carries its face; the strip's button keeps the count and no stack that repeats it.
     expect(one(".ag-strip .ag-strip-chip .ag-face")).not.toBeNull();
     expect(maybe(".ag-strip .ag-face-stack")).toBeNull();
-    expect(maybe('.pn-card[data-result="agents"]')).toBeNull();
+    expect(maybe(".pn-agents")).toBeNull();
     expect(maybe(".pn-results")).toBeNull();
     expect(maybe(".pn-act-line .ag-face-stack")).toBeNull();
     expect(stripRun(c.state, c.state.runs.r1)?.id).toBe("r1");
@@ -536,7 +580,8 @@ describe("what a run left, drawn", () => {
     expect(row.textContent).toContain("Used 1 sub-agent");
     expect(maybe(".pn-results")).toBeNull();
     await click(row);
-    expect(all(".pn-past-body .pn-card").map((b) => b.getAttribute("data-result"))).toEqual(["files", "agents"]);
+    expect(all(".pn-past-body .pn-card").map((b) => b.getAttribute("data-result"))).toEqual(["files"]);
+    expect(one(".pn-past-body .pn-agents-t").textContent).toBe("1 sub-agent · 1 done");
   });
 
   it("a run that is writing shows the reply as it comes under the activity line, with the caret", async () => {

@@ -683,16 +683,18 @@ export function tabRowCuts(scrollLeft: number, width: number, tabs: readonly { l
   const start = scrollLeft, end = scrollLeft + width;
   let endCut = 0, endFull = 0, startCut = 0, startFull = 0;
   const after = tabs.findIndex((t) => t.left + t.width > end + 0.5);
-  if (after >= 0) {
-    const t = tabs[after]!, prev = tabs[after - 1];
+  const t = tabs[after];
+  if (t) {
+    const prev = tabs[after - 1];
     endCut = Math.max(0, end - t.left);
     endFull = Math.max(endCut, end - (prev ? prev.left + prev.width : start));
   }
   let before = -1;
-  tabs.forEach((t, i) => { if (t.left < start - 0.5) before = i; });
-  if (before >= 0) {
-    const t = tabs[before]!, next = tabs[before + 1];
-    startCut = Math.max(0, t.left + t.width - start);
+  tabs.forEach((x, i) => { if (x.left < start - 0.5) before = i; });
+  const u = tabs[before];
+  if (u) {
+    const next = tabs[before + 1];
+    startCut = Math.max(0, u.left + u.width - start);
     startFull = Math.max(startCut, (next ? next.left : end) - start);
   }
   return { startCut, startFull, endCut, endFull };
