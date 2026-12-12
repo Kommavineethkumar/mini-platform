@@ -125,6 +125,35 @@ it("keeps cancelled feedback on the original Agent plan private", async () => {
   await vi.waitFor(() => expect(sdk.values.size).toBe(0));
 });
 
+it("keeps unfinished original-plan feedback private until composition ends", async () => {
+  const plan = { id: "original", digest: first, output: "Original plan", supportsChangeRequests: true };
+  const scope = { account: "a", workspace: "a/w1", reviewer: "reviewer", task: "task", workflow: "workflow", revision: first };
+  const changes = vi.fn(async (method: "GET" | "POST", _plan: AssignedAgentReviewPlan, note?: string) => method === "POST" ? note ?? null : null);
+  await act(() => render(<AssignedAgentPlanReview scope={scope} current={() => true} read={async () => plan}
+    signoff={async () => false} changes={changes} readRevision={async () => null} decideRevision={async () => null} />, root));
+  await click("Open Agent text plan");
+  await vi.waitFor(() => expect(button("Request changes to text plan")?.disabled).toBe(false));
+  await click("Request changes to text plan");
+  const field = must(root.querySelector<HTMLTextAreaElement>('[aria-label="Plan change feedback"]'));
+  const type = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  const writes = () => changes.mock.calls.filter(([method]) => method === "POST");
+  await act(() => type("Earlier feedback."));
+  await act(async () => {
+    field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    type("Unfinished feedback.");
+    must(button("Confirm change request")).click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(writes()).toHaveLength(0);
+  expect(sdk.values.size).toBe(0);
+  await act(() => {
+    field.value = "Completed feedback ✓";
+    field.dispatchEvent(new Event("compositionend", { bubbles: true }));
+  });
+  await click("Confirm change request");
+  await vi.waitFor(() => expect(writes()).toEqual([["POST", plan, "Completed feedback ✓"]]));
+});
+
 it("does not record a cancelled revised plan decision and sends the current feedback on a fresh review", async () => {
   const original = { id: "original", digest: first, output: "Original plan" };
   const plan = { id: "revised", digest: second, output: "Revised plan", originalResultId: original.id,
