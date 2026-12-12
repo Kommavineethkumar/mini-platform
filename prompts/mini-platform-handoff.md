@@ -17006,3 +17006,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Reject an ambiguous workspace handoff before issuing a file read. A valid canonical prefixed path still identifies the exact intended file, including meaningful filename whitespace.
 
 **Verification:** The old mock opened a different sibling after trimming a leading space. All 87 focused cases and Reader TypeScript passed; no real PDF was opened.
+
+## Prompt 1978: Keep verified Agent Playbook publication after a lost cleanup reply
+
+**Status:** Verified on main (577285f9c). Not deployed.
+
+**Prompt:** After Portal confirms the exact revision, reread only the same local marker if cleanup confirmation is lost. Accept verified absence, leave a replacement alone, and never repost or redo cleanup.
+
+**Verification:** Two rendered regressions reproduced a false unconfirmed state. Forty-nine synthetic tests and Agent TypeScript passed; two installed or live opt-ins were skipped.
+
+## Prompt 1979: Protect a newer Browser Design Pick draft from a stale Add button
+
+**Status:** Verified on main (227b56eb3). Not deployed.
+
+**Prompt:** Allow Add another part only while the exact reviewed draft still owns the picker and has capacity. The old tab action must not clear or replace a newer draft.
+
+**Verification:** The mounted mock reproduced a call to the old picker. All 111 focused tests and Browser TypeScript passed; later unrelated Agent UI changes were outside the Browser test/type graph.
