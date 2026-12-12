@@ -306,6 +306,20 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const elsewhere = Object.keys(store).some((k) => k !== here);
   const copy = async (text: string, what: string) => { quietToast((await copyText(text)) ? `${what} copied` : "Couldn't copy. Select the text and copy it instead."); };
   const share = (text: string) => send("share.text", { title: page.title, text, url: page.url, sourceTitle: page.title, app: "Browser" });
+  const [sendingNote, setSendingNote] = useState(false);
+  const noteFlight = useRef(false);
+  const visible = useRef(true);
+  useLayoutEffect(() => () => { visible.current = false; }, []);
+  const sendNotes = async (submit: () => Promise<void>) => {
+    if (!visible.current || noteFlight.current || page.private || workspace !== mini.context?.workspace) return;
+    noteFlight.current = true;
+    setSendingNote(true);
+    try { await submit(); }
+    finally {
+      noteFlight.current = false;
+      if (visible.current) setSendingNote(false);
+    }
+  };
   // Kin: a note of this page's highlights cites the tab in front (`kinFrom`) and its page (`kinPage`), the same fields "Save
   // page to Notes" sends, only while that tab still shows this page; nothing is added to the stored highlights.
   const toNotes = () => send("create.note", {
@@ -357,13 +371,13 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         {view === "page" && items.length > 0 && <span class="hl-head-acts">
           <IconButton icon="agent" size={14} label="Ask the agent about your highlights" onClick={askPage} />
           <IconButton icon="copy" size={14} label="Copy all highlights" onClick={() => void copy(gatheredMarkdown(items), "Highlights")} />
-          <IconButton icon="note" size={14} label="Send all highlights to Notes" onClick={() => void toNotes()} />
+          <IconButton icon="note" size={14} label="Send all highlights to Notes" disabled={sendingNote} onClick={() => void sendNotes(toNotes)} />
         </span>}
         {view === "all" && shown.length > 0 && <span class="hl-head-acts">
           <IconButton icon="agent" size={14} label="Ask the agent about these highlights" onClick={askAll} />
           <IconButton icon="copy" size={14} label="Copy these highlights" onClick={() => void copy(readingMarkdown(shown).text, "Highlights")} />
           {/* No Kin link here: these are many pages' highlights, and no one tab shows them. */}
-          <IconButton icon="note" size={14} label="Send these highlights to Notes" onClick={() => void send("create.note", { title: q.trim() ? `Highlights: ${q.trim()}` : "Highlights from my reading", text: forNotes(readingMarkdown(shown, Infinity, { marks: true }).text), app: "Browser" })} />
+          <IconButton icon="note" size={14} label="Send these highlights to Notes" disabled={sendingNote} onClick={() => void sendNotes(() => send("create.note", { title: q.trim() ? `Highlights: ${q.trim()}` : "Highlights from my reading", text: forNotes(readingMarkdown(shown, Infinity, { marks: true }).text), app: "Browser" }))} />
         </span>}
       </div>
       {(elsewhere || view === "all") && <div class="hl-views">

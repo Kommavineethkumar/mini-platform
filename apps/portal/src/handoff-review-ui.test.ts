@@ -103,6 +103,19 @@ it("retires an old Portal handoff decision while refreshing its status", async (
   expect(posts()).toHaveLength(1);
 });
 
+it("retires the received handoff decision as soon as the reviewer changes direction", async () => {
+  await open(); await choose("Release notes");
+  const accept = button("Accept handoff"), sent = button("Sent"), evidence = button("Shared test log");
+  if (!accept || !sent || !evidence) throw new Error("Missing handoff controls");
+  await act(async () => { sent.click(); accept.click(); evidence.click(); });
+  expect(posts()).toEqual([]);
+  expect(fx.go).not.toHaveBeenCalled();
+  expect(button("Accept handoff")).toBeUndefined();
+  await click("Received"); await choose("Release notes"); await click("Accept handoff");
+  await waitText("No Agent run was started");
+  expect(posts()).toEqual([["receipt-fixture", "POST", "/orgs/org/handoffs/handoff/accept", { version: 1 }]]);
+});
+
 it.each(["Accept handoff", "Withdraw offer"] as const)("does not post %s after a visible offer expires between clock ticks", async label => {
   if (label === "Withdraw offer") fx.user = "sender";
   await open();

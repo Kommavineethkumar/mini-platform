@@ -13,7 +13,15 @@ export function DocumentReviews({ projectId }: { projectId: string }) {
 
 function ProjectReviews({ projectId }: { projectId: string }) {
   const list = useResource(() => api.orMissing(api.documentReviews(projectId)), [projectId], !projectId);
-  const [open, setOpen] = useState("");
+  const [open, setOpen] = useState<{ id: string; version: number }>();
+  const active = useRef<typeof open>();
+  const sequence = useRef(0);
+  useLayoutEffect(() => () => { active.current = undefined; }, []);
+  const toggle = (id: string) => {
+    const next = active.current?.id === id ? undefined : { id, version: ++sequence.current };
+    active.current = next;
+    setOpen(next);
+  };
   if (list.data === null || (list.data && list.data.length === 0)) return null;
   return (
     <Section title="Document reviews">
@@ -22,12 +30,12 @@ function ProjectReviews({ projectId }: { projectId: string }) {
           <ul class="portal-list" aria-label="Document reviews">
             {(rows ?? []).map((r) => (
               <li key={r.id} class="portal-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
-                <button type="button" class="portal-rowbtn" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? "" : r.id)}>
+                <button type="button" class="portal-rowbtn" aria-expanded={open?.id === r.id} onClick={() => toggle(r.id)}>
                   <span style={{ flex: 1, minWidth: 0 }} class="ell">{r.title} · rev {r.latestRevision}</span>
                   <span class="muted">{r.comments} note{r.comments === 1 ? "" : "s"}</span>
                   {r.onOlderRevisions > 0 && <Pill kind="warn">{r.onOlderRevisions} on an older revision</Pill>}
                 </button>
-                {open === r.id && <ReviewNotes id={r.id} />}
+                {open?.id === r.id && <ReviewNotes key={open.version} id={r.id} isOpen={() => active.current === open} />}
               </li>
             ))}
           </ul>
@@ -37,7 +45,7 @@ function ProjectReviews({ projectId }: { projectId: string }) {
   );
 }
 
-function ReviewNotes({ id }: { id: string }) {
+function ReviewNotes({ id, isOpen }: { id: string; isOpen(): boolean }) {
   const detail = useResource(() => api.documentReview(id), [id]);
   const [fallback, setFallback] = useState<{ revision: number; view: ReturnType<typeof fallbackFor> } | null>(null);
   const [error, setError] = useState("");
@@ -46,27 +54,28 @@ function ReviewNotes({ id }: { id: string }) {
   const flight = useRef<object>();
   useLayoutEffect(() => () => { flight.current = undefined; }, []);
   const openRef = async (ref: ReviewRef, revision: number) => {
-    if (flight.current || ref.reviewId !== id || ref.revision !== revision) return;
+    if (!isOpen() || flight.current || ref.reviewId !== id || ref.revision !== revision) return;
     const request = {};
     flight.current = request;
+    const current = () => isOpen() && flight.current === request;
     setOpening(true);
     setError("");
     setNotice("");
     setFallback(null);
     try {
       const r = await handOffReview((req) => mini.intents.send(req), ref);
-      if (flight.current !== request) return;
+      if (!current()) return;
       if (r === "pending") { setNotice("Reader is waiting for approval in Requests."); return; }
       if (r === "failed") { setError("Mini could not confirm that Reader opened this review."); return; }
       if (r !== "unavailable") return;
       const page = await api.documentRevisionText(id, revision);
-      if (flight.current !== request) return;
+      if (!current()) return;
       if (page.revision.revision !== revision) throw new Error("Portal returned a different review revision.");
       setFallback({ revision, view: fallbackFor(page, ref) });
     } catch (e) {
-      if (flight.current === request) setError(e instanceof Error ? e.message : String(e));
+      if (current()) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      if (flight.current === request) { flight.current = undefined; setOpening(false); }
+      if (current()) { flight.current = undefined; setOpening(false); }
     }
   };
   const openNote = (n: ReviewNote) => openRef(n.reference, n.revision);

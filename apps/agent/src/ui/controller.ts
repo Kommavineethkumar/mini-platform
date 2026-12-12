@@ -96,7 +96,7 @@ import { checkAppTakeBacks, runAppTakeBacks, undoAppTakeBacks, type AppTakeBackC
 import { runInverse, stepInverseScope, wayBack, type InverseOutcome, type StepInverse, type StepInverseScope } from "../core/replay-inverse";
 import type { UndoHint } from "../core/undo-hint";
 import { snapshotLabel, type ReapplyResult } from "../core/replay";
-import { reportRewound, stepsOfApps, stepsOfFiles, type RewoundStep } from "../core/replay-leash";
+import { leashLedgerParams, reportRewound, stepsOfApps, stepsOfFiles, type RewoundStep } from "../core/replay-leash";
 import { dropStepUndo, forgetStepUndos, liveStepUndo, pushStepUndo, runStepUndo, stepUndoLadder, stepUndoRecord, stepUndoneLine, type StepUndoKind } from "../core/replay-step-undo";
 import { addMark, removeMark, type AddMarkResult } from "../core/checkpoints";
 import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
@@ -5169,7 +5169,24 @@ export class Controller {
     if (!this.replayEnabled() || !steps.length) return;
     const r = await reportRewound((body) => this.mini.cap("actions.invoke", "rewound", body), steps);
     if (!r?.shortened || this.disposed) return;
-    this.set({ replayLeash: { convId, shortened: r.shortened, touched: r.touched, n: (this.state.replayLeash?.n ?? 0) + 1 } });
+    this.set({ replayLeash: { convId, shortened: r.shortened, touched: r.touched, lines: r.lines, n: (this.state.replayLeash?.n ?? 0) + 1 } });
+  }
+
+  /**
+   * The note's press: open Settings, Agent and access, at the first lasting yes the take-back shortened, in the Trust
+   * ledger (core/replay-leash.ts `leashLedgerParams`), where its rewind shows as a tick. It only opens a page: nothing in
+   * Trust changes, and the note stays until dismissed. False when there is no line to open or the shell can't open it.
+   */
+  openReplayLeash(): boolean {
+    const l = this.state.replayLeash;
+    const params = l && l.convId === this.state.conv?.id ? leashLedgerParams(l) : undefined;
+    if (!params) return false;
+    try {
+      this.mini.ui.openView({ app: "core", view: "settings", params } as never);
+      return true;
+    } catch {
+      return false; // outside the shell
+    }
   }
 
   /** Put away the note that a take-back made lasting yeses ask again (Trust keeps the change). */

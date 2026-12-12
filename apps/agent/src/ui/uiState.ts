@@ -255,9 +255,10 @@ export interface UiState {
   replayFocus?: { convId: string; turn: number; step?: string; rewind?: boolean; n: number };
   /**
    * Replay (labs): what Trust did with the last take-back of the chat `convId` (core/replay-leash.ts): how many lasting yeses
-   * now ask every time again. Shown under the chat until dismissed; `n` tells one take-back's note from the next.
+   * now ask every time again, and which (`lines`, the ledger's ids, so the note can open the first in the Trust ledger). Shown
+   * under the chat until dismissed; `n` tells one take-back's note from the next.
    */
-  replayLeash?: { convId: string; shortened: number; touched: number; n: number };
+  replayLeash?: { convId: string; shortened: number; touched: number; lines: string[]; n: number };
   /** AGT-22: the open chat's checkpoint picker is shown (its turns, "Rewind to here", "Add a checkpoint"). */
   checkpointsOpen?: boolean;
   /** The open context review, if any (Prompt 35). */

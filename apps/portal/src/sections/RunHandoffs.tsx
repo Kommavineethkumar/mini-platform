@@ -11,12 +11,20 @@ import { handoffStatus, type RunHandoff, type RunHandoffAction } from "../runHan
 export function RunHandoffs({ account, org }: { account: string; org: string }) {
   const s = useSession();
   const [direction, setDirection] = useState<"received" | "sent">("received");
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ id: string; selection: number } | null>(null);
+  const active = useRef<typeof open>(null);
+  const sequence = useRef(0);
+  const reviewOffer = (id: string | null) => {
+    if (id === active.current?.id) return;
+    const next = id === null ? null : { id, selection: ++sequence.current };
+    active.current = next;
+    setOpen(next);
+  };
   const res = useResource(() => api.runHandoffs(account, org), [account, org]);
   const refreshGeneration = useRef(0);
   const refreshPending = useRef(false);
   const reviewedGeneration = refreshGeneration.current;
-  const currentReview = () => reviewedGeneration === refreshGeneration.current && !refreshPending.current && !res.loading && !res.error;
+  const currentReview = () => active.current === open && reviewedGeneration === refreshGeneration.current && !refreshPending.current && !res.loading && !res.error;
   const refresh = async () => {
     if (refreshPending.current || reviewedGeneration !== refreshGeneration.current) return;
     refreshGeneration.current++;
@@ -24,14 +32,14 @@ export function RunHandoffs({ account, org }: { account: string; org: string }) 
     try { await res.reload(); } finally { refreshPending.current = false; }
   };
   const rows = res.data?.[direction] ?? [];
-  const current = res.error ? undefined : rows.find((row) => row.id === open);
+  const current = res.error ? undefined : rows.find((row) => row.id === open?.id);
   const [lastChecked, setLastChecked] = useState(0);
   const now = Math.max(useNow(15_000), lastChecked);
 
   return (
     <Section title="Run handoffs" sub="Review what a teammate chose to share before taking responsibility. A decision here does not start an Agent run." gap={12}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
-        <Segmented label="Handoff direction" value={direction} onChange={(d) => { setDirection(d); setOpen(null); }}
+        <Segmented label="Handoff direction" value={direction} onChange={(d) => { reviewOffer(null); setDirection(d); }}
           items={[{ value: "received", label: "Received" }, { value: "sent", label: "Sent" }]} />
         <Button kind="ghost" disabled={res.loading} onClick={() => void refresh()}>Refresh handoffs</Button>
       </div>
@@ -43,7 +51,7 @@ export function RunHandoffs({ account, org }: { account: string; org: string }) 
               const status = offer.status === "offered" && offer.expiresAt <= now ? "expired" : offer.status;
               return (
                 <li class="portal-row" key={offer.id}>
-                  <button type="button" class="portal-rowbtn" aria-current={offer.id === open ? "true" : undefined} onClick={() => setOpen(offer.id)}>
+                  <button type="button" class="portal-rowbtn" aria-current={offer.id === open?.id ? "true" : undefined} onClick={() => reviewOffer(offer.id)}>
                     <span style={{ flex: 1 }}><b>{offer.task}</b><span class="muted" style={{ display: "block" }}>{direction === "received" ? "From" : "To"} {person.name ?? s.nameOf(person.id)}</span></span>
                     <Pill kind={status === "offered" ? "warn" : "neutral"}>{handoffStatus[status]}</Pill>
                   </button>
@@ -53,7 +61,7 @@ export function RunHandoffs({ account, org }: { account: string; org: string }) 
           </ul>
         ) : null}
       </Async>
-      {current && <Review key={`${current.id}:${current.version}`} account={account} offer={current} now={now}
+      {current && open && <Review key={`${open.selection}:${current.id}:${current.version}`} account={account} offer={current} now={now}
         refreshing={res.loading} refresh={refresh} currentReview={currentReview} onExpired={setLastChecked}
         onEvidence={(snapshot) => s.go("shared", { snapshot })}
         onReceipt={(receipt) => {

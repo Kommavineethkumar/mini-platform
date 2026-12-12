@@ -72,6 +72,29 @@ describe("the decision record on a decision task", () => {
     expect(text()).toContain("Ship export · version 1 · superseded since");
   });
 
+  it("never shows or approves a decision from the previous task after switching", async () => {
+    const prior = ver(3, { status: "suggested", canDecide: true, outcome: "Old task proposal" });
+    const next = { ...v2, taskId: "next", outcome: "Current task decision" };
+    const nextTask = mkTask("next", "Backup policy", ["Decision"]);
+    let finish = (_record: DecisionRecord) => {};
+    const held = new Promise<DecisionRecord>((resolve) => { finish = resolve; });
+    const a = api({ decision: vi.fn(async (id: string) => id === "dec" ? held : record({
+      decision: { taskId: "next", title: nextTask.title, workspaceId: "ws1", projectId: "p1" },
+      current: next, versions: [next], reviewedWork: [],
+    })) });
+    const panel = (task: Task) => h(DecisionRecordPanel, { task, api: a as never, meId: "rahul", people: people as never, tasks: [decision, nextTask] });
+    await act(async () => { render(panel(decision), host); });
+    await vi.waitFor(() => expect(a.decision).toHaveBeenCalledWith("dec"));
+    await act(async () => { render(panel(nextTask), host); });
+    await vi.waitFor(() => expect(text()).toContain("Current task decision"));
+    await act(async () => { finish(record({ versions: [prior, v2] })); });
+    await flush();
+    expect(text()).toContain("Current task decision");
+    expect(text()).not.toContain("Old task proposal");
+    expect(btn("Approve")).toBeUndefined();
+    expect(a.decideDecision).not.toHaveBeenCalled();
+  });
+
   it("names evidence the reader can still open and says only that the rest exists", async () => {
     await showRecord(api());
     expect(text()).toContain("Benchmark SQLite vs files");
@@ -166,6 +189,29 @@ describe("decisions on ordinary work", () => {
     expect(text()).toContain("Reviewed under version 1; superseded by version 2");
     expect(text()).toContain("Use SQLite");
     expect(text()).toContain("Use SQLite with WAL");
+  });
+
+  it("requires a fresh decision selection after switching work and records just once", async () => {
+    const a = api();
+    const panel = (task: Task) => h(WorkDecisionsPanel, { task, api: a as never, tasks: [decision, workA, workB], canEdit: true });
+    const pick = () => {
+      const select = host.querySelector<HTMLSelectElement>('select[aria-label="Decision this work was reviewed under"]');
+      if (!select) throw new Error("Missing decision picker");
+      select.value = "dec";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    await act(async () => { render(panel(workA), host); });
+    await act(async () => { pick(); });
+    expect(btn("Record review")?.disabled).toBe(false);
+    await act(async () => { render(panel(workB), host); });
+    expect(btn("Record review")?.disabled).toBe(true);
+    await act(async () => { btn("Record review")?.click(); });
+    expect(a.recordDecisionReview).not.toHaveBeenCalled();
+
+    await act(async () => { pick(); });
+    const recordReview = btn("Record review");
+    await act(async () => { recordReview?.click(); recordReview?.click(); });
+    expect(a.recordDecisionReview).toHaveBeenCalledExactlyOnceWith("dec", "task", "wb");
   });
 
   it("records a review under a decision on the board", async () => {

@@ -1,4 +1,4 @@
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Field, Select, TextArea } from "@mini/kit";
 import type { Mini } from "@mini/sdk";
 import type { TaskGraph } from "../core/task-graph";
@@ -27,14 +27,19 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const operation = useRef(false);
+  const visible = useRef(true);
+  useLayoutEffect(() => () => {
+    visible.current = false;
+    currentReview.current = undefined;
+  }, []);
   if (!scope) return null;
 
   async function work(fn: () => Promise<void>) {
-    if (operation.current) return;
+    if (!visible.current || operation.current) return;
     operation.current = true; setBusy(true); setError("");
     try { await fn(); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { operation.current = false; setBusy(false); }
+    catch (e) { if (visible.current) setError(e instanceof Error ? e.message : String(e)); }
+    finally { operation.current = false; if (visible.current) setBusy(false); }
   }
 
   const member = members?.find(m => m.userId === (reviewing?.to ?? draft.to));

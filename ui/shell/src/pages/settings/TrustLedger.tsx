@@ -28,7 +28,7 @@ import { downloadText } from "../onboarding/Recovery";
 import {
   EXACT_KINDS, GONE_LINE, HARNESS_ENDS, LEGACY_KEEP_DAYS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, canRenew, canStrike, detailRows, disconnectTarget, emptyLineForm,
   endLabel, endText, endTone, expiredWhileStruck, exportCsv, exportHostJson, exportJson, exportName, forgiveRefusal, forgivenMessage, groupCount, groupLines, hasLiveTwin, hostLedgerLines,
-  isConnectionLine, isHarnessLine, isLegacyLine, keptMessage, ledgerLines, ledgerRowId, leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk,
+  isConnectionLine, isHarnessLine, isLegacyLine, keptMessage, ledgerLines, ledgerRowId, linkedLine, leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk,
   mismatchSentence, parseStruck, proposalFor, renewDaysTo, renewRefusal, renewedMessage, restoreBody, restoreRefusal, rewindTicks, showsNoEnd, struckMessage, summary, tickLabel, typedBack,
   viewLines, wasShortened,
   type LedgerSort, type LedgerView, type LineForm, type Struck,
@@ -98,12 +98,14 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
     focused.current = focusLine;
     const l = all.find((x) => x.id === focusLine);
     if (!l) { setSaid(GONE_LINE); return; }
-    setView(l.decision === "allow" ? "yes" : "blocks");
+    // A block line is opened from a refusal (Pre-mended, STA-07): it stopped something rather than allowed it. A yes a
+    // rewind shortened is opened from Replay's note: it is listed under Yeses, and says the rewind took it back.
+    const linked = linkedLine(l, Date.now());
+    setView(linked.view);
     setQuery("");
     setDetails((d) => new Set(d).add(l.id));
     setLit(l.id);
-    // A block line is opened from a refusal (Pre-mended, STA-07): it stopped something rather than allowed it.
-    setSaid(l.decision === "deny" ? `This is the line that stopped it: ${l.sentence}.` : `This is the yes that allowed it: ${l.sentence}.`);
+    setSaid(linked.said);
     setTimeout(() => {
       const el = document.getElementById(ledgerRowId(l.id));
       el?.scrollIntoView?.({ block: "center" });

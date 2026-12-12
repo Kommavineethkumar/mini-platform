@@ -43,11 +43,13 @@ export function AppAgentTouch(props: {
   /** Open one line in the Trust ledger (Settings), for a yes this page can't revoke with Undo. */
   onOpenLine?: (lineId: string) => void;
   api?: AgentApi; notify?: Notify;
+  /** A new value reads the ledger again: "Don't allow any of it" above struck or put back yeses here. */
+  readAgain?: unknown;
 }) {
   const client: AgentApi = props.api ?? api;
   const notify: Notify = props.notify ?? ((t, o) => { toast(t, o); });
   // A host without the ledger answers null; a failed read is said, and the rest of the page is as it was.
-  const data = useLoad(() => client.trust().then((t) => ({ lines: t?.lines ?? null, failed: false }), () => ({ lines: null, failed: true })), [props.appId]);
+  const data = useLoad(() => client.trust().then((t) => ({ lines: t?.lines ?? null, failed: false }), () => ({ lines: null, failed: true })), [props.appId, props.readAgain]);
   const act = useAction();
   const [recent, setRecent] = useState<Recent[]>([]);
   const spent = useRef(new Set<string>());

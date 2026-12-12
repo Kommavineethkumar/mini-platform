@@ -181,6 +181,13 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* Gravity (labs): the line a pinned file's place goes back to, lit for a moment (placeLight.ts, placeLitField.ts). */
 .ed .cm-editor .cm-line.cm-place-lit { background: var(--warn-wash); box-shadow: inset 2px 0 0 var(--warn); /* style-ok: a 2px edge mark on the lit line, as Notes draws its lit box */ }
 .ed .cm-editor .cm-line.cm-place-lit-out { background: transparent; box-shadow: none; }
+/* Replay (Agent labs): a rewind drawn over the code (rewindGhost.ts, rewindGhostField.ts). Lines it would remove are struck
+   through; lines it would bring back sit between the lines, as text only. Nothing of it is written. */
+.ed .cm-editor .cm-line.cm-rewind-gone { background: var(--danger-wash); text-decoration: line-through; text-decoration-color: var(--danger-ink); }
+.ed .cm-editor .cm-rewind-back { background: var(--ok-wash); color: var(--ok-ink); padding: var(--sp-1) 0; white-space: pre; }
+.ed .cm-editor .cm-rewind-back-tag { font-family: var(--font); font-size: var(--fs-meta); padding: 0 var(--sp-1); }
+.ed .cm-editor .cm-rewind-back-line { padding: 0 var(--sp-1); }
+.ed .review-ghost-note { margin: var(--sp-1) var(--sp-3) 0; font-size: var(--fs-meta); }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-motion="reduced"]) .ed .cm-editor .cm-line.cm-place-lit { transition: background var(--dur-slow) var(--ease), box-shadow var(--dur-slow) var(--ease); }
 }

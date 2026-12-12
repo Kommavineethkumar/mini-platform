@@ -477,6 +477,22 @@ export const ledgerRowId = (lineId: string): string => `tl-line-${lineId.replace
 /** What the ledger says when a link names a line it no longer lists. */
 export const GONE_LINE = "That yes is no longer in the ledger. It may have ended or been struck.";
 
+/**
+ * Where a link to one line shows it and what the ledger says. The view is the one the line is listed in (`viewLines`), so
+ * a yes a rewind took back to asking every time (Replay's note opens it) is found under Yeses, not Blocks. A block line
+ * opened from a refusal (Pre-mended) says it stopped it; a line a rewind shortened or struck says so with its because.
+ */
+export function linkedLine(l: TrustLine, now: number): { view: LedgerView; said: string } {
+  const view: LedgerView = isYesLine(l, now) ? "yes" : "blocks";
+  if (l.decision === "deny") return { view, said: `This is the line that stopped it: ${l.sentence}.` };
+  const because = leashOf(l)?.because;
+  if (because && /^Because you rewound/.test(because) && (wasShortened(l, now) || l.status === "revoked")) {
+    return { view, said: `Your rewind took this yes back: ${l.sentence}. ${because}` };
+  }
+  if (because && wasShortened(l, now)) return { view, said: `This yes asks every time again now: ${l.sentence}. ${because}` };
+  return { view, said: `This is the yes that allowed it: ${l.sentence}.` };
+}
+
 // ---------------------------------------------------------------- Legacy yeses (spec 6.11 "Never", step 13)
 
 /** Days a legacy yes gets when the person keeps it (spec 6.11: "Keep 30 days", "Set all to 30 days"). */

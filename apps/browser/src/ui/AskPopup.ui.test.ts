@@ -22,6 +22,7 @@ vi.mock("../mini", () => ({
 }));
 
 const { notePopup } = await import("../askPopup");
+const PM = await import("../askPopupMarks");
 const { TaskPermissions } = await import("./Prompts");
 const { TaskMarks } = await import("./AskMarks");
 const W = await import("../askWhere");
@@ -39,6 +40,7 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: true };
   W.popupFroms.value = []; W.taskAnswers.value = []; W.onceAnswers.value = []; W.agentNoes.value = [];
+  PM.resetPopupOpenerMarksForTests();
 });
 afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = ""; });
 
@@ -50,7 +52,8 @@ describe("the note a pop-up leaves", () => {
     const ev = event();
     await notePopup(ev, { run, engine, toast, tabOpen: () => true });
     expect(engine).toHaveBeenCalledWith("t1", expect.objectContaining({ origin: "https://www.news.example", draw: false }));
-    expect(run).not.toHaveBeenCalled();
+    // The page script was not asked to guess (round fifty-seven only asks it to draw the opener's mark).
+    expect((run.mock.calls as unknown as [string, string][]).every(([, s]) => !s.includes("DRAW="))).toBe(true);
     expect(toast).toHaveBeenCalledWith("Opened maps.example in a new tab, from “Directions” on news.example.", ev.action);
     expect(W.popupFroms.value).toEqual([expect.objectContaining({ tabId: "t2", opener: "news.example", from: { kind: "control", name: "Directions" } })]);
   });
@@ -65,7 +68,7 @@ describe("the note a pop-up leaves", () => {
   });
 
   it("falls back to the page-script guess where the engine has no op", async () => {
-    const run = vi.fn(async (_t: string, script: string) => { expect(script).toContain("DRAW=false"); return pressed("Book now"); });
+    const run = vi.fn(async (_t: string, script: string) => { if (!script.includes("before:popup:")) expect(script).toContain("DRAW=false"); return pressed("Book now"); });
     const toast = vi.fn();
     await notePopup(event({ url: "https://news.example/book" }), { run, engine: async () => { throw new Error("unknown op"); }, toast });
     expect(toast.mock.calls[0]?.[0]).toBe("Opened another news.example page in a new tab, from “Book now” on news.example.");
@@ -185,5 +188,81 @@ describe("the mark in the pop-up tab's address (round fifty-four)", () => {
     W.endFinishedTasks([{ id: "t1", url: opener.url }]);
     await mount(popTab);
     expect(mark()).toBeNull();
+  });
+});
+
+describe("the mark on the control that opened it (round fifty-seven)", () => {
+  const drew = () => {
+    const calls: [string, string][] = [];
+    const run = vi.fn(async (t: string, script: string) => { calls.push([t, script]); return script.includes("GREY=") ? { drawn: true } : 0; });
+    return { run, calls, how: { run, engine: async () => pressed("Directions"), toast: () => {} } };
+  };
+  const marksDrawn = (calls: [string, string][]) => calls.filter(([, s]) => s.includes("GREY="));
+  const cleared = (calls: [string, string][], id: string) => calls.some(([, s]) => !s.includes("GREY=") && s.includes("remove()") && s.includes(JSON.stringify(id)));
+
+  it("leaves a quiet pop-out chip on the opener's control, at the box found, on the opener's own page", async () => {
+    const { calls, how } = drew();
+    await notePopup(event(), how);
+    const [mark] = marksDrawn(calls);
+    expect(mark?.[0]).toBe("t1");
+    expect(mark?.[1]).toContain('"before:popup:t2"');
+    expect(mark?.[1]).toContain("GREY=true");
+    expect(mark?.[1]).toContain("NO=false");
+    expect(mark?.[1]).toContain('AT={"x":10,"y":10,"w":80,"h":24}');
+    expect(mark?.[1]).toContain('WANT="https://www.news.example"');
+    expect(PM.popupOpenerMarks()).toEqual([{ id: "before:popup:t2", popupTabId: "t2", openerTabId: "t1" }]);
+    expect(wv.answerPermission).not.toHaveBeenCalled();
+  });
+
+  it("draws nothing when nothing was found, for a private opener, or with the switch off", async () => {
+    const a = drew();
+    await notePopup(event(), { ...a.how, engine: async () => ({ kind: "none", armed: true }) });
+    const b = drew();
+    await notePopup(event({ opener: { ...opener, private: true } }), b.how);
+    const c = drew();
+    await notePopup(event(), { ...c.how, engine: async () => { settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: false }; return pressed("Go"); } });
+    expect([...marksDrawn(a.calls), ...marksDrawn(b.calls), ...marksDrawn(c.calls)]).toEqual([]);
+    expect(PM.popupOpenerMarks()).toEqual([]);
+  });
+
+  it("goes when the pop-up closes, the opener moves on, or the switch goes off", async () => {
+    const { calls, how } = drew();
+    await notePopup(event(), how);
+    W.endFinishedTasks([{ id: "t1", url: opener.url }]);
+    expect(cleared(calls, "before:popup:t2")).toBe(true);
+    expect(PM.popupOpenerMarks()).toEqual([]);
+
+    await notePopup(event({ tabId: "t3" }), how);
+    expect(PM.popupOpenerMarks()).toHaveLength(1);
+    PM.endPopupOpenerMarks([{ id: "t1", url: opener.url }, { id: "t3", url: "https://maps.example/route" }]);
+    expect(PM.popupOpenerMarks()).toHaveLength(1);
+    PM.endPopupOpenerMarks([{ id: "t1", url: "https://www.news.example/next" }, { id: "t3", url: "https://maps.example/route" }]);
+    expect(cleared(calls, "before:popup:t3")).toBe(true);
+    expect(PM.popupOpenerMarks()).toEqual([]);
+
+    await notePopup(event({ tabId: "t4" }), how);
+    expect(PM.popupOpenerMarks()).toHaveLength(1);
+    settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: false };
+    await act(async () => {});
+    expect(cleared(calls, "before:popup:t4")).toBe(true);
+    expect(PM.popupOpenerMarks()).toEqual([]);
+  });
+
+  it("keeps at most four on one tab, the oldest going first", async () => {
+    const { calls, how } = drew();
+    for (const id of ["p1", "p2", "p3", "p4", "p5"]) await notePopup(event({ tabId: id }), how);
+    expect(PM.popupOpenerMarks().map((m) => m.popupTabId)).toEqual(["p2", "p3", "p4", "p5"]);
+    expect(cleared(calls, "before:popup:p1")).toBe(true);
+  });
+
+  it("site information on the opener lists the pop-ups it opened, with nothing to press", async () => {
+    await notePopup(event(), drew().how);
+    await notePopup(event({ tabId: "t3", url: "https://ads.example/" }), { run: async () => null, engine: async () => ({ kind: "none", armed: true }), toast: () => {} });
+    await act(() => { render(h(TaskPermissions, { tab: opener, name }), root); });
+    const sec = must(root.querySelector("[data-popups-opened]") as HTMLElement | null, "section");
+    expect(sec.textContent).toBe("Pop-ups opened from this page" + "maps.example, opened when you used “Directions”" + "ads.example. Mini couldn't tell which part of the page opened it." + "Where Mini found the part of the page that opened one, it keeps a small mark there while the pop-up is open.");
+    expect(sec.querySelector("button")).toBeNull();
+    await act(() => { render(h(TaskPermissions, { tab: { ...opener, url: "https://www.news.example/next" }, name }), root); });
+    expect(root.querySelector("[data-popups-opened]")).toBeNull();
   });
 });

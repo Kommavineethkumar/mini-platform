@@ -8,7 +8,7 @@
 // Mini's Undo can bring back (place.ts `forgetMorePlace`, `withoutPin`).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import type { Fit } from "./core";
+import type { Fit, Rotation } from "./core";
 import { explain } from "./api";
 import { hostPath } from "./policy";
 import type { ReaderSession } from "./session";
@@ -18,6 +18,7 @@ import {
   resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withoutPin, withoutSpot, withPin,
   type MorePlaceState, type PinStatus, type Places, type PdfSpot,
 } from "./place";
+import { gravityLab, lightPlace, placeLights } from "./placeLight";
 
 /** How long going back waits for a changed document's text to be read, to find the kept page by its words. */
 const WORDS_WAIT_MS = 3000;
@@ -32,6 +33,8 @@ export interface PlacesDeps {
   openedAt(): number;
   /** The view on screen now: the page view or the reading view. */
   view(): "page" | "reflow";
+  /** How the pages are turned now (the light on going back draws only on a page turned as it was). */
+  rotation(): Rotation;
   /** The page view's fit and zoom now, and a way to set them (saved as the reading preference). */
   sizing(): { fit: Fit; zoom: number };
   setSizing(s: { fit: Fit; zoom: number }): void;
@@ -138,7 +141,9 @@ export function usePlaces(d: PlacesDeps) {
     const at = v === "page" ? pages.current?.where?.() ?? null : null;
     const page = at?.page ?? s.page;
     const text = (s.model ?? s.preview)?.pages[page - 1]?.text;
-    return spotAt(at ? { ...at, view: "page" } : { page, y: 0, view: v }, sizing(), { ...stamp, pages: s.pages }, text);
+    // Words selected on a page in view are what the person points at: going back lights them (placeLight.ts).
+    const lit = at ? pages.current?.selected?.() ?? null : null;
+    return spotAt(at ? { ...at, view: "page" } : { page, y: 0, view: v }, sizing(), { ...stamp, pages: s.pages }, text, Date.now(), lit);
   };
 
   /** More › Pin: pinning keeps where the person is in the PDF, quietly, before the sidebar row is published. */
@@ -229,6 +234,12 @@ export function usePlaces(d: PlacesDeps) {
       if (!h || session.state.generation !== generation) return { done: false };
       h.scrollToPage(at.page, at.pos ?? { y: 0 });
       session.observe(at.page); // a jump's own scroll is not reported, as with a link
+      // Gravity: the words pointed at as the spot was kept are lit for a moment, in the document as it was. It only shows.
+      const lit = gravityLab.on ? placeLights(at, spot, deps.current.rotation()) : null;
+      if (lit && h.light) {
+        const draw = h.light;
+        lightPlace(lit, draw); // the scroller keeps it to this document's generation and drops it when it goes
+      }
     } else session.goto(at.page);
     const note = spotNote(at, spot);
     if (note) deps.current.tell(note);

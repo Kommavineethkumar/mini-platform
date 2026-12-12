@@ -24,6 +24,8 @@ import { dropExpiredPrompts, dropTabPrompts, noteDownload, permitFor, prompts, q
 import { forgetNotes, noteForAgent } from "./agentNotes";
 import { allowedForTask, askWhereOn, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
 import { notePopup } from "./askPopup";
+import { noteDownloadStart } from "./askDownload";
+import { endPopupOpenerMarks } from "./askPopupMarks";
 import { endPageMarks } from "./askPageMarks";
 import { endBeforeMarks, markAsBefore } from "./askBeforeMarks";
 import { askingLines } from "./askPulse";
@@ -32,7 +34,7 @@ import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewIns
 import { occlusionHolders, setLocalOcclusion } from "./shell";
 import { onEngineGrab, refreshFrame, setEngineHandsCheck } from "./overlay";
 import { onMarkPressed } from "./highlightsLive";
-import { forgetTabRead, noteLoaded, startLookAgain } from "./lookAgain";
+import { forgetTabRead, noteLoaded, readOnGoing, startLookAgain } from "./lookAgain";
 import { startKeptMarks } from "./lookAgainMarks";
 import { notePlaceLoaded } from "./placeSpot";
 import { PageLoads } from "./pageLoads";
@@ -1555,7 +1557,7 @@ export function startPageEffects() {
       const open = new Set(tabs.value.tabs.map((t) => t.id));
       // Labs, Ask from where it asked: a tab that closed, left its site or was let go by its run ends its task's answers.
       // A yes's mark on the page goes with its task, or, for Allow once, when the tab navigates (askPageMarks.ts).
-      untracked(() => { endFinishedTasks(tabs.value.tabs); endPageMarks(tabs.value.tabs); endBeforeMarks(tabs.value.tabs); });
+      untracked(() => { endFinishedTasks(tabs.value.tabs); endPageMarks(tabs.value.tabs); endBeforeMarks(tabs.value.tabs); endPopupOpenerMarks(tabs.value.tabs); });
       dropThumbs(open);
       for (const id of [...pageEpoch.keys()]) if (!open.has(id)) pageEpoch.delete(id);
     }),
@@ -1581,6 +1583,8 @@ export function startPageEffects() {
 export async function navigate(tabId: string, url: string, opts: { record?: boolean } = {}) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return;
+  // Look again (Labs): the page is being left for good, so read it once more before the engine is sent on.
+  void readOnGoing(tabId).catch(() => false);
   await dispatch({ type: "update", id: tabId, patch: { url } }, { type: "wake", id: tabId });
   const t = tabs.value.tabs.find((x) => x.id === tabId)!;
   if (isInternal(url)) { forgetBlocked(tabId); return; }
@@ -1905,6 +1909,8 @@ function reconcileNavigation(tabId: string, id: string, version: number, result?
 }
 
 export async function control(tabId: string, op: "back" | "forward" | "reload" | "stop") {
+  // Look again (Labs): Back, Forward and Reload leave the page for good, so it is read once more before the engine is sent on.
+  if (op !== "stop") void readOnGoing(tabId).catch(() => false);
   const info = pages.value[tabId];
   if (info?.wvId) {
     bumpLoad(info.wvId);
@@ -2168,6 +2174,9 @@ function onEvent(e: WebviewEvent) {
       bumpLoad(e.id);
       pendingLoads.delete(e.id);
       const on = e.loading ?? true;
+      // Look again (Labs): a load started, as when a link in the page is followed; where the engine says so before the old page
+      // goes, it is read once more (lookAgain.ts keeps the reading only if it came from the page this visit kept).
+      if (on) void readOnGoing(tabId).catch(() => false);
       if (!on) fire(tabId);
       setPage(tabId, on ? { loading: true, loadStart: pages.value[tabId]?.loading ? pages.value[tabId]?.loadStart : Date.now(), progress: undefined } : { loading: false, progress: undefined });
       break;
@@ -2211,6 +2220,12 @@ function onEvent(e: WebviewEvent) {
         if (e.downloadId) void wv.cancelDownload(e.id, e.downloadId).catch(() => wv.stop(e.id).catch(() => {}));
         else if (e.state === "started") void wv.stop(e.id).catch(() => {});
         if (e.state !== "failed") quietToast(`${row.name} was blocked. ${policy.note}`);
+      } else if (e.state === "started" && askWhereOn.peek()) {
+        // Labs, Ask from where it asked (askDownload.ts): the note also says what on the page was just used, or that Mini couldn't
+        // tell. The download itself went on above exactly as before; the organization's own line, when it has one, is said first.
+        const policyLine = policy.rule === "ask" && policy.note ? policy.note : "";
+        if (policyLine) quietToast(policyLine);
+        void noteDownloadStart({ tab, rowId: row.id, name: row.name, say: !policyLine, plain: `Downloading ${row.name}`, at: Date.now() }, { run: evalIn, engine: anchorIn, toast: quietToast });
       } else if (e.state === "started" && policy.rule === "ask" && policy.note) quietToast(policy.note);
       else if (e.state === "completed") quietToast(`${row.name} downloaded`);
       else if (e.state === "failed") quietToast(`${row.name} didn't download`);

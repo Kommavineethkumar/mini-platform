@@ -62,6 +62,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   useLayoutEffect(() => () => { activeComparison.current = null; }, [open, kv]);
   const [said, setSaid] = useState("");
   const listRef = useRef<HTMLUListElement>(null);
+  const moving = useRef(false);
   const lastEditIndex = useRef(0);
   const state = useCollabRoom<Section, BriefArrangement, BriefRoom>(room);
 
@@ -240,14 +241,19 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
     let next = i;
     if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && session && room?.capabilities.canArrange) {
       e.preventDefault();
-      if (e.repeat) return;
+      if (e.repeat || moving.current) return;
       const by = e.key === "ArrowUp" ? -1 : 1;
       const section = sections[i];
+      moving.current = true;
+      announce("Moving section…");
       void session.move(section.id, by).then((result) => {
+        if (closed.current) return;
         if (result === "moved") announce(`Moved ${section.heading || "section"} ${by < 0 ? "up" : "down"}.`);
         else if (result === "boundary") announce(`Section is already ${by < 0 ? "first" : "last"}.`);
         else announce("Section is no longer in the brief.");
-      }, (err) => setError(msg(err)));
+      }, (err) => {
+        if (!closed.current) { announce(""); setError(msg(err)); }
+      }).finally(() => { moving.current = false; });
       return;
     }
     if (e.key === "ArrowDown") next = Math.min(sections.length - 1, i + 1);

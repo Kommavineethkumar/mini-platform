@@ -49,6 +49,7 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
   const [step, setStep] = useState<Step>("start");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const creating = useRef(false);
   const [taken, setTaken] = useState<BotNameTaken | undefined>();
   const [picture, setPicture] = useState<{ file: Blob; src: string } | undefined>();
   // "Describe your bot"
@@ -134,13 +135,14 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
   const removePicture = () => { setPicture(undefined); edit({ picture: false }); };
 
   const create = async (onTaken?: "replace" | "both") => {
-    if (busy) return;
+    if (creating.current) return;
     const problem = draftProblem(d);
     if (problem) {
       setError(problem);
       if (!d.name.trim()) { setStep("identity"); focus("name"); }
       return;
     }
+    creating.current = true;
     setBusy(true);
     setError("");
     setTaken(undefined);
@@ -153,6 +155,7 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
       if (!alive.current) return;
       if (e instanceof BotNameTaken) setTaken(e);
       else setError(errText(e));
+      creating.current = false;
       setBusy(false);
     }
   };

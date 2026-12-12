@@ -120,6 +120,9 @@ export function App() {
   const invalidate = useRef<() => void>(() => {});
   const alive = useRef(true);
   const generation = useRef(0);
+  const statusRevision = useRef(0);
+  const confirmedStatus = useRef<Status>();
+  const [checkingStatus, setCheckingStatus] = useState(true);
   const startInFlight = useRef<number>();
   const [startingAt, setStartingAt] = useState<number>();
   const starting = startingAt === generation.current;
@@ -136,11 +139,16 @@ export function App() {
   }
   async function refresh() {
     const version = generation.current;
+    const review = statusRevision.current;
     try {
       if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
       const at = workspace.current;
       const s = await mini.call<Status>("focus.session.status.v1", {});
       if (!alive.current || version !== generation.current || at !== workspace.current || at !== mini.context?.workspace) return;
+      if (review === statusRevision.current) {
+        confirmedStatus.current = s;
+        setCheckingStatus(false);
+      }
       const received = Date.now();
       setDeadline(s.status === "active" && s.remainingSeconds > 0 ? received + s.remainingSeconds * 1000 : undefined);
       setSyncedAt(received);
@@ -235,7 +243,12 @@ export function App() {
     alive.current = true;
     let running = false, needStatus = false, needPresets = false, needDigests = false;
     const request = (opts: { status?: boolean; presets?: boolean; digests?: boolean } = { status: true, presets: true, digests: true }) => {
-      if (opts.status) needStatus = true;
+      if (opts.status) {
+        needStatus = true;
+        ++statusRevision.current;
+        confirmedStatus.current = undefined;
+        setCheckingStatus(true);
+      }
       if (opts.presets) needPresets = true;
       if (opts.digests) needDigests = true;
       if (running) return;
@@ -332,6 +345,7 @@ export function App() {
   const completedGeneration = generation.current;
   const closeOutHour = () => {
     if (!linkedHourId || !alive.current || generation.current !== completedGeneration ||
+        state !== confirmedStatus.current || startInFlight.current === completedGeneration ||
         draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
     mini.ui.openView({ app: "dev.mini.capital", view: "main", params: { closeHourId: linkedHourId } });
   };
@@ -408,7 +422,7 @@ export function App() {
         </div>}
       </details>
       {completed && <p class="done" role="status">{celebration || state?.lastDigest?.summary || "Block complete."} Take a breath.</p>}
-      {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour}><Icon name="chart" size={13} />Close out hour in Capital</button>}
+      {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={checkingStatus || starting}><Icon name="chart" size={13} />Close out hour in Capital</button>}
     </section>}
     <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
       <span class="stat"><b>{today}</b> {today === 1 ? "block" : "blocks"} completed today</span>

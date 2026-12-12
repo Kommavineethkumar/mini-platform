@@ -56,12 +56,15 @@ export function AppSettings(props: {
   const updatePolicy = useAction();
   // What it can touch, agents in this app: which exported actions an agent may run without asking, from the Trust ledger.
   const [agentYeses, setAgentYeses] = useState<AppAgentYes[]>([]);
+  // Bumped when "Don't allow any of it" struck or put back agent yeses, so Agents in this app reads the ledger again.
+  const [agentsRead, setAgentsRead] = useState(0);
 
   const a = app.data;
   // What it can touch: press a lit tile to revoke, with Undo where the host can put that very grant back.
   const mapRevoke = useMapRevoke({ api, grants: a?.grants ?? [], appId: props.appId, appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); } });
-  // "Don't allow any of it": one press takes back every permission given on a request, with one Undo for 10 minutes.
-  const dontAllow = useDontAllow({ api, appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); } });
+  // "Don't allow any of it": one press takes back every permission given on a request and every agent yes that reaches only
+  // this app, with one Undo for 10 minutes.
+  const dontAllow = useDontAllow({ api, appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); }, reloadAgents: () => setAgentsRead((n) => n + 1) });
   // "Last used" on lit tiles: the host logs capability calls made by an agent only (kind capability.call), so that is
   // what the line says. A host or app without such rows shows no line.
   // The same rows also give "Used versus allowed": how often agents used each capability in the last 30 days.
@@ -251,7 +254,7 @@ export function AppSettings(props: {
                 lines: heldLines(m.capabilities, a.grants), grants: a.grants, where: scopeLabel(a.scope, props.tree), scopeKind: a.scope.kind,
                 pending: mapRevoke.recent.filter((r) => r.onUndo && !r.undoing).map((r) => r.id), held: dontAllow.held,
               })} />
-              <DontAllowAll appName={m.name} grants={a.grants} state={dontAllow} busy={revoke.busy || mapRevoke.busy} />
+              <DontAllowAll appName={m.name} grants={a.grants} agents={agentYeses} state={dontAllow} busy={revoke.busy || mapRevoke.busy} />
             </div>
           )}
           {labTouch.value && <ErrorNote error={mapRevoke.error} />}
@@ -294,7 +297,7 @@ export function AppSettings(props: {
           )}
         </Section>
 
-        {labTouch.value && <AppAgentTouch appId={a.id} appName={m.name} actions={m.actions} onYeses={setAgentYeses} onOpenLine={props.openLedgerLine} />}
+        {labTouch.value && <AppAgentTouch appId={a.id} appName={m.name} actions={m.actions} onYeses={setAgentYeses} onOpenLine={props.openLedgerLine} readAgain={agentsRead} />}
 
         <div data-app-section="data"><Section title="Data">
           <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>

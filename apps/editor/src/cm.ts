@@ -7,6 +7,7 @@ import { Compartment, EditorState, type Extension, Prec, type Text } from "@code
 import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { placeLitExtension } from "./placeLitField";
+import { rewindGhostExtension } from "./rewindGhostField";
 
 export const langCompartment = new Compartment();
 /** "Wrap long lines" (the Editor's `wrapLines` setting): reconfigured in place when the setting changes. */
@@ -83,6 +84,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {
     EditorState.tabSize.of(2),
     theme,
     placeLitExtension,
+    rewindGhostExtension,
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([

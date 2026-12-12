@@ -15,6 +15,8 @@ import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
 import { ReaderSession } from "./session";
 import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerPlace, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
 import { usePlaces } from "./usePlaces";
+import { gravityLab } from "./placeLight";
+import { useGravityPlace } from "./placePane";
 import type { ActiveReview, ProjectChoice } from "./ReviewPanel";
 import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, type Note, type ReviewRef, type ReviewView } from "./review";
 import type { PdfDocument } from "./pdf";
@@ -428,11 +430,13 @@ export function App() {
   // A pinned PDF keeps where the person was (page, point on it, zoom) and comes back there from Mini's sidebar; only the
   // view moves. Written only on the person's press: More › Pin and Remember this spot, or the sidebar row's menu.
   const places = usePlaces({
-    session, pages: pagesHandle, openedAt: () => lastGen.current, view: () => ui.current.view(),
+    session, pages: pagesHandle, openedAt: () => lastGen.current, view: () => ui.current.view(), rotation: () => session.state.rotation,
     sizing: () => ({ fit: prefsRef.current.fit, zoom: prefsRef.current.zoom }), setSizing: (z) => change(z),
     tell: (t) => mini.ui.toast(t), say: (t) => say(t), problem: setNotice,
   });
   placesRef.current = places;
+  // Gravity, Pins as places (placePane.ts): tell the shell which pinned PDF this pane shows, so going back to it opens here.
+  useGravityPlace(places.pinned ? places.rowNow() ?? null : null, gravityLab);
 
   // ---- reviews (Prompt 32) -----------------------------------------------------------------------------------
   /** Open the revision a review link names, its bytes checked against the recorded hash, at the page and passage. */

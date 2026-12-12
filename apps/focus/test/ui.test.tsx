@@ -554,6 +554,29 @@ it("starts once with the current intention and chosen duration before repaint", 
   ]);
 });
 
+it("checks a changed Focus session before opening its Capital hour", async () => {
+  const completed = (linkedHourId: string) => ({
+    status: "idle", remainingSeconds: 0, progress: 1, todayCount: 1,
+    session: { status: "completed", linkedHourId },
+  });
+  mocks.status = completed("old-hour");
+  await mount();
+  const closeOut = () => need([...host.querySelectorAll("button")].find(
+    button => button.textContent?.includes("Close out hour in Capital")), "Capital close-out");
+  const old = closeOut();
+  let finish = (_status: Record<string, unknown>) => {};
+  mocks.delayed = new Promise(resolve => { finish = resolve; });
+  await act(async () => { mocks.listeners.get("storage.changed")?.(changed("focus.session")); old.click(); });
+  expect(mocks.openView).not.toHaveBeenCalled();
+  expect(closeOut().disabled).toBe(true);
+  await act(async () => { finish(completed("current-hour")); });
+  await vi.waitFor(() => expect(closeOut().disabled).toBe(false));
+  closeOut().click();
+  expect(mocks.openView).toHaveBeenCalledExactlyOnceWith({
+    app: "dev.mini.capital", view: "main", params: { closeHourId: "current-hour" },
+  });
+});
+
 it("opens the completed hour in Capital only from its original Focus workspace", async () => {
   const completed = (linkedHourId: string) => ({
     status: "idle", remainingSeconds: 0, progress: 1, todayCount: 1,

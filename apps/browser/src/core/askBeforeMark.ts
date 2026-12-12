@@ -37,6 +37,10 @@ export interface BeforeMarkArgs {
   decision: "allow" | "deny";
   /** The box (viewport CSS px) of the control the engine's page layer says was pressed; absent for the page-script guess. */
   at?: { x: number; y: number; w: number; h: number };
+  /** Round fifty-seven: glyph paths to draw in place of the permissions' (a pop-up's pop-out glyph on the control that opened it). */
+  glyphs?: readonly string[];
+  /** Round fifty-seven: the quiet grey chip without the strike, for a mark that says what happened rather than an answer. */
+  quiet?: boolean;
 }
 
 const lit = (v: unknown) => JSON.stringify(v);
@@ -50,10 +54,11 @@ const lit = (v: unknown) => JSON.stringify(v);
  * `{drawn: true}` or `{drawn: false}`.
  */
 export function beforeMarkScript(a: BeforeMarkArgs): string {
-  const paths = (a.perms.length ? a.perms : ["allowed"]).slice(0, 3).map(markGlyph);
+  const paths = a.glyphs?.length ? a.glyphs.slice(0, 3) : (a.perms.length ? a.perms : ["allowed"]).slice(0, 3).map(markGlyph);
+  const no = a.decision === "deny";
   const at = a.at && [a.at.x, a.at.y, a.at.w, a.at.h].every((n) => Number.isFinite(n)) && a.at.w > 0 && a.at.h > 0 ? a.at : null;
   return `(function(){
-var ID=${lit(beforeMarkId(a.requestId))},WANT=${lit(normaliseOrigin(a.origin))},MARK=${lit(ASK_MARK_ATTR)},PATHS=${lit(paths)},NO=${a.decision === "deny" ? "true" : "false"},AT=${lit(at)},SLACK=${BEFORE_BOX_SLACK},C=${lit(CONTROLS)};
+var ID=${lit(beforeMarkId(a.requestId))},WANT=${lit(normaliseOrigin(a.origin))},MARK=${lit(ASK_MARK_ATTR)},PATHS=${lit(paths)},NO=${no ? "true" : "false"},GREY=${no || a.quiet ? "true" : "false"},AT=${lit(at)},SLACK=${BEFORE_BOX_SLACK},C=${lit(CONTROLS)};
 var prev=document.querySelectorAll('['+MARK+']');for(var j=0;j<prev.length;j++)if(prev[j].getAttribute(MARK)===ID)prev[j].remove();
 if(!WANT||WANT!==location.origin)return{drawn:false};
 var pick=function(n){return n&&n.closest&&n!==document.body&&n!==document.documentElement?n.closest(C):null;};
@@ -74,7 +79,7 @@ var r0=box(el);if(!(r0.w>0&&r0.h>0))return{drawn:false};
 var NS='http://www.w3.org/2000/svg';
 var host=document.createElement('div');host.setAttribute(MARK,ID);host.setAttribute('aria-hidden','true');host.style.cssText=${lit(HOST_CSS)};
 var root=host.attachShadow?host.attachShadow({mode:'closed'}):host;
-var chip=document.createElement('div');chip.style.cssText=${lit(MARK_CSS)}+(NO?${lit(NO_CSS)}:'');if(NO)chip.setAttribute('data-no','');
+var chip=document.createElement('div');chip.style.cssText=${lit(MARK_CSS)}+(GREY?${lit(NO_CSS)}:'');if(NO)chip.setAttribute('data-no','');
 var draw=function(d){var s=document.createElementNS(NS,'svg');s.setAttribute('width','11');s.setAttribute('height','11');s.setAttribute('viewBox','0 0 16 16');s.setAttribute('fill','none');s.setAttribute('stroke','currentColor');s.setAttribute('stroke-width','1.7');s.setAttribute('stroke-linecap','round');s.setAttribute('stroke-linejoin','round');for(var i=0;i<d.length;i++){var p=document.createElementNS(NS,'path');p.setAttribute('d',d[i]);s.appendChild(p);}chip.appendChild(s);};
 for(var k=0;k<PATHS.length;k++)draw(NO?[PATHS[k],${lit(STRIKE)}]:[PATHS[k]]);
 root.appendChild(chip);document.documentElement.appendChild(host);

@@ -61,6 +61,7 @@ it("draws a write's changed lines on the open tab, answers the bar, and takes it
   expect(strip()?.textContent).toContain("“util.ts” would change. Nothing has run yet.");
   expect([...root.querySelectorAll(".bar-dry-line")].map((l) => l.textContent)).toEqual(["−  let sum = 0;", "+  let sum = 1;"]);
   expect(strip()?.textContent).toContain("keeps no checkpoint first");
+  expect(strip()?.textContent).toContain("For 10 minutes, Undo in the bar can put it back as it is now");
   expect(root.querySelector(".tab.dry-mark")?.getAttribute("title")).toBe("util.ts");
   expect(strip()?.querySelector("button, a, input, [tabindex]")).toBeNull();
   await act(async () => { drawn?.end(); });

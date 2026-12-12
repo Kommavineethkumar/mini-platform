@@ -22,7 +22,17 @@ export interface RewoundStep {
 export interface LeashReport {
   shortened: number;
   touched: number;
+  /**
+   * The shortened lines as the ledger knows them (`rule:<id>`, `req:<id>`), in the host's order, at most `LEASH_LINES_MAX`:
+   * the note's press opens the first in the Trust ledger. Only ids of the host's own form are kept.
+   */
+  lines: string[];
 }
+
+/** At most this many shortened lines are kept for the note's link. */
+export const LEASH_LINES_MAX = 20;
+/** A line id as the ledger knows it (ui/trustMark.ts reads the same form off activity rows). */
+const LINE_ID = /^(rule|req):[A-Za-z0-9_.:-]{1,200}$/;
 
 /** At most this many runs are reported for one press, and this many actions for each. */
 export const LEASH_TASKS_MAX = 20;
@@ -104,7 +114,8 @@ export async function reportRewound(call: (body: LeashRewoundBody) => Promise<un
   }
   if (!answered) return undefined;
   for (const l of shortened) touched.delete(l);
-  return { shortened: shortened.size, touched: touched.size };
+  const lines = [...shortened].filter((l) => LINE_ID.test(l)).slice(0, LEASH_LINES_MAX);
+  return { shortened: shortened.size, touched: touched.size, lines };
 }
 
 /** Said before every press that takes steps back, beside its confirm. */
@@ -117,7 +128,23 @@ export function leashHeadline(r: LeashReport | undefined): string | undefined {
 }
 
 /** The note's second line. */
-export function leashSub(r: LeashReport): string {
+export function leashSub(r: Pick<LeashReport, "shortened"> & Partial<Pick<LeashReport, "lines">>): string {
   const one = r.shortened === 1;
-  return `${one ? "It" : "They"} let a step you took back run without asking. Undo does not change this; you can see ${one ? "it" : "them"} in the Trust ledger in Settings.`;
+  const first = `${one ? "It" : "They"} let a step you took back run without asking. Undo does not change this`;
+  // With a line to open, the note's own button leads there; otherwise it says where to look.
+  return leashLedgerParams({ lines: r.lines ?? [] }) ? `${first}.` : `${first}; you can see ${one ? "it" : "them"} in the Trust ledger in Settings.`;
 }
+
+/**
+ * Where the note's press leads: Settings, Agent and access, the Trust ledger with the first shortened line opened (the same
+ * place a step's "Allowed by your yes" mark opens, `ledgerParams` in ui/trustMark.ts). Undefined when the host named no line
+ * the ledger could find, so the note offers no press. Opening the ledger changes nothing: forgiving the rewind or
+ * renewing the yes stays the person's own press there.
+ */
+export function leashLedgerParams(r: Pick<LeashReport, "lines"> | undefined): { section: "agent"; row: "trust"; line: string } | undefined {
+  const line = r?.lines?.find((l) => LINE_ID.test(l));
+  return line ? { section: "agent", row: "trust", line } : undefined;
+}
+
+/** The note's button: the ledger opens at the one line, or at the first of several (each shows its rewind there). */
+export const leashOpenLabel = (r: Pick<LeashReport, "shortened">): string => (r.shortened === 1 ? "Show it in the Trust ledger" : "Show them in the Trust ledger");

@@ -92,6 +92,33 @@ it("P67 recipient reviews an exact goal and recovers a lost team decision withou
   expect(button("Record team response")).toBeUndefined();
 });
 
+it.each(["place", "release"] as const)("keeps a cancelled goal acceptance hold %s from writing", async mode => {
+  const { GoalReviewHolds } = await import("./sections/GoalReviewHolds");
+  const hold = { holdId:"fixture-hold", workOrderId:"fixture-order", releasedAt:null, scope:"new_acceptance_only" as const, runningWorkStopped:false as const };
+  const binding = "a".repeat(64);
+  const row = { workOrderId:hold.workOrderId, canReviewHold:mode === "place", activeHold:mode === "release" ? hold : null };
+  const refresh = vi.fn(async () => {});
+  request.mockImplementation(async (_account, method) => method === "GET"
+    ? { workOrderId:hold.workOrderId, proposalRevision:2, holdBinding:binding, scope:hold.scope, runningWorkStopped:false }
+    : { ...hold, releasedAt:mode === "release" ? 1 : null });
+  setAccount("recipient-fixture");
+  await act(() => render(h(GoalReviewHolds, { account:"recipient-fixture", workspace:"support", share:"fixture-share", revision:2, row, refresh }), root));
+  const start = mode === "place" ? "Review acceptance hold" : "Review hold release";
+  const confirm = mode === "place" ? "Confirm acceptance hold" : "Confirm hold release";
+  const cancel = mode === "place" ? "Cancel hold" : "Cancel release";
+  const writes = () => request.mock.calls.filter(call => call[1] !== "GET");
+  await click(start);
+  await vi.waitFor(() => expect(button(confirm)).toBeDefined());
+  const old = need(button(confirm), "old confirmation");
+  await act(async () => { button(cancel)?.click(); old.click(); });
+  expect(writes()).toEqual([]);
+  expect(refresh).not.toHaveBeenCalled();
+  await click(start);
+  await click(confirm);
+  await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(writes().map(call => call[1])).toEqual([mode === "place" ? "POST" : "DELETE"]);
+});
+
 it.each(["cancel", "submit"] as const)("uses only the active receiving-team decision on %s", async action => {
   const workspace = "support", shareId = "fixture-share", decisionBinding = "b".repeat(64);
   const path = "/workspaces/support/goal-reviews";

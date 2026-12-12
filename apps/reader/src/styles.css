@@ -80,6 +80,16 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   .mark { forced-color-adjust: none; background: transparent; box-shadow: inset 0 0 0 1px Canvas; outline: 1px solid CanvasText; outline-offset: 0; }
   .mark.current { background: transparent; box-shadow: inset 0 0 0 2px Canvas; outline: 3px solid Highlight; outline-offset: 0; }
 }
+/* Gravity, Pins as places (labs; placeLight.ts): going back to a pinned PDF's place lights the words pointed at as it was kept,
+   a box over the page that the pointer passes through, for a moment, then fades it. It only shows. */
+.placeLit { position: absolute; z-index: 2; pointer-events: none; box-sizing: border-box; border-radius: var(--r-xs); background: var(--warn-wash); box-shadow: inset 0 0 0 1px var(--warn); /* style-ok: above the page picture and find's marks, as the link layer sits */ }
+.placeLit[data-place-lit="out"] { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .placeLit { transition: opacity var(--dur-slow) var(--ease); }
+}
+@media (forced-colors: active) {
+  .placeLit { forced-color-adjust: none; background: transparent; box-shadow: inset 0 0 0 2px Canvas; outline: 2px solid Highlight; outline-offset: 0; /* style-ok: system-colour ring in forced colours, as find's marks draw */ }
+}
 @media (forced-colors: active) {
   .linkLayer a { outline: 1px solid LinkText; outline-offset: -1px; }
   .linkLayer a:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }

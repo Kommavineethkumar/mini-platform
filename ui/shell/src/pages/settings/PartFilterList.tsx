@@ -1,9 +1,10 @@
 // Settings opened from a part (docs/design/mini-vision/settings.html#point): the section list gives way to that part's rows, each
 // opening its section and lighting its row, with "Show all settings" to bring the whole list back. Escape inside it does the same.
 // partFilter.ts reads the route; this draws it. It only opens pages in Settings; nothing is changed from here.
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { partFilterSays, type PartFilter, type PartFilterRow } from "./partFilter";
+import { markPartRows, partMarksSay, partRowsHere } from "./partMarks";
 import "./partFilter.css";
 
 export function PartFilterList({ f, current, labelOf, onPick, onClear }: {
@@ -46,4 +47,22 @@ export function PartFilterList({ f, current, labelOf, onPick, onClear }: {
       <span ref={status} class="sr-only" role="status" aria-live="polite" aria-atomic="true" />
     </div>
   );
+}
+
+/**
+ * On the section a part's row opened, the part's rows there are marked (partMarks.ts) and this line, above the section, names the
+ * ones that are. Nothing when the section holds none of them. It only marks.
+ */
+export function PartMarks({ f, section, root }: { f: PartFilter; section: string; root: { current: HTMLElement | null } }) {
+  const here = partRowsHere(f, section);
+  const key = here.map((r) => r.row).join("\n");
+  const [found, setFound] = useState<string[]>([]);
+  useEffect(() => {
+    const el = root.current;
+    if (!el || !key) { setFound([]); return; }
+    return markPartRows(el, key.split("\n"), setFound);
+  }, [key, root]);
+  const words = partMarksSay(f.name, here.filter((r) => found.includes(r.row)).map((r) => r.title));
+  if (!words) return null;
+  return <p class="set-part-note" data-part-note=""><span class="set-part-dot" aria-hidden="true" />{words}</p>;
 }

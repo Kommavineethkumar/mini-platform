@@ -110,12 +110,11 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
       clearTimeout(blurTimer.current);
       selectAfterFocus.current = false;
       setFocused(false);
-      setEdited(false);
+      dismissSuggestions();
     };
     const dismiss = () => {
       const active = document.activeElement;
-      if (!(active instanceof HTMLElement) || !region.contains(active)) return;
-      active.blur();
+      if (active instanceof HTMLElement && region.contains(active)) active.blur();
       reset();
     };
     // Treat the field and its suggestions as one control. Only defer when the next focus target is unknown.

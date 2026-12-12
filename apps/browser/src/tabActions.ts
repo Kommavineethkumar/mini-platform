@@ -7,6 +7,7 @@ import { KV, type Tab } from "./core/types";
 import { INTERNAL_SCHEME, isInternal } from "./core/url";
 import { copyText } from "./clipboard";
 import { mini, openBrowserView, viewInstance } from "./mini";
+import { readBeforeClose } from "./lookAgain";
 import { closePage, hidePageNow, navigate, restoreScrollOnLoad, scrollOf, sleepTab } from "./pages";
 import { dispatch, homeUrl, tabs, uid } from "./state";
 import { occlude } from "./shell";
@@ -71,6 +72,8 @@ export async function closeTab(id: string): Promise<boolean> {
   if (!t) return false;
   // Off the screen at once: the scroll position is read from the hidden page, and the close finishes after it.
   hidePageNow(id);
+  // Look again (Labs): the page is being left for good; its reading is asked for now and waited for, briefly, before it goes.
+  const reading = readBeforeClose(id);
   const entry = await closing(t);
   if (entry) void closedSerial(async () => {
     const next = pushClosed(await readStored(), entry);
@@ -78,7 +81,7 @@ export async function closeTab(id: string): Promise<boolean> {
     keepClosed(next);
   }).catch(() => {});
   await dispatch({ type: "close", id });
-  const page = closePage(id).finally(() => { if (pagesClosing.get(id) === page) pagesClosing.delete(id); });
+  const page = reading.then(() => closePage(id)).finally(() => { if (pagesClosing.get(id) === page) pagesClosing.delete(id); });
   pagesClosing.set(id, page);
   await page;
   return !!entry && entry.tabId === id;
