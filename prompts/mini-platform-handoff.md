@@ -15262,3 +15262,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Let the user retry the exact restore without duplicating a history entry.
 
 **Verification:** 84 focused tests, one opt-in skipped, Browser TypeScript.
+
+## Prompt 1761: Keep a spot pinned by another Canvas pane
+
+**Status:** Verified on main (17639db19). Not deployed.
+
+**Prompt:** If a stale Pin click conflicts with a saved spot for the same board, show and preserve the existing pin, including its zoom and selection.
+
+**Verification:** 64 Canvas tests and full TypeScript.
+
+## Prompt 1762: Keep Team Board decision drafts when a teammate updates the decision
+
+**Status:** Verified on main (7e1c539e4). Not deployed.
+
+**Prompt:** Do not send a draft on a superseded version. Preserve the wording and require explicit adoption of the current version before a fresh submit.
+
+**Verification:** 58 Team Board tests and full TypeScript.
+
+## Prompt 1763: Restore a private Reader draft only on the reviewed page
+
+**Status:** Verified on main (ff9e5027d). Not deployed.
+
+**Prompt:** Retire pending restores after navigation and keep newer typing instead of overwriting it with a delayed draft.
+
+**Verification:** 66 focused Reader tests, two live opt-ins skipped, full TypeScript.
+
+## Prompt 1764: Save the latest Portal policy draft once
+
+**Status:** Verified on main (504a6dbce). Not deployed.
+
+**Prompt:** Capture the latest fields before repaint and lock the form during the one outstanding save.
+
+**Verification:** 52 mocked Portal tests and focused TypeScript; no real policy changes.
+
+## Prompt 1765: Keep newer bookmark names when undoing a Browser rename
+
+**Status:** Verified on main (f6b4d23f7). Not deployed.
+
+**Prompt:** Compare the persisted name inside the Undo write; retain another pane's newer title, including for folders.
+
+**Verification:** 72 Browser tests and full TypeScript.
