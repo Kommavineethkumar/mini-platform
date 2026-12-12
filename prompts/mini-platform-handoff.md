@@ -17086,3 +17086,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After a confirmed access denial, hide earlier portfolio details and review controls. Distinguish transient failures and restore access only after a successful retry.
 
 **Verification:** 0a4957c43; mounted regression and 10 focused tests plus strict Team Board TypeScript passed. Retry is read-only; no live Portal action.
+
+## Prompt 1988: Agent Mail distinguishes failed checks from an empty Held list
+
+**Status:** Verified on main (699505a57). Not deployed.
+
+**Prompt:** Leave healthy bot mail visible, mark unreadable counts and status unavailable, and offer a read-only retry rather than treating the result as empty.
+
+**Verification:** 699505a57; two intended regressions reproduced, 60 focused synthetic tests and full Agent TypeScript passed. No sending, bot start or live provider.
