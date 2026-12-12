@@ -243,6 +243,7 @@ function ComparisonDecision({ initial, account, left, right }: {
   const [report, setReport] = useState(initial);
   const [choice, setChoice] = useState<RecommendationChoice | "">("");
   const [reason, setReason] = useState("");
+  const draft = useRef<{ choice: RecommendationChoice | ""; reason: string }>({ choice: "", reason: "" });
   const [pending, setPending] = useState(false);
   const [needsCheck, setNeedsCheck] = useState(false);
   const [message, setMessage] = useState("");
@@ -254,6 +255,7 @@ function ComparisonDecision({ initial, account, left, right }: {
   const current = report.left.isCurrent && report.right.isCurrent;
   const { binding, comparisonDecision: saved } = report;
   const save = async () => {
+    const { choice, reason } = draft.current;
     if (!active() || busy.current || needsCheck || !binding || !current || saved || !choice || !reason.trim()) return;
     busy.current = true;
     setPending(true); setMessage("");
@@ -310,7 +312,7 @@ function ComparisonDecision({ initial, account, left, right }: {
     {(current || reason) && <>
       <label>Decision{" "}
         <select aria-label="Recommendation decision" value={choice} disabled={!current || pending || needsCheck}
-          onChange={event => setChoice(event.currentTarget.value as RecommendationChoice | "")}>
+          onChange={event => { draft.current.choice = event.currentTarget.value as RecommendationChoice | ""; setChoice(draft.current.choice); }}>
           <option value="">Select a decision</option>
           <option value="left">Prefer {report.left.provider.name}</option>
           <option value="right">Prefer {report.right.provider.name}</option>
@@ -321,7 +323,7 @@ function ComparisonDecision({ initial, account, left, right }: {
       <label style={{ display: "block", marginBlock: "var(--sp-2)" }}>Decision rationale
         <textarea aria-label="Decision rationale" rows={3} maxLength={500} value={reason}
           readOnly={!current || pending || needsCheck} style={{ display: "block", width: "100%" }}
-          onInput={event => setReason(event.currentTarget.value)} />
+          onInput={event => { draft.current.reason = event.currentTarget.value; setReason(draft.current.reason); }} />
       </label>
     </>}
     {message && <p role="status">{message}</p>}
