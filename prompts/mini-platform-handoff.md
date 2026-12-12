@@ -14942,3 +14942,59 @@ Save a revised assigned plan only from the exact text and preview the person las
 ### Prompt 1717 verification: concurrent local Check-ins saves
 
 **Status:** Fixed upstream by `fd712f11c` with follow-up `13b1a6bed`. Independently verified at `cb574c36b`: 152 synthetic tests passed and Check-ins TypeScript passed; four live Host/Portal checks were skipped. Two independent clients retain both posts; ambiguous acknowledgments are not automatically resent. The old scratch candidate was not applied or counted as another fix. No deployment or native verification.
+
+## Prompt 1721: Keep valid UTF-8 files editable
+
+**Status:** Verified on main (9941aaf6b). Not deployed.
+
+**Prompt:** Preserve literal replacement characters in Editor, reject malformed UTF-8 in the dev host, and verify base64 and BOM handling.
+
+**Verification:** 9941aaf6b: 36 Editor cases, 20 loopback dev-host cases, and Editor TypeScript passed. No native deployment.
+
+## Prompt 1722: Keep the selected Portal invitation expiry
+
+**Status:** Verified on main (2bb8bc1bd). Not deployed.
+
+**Prompt:** Create an invite with the expiry chosen in the same interaction, even before repaint.
+
+**Verification:** 2bb8bc1bd: 20 simulated invitation tests and focused Portal TypeScript passed; no real invites.
+
+## Prompt 1723: Separate interrupted Agent steps from current approvals
+
+**Status:** Verified on main (64f52809f). Not deployed.
+
+**Prompt:** Keep interrupted questions and approvals in history without counting them as action needed.
+
+**Verification:** 64f52809f: 51 focused Agent tests and TypeScript passed; no provider calls.
+
+## Prompt 1724: Keep ongoing Browser downloads visible
+
+**Status:** Verified on main (7b5674231). Not deployed.
+
+**Prompt:** Prefer dropping finished history when a new download would hide an ongoing transfer and its Cancel button.
+
+**Verification:** 7b5674231: 38 focused Browser tests, one opt-in skipped, full Browser TypeScript. No native test.
+
+## Prompt 1725: Match Team Board snapshots to the current search
+
+**Status:** Verified on main (e7db317b5). Not deployed.
+
+**Prompt:** Use the current search for the preview and shared payload even while the visible board is still waiting to refresh.
+
+**Verification:** e7db317b5: 37 focused Team Board tests, three opt-ins skipped, full Team Board TypeScript. Mock Portal only.
+
+## Prompt 1726: Keep Reader bookmarks tied to the current PDF
+
+**Status:** Verified on main (c7ba51493). Not deployed.
+
+**Prompt:** Prevent an earlier PDF’s delayed outline from replacing the bookmarks of the current document.
+
+**Verification:** c7ba51493: 78 focused Reader cases and full TypeScript passed; no real documents or native launch.
+
+## Prompt 1727: Keep Canvas on the latest selected board
+
+**Status:** Verified on main (c16d2be56). Not deployed.
+
+**Prompt:** Prevent an older copied-board lookup from replacing a newer shared link, including while a dialog is open or after a workspace switch.
+
+**Verification:** c16d2be56: 85 focused tests including rendered Canvas and Agent-to-Canvas handoff, full Canvas TypeScript and lint. Unrelated local App edits preserved; no native or deployment.
