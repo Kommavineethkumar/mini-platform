@@ -15,6 +15,7 @@ import { hasTextScript, viewportScript } from "./core/scripts";
 import type { Tab } from "./core/types";
 import { hostOf } from "./core/url";
 import { failAgentStep, setAgentStep } from "./live";
+import { forgetAgentSteps, noteAgentStepEnd, noteAgentStepStart } from "./askDialog";
 import { takeNotes } from "./agentNotes";
 import { automationOf } from "./engines/registry";
 import { actionDone, forgetOverlay, holdGrab, pointAt } from "./overlay";
@@ -187,6 +188,8 @@ async function announce(t: Target, ref: string | undefined, verb: string) {
   const node = ref ? nodeOf(t, ref) : undefined;
   const text = node ? `${verb} ${describeNode(node)}` : ref ? `${verb} element ${ref}` : verb;
   setAgentStep(t.tab.id, text);
+  // Labs, Ask from where it asked: a dialog this step opens says which control the agent used (askDialog.ts). Shown only.
+  noteAgentStepStart(t.tab, verb, node);
   const visibleToPerson = pages.value[t.tab.id] && !pages.value[t.tab.id]!.loading;
   await pointAt(t.wvId, { ref, label: node ? `${verb}: ${node.name || node.role}` : verb, cursor: centerOf(node?.bounds), box: node?.bounds });
   if (tuning.overlayLeadMs > 0 && visibleToPerson) await sleep(tuning.overlayLeadMs);
@@ -204,7 +207,7 @@ async function step<T>(t: Target | undefined, fn: () => Promise<T>): Promise<T> 
   await holdGrab(t?.wvId);
   try { return await fn(); }
   catch (e) { if (t) failAgentStep(t.tab.id, (e as Error).message); throw e; }
-  finally { void actionDone(t?.wvId); }
+  finally { void actionDone(t?.wvId); if (t) noteAgentStepEnd(t.tab.id); }
 }
 
 // ---------------------------------------------------------------- shared output pieces
@@ -502,5 +505,5 @@ export const AUTOMATION_ACTIONS: Record<string, (input: any) => Promise<unknown>
 };
 
 /** Forget everything remembered about a page when it closes. */
-export function forgetTarget(tabId: string, wvId?: string) { refs.delete(tabId); if (wvId) forgetOverlay(wvId); }
+export function forgetTarget(tabId: string, wvId?: string) { refs.delete(tabId); forgetAgentSteps(tabId); if (wvId) forgetOverlay(wvId); }
 onPageClosed(forgetTarget);
