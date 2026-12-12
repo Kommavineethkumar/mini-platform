@@ -444,6 +444,24 @@ it.each([false, true])("does not probe from a replaced pilot draft, even for the
   await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toContain(same ? "advertises this workflow" : "did not advertise"));
 });
 
+it("distinguishes unavailable Pilot checks from a supported workspace with no pilots", async () => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  let available = false;
+  fx.request.mockImplementation(async (_account, method) => {
+    expect(method).toBe("GET");
+    if (!available) throw { status: 404, code: "not_found", message: "Unknown route" };
+    return { rollouts: [] };
+  });
+  await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+    workspaceName: "Pilot team", onClose: vi.fn() }), root));
+  await vi.waitFor(() => expect(root.textContent).toContain("Pilot checks aren’t available on this Portal"));
+  expect(root.textContent).not.toContain("No Portal-dependent pilot checks for this workspace");
+  available = true;
+  await act(async () => button("Refresh pilot checks").click());
+  await vi.waitFor(() => expect(root.textContent).toContain("No Portal-dependent pilot checks for this workspace"));
+  expect(root.textContent).not.toContain("Pilot checks aren’t available on this Portal");
+});
+
 it("checks capability read-only and distinguishes no advertisement from an unverifiable workspace", async () => {
   const { PilotChecks } = await import("./sections/PilotChecks");
   let scope = "fixture-ws", offline = false, late: Promise<unknown> | undefined;

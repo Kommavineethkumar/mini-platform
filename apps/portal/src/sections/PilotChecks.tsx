@@ -108,6 +108,7 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
     {!active() ? <p role="alert">The active Portal changed. Reopen Pilot checks.</p> : <>
       <Button size="sm" disabled={busy || res.loading} onClick={() => void refresh()}>Refresh pilot checks</Button>
       <Async res={res}>{rows => {
+        if (rows === null) return <p role="status">Pilot checks aren’t available on this Portal.</p>;
         const pilots = rows?.flatMap(r => {
           if (r.orgId !== org) return [];
           const p = r.pilots.find(p => p.workspaceId === workspace);
