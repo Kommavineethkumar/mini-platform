@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_LIMITS } from "../../core/bot-limits";
 import { MAX_BOT_TEST_CASES } from "../../core/bot-pack";
 import type { BotTestCase, BotTestInput, BotTestOutput, Conversation } from "../../core/types";
-import { dur, kTokens } from "../common";
+import { kTokens, preciseDur } from "../common";
 import type { Controller, UiState } from "../controller";
 import { Confirm } from "./Confirm";
 import { errText, runSandbox, saveBotTestCases, testCaseOf } from "./actions";
@@ -32,7 +32,7 @@ export function BenchOutput({ out }: { out: BotTestOutput }) {
       {out.error && <div class="bs-error" role="alert">{out.error}</div>}
       <dl class="bsx-metrics" aria-label="Test metrics">
         <div><dt>Status</dt><dd>{out.status}</dd></div>
-        <div><dt>Duration</dt><dd>{dur(out.metrics.durationMs)}</dd></div>
+        <div><dt>Duration</dt><dd>{preciseDur(out.metrics.durationMs)}</dd></div>
         <div><dt>Steps</dt><dd>{out.metrics.steps}</dd></div>
         <div><dt>Tokens</dt><dd>{kTokens(tokens)}</dd></div>
         {out.triage && <div><dt>Model</dt><dd>{out.triage.finalModel ?? out.triage.triageModel ?? "default"}{out.triage.escalated ? " (escalated)" : ""}</dd></div>}
@@ -100,7 +100,7 @@ export function BenchOutput({ out }: { out: BotTestOutput }) {
         <details class="bsx-sec bsx-trace">
           <summary>Step trace ({out.trace.length})</summary>
           <ol class="bsx-list">
-            {out.trace.map((t) => <li key={t.stepId}><b>{t.title}</b>{t.action ? <> <code>{t.action}</code></> : null} <span class="muted">{t.status}{t.simulated ? " · simulated" : ""} · {dur(t.durationMs)}</span>{t.summary ? <div class="muted">{t.summary}</div> : null}</li>)}
+            {out.trace.map((t) => <li key={t.stepId}><b>{t.title}</b>{t.action ? <> <code>{t.action}</code></> : null} <span class="muted">{t.status}{t.simulated ? " · simulated" : ""} · {preciseDur(t.durationMs)}</span>{t.summary ? <div class="muted">{t.summary}</div> : null}</li>)}
           </ol>
         </details>
       )}

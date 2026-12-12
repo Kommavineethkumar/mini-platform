@@ -124,7 +124,7 @@ import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, remem
 import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, keptRecords, type StainKeptEntry } from "./stainKept";
 import { KeptStainList, pageStorage } from "./stainStorage";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
-import { usageLast7Days, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
+import { foreignLiveRun, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
 
 export * from "./uiState";
 
@@ -2880,6 +2880,13 @@ export class Controller {
     }
     const sendMode = this.state.interactionMode;
     if (this.state.failedSend) { this.set({ error: "Resolve the unsent message before sending another." }); return; }
+    // The open chat's run belongs to another view (the side panel, another window, Remote): this view has no session to
+    // steer or queue behind it, and the store refuses a second run while it goes ("This chat already has a running
+    // task."). The message is not sent and stays in the composer; a bot's chat keeps its journal's own path.
+    if (this.foreignRun()) {
+      this.set({ error: "This task is running in another view. Wait for it to finish, or stop it, then send." });
+      return false;
+    }
     if (!this.state.modelsLoaded) {
       // Sent while the model list is still loading: wait for it rather than claim no model is set up. If the person
       // switched chats meanwhile, the message is not sent into the other one; it stays in the composer it was typed in.
@@ -5061,6 +5068,36 @@ export class Controller {
       ...(text ? { prefill: { text, n: (this.state.prefill?.n ?? 0) + 1 } } : {}),
       ...(back.length ? { attachments: [...this.state.attachments, ...back] } : {}),
     });
+  }
+
+  /**
+   * The open chat's run when another view owns it and this view has no session running there (`foreignLiveRun`). A run
+   * this view runs itself, under any of its sessions, is never foreign. Not for a bot's chat: its messages go through
+   * its journal, which its run reads whichever view runs it.
+   */
+  foreignRun(): ForeignRun | undefined {
+    if (this.state.conv?.bot) return undefined;
+    const f = foreignLiveRun(this.state);
+    return f && !this.sessionByRun(f.runId) ? f : undefined;
+  }
+
+  /**
+   * Stop the open chat's run wherever it runs: this view's own session (`stop`), or, when another view owns it, through
+   * the cross-view stop flag that view's live sync acts on (`requestStop`). A run whose owner stopped reporting is not
+   * asked: nobody would act on it, and Mini marks it interrupted at its next look.
+   */
+  async stopOpenRun(): Promise<void> {
+    if (this.state.session.running) { this.stop(); return; }
+    const f = this.foreignRun();
+    if (!f || f.stale) return;
+    this.set({ foreignStop: f.runId });
+    try {
+      await this.requestStop(f.runId);
+    } catch (e) {
+      this.set({ foreignStop: undefined, error: `Could not ask the other view to stop the task: ${errMessage(e)}` });
+      return;
+    }
+    this.wake();
   }
 
   // ---------------------------------------------------------------- v2: modes, plans and reviews

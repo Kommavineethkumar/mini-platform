@@ -2,7 +2,7 @@
 // night in tokens, and in the morning a standup with what needs you at the top. "Set the budget, add a task, run the night."
 // Nothing runs until the person presses Run the night; Stop the night ends every colleague at once. Each colleague only
 // reads, within what the person already lets the Agent read (core/nightcrew.ts); what needs a yes becomes a question here.
-import { BotAvatar, Button, Checkbox, Empty, Icon, IconButton, Pill, Select, Spinner, type BotAvatarState } from "@mini/kit";
+import { Button, Checkbox, Empty, Icon, IconButton, Pill, Select, Spinner, type BotAvatarState } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import {
   BUDGET_MAX, BUDGET_MIN, BUDGET_STEP, CREW, crewMember, kindOf, memberFor, onDuty, shareOf, standup, standupLine, tokensLabel,
@@ -10,6 +10,7 @@ import {
 } from "../core/nightcrew";
 import { NightCrewDesk, type NightCrewHost } from "./nightCrewDesk";
 import { FaceState } from "./agents/AgentFace";
+import { BotLookFace } from "./BotFace";
 
 const COLUMNS: [CardState, string][] = [["queue", "Queue"], ["working", "Working"], ["done", "Done"], ["need", "Needs you"]];
 const MEMBER_OPTIONS: { value: CrewId | "auto"; label: string }[] = [{ value: "auto", label: "Whoever fits" }, ...CREW.map((m) => ({ value: m.id, label: `${m.name} (${m.role.toLowerCase()})` }))];
@@ -34,14 +35,15 @@ function Meter({ used, share, label }: { used: number; share: number; label: str
 export const crewSeed = (id: CrewId): string => `nightcrew:${id}`;
 
 /**
- * A colleague's face: round, like a bot's, with the state dot the sub-agent faces wear (working while a card of theirs
- * is being worked on, paused off duty, nothing at rest). The kit's own ring and badge are hidden inside `.nc-face`, so
- * the state is one mark at every size.
+ * A colleague's face: a bot's face (BotFace.tsx), one disc in its tone with the first letter of its name at every size,
+ * so the card's chip and the crew row show one colleague, with the state dot the sub-agent faces wear (working while a
+ * card of theirs is being worked on, paused off duty, nothing at rest). The kit's own ring and badge are hidden inside
+ * `.nc-face`, so the state is one mark at every size.
  */
 export function CrewFace({ id, state, size = "sm", label }: { id: CrewId; state: BotAvatarState; size?: "xs" | "sm" | "md"; label?: string }) {
   return (
     <span class="nc-face" data-size={size}>
-      <BotAvatar seed={crewSeed(id)} state={state} size={size} {...(label ? { label } : {})} />
+      <BotLookFace look={{ seed: crewSeed(id) }} title={crewMember(id)?.name} state={state} size={size} {...(label ? { label } : {})} />
       <FaceState state={state} />
     </span>
   );

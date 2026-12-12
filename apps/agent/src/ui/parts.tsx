@@ -22,7 +22,7 @@ import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
 import { AGENT_STATE_WORD, agentName, agentStateWord, fanoutChildId, fanoutLine, plainLine, roleName } from "./agents/family";
 import { AgentTime, AgentViewContext, familyRootId } from "./agents/view";
-import { childAskLine, childRequests, shownRunStatus, type ChildRequest } from "./childRequests";
+import { childAskLine, childRequests, shownRunStatus, stepHeldOnPerson, type ChildRequest } from "./childRequests";
 import { DiffView } from "./DiffView";
 import { HaltedCard } from "./HaltedCard";
 import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
@@ -397,7 +397,7 @@ function FanoutChildCard({ child, stepId, c, rootId }: { child: FanoutChild; ste
     <li class={`fan-child ${child.status}`} data-status={child.status} aria-label={`${who}: ${child.task}`}>
       <div class="fan-head">
         {c?.state
-          ? <AgentFace s={c.state} role={child.role} id={pieceId} state={child.status === "error" ? "failed" : child.status} queued={child.status === "waiting"} size="xs" />
+          ? <AgentFace s={c.state} role={child.role} id={pieceId} state={state} queued={queued} size="xs" />
           : <Icon name="agent" size={12} color="var(--agent)" />}
         <span class="fan-name">{who}</span>
         <span class="fan-status">{agentStateWord({ state, queued })}</span>
@@ -521,6 +521,28 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   );
 }
 
+/**
+ * A step's title, with the task a sub-agent was given cut on a word and closed with an ellipsis where the engine cut it
+ * mid-word ("Explore · List every note… Report the titles o" reads "…Report the titles…"). Any other title is as it is.
+ */
+export function subTaskTitle(step: Pick<Step, "title" | "input" | "subRunId" | "virtual">): string {
+  const title = step.title;
+  if (!step.subRunId && step.virtual !== "delegate" && step.virtual !== "handoff") return title;
+  const given = rec(step.input).task;
+  if (typeof given !== "string") return title;
+  const task = given.replace(/\s+/g, " ");
+  const head = task.trimStart().slice(0, 12);
+  const at = head ? title.lastIndexOf(head) : -1;
+  if (at < 0) return title;
+  const tail = title.slice(at);
+  const whole = task.slice(task.indexOf(head));
+  if (tail.length >= whole.trimEnd().length || !whole.startsWith(tail)) return title;
+  // Cut inside a word: back to the space before it. Cut on a space: the words are whole already.
+  const cut = whole[tail.length] === " " || tail.endsWith(" ") ? tail : tail.slice(0, Math.max(tail.lastIndexOf(" "), 0));
+  const words = cut.replace(/[\s,;:.\-–—]+$/, "");
+  return words ? `${title.slice(0, at)}${words}…` : title;
+}
+
 const VIRTUAL_LABEL: Record<NonNullable<Step["virtual"]>, string> = { delegate: "sub-task", ask: "question", plan: "plan", review: "review", handoff: "hand-off", surface: "surface" };
 
 /**
@@ -555,8 +577,11 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   const replayAt = useReplayStep(compact ? undefined : c, step);
   const hasDetail = detail || !!replayAt;
   const asking = step.virtual === "ask";
-  const title = step.status === "waiting" ? (asking ? `Asking you: ${step.title}` : `Wants to: ${step.title}`) : step.title;
   const sub = step.subRunId ? c?.state.runs[step.subRunId] : undefined;
+  const title = step.status === "waiting" ? (asking ? `Asking you: ${step.title}` : `Wants to: ${step.title}`) : subTaskTitle(step);
+  // A step that hands work to a sub-agent held on the person waits for them, not works: no spinner, and it says so.
+  const held = !compact && stepHeldOnPerson(step, c?.state?.runs, Date.now());
+  const shownStatus = held ? "waiting" : step.status;
   useEffect(() => {
     // The sub-agent's steps are grouped under this one; load them when the run is not in memory.
     if (step.subRunId && c && !sub && typeof c.loadRun === "function") void c.loadRun(step.subRunId);
@@ -574,13 +599,15 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   }
   return (
     <>
-      <button type="button" class={`step ${step.status}`} data-family={family} data-step-run={stepRun} data-step-id={stepRun ? step.id : undefined} aria-expanded={hasDetail ? open : undefined} onClick={() => hasDetail && setOpen(!open)}>
-        <StepIcon s={step.status} />
+      <button type="button" class={`step ${shownStatus}`} data-family={family} data-held={held ? "" : undefined} data-step-run={stepRun} data-step-id={stepRun ? step.id : undefined} aria-expanded={hasDetail ? open : undefined} onClick={() => hasDetail && setOpen(!open)}>
+        <StepIcon s={shownStatus} />
         <span class="t" title={`${title}${!compact && said && step.status === "ok" ? ` · ${said}` : ""}`}>{title}{!compact && said && step.status === "ok" && <span class="muted"> · {said}</span>}</span>
         {!compact && step.simulated && <Pill kind="warn">Simulated</Pill>}
-        {/* A sub-agent's time in the Agents list's words ("9s"); any other step's as a clock. */}
-        {!compact && step.status === "running" && (fanout || family === "subagent"
-          ? <span class="muted"><AgentTime class="run-clock" node={{ state: "running", startedAt: step.startedAt }} /></span>
+        {/* Held on the person, it says so; a sub-agent's time otherwise counts from its own run's start, as the Agents list's does. */}
+        {held
+          ? <span class="step-held" style={{ color: "var(--agent-ink)", fontSize: "var(--fs-meta)", whiteSpace: "nowrap" }}>{AGENT_STATE_WORD.waiting}</span>
+          : !compact && step.status === "running" && (fanout || family === "subagent"
+          ? <span class="muted"><AgentTime class="run-clock" node={{ state: "running", startedAt: sub?.startedAt ?? step.startedAt }} /></span>
           : <span class="muted"><LiveDur from={step.startedAt} live /></span>)}
         <span class="a">{compact ? shortAction(step.action).split(".").pop() : fanout ? "parallel" : step.virtual ? VIRTUAL_LABEL[step.virtual] : step.action}</span>
       </button>
@@ -606,7 +633,7 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   );
 }
 
-/** Consecutive reads as one line ("Explored 5 files, 2 searches · 1.8 s") that opens to the reads themselves. */
+/** Consecutive reads as one line ("Explored 5 files, 2 searches · 2s") that opens to the reads themselves. */
 export function ExploreBatch({ steps, c, compact, marks }: { steps: Step[]; c?: Controller; compact?: boolean; marks?: ReadonlyMap<string, TrustMark> }) {
   const [open, setOpen] = useState(false);
   const live = steps.some((s) => s.status === "running");

@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { versionStrip } from "../../core/run-health-strip";
 import type { BotRunEntry, Conversation } from "../../core/types";
 import { stampText } from "../bot";
-import { dur, kTokens, openRun } from "../common";
+import { dur, kTokens, preciseDur, openRun } from "../common";
 import type { Controller, UiState } from "../controller";
 import { StatusPill } from "../parts";
 import { STRIP_NOTE, rowStampText, stripLine } from "../runHealth";
@@ -75,8 +75,8 @@ export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; c
       <div class="bs-card-title">Run ledger<span class="muted">{list.length ? `${list.length} most recent` : ""}</span><Button size="sm" kind="ghost" icon="refresh" label="Refresh run ledger" onClick={refresh}>Refresh</Button></div>
       {h && (h.totalRuns > 0 || h.avgTokens !== undefined) && (
         <dl class="bsx-metrics" aria-label="Ledger health">
-          <div><dt>Avg duration</dt><dd>{h.avgDurationMs !== undefined ? dur(h.avgDurationMs) : "—"}</dd></div>
-          <div><dt>p95 duration</dt><dd>{h.p95DurationMs !== undefined ? dur(h.p95DurationMs) : "—"}</dd></div>
+          <div><dt>Avg duration</dt><dd>{h.avgDurationMs !== undefined ? preciseDur(h.avgDurationMs) : "—"}</dd></div>
+          <div><dt>p95 duration</dt><dd>{h.p95DurationMs !== undefined ? preciseDur(h.p95DurationMs) : "—"}</dd></div>
           <div><dt>Avg tokens</dt><dd>{h.avgTokens !== undefined ? kTokens(h.avgTokens) : "—"}</dd></div>
           <div><dt>Escalations</dt><dd>{h.escalationCount ?? 0}</dd></div>
         </dl>

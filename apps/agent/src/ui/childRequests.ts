@@ -78,6 +78,18 @@ export function shownRunStatus(view: FamilyView, run: Run | undefined, now = Dat
   return childRequest(view, run, now) ? "waiting" : run.status;
 }
 
+/**
+ * Whether a step of an open run waits on the person through the sub-agent it handed work to: the step is still going,
+ * and its sub-agent's run (or, for a parallel step, a child's run that has begun) is held on a request or a question
+ * (`heldStep`). The step row then shows it as waiting for you, with no spinner. Runs not loaded say nothing.
+ */
+export function stepHeldOnPerson(step: Pick<Step, "status" | "subRunId" | "children">, runs: Readonly<Record<string, Run | undefined>> | undefined, now = Date.now()): boolean {
+  if (!runs || (step.status !== "running" && step.status !== "waiting")) return false;
+  const held = (id: string | undefined) => !!id && !!heldStep(runs[id], now);
+  if (step.children?.length) return step.children.some((ch) => ch.status === "running" && held(ch.subRunId));
+  return held(step.subRunId);
+}
+
 /** The lead line over a sub-agent's card: who asks, and for what. */
 export function childAskLine(req: Pick<ChildRequest, "name" | "step">): string {
   if (req.step.virtual === "ask" || req.step.ask) {

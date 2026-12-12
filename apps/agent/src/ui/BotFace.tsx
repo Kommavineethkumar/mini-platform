@@ -12,10 +12,9 @@ export interface BotFaceLook { seed: string; hue?: number | undefined; glyph?: s
 
 /**
  * The bot's initial: the first letter of its name, upper-cased, drawn on its face at every size when it chose no glyph
- * and no picture. Up to the kit's flat size the face is a plain disc of one colour, and two bots of near hues would look
- * the same; from 28px the generated orb is drawn, and the same letter on it keeps the bot recognisably the one in the
- * chip beside it. Nothing when the bot chose a glyph or a picture: that is its mark. `size` is kept for callers; the
- * initial no longer depends on it.
+ * and no picture. Such a face is one flat disc in the bot's tone at every size (agents.css hides the kit's generated
+ * shapes from 28px up), and the letter tells two bots of near hues apart. Nothing when the bot chose a glyph or a
+ * picture: that is its mark. `size` is kept for callers; the initial does not depend on it.
  */
 export function botFallbackGlyph(look: { glyph?: string | undefined; src?: string | undefined }, title: string | undefined, _size?: BotAvatarSize): string | undefined {
   if (look.glyph || look.src) return undefined;
@@ -28,7 +27,8 @@ const cssString = (text: string): string => `"${text.replace(/[\\"]/g, "\\$&")}"
 
 /**
  * A bot's face from its look and name, without a conversation record: the fleet's rows draw the runtime's look this
- * way, so they wear the same identity (orb or disc, in one tone, with the initial) as the chat list.
+ * way, so they wear the same identity (one disc in one tone, with the initial, at every size) as the chat list. The
+ * night crew's colleagues are drawn this way too (NightCrew.tsx: CrewFace).
  *
  * The initial is drawn by the stylesheet (`.ag-bot-letter`, from `--ag-bot-letter`), not given to the kit as a glyph:
  * it is a mark on the picture, so it adds no text beside the bot's name (a glyph is an element with text, and "SScout"

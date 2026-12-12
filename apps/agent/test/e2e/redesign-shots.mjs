@@ -145,6 +145,10 @@ function plan(body) {
     if (n === 1 && has("delegate")) return { tools: [["delegate", { task: "Scout the recipes and report which ones have never run. Titles only.", role: "explore" }]] };
     return { text: "None of your recipes has run yet. If you want, I can run the first one now." };
   }
+  if (/Count my recipes/.test(user)) {
+    if (n === 0) return { hold: "midnarrow", text: "Counting your recipes.", tools: [[recipesList, {}]] };
+    return { text: "You have seven recipes." };
+  }
   if (/How many notes do I have/.test(user)) {
     if (n === 0) return { hold: "narrow", text: "Counting them.", tools: [[notesList, {}]] };
     return { text: "You have three notes." };
@@ -325,6 +329,49 @@ try {
     await sleep(500);
   };
 
+  /** The full view on a new chat: the hero, whatever chat the view would open last. */
+  const newChat = async (t) => {
+    await t.f.locator("#ag-input").waitFor({ timeout: 20000 });
+    const b = t.f.getByRole("button", { name: "New chat", exact: true }).first();
+    if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 });
+    await t.f.locator(".composer.hero").waitFor({ timeout: 8000 });
+    await sleep(800);
+  };
+  /** Whether the composer's tool row shows Stop beside Send (and the other view's note), written down with the pictures. */
+  const stopBesideSend = async (t, what) => {
+    const r = await t.frame().evaluate(() => {
+      const stop = document.querySelector(".bar button.send.stop");
+      const next = stop?.nextElementSibling;
+      return JSON.stringify({ stop: stop?.getAttribute("aria-label") ?? null, disabled: stop ? stop.disabled : null, then: next?.getAttribute("aria-label") ?? null, note: document.querySelector("[data-foreign-run]")?.textContent ?? null });
+    });
+    log("stop beside send?", what, r);
+    notes.push(`${what}: ${r}`);
+  };
+  /** The inspector a hand-off opened is put away, so the thread and the composer are what the picture shows. */
+  const closeInspector = async (t) => {
+    await t.page.keyboard.press("Escape");
+    const close = t.f.getByRole("button", { name: /^(Close inspector|Hide inspector|Close)$/ }).first();
+    if (await close.isVisible().catch(() => false)) await close.click({ timeout: 3000 });
+  };
+
+  // ---------------------------------------------------------------- the new-chat hero composer, idle and with a draft
+  if (SCENES.has("hero")) {
+    approving = true;
+    for (const size of ["wide", "narrow"]) {
+      const t = await open("hero", "main", size);
+      await step(`hero ${size}: a new chat`, () => newChat(t));
+      await t.shot("1-idle");
+      await step(`hero ${size}: a draft typed, so Review context shows`, async () => {
+        await t.f.locator("#ag-input").fill("Sum up my open notes and say which ones are duplicates.");
+        await t.f.locator(".composer-review").first().waitFor({ timeout: 5000 });
+        await sleep(400);
+      });
+      await t.shot("2-typed");
+      await step(`hero ${size}: the draft cleared`, async () => { await t.f.locator("#ag-input").fill(""); await sleep(200); });
+      await t.close();
+    }
+  }
+
   // ---------------------------------------------------------------- the chat, its sub-agent cards, the strip, the Agents tab
   if (SCENES.has("chat")) {
     approving = true;
@@ -405,6 +452,28 @@ try {
     await n.close();
   }
 
+  // ---------------------------------------------------------------- the full chat at 360px mid-run: Stop beside Send
+  if (SCENES.has("midrun")) {
+    approving = true;
+    const t = await open("chat-midrun", "main", "narrow");
+    await step("chat midrun narrow: a new chat", () => newChat(t));
+    await step("chat midrun narrow: a run caught mid-way", async () => {
+      await send(t, "Count my recipes, please.");
+      await t.f.getByText("Count my recipes, please.").first().waitFor({ timeout: 15000 });
+      await t.f.locator(".bar button.send.stop").waitFor({ timeout: 15000 });
+      await sleep(2000);
+    });
+    await stopBesideSend(t, "chat narrow, mid-run, its own run");
+    await t.shot("1-midrun");
+    await step("chat midrun narrow: a follow-up typed while it works", async () => { await t.f.locator("#ag-input").fill("And which of them has never run?"); await sleep(400); });
+    await t.shot("2-midrun-typed");
+    await step("chat midrun narrow: the draft cleared", async () => { await t.f.locator("#ag-input").fill(""); await sleep(200); });
+    release("midnarrow");
+    await step("chat midrun narrow: the run finishes", async () => { await t.f.getByText("You have seven recipes.").first().waitFor({ timeout: 30000 }); await sleep(800); });
+    await t.shot("3-done");
+    await t.close();
+  }
+
   // ---------------------------------------------------------------- the side panel: finished, mid-run, finished again
   if (SCENES.has("panel")) {
     approving = true;
@@ -470,7 +539,30 @@ try {
           const ok = await step("panel strip: the full view opens on its Agents tab", async () => { await full.f.locator(".ag-agents").waitFor({ timeout: 20000 }); await sleep(1200); });
           if (!ok) await sleep(1500);
           await full.shot("1-full-view-agents-tab");
+          // The run is the panel's: the full view has no session of its own there, yet its composer shows the run as
+          // running, with a Stop that asks the panel to stop it (not pressed here: the panel's run goes on below).
+          await step("panel strip: the inspector closed, the composer in view", async () => {
+            await closeInspector(full);
+            await full.f.locator("[data-foreign-run]").waitFor({ timeout: 8000 });
+            await sleep(600);
+          });
+          await stopBesideSend(full, "full view wide on the panel's live run");
+          await full.shot("2-full-view-foreign-run");
+          await step("panel strip: a draft typed in the full view while the panel's run goes", async () => { await full.f.locator("#ag-input").fill("And the notes?"); await sleep(400); });
+          await full.shot("3-full-view-foreign-run-typed");
+          await step("panel strip: the draft cleared", async () => { await full.f.locator("#ag-input").fill(""); await sleep(200); });
           await full.close();
+          const narrowFull = await open("panel-strip", "main", "narrow", {}, params);
+          await step("panel strip narrow: the full view on the panel's live run", async () => {
+            await narrowFull.f.locator("#ag-input").waitFor({ timeout: 20000 });
+            await sleep(1200);
+            await closeInspector(narrowFull);
+            await narrowFull.f.locator("[data-foreign-run]").waitFor({ timeout: 8000 });
+            await sleep(600);
+          });
+          await stopBesideSend(narrowFull, "full view narrow on the panel's live run");
+          await narrowFull.shot("2-full-view-foreign-run");
+          await narrowFull.close();
         }
         release("panel");
         await step("panel: the run finishes", async () => { await t.f.getByText("None of your recipes has run yet").first().waitFor({ timeout: 60000 }); await sleep(1500); });

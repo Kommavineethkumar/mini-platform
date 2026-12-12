@@ -25,6 +25,7 @@ import { ERROR_CLASS_WORDS } from "./runHealth";
 import { marksFor } from "./trustMark";
 import { reachLine, receiptRows, runReach, runReversibility } from "./runReach";
 import { RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
+import { preciseDur } from "./common";
 import { ReplayTraceActions, useTraceReplay } from "./ReplayStepEntry";
 import { CustomsCarrying } from "./CustomsCarrying";
 
@@ -55,7 +56,7 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
         const w = (((s.endedAt ?? end) - s.startedAt) / span) * 100;
         const label = s.kind === "model" ? `model ${s.summary ?? ""}`.trim() : `${(s.action ?? "").replace(/\.v\d+$/, "")}${s.status === "waiting" ? " (waiting)" : ""}`;
         const cls = s.kind === "model" ? "model" : s.status === "waiting" ? "waiting" : s.status === "denied" || s.status === "error" ? s.status : "";
-        const took = dur((s.endedAt ?? end) - s.startedAt);
+        const took = preciseDur((s.endedAt ?? end) - s.startedAt);
         const tokens = s.tokens ? `${kTokens(s.tokens.inputTokens)} in${s.tokens.cachedInputTokens ? ` (${kTokens(s.tokens.cachedInputTokens)} cached)` : ""} / ${kTokens(s.tokens.outputTokens)} out` : "";
         const at = s.kind === "model" ? undefined : replay?.(s.id);
         const open = !!at && opened === s.id;
@@ -70,7 +71,7 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
               : named}</span>
             <span class="lane" role="cell">
               <span class={`bar ${cls}`} aria-hidden="true" style={{ left: `${Math.min(99, left)}%`, width: `${Math.max(0.6, Math.min(100 - left, w))}%` }} />
-              <span class="visually-hidden">starts {dur(Math.max(0, s.startedAt - t0))} in{s.status === "error" ? ", failed" : s.status === "denied" ? ", not allowed" : ""}</span>
+              <span class="visually-hidden">starts {preciseDur(Math.max(0, s.startedAt - t0))} in{s.status === "error" ? ", failed" : s.status === "denied" ? ", not allowed" : ""}</span>
             </span>
             <span class="num muted" role="cell" style={{ textAlign: "right", fontSize: "var(--fs-meta)" }}>{[took, tokens].filter(Boolean).join(" · ")}</span>
           </div>

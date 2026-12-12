@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
 import { requestSource } from "../src/ui/AskCard";
 import { botStanding } from "../src/ui/bot";
-import { childAskLine, childRequest, childRequests, heldStep, shownRunStatus } from "../src/ui/childRequests";
+import { childAskLine, childRequest, childRequests, heldStep, shownRunStatus, stepHeldOnPerson } from "../src/ui/childRequests";
 import { Controller } from "../src/ui/controller";
 import { Panel } from "../src/ui/Panel";
 import { RunBody, childLine, fanoutChildState } from "../src/ui/parts";
@@ -212,6 +212,70 @@ const maybe = (sel: string, within: ParentNode = root) => within.querySelector(s
 const all = (sel: string, within: ParentNode = root) => [...within.querySelectorAll(sel)];
 const press = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
 const reviewOf = (within: ParentNode) => must(all("button", within).find((b) => b.textContent?.trim() === "Review"), "Review button");
+
+describe("a step whose sub-agent is held on the person", () => {
+  it("stepHeldOnPerson: a going delegate whose child waits on a request, a parallel step with a child that asks", () => {
+    const runs = { child: child() };
+    expect(stepHeldOnPerson(delegate(), runs, NOW)).toBe(true);
+    // A child that works, a step that ended, or a child not loaded: not held.
+    expect(stepHeldOnPerson(delegate(), { child: child({ status: "running", steps: [step("x", { status: "running", endedAt: undefined })] }) }, NOW)).toBe(false);
+    expect(stepHeldOnPerson(delegate({ status: "ok" }), runs, NOW)).toBe(false);
+    expect(stepHeldOnPerson(delegate(), {}, NOW)).toBe(false);
+    expect(stepHeldOnPerson(delegate(), undefined, NOW)).toBe(false);
+    // A request that expired holds nothing.
+    expect(stepHeldOnPerson(delegate(), { child: child({ steps: [approval({ requestExpiresAt: NOW - 1 })] }) }, NOW)).toBe(false);
+    const fan = (status: "running" | "waiting") => step("f1", { title: "In parallel", action: "agent.delegate_parallel.v1", virtualKind: "fanout", status: "running", endedAt: undefined, children: [
+      { id: "t1", subRunId: "child", task: "File a note", role: "worker", status, startedAt: NOW - 3000 },
+    ] });
+    expect(stepHeldOnPerson(fan("running"), runs, NOW)).toBe(true);
+    // A child still queued for a slot is not asking anything.
+    expect(stepHeldOnPerson(fan("waiting"), runs, NOW)).toBe(false);
+  });
+
+  it("the delegate's row has no spinner and says Waiting for you; the card says so too", async () => {
+    const { c } = await setup();
+    const p = parent();
+    await act(() => c.set({ runs: { ...c.state.runs, parent: p, child: child() } }));
+    await act(() => render(<RunBody run={p} c={c} />, root));
+    const row = one('.steps button.step[data-step-id="d1"]');
+    expect(row.classList.contains("waiting")).toBe(true);
+    expect(row.hasAttribute("data-held")).toBe(true);
+    expect(row.querySelector(".mini-spin")).toBeNull();
+    expect(one(".step-held", row).textContent).toBe("Waiting for you");
+    expect(row.querySelector(".run-clock")).toBeNull();
+    const head = one(".sub-card .sub-head");
+    expect(head.textContent).toContain("Waiting for you");
+    expect(head.querySelector(".mini-spin")).toBeNull();
+  });
+
+  it("a delegate whose child works keeps its spinner and its time", async () => {
+    const { c } = await setup();
+    const p = parent();
+    await act(() => c.set({ runs: { ...c.state.runs, parent: p, child: child({ status: "running", startedAt: NOW - 4000, steps: [step("x", { status: "running", endedAt: undefined })] }) } }));
+    await act(() => render(<RunBody run={p} c={c} />, root));
+    const row = one('.steps button.step[data-step-id="d1"]');
+    expect(row.classList.contains("running")).toBe(true);
+    expect(row.querySelector(".mini-spin")).not.toBeNull();
+    expect(row.querySelector(".step-held")).toBeNull();
+    // Counted from the child's own start, as the Agents list counts it.
+    expect(one(".run-clock", row).textContent).toBe("4s");
+  });
+
+  it("a parallel step with a child that asks: no spinner on the row, and the child's face and word wait for you", async () => {
+    const { c } = await setup();
+    const fan = step("f1", { title: "In parallel", action: "agent.delegate_parallel.v1", virtualKind: "fanout", status: "running", endedAt: undefined, children: [
+      { id: "t1", subRunId: "child", task: "File a note", role: "worker", status: "running", startedAt: NOW - 3000 },
+    ] });
+    const p = going("parent", { steps: [fan], segments: [{ type: "step", stepId: "f1" }] });
+    await act(() => c.set({ runs: { ...c.state.runs, parent: p, child: child() } }));
+    await act(() => render(<RunBody run={p} c={c} />, root));
+    const row = one('.steps button.step[data-step-id="f1"]');
+    expect(row.querySelector(".mini-spin")).toBeNull();
+    expect(one(".step-held", row).textContent).toBe("Waiting for you");
+    expect(one(".fan-status").textContent).toBe("Waiting for you");
+    expect(one(".fan-head").querySelector(".mini-spin")).toBeNull();
+  });
+});
 
 describe("a sub-agent's request in the full chat", () => {
   it("draws the child's card under its step, names who asks, says Waiting for you, and reviews the child's request", async () => {

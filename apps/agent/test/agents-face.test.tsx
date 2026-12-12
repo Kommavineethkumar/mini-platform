@@ -157,14 +157,24 @@ describe("a small bot face", () => {
     expect(css).toContain(".mini-bot.ag-bot-letter .mini-bot-art::after { content: var(--ag-bot-letter, \"\");");
   });
 
-  it("keeps the orb at larger sizes with the same letter on it, and a chosen glyph or picture at any size", async () => {
-    for (const size of ["md", "lg", "xl"] as const) {
+  it("is one lettered disc at every size, and a chosen glyph or picture is kept at any size", async () => {
+    for (const size of ["xs", "sm", "md", "lg", "xl", "hero"] as const) {
       await act(() => render(<BotFace s={s} bot={conv()} size={size} />, root));
       const face = root.querySelector(".mini-bot");
+      // The same class and letter at every size: the stylesheet draws them all as the one flat disc.
       expect(look(face)).toEqual({ cls: "mini-bot ag-bot-letter", letter: '"R"' });
-      expect(face?.hasAttribute("data-plain")).toBe(false); // the generated orb, not a disc
       expect(root.textContent).toBe("");
     }
+    // From 28px the kit still writes its shapes; agents.css paints over them with the flat-disc fill, outranking the
+    // kit's orb rule (.mini-bot:not([data-plain]) .mini-bot-art).
+    expect(css).toContain(".mini-bot.ag-bot-letter .mini-bot-art, .mini-bot.ag-bot-letter:not([data-plain]) .mini-bot-art { background: oklch(var(--bot-mid-l) var(--bot-art-c) var(--bot-h, 250)); }");
+    const withPic = { ...s, botPictures: { conv_bot: { src: "blob:pic" } } } as unknown as typeof s;
+    await act(() => render(<BotFace s={withPic} bot={conv({ botIdentity: { look: { seed: "x", picture: true } } })} size="lg" />, root));
+    expect(look(root.querySelector(".mini-bot"))).toEqual({ cls: "mini-bot", letter: "" });
+    expect(root.querySelector(".mini-bot-pic")).not.toBeNull();
+    await act(() => render(<BotFace s={s} bot={conv({ botIdentity: { look: { seed: "x", glyph: "✦" } } })} size="xl" />, root));
+    expect(look(root.querySelector(".mini-bot"))).toEqual({ cls: "mini-bot", letter: "" });
+    expect(root.querySelector(".mini-bot-glyph")?.textContent).toBe("✦");
     await act(() => render(<BotFace s={s} bot={conv()} size="md" label="Relay" />, root));
     expect(root.querySelector(".mini-bot")?.getAttribute("aria-label")).toBe("Relay");
     expect(root.textContent).toBe("");
@@ -184,8 +194,19 @@ describe("one bot, one identity at every size", () => {
     expect(rule('.ag-face[data-shape="tile"] .mini-bot {')).toContain("--bot-mid-l: var(--ag-bot-tone-l); --bot-lite-l: var(--ag-bot-tone-lite-l);");
     // The letter is not limited to the flat disc, and is white on both.
     expect(rule(".mini-bot.ag-bot-letter .mini-bot-art::after {")).toContain("color: var(--on-badge)");
-    expect(rule(".mini-bot.ag-bot-letter:not([data-flat]) .mini-bot-art::after {")).toContain("font-size: calc(var(--bot-size) * .44)");
+    // One share of the face at every size: no second letter size for the larger faces.
+    expect(rule(".mini-bot.ag-bot-letter .mini-bot-art::after {")).toContain("font-size: calc(var(--bot-size) * .56)");
+    expect(css).not.toMatch(/\.ag-bot-letter:not\(\[data-flat\]\)/);
     expect(css).not.toMatch(/\.ag-bot-letter\[data-flat\]/);
+  });
+
+  it("a night crew colleague is the same lettered disc in the card's chip and the crew row", async () => {
+    await act(() => render(<><CrewFace id="wren" size="md" state="idle" /><CrewFace id="wren" size="sm" state="working" /></>, root));
+    const faces = [...root.querySelectorAll<HTMLElement>(".nc-face .mini-bot")];
+    expect(faces.map((f) => f.className)).toEqual(["mini-bot ag-bot-letter", "mini-bot ag-bot-letter"]);
+    expect(faces.map((f) => f.style.getPropertyValue("--ag-bot-letter"))).toEqual(['"W"', '"W"']);
+    expect(faces[0]?.style.getPropertyValue("--bot-h")).toBe(faces[1]?.style.getPropertyValue("--bot-h"));
+    expect(root.textContent).toBe(""); // the initial is drawn by CSS, never text
   });
 
   it("a fleet row draws the same face as the chat list: the initial on the bot's own look", async () => {
@@ -216,6 +237,15 @@ describe("state marks are told apart by shape as well as colour", () => {
     expect(css).toContain('.ag-face-state[data-state="needs-you"], .ag-attn-dot { forced-color-adjust: none; background: CanvasText; outline: 1px solid CanvasText;');
   });
 
+  it("at chip size the dot is smaller and out on the corner, so it leaves the initial and the mark readable", () => {
+    const small = rule(':is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"]) .ag-face-state {');
+    expect(small).toContain("right: calc(var(--sp-05) * -1); bottom: calc(var(--sp-05) * -1);");
+    expect(small).toContain("width: 30%; height: 30%;");
+    expect(rule(':is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"]) .ag-face-state[data-state="needs-you"] {')).toContain("width: 40%; height: 40%;");
+    // It comes after the round face's "sit in on the edge" rule, which it overrides at the same specificity.
+    expect(css.indexOf(small)).toBeGreaterThan(css.indexOf('.ag-face[data-shape="round"] .ag-face-state { right: 0; bottom: 0; }'));
+  });
+
   it("a waiting row's state word and a waiting chip's are the agent ink", () => {
     expect(rule('.ag-strip-chip[data-state="waiting"] .ag-strip-state {')).toContain("color: var(--agent-ink)");
     expect(rule('.ag-agent-row[data-going] :is(.ag-agent-state, .ag-agent-time) {')).toContain("color: var(--agent-ink)");
@@ -234,11 +264,11 @@ describe("state marks are told apart by shape as well as colour", () => {
 });
 
 describe("a piece's time on a card", () => {
-  it("says 'under 1s' for work that ended inside a second, as the Agents list does, and a clock otherwise", async () => {
+  it("says 'under 1s' for work that ended inside a second, as the Agents list does, and the same words otherwise", async () => {
     await act(() => render(<PieceDur from={1000} to={1400} live={false} />, root));
     expect(root.textContent).toBe("under 1s");
     await act(() => render(<PieceDur from={1000} to={10_000} live={false} />, root));
-    expect(root.textContent).toBe("0:09");
+    expect(root.textContent).toBe("9s");
     expect(root.querySelector('[role="timer"]')).not.toBeNull();
   });
 });

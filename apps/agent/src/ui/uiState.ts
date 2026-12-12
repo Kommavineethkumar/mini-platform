@@ -14,6 +14,7 @@ import type { NoModelReason } from "../core/background-model";
 import type { BackgroundModelView } from "./backgroundWords";
 import type { SkillDraft } from "../core/skillDraft";
 import type { BotRoutine, BotStatus } from "./bot";
+import { OWNER_TIMEOUT_MS } from "../core/resume";
 
 export type { FollowUp, Queued, SessionState };
 
@@ -323,6 +324,8 @@ export interface UiState {
   runs: Record<string, Run>;
   /** The open chat's session (or the new chat's). */
   session: SessionState;
+  /** The run another view owns that this view asked to stop (`Controller.stopOpenRun`): its Stop reads "Stopping…" until it ends. */
+  foreignStop?: string;
   /** Every session that is running or waiting, by chat id (H3: several run at once). */
   sessions: Record<string, SessionState>;
   /** The limit on runs at once, how many go now, how many wait. */
@@ -550,6 +553,27 @@ export interface ContextMeter {
   breakdown?: ContextBreakdown;
 }
 
+/**
+ * The open chat's run when another view owns it: started in the side panel (or another window, or by Remote's headless
+ * worker) and still going, while this view has no session of its own running in that chat. The pill and the thread
+ * already follow it through the live sync; the composer and the toolbar use this to show it as running, with a Stop
+ * that goes to its owner (`Controller.requestStop`, the cross-view stop flag), rather than the idle "new message" state.
+ * `stale`: its owner has not reported for longer than an owner is given (`OWNER_TIMEOUT_MS`): the view that ran it is
+ * gone, nobody would act on a stop, and Mini marks it interrupted at its next look.
+ */
+export interface ForeignRun { runId: string; status: "running" | "waiting"; stale: boolean }
+
+export function foreignLiveRun(s: Pick<UiState, "conv" | "runs" | "session"> & { sessions?: UiState["sessions"] }, now = Date.now()): ForeignRun | undefined {
+  const conv = s.conv;
+  const runId = conv?.lastRunId;
+  if (!conv || !runId) return undefined;
+  if (s.session?.running || s.sessions?.[conv.id]?.running) return undefined;
+  const run = s.runs?.[runId];
+  const status = run ? run.status : conv.lastStatus;
+  if (status !== "running" && status !== "waiting") return undefined;
+  const beat = run?.resume?.heartbeatAt;
+  return { runId, status, stale: beat !== undefined && now - beat > OWNER_TIMEOUT_MS };
+}
 
 const dayKey = (ms: number) => {
   const d = new Date(ms);

@@ -7,8 +7,8 @@
 .ag-face-stack > .mini-bot { border-radius: var(--r-round); }
 .ag-face-more { margin-left: var(--sp-1); font-size: var(--fs-micro); color: var(--muted); }
 
-/* One tone for a face's colour, shared by a sub-agent's tile, a bot's small disc and the base of a bot's orb, so one
-   bot reads as one bot at every size. In light it is the kit's deep tone (--bot-deep-l .58): the mark and the initial,
+/* One tone for a face's colour, shared by a sub-agent's tile and a bot's lettered disc (one flat fill at every size,
+   below), so one bot reads as one bot at every size. In light it is the kit's deep tone (--bot-deep-l .58): the mark and the initial,
    white in both themes (--on-badge: ink on a coloured fill, never recomputed from the accent), hold about 4.3:1 on it;
    the kit's base (.74) is the highlight. In dark it is the kit's own base (--bot-mid-l .6, about 3.9:1 for white), with
    the kit's light tone (.8) as the highlight: the deep tone (.42) turned yellow and orange hues olive and brown there.
@@ -55,17 +55,24 @@
 .ag-face-state[data-state="paused"] .ag-face-pip { background: var(--muted); }
 .ag-face-state[data-state="thinking"] { border: 1px solid var(--agent); }
 .ag-face-state[data-state="thinking"] .ag-face-pip { display: none; }
+/* At chip size (16 and 20px) a dot sitting in on the disc's edge covered the foot of the initial or the role's mark:
+   there it is smaller and pushed out to the corner, on round faces and tiles alike, its ground ring keeping it apart. */
+:is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"]) .ag-face-state { right: calc(var(--sp-05) * -1); bottom: calc(var(--sp-05) * -1); width: 30%; height: 30%; }
+:is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"]) .ag-face-state[data-state="needs-you"] { width: 40%; height: 40%; }
 
 /* The attention dot beside the strip's count while someone waits on the person: the needs-you dot's own shape and colour. */
 .ag-attn-dot { flex: none; box-sizing: border-box; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1px var(--bot-ground, var(--ground-solid)), 0 0 0 var(--sp-05) var(--agent); }
 
-/* A bot with no glyph and no picture (BotFace.tsx) wears the first letter of its name at every size, on the face
-   tone above: a flat disc up to 24px, and from 28px the kit's orb with the tone as its base (its deep shapes stay the
-   kit's, the face tone's highlight is its light shapes), so the chip and the row beside it show one bot. The letter is
-   white (--on-badge); its size follows the avatar's, like the kit's glyph (a little smaller on the orb, inside its ring). */
+/* A bot with no glyph and no picture (BotFace.tsx) is one flat disc in the face tone above, with the first letter of
+   its name on it, at every size: the kit draws its generated shapes from 28px up, which made a bot's large face a
+   different thing from its chip (and, in dark, its deep shape at --bot-deep-l .42 turned yellow and orange hues brown).
+   Here they are hidden: the fill is the kit's own flat-disc fill (--bot-mid-l, set to the face tone), so the 16px chip
+   and the 64px header are the same colour and the same mark. The second selector outranks the kit's orb rule
+   (.mini-bot:not([data-plain]) .mini-bot-art) whatever order the sheets load in. The letter is white (--on-badge) and
+   one share of the face at every size. A bot with a chosen glyph or picture is not .ag-bot-letter and keeps it. */
 .mini-bot.ag-bot-letter { --bot-mid-l: var(--ag-bot-tone-l); --bot-lite-l: var(--ag-bot-tone-lite-l); }
+.mini-bot.ag-bot-letter .mini-bot-art, .mini-bot.ag-bot-letter:not([data-plain]) .mini-bot-art { background: oklch(var(--bot-mid-l) var(--bot-art-c) var(--bot-h, 250)); }
 .mini-bot.ag-bot-letter .mini-bot-art::after { content: var(--ag-bot-letter, ""); font-size: calc(var(--bot-size) * .56); font-weight: var(--fw-semibold); line-height: 1; color: var(--on-badge); }
-.mini-bot.ag-bot-letter:not([data-flat]) .mini-bot-art::after { font-size: calc(var(--bot-size) * .44); }
 @media (forced-colors: active) { .mini-bot.ag-bot-letter .mini-bot-art::after { color: CanvasText; } }
 
 

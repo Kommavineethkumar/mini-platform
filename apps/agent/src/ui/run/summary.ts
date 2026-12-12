@@ -1,7 +1,7 @@
 // AGT-02, ask and watch a run (docs/design/mini-vision/agent.html#flow=AGT-02): the two lines a run gives outside its step list.
 //   - The sidebar's live run row names the step the run is on ("Comparing 212 rows…"), the same step title the step list
 //     shows and the island carries (platform/common.ts `islandText`), shortened to fit; "Working…" when none is known.
-//   - The footer under a finished run says how many steps it took, how long, and what it changed ("4 steps · 3.3 s · nothing
+//   - The footer under a finished run says how many steps it took, how long, and what it changed ("4 steps · 3s · nothing
 //     changed on your Mac"), from what the run already records: the files it wrote (`Run.files`), the tabs it opened, the
 //     messages it sent, actions on pages, memories it saved and any other write. "Nothing changed" only when the record shows none and nothing
 //     in it is unknown (a local agent's own work, a write whose effect is not known, a sub-task whose record is not here).
@@ -124,7 +124,7 @@ export function changesLine(c: RunChanges): string {
 export const stepCount = (run: Pick<Run, "steps">): number => run.steps.filter((s) => s.kind !== "model").length;
 
 /**
- * The footer's first words for a finished run: "4 steps · 3.3 s · nothing changed on your Mac". The step count is left out
+ * The footer's first words for a finished run: "4 steps · 3s · nothing changed on your Mac". The step count is left out
  * for a run that took none, the time for one with no end. `dur` formats a length of time.
  */
 export function runSummaryLine(run: ChangeRun & Pick<Run, "startedAt"> & Partial<Pick<Run, "endedAt">>, runs: Readonly<Record<string, ChangeRun | undefined>> | undefined, dur: (ms: number) => string): string {

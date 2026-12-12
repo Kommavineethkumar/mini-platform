@@ -16,7 +16,7 @@ import { modelKey } from "../platform/common";
 import { TodoList, attIcon, kTokens, openModelSettings, openView, toast } from "./common";
 import { SLASH_FILTERS, attachedLine, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
-import type { AttachSource, BotCancelState, Controller, SkillOfferUi, UiState } from "./controller";
+import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
 import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { HeroOrb } from "./DitherBackdrop";
 import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
@@ -696,6 +696,30 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
   );
 }
 
+const FOREIGN_PLACEHOLDER = "Write your next message; it can go once this task ends";
+const FOREIGN_SEND_TITLE = "This task is running in another view. Send once it ends, or stop it first";
+
+/**
+ * The open chat's run is another view's (the side panel, another window, Remote): what this composer can do about it. Stop
+ * sits in the tool row beside Send; this line says where the task runs and why Send waits. An owner that stopped
+ * reporting cannot be asked to stop: Mini marks the run interrupted at its next look.
+ */
+export function ForeignRunNote({ foreign, stopping }: { foreign: ForeignRun; stopping: boolean }) {
+  const words = foreign.stale
+    ? "The view that ran this task stopped responding. Mini marks it interrupted shortly; then you can resume it or send again."
+    : stopping
+      ? "Asked the other view to stop this task. It ends at that view’s next look."
+      : foreign.status === "waiting"
+        ? "This task is running in another view and is waiting for you. Send once it ends, or stop it."
+        : "This task is running in another view. Send once it ends, or stop it.";
+  return (
+    <div class="queue ag-foreign-run" role="status" data-foreign-run={foreign.stale ? "stale" : stopping ? "stopping" : foreign.status}>
+      {foreign.stale ? <Icon name="warn" size={13} color="var(--warn-ink)" /> : <Spinner size={11} />}
+      <span class="muted">{words}</span>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- composer
 
 /** A prompt offered under the hero card, shown as `/slug`. One that ends in a space goes into the composer to be finished; any other is sent as it is. */
@@ -738,6 +762,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const picker = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const running = s.session.running;
+  // The open chat's run belongs to another view (started in the side panel, then opened here): shown as running, with a
+  // Stop that reaches its owner, and no send until it ends (the engine refuses a second run in the chat meanwhile).
+  const foreign = !running && typeof c.foreignRun === "function" ? c.foreignRun() : undefined;
+  const foreignStopping = !!foreign && !foreign.stale && s.foreignStop === foreign.runId;
   // Labs: Shades (off by default): the box changes with the run (Shades.tsx).
   const shades = useShades(c);
   // The microphone is a choice of its own (the look's Dictation), and comes with the Shades lab as before.
@@ -1163,6 +1191,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         </span>
         <Button size="sm" onClick={() => c.dismissImageLoss()}>Dismiss</Button>
       </div>}
+      {foreign && <ForeignRunNote foreign={foreign} stopping={foreignStopping} />}
       <Queue c={c} s={s} />
       <BudgetCard c={c} s={s} />
       <SkillOfferCard c={c} s={s} focusComposer={() => ta.current?.focus()} />
@@ -1175,7 +1204,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   // "Review context" is there only while a draft is typed and nothing runs. In the compact composer it sits at the right
   // end of the row of chips above the box (always drawn there), so a first keystroke adds no line; in the full composer it
   // keeps its place in the tool row before Send, and gives up its words for its icon where the row is narrow.
-  const canReview = !running && !s.contextReview && !!text.trim() && !text.trimStart().startsWith("/");
+  const canReview = !running && !foreign && !s.contextReview && !!text.trim() && !text.trimStart().startsWith("/");
   // Under the hero card, all as `/name` chips: the skills a "/" would list, the starters for this workspace, the built-in commands.
   const heroChips: { slug: string; title?: string; run: () => void }[] = [];
   if (hero) {
@@ -1252,7 +1281,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             value={text}
             disabled={noModels && !modelCheckFailed}
             title={shades && running ? words.title : undefined}
-            placeholder={modelCheckFailed ? "Write a draft" : noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : IMODE_INFO[imode].placeholder)}
+            placeholder={modelCheckFailed ? "Write a draft" : noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : foreign ? FOREIGN_PLACEHOLDER : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : IMODE_INFO[imode].placeholder)}
             aria-expanded={menuLen > 0}
             onInput={(e) => {
               const el = e.target as HTMLTextAreaElement;
@@ -1331,7 +1360,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
                 <Icon name="stop" size={13} />
               </button>
             )}
-            <button type="button" class={`send${text.trim() ? "" : " empty"}`} aria-label={running ? words.sendLabel : "Send"} title={running ? words.sendTitle : "Send"} aria-expanded={running && followUp === "ask" ? askOpen : undefined} disabled={!text.trim() || noModels || !!s.failedSend} onClick={() => submit()}>
+            {foreign && !foreign.stale && (
+              <button type="button" class="send stop" aria-label={foreignStopping ? "Stopping" : "Stop"} title={foreignStopping ? "Stopping… the other view ends the task at its next look" : "Stop the task running in another view"}
+                disabled={foreignStopping} onClick={() => void c.stopOpenRun()}>
+                <Icon name="stop" size={13} />
+              </button>
+            )}
+            <button type="button" class={`send${text.trim() && !foreign ? "" : " empty"}`} aria-label={running ? words.sendLabel : "Send"} title={running ? words.sendTitle : foreign ? FOREIGN_SEND_TITLE : "Send"} aria-expanded={running && followUp === "ask" ? askOpen : undefined} disabled={!text.trim() || noModels || !!s.failedSend || !!foreign} onClick={() => submit()}>
               <Icon name="send" size={14} />
             </button>
           </div>

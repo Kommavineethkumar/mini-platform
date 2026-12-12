@@ -648,6 +648,7 @@ export function Chat({ c }: { c: Controller }) {
   const currentRun = conv?.lastRunId ? s.runs[conv.lastRunId] : undefined;
   const liveRun = s.session.running && s.session.conversationId === conv?.id ? s.runs[s.session.runId ?? ""] : undefined;
   const carryingRun = liveRun ?? currentRun;
+  const foreign = !s.session.running && typeof c.foreignRun === "function" ? c.foreignRun() : undefined;
   // The top pill: the run's own status, or "Waiting for you" while it only waits on a sub-agent held on the person.
   const pillStatus = shownRunStatus(s, liveRun ?? currentRun);
   // A sub-agent's card opens it in the Agents list beside the thread, where there is one (the chat page).
@@ -779,6 +780,12 @@ export function Chat({ c }: { c: Controller }) {
           <IconButton icon="mail" label="Bot mail" active={page === "mail"} pressed={page === "mail"} color={onArt} onClick={() => setPage(page === "mail" ? "chat" : "mail")} />
           <IconButton icon="kanban" label="Bot work" active={page === "work"} pressed={page === "work"} color={onArt} onClick={() => setPage(page === "work" ? "chat" : "work")} />
           {page === "chat" && s.session.running && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop</Button>}
+          {/* The open chat's run is another view's (started in the side panel): Stop reaches it through that view. */}
+          {page === "chat" && foreign && !foreign.stale && (
+            <Button size="sm" icon="stop" title="Stop the task running in another view" disabled={s.foreignStop === foreign.runId} onClick={() => void c.stopOpenRun()}>
+              {s.foreignStop === foreign.runId ? "Stopping…" : "Stop"}
+            </Button>
+          )}
           {v2 && <IconButton icon="search" label="Command palette" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
           {page === "chat" && conv && <IconButton icon="beside" label="Side question" haspopup="dialog" expanded={asideOpen} color={onArt} onClick={() => { setLookOpen(false); setAsideOpen((v) => !v); }} />}
           <IconButton icon="gear" label="Appearance" haspopup="dialog" expanded={lookOpen} color={onArt} onClick={() => setLookOpen((v) => !v)} />
