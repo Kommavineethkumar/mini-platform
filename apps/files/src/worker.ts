@@ -354,7 +354,13 @@ export default defineWorker<FilesActions>({
       const temp = joinPath(parentPath(from), `.rename-${crypto.randomUUID()}`);
       await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(temp) });
       try { await ctx.cap("host.fs", "rename", { path: hostPath(temp), to: hostPath(to) }); }
-      catch (e) { await ctx.cap("host.fs", "rename", { path: hostPath(temp), to: hostPath(from) }).catch(() => {}); throw e; }
+      catch (e) {
+        try { await ctx.cap("host.fs", "rename", { path: hostPath(temp), to: hostPath(from) }); }
+        catch {
+          throw new Error(`Files could not finish or roll back the rename. Your item may still be under the temporary name “${temp}”. Check it before trying again.`);
+        }
+        throw e;
+      }
     } else {
       await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(to) });
     }

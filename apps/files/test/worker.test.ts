@@ -392,6 +392,33 @@ describe("Files actions", () => {
       expect(files.has("dir/x.txt")).toBe(true);
       expect([...files.keys()].some((k) => k.startsWith(".rename-"))).toBe(false);
     });
+    it.each([false, true])("reports the recovery name only if rollback also fails (destination taken: %s)", async occupied => {
+      const { ctx, files, flags, calls } = fakeCtx({ "docs/a.txt": "Original content" });
+      flags.caseInsensitive = true;
+      const cap = ctx.cap.bind(ctx);
+      ctx.cap = async <T>(capability: string, op: string, args?: unknown) => {
+        const to = (args as { to?: string })?.to;
+        if (capability === "host.fs" && op === "rename" && to?.endsWith("/A.txt")) {
+          if (occupied) files.set("docs/a.txt", { content: "Added while renaming", kind: "file", mtime: 102 });
+          throw new Error("Destination refused the rename");
+        }
+        return cap<T>(capability, op, args);
+      };
+      const rename = worker["files.rename.v1"]({ path: "docs/a.txt", name: "A.txt" }, ctx);
+      if (occupied) {
+        const error = await Promise.resolve(rename).catch((failure: unknown) => failure);
+        const temporary = [...files.keys()].find(path => path.startsWith("docs/.rename-"));
+        if (!(error instanceof Error) || !temporary) throw new Error("Expected a refused rename and a retained temporary file");
+        expect(error.message).toContain(temporary);
+        expect(files.get(temporary)?.content).toBe("Original content");
+        expect(files.get("docs/a.txt")?.content).toBe("Added while renaming");
+        expect(calls.filter(call => call.op === "rename")).toHaveLength(2); // first move and one rollback; no retries
+      } else {
+        await expect(rename).rejects.toThrow("Destination refused the rename");
+        expect([...files]).toMatchObject([["docs/a.txt", { content: "Original content" }]]);
+      }
+    });
+
     it("refuses to create inside a blocked folder with a plain message", async () => {
       const { ctx, files } = fakeCtx({ ".ssh/id": "k" });
       await expect(worker["files.create.v1"]({ path: ".ssh/new.txt" }, ctx)).rejects.toThrow(/blocked|credential|private/i);
