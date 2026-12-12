@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { clickScript, findCountScript, readScript, typeScript } from "./scripts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clickScript, findCountScript, pageColorScript, readScript, typeScript } from "./scripts";
 
 const run = <T = any>(script: string): T => (0, eval)(script) as T;
 
@@ -95,5 +95,48 @@ describe("readScript / findCountScript", () => {
     (document.body as any).innerText = document.body.textContent;
     expect(run(findCountScript("WORLD"))).toEqual({ count: 2 });
     expect(run(findCountScript(""))).toEqual({ count: 0 });
+  });
+});
+
+describe("pageColorScript", () => {
+  const origin = location.origin;
+  const read = () => run<string | null>(pageColorScript(origin));
+  const meta = (content: string, media?: string) => { const m = document.createElement("meta"); m.setAttribute("name", "theme-color"); m.setAttribute("content", content); if (media) m.setAttribute("media", media); document.head.appendChild(m); };
+  beforeEach(() => { document.head.innerHTML = ""; document.documentElement.removeAttribute("style"); document.body.removeAttribute("style"); });
+
+  afterEach(() => vi.unstubAllGlobals());
+  it("prefers a theme-color meta", () => {
+    document.body.style.backgroundColor = "rgb(1, 2, 3)";
+    meta("rgb(10, 20, 30)");
+    expect(read()).toBe("rgb(10, 20, 30)");
+  });
+  it("skips a meta whose media does not match and takes the next", () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(prefers-color-scheme: light)" }));
+    meta("rgb(0, 0, 0)", "(prefers-color-scheme: dark)");
+    meta("rgb(250, 250, 250)", "(prefers-color-scheme: light)");
+    expect(read()).toBe("rgb(250, 250, 250)");
+  });
+  it("falls back to the body, then the html element, background", () => {
+    document.body.style.backgroundColor = "rgb(12, 34, 56)";
+    expect(read()).toBe("rgb(12, 34, 56)");
+    document.body.removeAttribute("style");
+    document.documentElement.style.backgroundColor = "rgb(65, 43, 21)";
+    expect(read()).toBe("rgb(65, 43, 21)");
+  });
+  it("gives nothing for a transparent background, an image, or a colour that does not parse", () => {
+    expect(read()).toBeNull();
+    document.body.style.backgroundColor = "rgba(0, 0, 0, 0)";
+    expect(read()).toBeNull();
+    document.body.style.backgroundColor = "rgb(1, 2, 3)";
+    document.body.style.backgroundImage = "url(https://example.com/x.png)";
+    expect(read()).toBeNull();
+    document.body.removeAttribute("style");
+    meta("url(https://example.com/x.png); x");
+    meta("var(--x)");
+    expect(read()).toBeNull();
+  });
+  it("gives nothing when the page is no longer on the origin asked for", () => {
+    meta("rgb(10, 20, 30)");
+    expect(run<string | null>(pageColorScript("https://other.example"))).toBeNull();
   });
 });

@@ -24,6 +24,7 @@ export interface ToolbarInput {
   tabId?: string | null;
   url: string;
   title: string;
+  color?: string;
   isPrivate: boolean;
   agentHeld: boolean;
   agentDriving: boolean;
@@ -207,6 +208,7 @@ export function toolbarState(i: ToolbarInput): ToolbarState {
   if (i.engineBadge) state.engine = i.engineBadge;
   const title = blank ? "" : i.title.trim().slice(0, TOOLBAR_LIMITS.text);
   if (title && title !== state.text && title !== i.url) state.title = title;
+  if (i.web && !i.loading && i.color && i.color.length <= TOOLBAR_LIMITS.color) state.color = i.color;
   if (i.hosted) state.hosted = true;
   if (i.hostedTabs) state.hostedTabs = true;
   if (i.tabStrip) state.tabStrip = i.tabStrip;

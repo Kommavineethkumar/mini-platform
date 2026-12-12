@@ -147,6 +147,45 @@ delete window[key];
 return typeof data==='string'&&data.length<=8192?data:null;
 })()`;
 
+/**
+ * The page's own colour for the card's strip (design brief D3): a `meta[name=theme-color]` whose `media` matches, else the computed
+ * background of `body`, then `html`. Gives `rgb(...)`/`rgba(...)` text of at most 64 characters, or null: nothing set, fully transparent,
+ * an image or gradient in the way, a colour the engine could not resolve to rgb, or another origin than the one asked for (a page that
+ * navigated while the read was on its way). The shell treats the text as untrusted all the same (ui/shell/src/state/cardInk.ts).
+ */
+export const pageColorScript = (origin: string) => String.raw`(function(){try{
+if(location.origin!==${lit(origin)})return null;
+var rgb=function(v,computed){
+  if(typeof v!=='string')return null;v=v.trim();
+  if(!v||v.length>200||!(window.CSS&&CSS.supports&&CSS.supports('color',v)))return null;
+  var c=v;
+  if(!computed){
+    var p=document.createElement('span');p.style.display='none';p.style.color=v;document.documentElement.appendChild(p);
+    try{c=getComputedStyle(p).color;}finally{p.remove();}
+  }
+  if(typeof c!=='string'||c.length>64||!/^rgba?\([0-9., %\/]+\)$/.test(c))return null;
+  var n=c.replace(/[^0-9.%]+/g,' ').trim().split(' ');
+  if(n.length===4&&parseFloat(n[3])===0)return null;
+  return c;
+};
+var metas=document.querySelectorAll('meta[name="theme-color" i]');
+for(var i=0;i<metas.length;i++){
+  var m=metas[i],q=m.getAttribute('media');
+  if(q&&!(window.matchMedia&&matchMedia(q).matches))continue;
+  var c=rgb(m.getAttribute('content'));
+  if(c)return c;
+}
+var els=[document.body,document.documentElement];
+for(var j=0;j<els.length;j++){
+  var el=els[j];if(!el)continue;
+  var cs=getComputedStyle(el);
+  if(cs.backgroundImage&&cs.backgroundImage!=='none')return null;
+  var b=rgb(cs.backgroundColor,true);
+  if(b)return b;
+}
+return null;
+}catch(e){return null;}})()`;
+
 /** True while a playing, unmuted video or audio element is in the page. */
 export const audibleScript = `(function(){var m=document.querySelectorAll('video,audio');for(var i=0;i<m.length;i++){var e=m[i];if(!e.paused&&!e.ended&&!e.muted&&e.volume>0&&e.readyState>2)return true;}return false;})()`;
 
