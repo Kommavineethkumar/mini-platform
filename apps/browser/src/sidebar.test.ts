@@ -557,11 +557,13 @@ it("clears the sidebar speaker when a remote view's ownership expires", async ()
     const { OWNER_TTL } = await import("./core/ownership");
     store.set("browser.owners", { playing: { instance: "other", at: Date.now(), loading: true, audible: true } });
     await B.publishNow();
-    expect(sidebarCalls()[0]!.args.entries[0].state).toMatchObject({ loading: true, audible: true });
+    expect(sidebarCalls()[0]?.args.entries[0].state).toMatchObject({ loading: true, audible: true });
     vi.setSystemTime(Date.now() + OWNER_TTL);
     await B.publishNow();
     expect(sidebarCalls()).toHaveLength(2);
-    expect(sidebarCalls()[1]!.args.entries[0].state.loading).not.toBe(true);
-    expect(sidebarCalls()[1]!.args.entries[0].state.audible).not.toBe(true);
+    const expired = sidebarCalls()[1];
+    if (!expired) throw new Error("Missing sidebar update after owner expiry");
+    expect(expired.args.entries[0].state.loading).not.toBe(true);
+    expect(expired.args.entries[0].state.audible).not.toBe(true);
   } finally { vi.useRealTimers(); }
 });

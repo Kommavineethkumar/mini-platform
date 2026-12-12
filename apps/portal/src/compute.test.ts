@@ -782,8 +782,8 @@ it("creates a single pool with the latest reviewed name before repaint", async (
   });
   try {
     await view.show("alpha", "same-org", "alpha", "admin");
-    const name = view.root.querySelector("input")!;
-    const create = [...view.root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Create pool")!;
+    const name = need(view.root.querySelector("input"), "pool name");
+    const create = need([...view.root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Create pool"), "Create pool button");
     const type = (value: string) => {
       name.value = value; name.dispatchEvent(new Event("input", { bubbles: true }));
     };
