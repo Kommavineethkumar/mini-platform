@@ -656,6 +656,10 @@ pub fn router(state: PortalState) -> Router {
             post(collab_ops).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
         )
         .route(
+            "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/notes-brief-initialize-v1",
+            post(collab_notes_brief_initialize).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
+        )
+        .route(
             "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/workshop-close",
             post(collab_workshop_close).layer(DefaultBodyLimit::max(4 * 1024)),
         )
@@ -4342,6 +4346,22 @@ async fn collab_ops(
             },
         )
         .await?;
+    Ok(Json(answer))
+}
+
+async fn collab_notes_brief_initialize(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<collab::RoomPath>,
+    JsonIn(b): JsonIn<collab::NotesBriefInitializeIn>,
+) -> ApiResult {
+    let answer = s.store.write_after_commit(
+        move |tx| collab::initialize_notes_brief(tx, &c.user, &p, b),
+        |hub, (answer, event)| {
+            if let Some(event) = event { hub.publish_collab_ops(event); }
+            answer
+        },
+    ).await?;
     Ok(Json(answer))
 }
 

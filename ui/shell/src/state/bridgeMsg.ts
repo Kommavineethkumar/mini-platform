@@ -118,7 +118,7 @@ export type AppMessage =
   | { type: "glass.panels"; panels: GlassPanelReport[] }
   | { type: "contextMenu"; id?: string; items: MenuSpec[]; x?: number; y?: number }
   | ({ type: "commandResult"; re: string } & FrameCommandReply)
-  | { type: "intent.send"; id: string; intent: string; data: Record<string, unknown>; choose: boolean }
+  | { type: "intent.send"; id: string; intent: string; data: Record<string, unknown>; choose: boolean; place?: SeamPlace }
   // The Island app (CONTRACT § 5 "Island takeover"). Only that app's frames are acted on: frame/voice/IslandHost.tsx checks the sender.
   | { type: "island.mode"; id?: string; mode: TakeoverMode }
   | { type: "island.dock"; w: number; h: number }
@@ -471,7 +471,9 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       let size = Infinity;
       try { size = JSON.stringify(d.data).length; } catch { /* cyclic: drop */ }
       if (size > INTENT_DATA_MAX) return null;
-      return { type: "intent.send", id, intent: d.intent, data: d.data, choose: d.choose === true };
+      // Living seams: where in the app the send was made (`mini.seam.place`, ids only), for the seam's ledger to lead back to.
+      const place = parseSeamPlace(d.place);
+      return { type: "intent.send", id, intent: d.intent, data: d.data, choose: d.choose === true, ...(place ? { place } : {}) };
     }
     case "developerMode.ask": // the Browser's Inspect Element while developer mode is off: the shell asks the person
       return id ? { type: "developerMode.ask", id } : null;

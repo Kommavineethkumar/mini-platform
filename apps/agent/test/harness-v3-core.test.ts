@@ -129,14 +129,14 @@ describe("rewindFiles: conflict-checked restore", () => {
     expect(getCurrent()).toBe(big);
   });
 
-  it("reports a file changed since the run as a conflict and leaves it, unless forced", async () => {
+  it("reports a file changed since the run as a conflict and leaves it without a matching review", async () => {
     const { p, r, setCurrent, getCurrent } = await editedChat();
     setCurrent("the person edited this");
     const out = await rewindFiles(p, r.conversation, r.run.checkpointId!);
     expect(out.conflicts).toEqual([{ path: "/w/a.md", action: "editor.write.v1", reason: "modified_since_run" }]);
     expect(out).toMatchObject({ restored: 0, skipped: 1 });
     expect(getCurrent()).toBe("the person edited this");
-    const forced = await rewindFiles(p, r.conversation, r.run.checkpointId!, { force: true });
+    const forced = await rewindFiles(p, r.conversation, r.run.checkpointId as string, { reviewed: out.reviewedFiles });
     expect(forced.restored).toBe(1);
     expect(getCurrent()).toBe(big);
   });
@@ -153,9 +153,18 @@ describe("rewindFiles: conflict-checked restore", () => {
     expect(readable.invocations.some((i) => i.action === "editor.write.v1")).toBe(false);
   });
 
+  it("does not grant an overwrite from a legacy force flag with no reviewed file", async () => {
+    const { p, r, setCurrent, getCurrent } = await editedChat();
+    setCurrent("Keep this edit without a matching review");
+    const legacy = { paths: ["/w/a.md"], force: true };
+    const result = await rewindFiles(p, r.conversation, r.run.checkpointId as string, legacy);
+    expect(result).toMatchObject({ restored: 0, skipped: 1 });
+    expect(getCurrent()).toBe("Keep this edit without a matching review");
+  });
+
   it("only overwrites the exact reviewed version of a modified file", async () => {
     const { p, r, setCurrent, getCurrent } = await editedChat();
-    const id = r.run.checkpointId!;
+    const id = r.run.checkpointId as string;
     setCurrent("First reviewed edit");
     const draft = await rewindFiles(p, r.conversation, id, { dryRun: true });
     expect(draft.reviewedFiles).toHaveLength(1);
@@ -176,7 +185,7 @@ describe("rewindFiles: conflict-checked restore", () => {
       if (id === "editor.read.v1") throw new Error("Fixture read failed");
       return { status: "ok", output: {} };
     } });
-    expect(await rewindFiles(p, conv, "k", { force: true })).toMatchObject({
+    expect(await rewindFiles(p, conv, "k", { reviewed: [{ path: "/x.md", action: "editor.write.v1", sha256: "fixture-read-before-failing" }] })).toMatchObject({
       restored: 0, skipped: 1, errors: [expect.stringContaining("Cannot verify")],
     });
     expect(p.invocations.some(i => i.action === "editor.write.v1")).toBe(false);

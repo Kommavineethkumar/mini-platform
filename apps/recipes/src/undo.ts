@@ -55,3 +55,64 @@ export function expectedProblem(expected: unknown, r: RoutineState): string | nu
   if (e.enabled !== r.enabled || e.updatedAt !== (r.updatedAt ?? 0)) return "That routine changed since, so it was left as it is.";
   return null;
 }
+
+// Ways back for making and deleting (agent.html#replay, "an inverse per action class"): a routine is the change an Agent
+// run leaves behind that keeps acting after the run, so Replay's Rewind and the bar's Undo can take it back on a press.
+//
+// - Create a routine: delete it again, only while it is as made (`expectedRoutine`).
+// - Delete a routine: put it back as it was, with its run history. Its text is never in the hint: the worker keeps the
+//   deleted routine in its own storage for `KEPT_DAYS` (`KEY.kept`), and the hint names only its id and when it was kept.
+//   Only the person, or the caller that deleted it, may put it back, and only while nothing has its id.
+// - Save a new recipe: delete it again, only while it is as saved (`expectedUpdatedAt`). Saving over a recipe that was
+//   there and deleting a recipe answer with none.
+
+/** How long a deleted routine stays kept for its way back. */
+export const KEPT_DAYS = 30;
+const DAY = 24 * 60 * 60 * 1000;
+
+/** A deleted routine as the worker keeps it, for `recipes.routine.restore.v1`. */
+export interface KeptRoutine<R = unknown, H = unknown> {
+  routine: R;
+  history: H[];
+  keptAt: number;
+  /** Who deleted it, as Recipes names callers ("you", "agent", "app:<id>"). */
+  deletedBy: string;
+}
+
+/** A routine just made: delete it again, only while it is as made. */
+export function undoCreate(made: RoutineState): RecipesUndo {
+  return { action: "recipes.routine.delete.v1", input: { id: made.id, expectedRoutine: expectedOf(made) }, title: `Delete ${routineName(made.label)} again` };
+}
+
+/** A routine just deleted and kept at `keptAt`: put it back as it was. */
+export function undoDelete(deleted: RoutineState, keptAt: number): RecipesUndo {
+  return { action: "recipes.routine.restore.v1", input: { id: deleted.id, keptAt }, title: `Put ${routineName(deleted.label)} back` };
+}
+
+/** A recipe just saved where none was: delete it again, only while it is as saved. */
+export function undoRecipeSaved(saved: { id: string; title?: string; updatedAt?: number }): RecipesUndo {
+  return { action: "recipes.delete.v1", input: { id: saved.id, expectedUpdatedAt: saved.updatedAt ?? 0 }, title: `Delete the recipe ${routineName(saved.title)} again` };
+}
+
+/** Why a recipe must not be deleted because it is no longer as saved, or null when it may (also when nothing is expected). */
+export function recipeChangedProblem(expected: unknown, stored: { updatedAt?: number } | null): string | null {
+  if (expected === undefined) return null;
+  if (typeof expected !== "number" || !stored || (stored.updatedAt ?? 0) !== expected) return "That recipe changed since, so it was left as it is.";
+  return null;
+}
+
+/** A kept routine is past its time. */
+export const keptExpired = (k: Pick<KeptRoutine, "keptAt">, now: number) => now - k.keptAt > KEPT_DAYS * DAY;
+
+/**
+ * Why a kept routine must not be put back for `caller`, or null when it may: nothing kept (or kept at another time, so the
+ * hint is not for this deletion), past its time, a routine with its id there now, or a caller other than the person or
+ * the one that deleted it.
+ */
+export function restoreProblem(kept: KeptRoutine | null, keptAt: unknown, caller: string, existsNow: boolean, now: number): { code: string; message: string } | null {
+  if (!kept || typeof keptAt !== "number" || kept.keptAt !== keptAt) return { code: "not_found", message: "That routine is no longer kept, so it can't be put back." };
+  if (keptExpired(kept, now)) return { code: "not_found", message: `That routine was deleted more than ${KEPT_DAYS} days ago, so it can't be put back.` };
+  if (existsNow) return { code: "conflict", message: "A routine with that id is there now, so nothing was put back." };
+  if (caller !== "you" && kept.deletedBy !== caller) return { code: "forbidden", message: "Only the person can put back a routine they deleted (Recipes, or Bot Studio in Agent)." };
+  return null;
+}

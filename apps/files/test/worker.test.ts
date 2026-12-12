@@ -46,6 +46,51 @@ describe("Files actions", () => {
     const text = await worker["files.search.v1"]({ query: "keyword" }, ctx);
     expect(text.results[0]).toMatchObject({ path: "src/app.ts", match: "text", snippet: expect.stringContaining("keyword") });
   });
+  it("finds Greek sigma in both forms in Files names and text", async () => {
+    const { ctx } = fakeCtx({
+      "docs/ΟΣ-plan.md": "File name only.",
+      "docs/other.txt": "An example: Ος-plan in the text.",
+      "docs/lower.txt": "An example: οσ-plan in the text.",
+    });
+    const found = await worker["files.search.v1"]({ query: "Σ-plan", path: "docs" }, ctx);
+    expect(found.results).toEqual(expect.arrayContaining([
+      expect.objectContaining({ path: "docs/ΟΣ-plan.md", match: "name" }),
+      expect.objectContaining({ path: "docs/other.txt", match: "text", snippet: expect.stringContaining("Ος-plan") }),
+      expect.objectContaining({ path: "docs/lower.txt", match: "text", snippet: expect.stringContaining("οσ-plan") }),
+    ]));
+    expect(found.results).toHaveLength(3);
+    expect(found.truncated).toBe(false);
+  });
+
+  it("returns known Files matches but flags an unchecked file or vanished folder", async () => {
+    const { ctx, unreadable } = fakeCtx({ "docs/readable.txt": "A needle here.", "docs/unknown.txt": "A second needle." });
+    unreadable.add("docs/unknown.txt");
+    const found = await worker["files.search.v1"]({ query: "needle", path: "docs" }, ctx);
+    expect(found).toMatchObject({ results: [expect.objectContaining({ path: "docs/readable.txt" })], truncated: true });
+    expect(await worker["files.search.v1"]({ query: "needle", path: "docs/vanished" }, ctx))
+      .toMatchObject({ results: [], truncated: true });
+    unreadable.clear();
+    expect(await worker["files.search.v1"]({ query: "absent", path: "docs" }, ctx))
+      .toMatchObject({ results: [], truncated: false });
+  });
+
+  it("marks a Files search incomplete when the folder depth limit leaves a subtree unchecked", async () => {
+    const { ctx } = fakeCtx({ "one/two/found.txt": "contains the needle", "one/near.txt": "no match" });
+    const shallow = await worker["files.search.v1"]({ query: "needle", maxDepth: 1 }, ctx);
+    expect(shallow).toMatchObject({ results: [], truncated: true });
+    const deep = await worker["files.search.v1"]({ query: "needle", maxDepth: 2 }, ctx);
+    expect(deep).toMatchObject({ results: [expect.objectContaining({ path: "one/two/found.txt" })], truncated: false });
+  });
+
+  it("shows the actual Files text match after a long case-expanding prefix", async () => {
+    const { ctx } = fakeCtx({ "source.txt": `${"İ".repeat(170)} Exact NEEDLE here. ${"x".repeat(210)}` });
+    const found = await worker["files.search.v1"]({ query: "needle" }, ctx);
+    expect(found.results).toEqual([expect.objectContaining({
+      path: "source.txt", match: "text", snippet: expect.stringContaining("Exact NEEDLE here."),
+    })]);
+    expect(found.results[0]?.snippet?.length).toBeLessThanOrEqual(146);
+  });
+
   it("does not follow workspace symlinks for reads or writes", async () => {
     const { ctx, files } = fakeCtx();
     files.set("private-link", { content: "linked secret", kind: "symlink", mtime: 1 });

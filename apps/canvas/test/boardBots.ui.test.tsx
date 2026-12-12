@@ -71,7 +71,7 @@ it("keeps a late personal bot list off the next Canvas board", async () => {
   function Probe({ room, account }: { room: FeedbackRoom; account: string }) {
     const v = useBoardBots({ on: true, mini, room, me: { id: account, name: account }, entries: [],
       kv: undefined, frameName: () => "fixture" });
-    return <><button onClick={v.listMine}>List</button><output>{v.mine?.map(bot => bot.title).join(",") ?? "Not listed"}</output></>;
+    return <><button type="button" onClick={v.listMine}>List</button><output>{v.mine?.map(bot => bot.title).join(",") ?? "Not listed"}</output></>;
   }
   const el = document.createElement("div");
   host = el;

@@ -6,7 +6,7 @@ import { buildTaskPrompt } from "./handoff";
 import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, BotAvatar, Button, CollabAvatarStack, CollabFieldLock, DateField, Dialog, EmptyPanel, ErrorNote, Icon, Listbox, Pill, Sheet, Skeleton, ago, useCollabRoom } from "@mini/kit";
 import { botLookOf, userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
@@ -61,6 +61,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const presence = useCollabRoom(presenceRoom);
   useEffect(() => () => presenceRoom?.setPresence({editing:null}), [presenceRoom]);
   const account = mini.context?.account, workspace = mini.context?.workspace;
+  const sheet = useMemo(() => ({ open: true }), [account, workspace, task.id, task.projectId]);
+  useLayoutEffect(() => { sheet.open = true; return () => { sheet.open = false; }; }, [sheet]);
+  const retire = () => { if (!sheet.open) return; sheet.open = false; onClose(); };
   const coverageReceipt = useMemo(() => {
     if (!account || !workspace || !task.projectId || !meId || !mini.kv) return null;
     return coveragePending(mini.kv, { account, workspace, project:task.projectId, sender:meId, task:task.id });
@@ -71,8 +74,15 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   }, [account, workspace, task.projectId, meId, task.id]);
   const canEdit = data.can.write;
   const canDelete = canEdit && (task.createdBy.id === meId || data.can.delete);
-  const [title, setTitle] = useState(task.title);
-  const [notes, setNotes] = useState(task.notes);
+  const [title, paintTitle] = useState(task.title);
+  const [notes, paintNotes] = useState(task.notes);
+  const currentText = useRef({ title, notes });
+  const setTitle = (value: string) => { currentText.current.title = value; paintTitle(value); };
+  const setNotes = (value: string | ((previous: string) => string)) => {
+    const next = typeof value === "string" ? value : value(currentText.current.notes);
+    currentText.current.notes = next; paintNotes(next);
+  };
+  const textReviewed = () => currentText.current.title === title && currentText.current.notes === notes;
   const [column, setColumn] = useState(task.column);
   const [workflowRevision] = useState(data.board.reviewWorkflow?.revision);
   const completionAuthority = task.projectId && data.board.reviewWorkflow?.requireExactReview ? "pending" : undefined;
@@ -104,6 +114,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const [held, setHeld] = useState<BlockedBy[] | null>(null);
   const [forceRefused, setForceRefused] = useState(false);
   const [deciding, setDeciding] = useState(false);
+  const decisionInFlight = useRef(false);
   const [note, setNote] = useState<string | null>(null);
   const defs = data.board.fields ?? [];
   const shownFields = visibleFields(defs);
@@ -127,7 +138,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     setDeletion(undefined);
     return () => { deleteRequest.current++; sendingDelete.current = false; };
   }, [deleteScope, api]);
-  const [discard, setDiscard] = useState(false);
+  const [discard, renderDiscard] = useState<symbol>();
+  const currentDiscard = useRef<typeof discard>();
+  const setDiscard = (review?: symbol) => { currentDiscard.current = review; renderDiscard(review); };
   const [showProposals, setShowProposals] = useState(false);
   const [reviewDraft, setReviewDraft] = useState<Pick<TaskPatch, "title" | "notes">>();
   useEffect(() => { if (!canEdit) setReviewDraft(undefined); }, [canEdit]);
@@ -141,6 +154,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const setReplyTo = (value: string | null) => { commentDraft.current.parent = value; renderReplyTo(value); };
   const [posting, setPosting] = useState(false);
   const postingComment = useRef(false);
+  const composingComment = useRef(false);
+  const [unfinishedComment, setUnfinishedComment] = useState(false);
+  const composeComment = (next: boolean) => { composingComment.current = next; setUnfinishedComment(next); };
   const commentWrites = useRef(0);
   const listEnd = useRef<HTMLDivElement>(null);
 
@@ -216,7 +232,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const invalid = !!moveReason || !title.trim() || (assignee === NEW_AGENT && !agentName.trim()) || cleared.length > 0;
 
   const save = async (force = false) => {
-    if (!dirty || invalid || savingTask.current || reviewDraft || showProposals) return;
+    if (!sheet.open || !textReviewed() || currentDiscard.current || !dirty || invalid || savingTask.current || reviewDraft || showProposals) return;
     if (completingReview) {
       if (!unsavedCompletionEdits && doneColumn !== undefined) onReviewCompletion?.(doneColumn);
       return;
@@ -240,17 +256,22 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const personal = !!data.board.personal;
   const gate = agentGate(task, personal);
   const decide = async (step: "request" | "approve" | "reject") => {
-    if (deciding) return;
+    if (!sheet.open || decisionInFlight.current) return;
+    decisionInFlight.current = true;
     setDeciding(true); setError(null); setNote(null);
     try {
       const done = await (step === "request" ? api.requestApproval(task.id) : step === "approve" ? api.approveTask(task.id) : api.rejectTask(task.id));
+      if (!sheet.open) return;
       const status = step === "request" ? "pending" : step === "approve" ? "approved" : "rejected";
       onSaved({ ...task, approvalStatus: status, ...(done ?? {}) });
       setNote(step === "request" ? "Approval requested. An approver will review it." : step === "approve" ? "Approved. An agent may run this task now." : "Rejected. An agent will not run this task.");
-    } catch (e) { setError(approvalError(e, step)); }
-    finally { setDeciding(false); }
+    } catch (e) { if (sheet.open) setError(approvalError(e, step)); }
+    finally { decisionInFlight.current = false; if (sheet.open) setDeciding(false); }
   };
-  const close = () => { if (savingTask.current || reviewDraft || showProposals) return; if (dirty && canEdit && !discard) setDiscard(true); else onClose(); };
+  const close = () => {
+    if (!sheet.open || savingTask.current || reviewDraft || showProposals || currentDiscard.current) return;
+    if ((dirty || !textReviewed()) && canEdit) setDiscard(Symbol()); else retire();
+  };
   const cancelDelete = () => {
     if (sendingDelete.current) return;
     deleteRequest.current++;
@@ -303,26 +324,29 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const post = async () => {
     const { text, parent } = commentDraft.current;
     const body = text.trim();
-    if (!body || postingComment.current) return;
+    if (!sheet.open || !canEdit || !body || postingComment.current || composingComment.current) return;
     postingComment.current = true;
     setPosting(true);
     try {
       const c = await api.addComment(task.id, body, undefined, parent ?? undefined);
+      if (!sheet.open) return;
       commentWrites.current++;
       // A Portal refresh may already show this comment, with newer thread details.
       setComments((cur) => cur?.some(row => row.id === c.id) ? cur : [...(cur ?? []), c]);
       setText(""); setReplyTo(null); onCommented(task.id);
       requestAnimationFrame(() => listEnd.current?.scrollIntoView({ block: "nearest" }));
-    } catch (e) { setError(explain(e)); }
-    finally { postingComment.current = false; setPosting(false); }
+    } catch (e) { if (sheet.open) setError(explain(e)); }
+    finally { postingComment.current = false; if (sheet.open) setPosting(false); }
   };
 
   const reactToComment = async (id: string, emoji: string) => {
+    if (!sheet.open || !canEdit) return;
     try {
       await viewClient(account ?? "").request("POST", `/tasks/${encodeURIComponent(task.id)}/comments/${encodeURIComponent(id)}/reactions`, { emoji });
+      if (!sheet.open) return;
       commentWrites.current++;
       setCommentRefresh(value => value + 1);
-    } catch (e) { setError(explain(e)); }
+    } catch (e) { if (sheet.open) setError(explain(e)); }
   };
 
   const people = data.people;
@@ -368,19 +392,20 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         sub={<span class="sheet-sub"><AssigneeMark task={task} size={16} /> {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}</span>}
         footer={
           discard ? (
-            <><span class="grow muted">Discard your changes?</span><Button onClick={() => setDiscard(false)}>Keep editing</Button><Button kind="danger" onClick={onClose}>Discard</Button></>
+            <><span class="grow muted">Discard your changes?</span><Button onClick={() => { if (currentDiscard.current === discard) setDiscard(); }}>Keep editing</Button><Button kind="danger"
+              onClick={() => { if (currentDiscard.current === discard) retire(); }}>Discard</Button></>
           ) : canEdit ? (
             <>
               {canDelete && <Button kind="danger" icon="trash" disabled={saving || !!deletionHere} onClick={() => void beginDelete()}>Delete</Button>}
               <span class="grow" />
               {run}
               <Button disabled={saving} onClick={close}>{dirty ? "Cancel" : "Close"}</Button>
-              {canReview && <Button size="sm" disabled={invalid || saving || !!reviewDraft} onClick={() => setReviewDraft({ title: patch.title, notes: patch.notes })}>Review edits</Button>}
+              {canReview && <Button size="sm" disabled={invalid || saving || !!reviewDraft} onClick={() => { if (sheet.open && !currentDiscard.current && textReviewed()) setReviewDraft({ title: patch.title, notes: patch.notes }); }}>Review edits</Button>}
               <Button kind="primary" onClick={() => void save()} disabled={!dirty || invalid || saving || !!reviewDraft || unsavedCompletionEdits || (completingReview && !onReviewCompletion)}>
                 {saving ? "Saving…" : completingReview ? "Review completion" : "Save"}</Button>
             </>
           ) : (
-            <><span class="grow muted"><Icon name="lock" size={12} /> You can read this task but not change it.</span>{run}<Button onClick={onClose}>Close</Button></>
+            <><span class="grow muted"><Icon name="lock" size={12} /> You can read this task but not change it.</span>{run}<Button onClick={retire}>Close</Button></>
           )
         }>
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>presenceRoom?.setPresence({editing:null})}>
@@ -546,12 +571,15 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             {canEdit && (
               <div><div class="cm-new">
                 <input class="inp" aria-label="Write a comment" placeholder="Write a comment" value={text} maxLength={4000} disabled={posting}
-                  onInput={(e) => { if (!postingComment.current) setText(e.currentTarget.value); }} onKeyDown={(e) => {
-                    if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+                  onInput={(e) => { if (!postingComment.current) setText(e.currentTarget.value); }}
+                  onCompositionStart={() => composeComment(true)}
+                  onCompositionEnd={e => { if (!postingComment.current) setText(e.currentTarget.value); composeComment(false); }}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter" || composingComment.current || e.isComposing || e.keyCode === 229) return;
                     e.preventDefault();
                     if (!e.repeat) void post();
                   }} />
-                <Button size="sm" icon="send" label="Post comment" onClick={() => void post()} disabled={!text.trim() || posting} />
+                <Button size="sm" icon="send" label="Post comment" onClick={() => void post()} disabled={!text.trim() || posting || unfinishedComment} />
               </div>{replyTo&&<p role="status">Replying to a comment <button class="btn ghost sm" disabled={posting} onClick={() => { if (!postingComment.current) setReplyTo(null); }}>Cancel reply</button></p>}{!personal&&<label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value="" disabled={posting} onChange={e => { const id = e.currentTarget.value; if (!postingComment.current && id) setText(`${commentDraft.current.text} @{${id}} `); }}><option value="">Choose a person…</option>{data.people.map(person=><option value={person.id}>{person.name}</option>)}</select></label>}</div>
             )}
           </div>

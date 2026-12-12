@@ -172,7 +172,7 @@ export const DEFERRED_NOTE = "Deferred during Focus";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", running: "running:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", running: "running:", kept: "kept-routine:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -986,18 +986,19 @@ export interface RoutineCreateInput {
 
 export type RecipesActions = {
   "recipes.list.v1": { input: { category?: string; q?: string }; output: { recipes: Recipe[] } };
-  "recipes.save.v1": { input: { recipe: Recipe }; output: { recipe: Recipe } };
-  "recipes.delete.v1": { input: { id: string }; output: { deleted: boolean; reset?: boolean } };
+  "recipes.save.v1": { input: { recipe: Recipe }; output: { recipe: Recipe; undo?: RecipesUndo } };
+  "recipes.delete.v1": { input: { id: string; expectedUpdatedAt?: number }; output: { deleted: boolean; reset?: boolean } };
   "recipes.run.v1": { input: RunInput; output: RunOutput };
   "recipes.trigger.event.v1": { input: { event: string; payload?: Record<string, unknown>; conversationId?: string }; output: { records: RunRecord[] } };
   "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean }; output: RunRecord };
   "recipes.routines.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
   "recipes.routine.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
-  "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown; timeZone: { offsetMinutes: number; source: TzSource; zone?: string }; note?: string } };
+  "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown; timeZone: { offsetMinutes: number; source: TzSource; zone?: string }; note?: string; undo?: RecipesUndo } };
   "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
   "recipes.routine.resume.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
   "recipes.routine.run.v1": { input: { id: string; wait?: boolean }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } };
-  "recipes.routine.delete.v1": { input: { id: string }; output: { deleted: boolean } };
+  "recipes.routine.delete.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { deleted: boolean; undo?: RecipesUndo } };
+  "recipes.routine.restore.v1": { input: { id: string; keptAt: number }; output: { routine: Routine; undo?: RecipesUndo } };
   "recipes.activity.v1": { input: { day?: "today" | "yesterday"; tzOffsetMinutes?: number }; output: { text: string; count: number; apps: string[] } };
   "recipes.widget.next.v1": { input: { limit?: number } | undefined; output: RoutinesWidget };
 };

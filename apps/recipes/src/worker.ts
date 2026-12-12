@@ -2,7 +2,7 @@
 // scheduler all go through these. Storage is `storage.kv` (per app × workspace); steps call other apps' actions
 // through the dispatcher as this app, so the person's rules apply.
 import { defineWorker } from "@mini/sdk/worker";
-import { expectedProblem, undoPause, undoResume } from "./undo";
+import { expectedProblem, keptExpired, recipeChangedProblem, restoreProblem, undoCreate, undoDelete, undoPause, undoRecipeSaved, undoResume, type KeptRoutine } from "./undo";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import {
   BOT_TRIGGER,
@@ -575,6 +575,28 @@ function unchangedSince(expected: unknown, r: Routine) {
   if (problem) throw Object.assign(new Error(problem), { code: "conflict", detail: { routine: r.id } });
 }
 
+/**
+ * Keep a routine being deleted for its way back (undo.ts `KEPT_DAYS`), with its run history, and let go of kept ones past
+ * their time. Returns when it was kept, or undefined when it could not be (the delete still goes ahead, with no way back).
+ */
+async function keepDeleted(ctx: WorkerCtx, r: Routine, by: string): Promise<number | undefined> {
+  const now = Date.now();
+  try {
+    const history = (await kv.get<RunRecord[]>(ctx, KEY.history + r.id)) ?? [];
+    await kv.set(ctx, KEY.kept + r.id, { routine: r, history, keptAt: now, deletedBy: by } satisfies KeptRoutine<Routine, RunRecord>);
+  } catch {
+    return undefined;
+  }
+  try {
+    for (const k of await kv.values<KeptRoutine<Routine>>(ctx, KEY.kept)) {
+      if (keptExpired(k, now) && k.routine?.id) await kv.del(ctx, KEY.kept + k.routine.id);
+    }
+  } catch {
+    // tidying is best effort: a kept routine past its time can't be put back anyway
+  }
+  return now;
+}
+
 async function findRoutine(ctx: WorkerCtx, id: unknown): Promise<Routine> {
   const key = String(id ?? "");
   if (!key) throw new Error('"id" is required');
@@ -810,13 +832,18 @@ export default defineWorker<RecipesActions>({
     }
     ctx.log("saved recipe", r.id);
     await publishSidebar(ctx); // a new title shows on its row
-    return { recipe: (await findRecipe(ctx, r.id)) ?? r };
+    // A new recipe of one's own answers with its way back (undo.ts); saving over one that was there answers with none.
+    return { recipe: (await findRecipe(ctx, r.id)) ?? r, ...(!prev && !isBuiltin ? { undo: undoRecipeSaved(r) } : {}) };
   },
 
   async "recipes.delete.v1"(input, ctx) {
     const id = String(input?.id ?? "");
     if (!id) throw new Error('"id" is required');
-    const existed = !!(await kv.get<Recipe>(ctx, KEY.recipe + id));
+    const stored = await kv.get<Recipe>(ctx, KEY.recipe + id);
+    // An undo of a save names the recipe as saved: one changed since (or a built-in one) is left as it is.
+    const changed = recipeChangedProblem(input?.expectedUpdatedAt, BUILTIN.some((b) => b.id === id) ? null : stored);
+    if (changed) throw Object.assign(new Error(changed), { code: "conflict", detail: { recipe: id } });
+    const existed = !!stored;
     if (existed) await kv.del(ctx, KEY.recipe + id);
     if (BUILTIN.some((b) => b.id === id)) {
       const hidden = (await kv.get<string[]>(ctx, KEY.hidden)) ?? [];
@@ -956,6 +983,7 @@ export default defineWorker<RecipesActions>({
       return {
         routine,
         schedule,
+        undo: undoCreate(routine),
         timeZone: { offsetMinutes: tz, source: form.timeZone ? (validZone(input.timeZone) ? "given" : "device") : zone.source, ...(form.timeZone ? { zone: form.timeZone } : {}) },
         ...(zone.source === "assumed-utc" && !form.timeZone ? { note: "No time zone was given and none is recorded, so the times use UTC. Tell the person, and recreate the routine with tzOffsetMinutes (minutes east of UTC) if that is wrong." } : {}),
       };
@@ -1017,6 +1045,9 @@ export default defineWorker<RecipesActions>({
 
   async "recipes.routine.delete.v1"(input, ctx) {
     const r = await findRoutine(ctx, input?.id);
+    unchangedSince(input?.expectedRoutine, r);
+    // Kept first, so a way back exists for every delete that went through (undo.ts): the routine and its run history.
+    const keptAt = await keepDeleted(ctx, r, callerOf(ctx));
     await ctx.cap("schedule", "remove", { id: r.id }).catch((e) => { if (errCode(e) !== "not_found") throw e; });
     await Promise.all([
       kv.del(ctx, KEY.routine + r.id),
@@ -1025,7 +1056,34 @@ export default defineWorker<RecipesActions>({
       clearDeferral(ctx, r.id),
     ]);
     if (!isHeartbeat(r)) await publishSidebar(ctx); // its runs go with it
-    return { deleted: true };
+    return { deleted: true, ...(keptAt !== undefined ? { undo: undoDelete(r, keptAt) } : {}) };
+  },
+
+  /**
+   * Put a deleted routine back as it was, with its run history, from what the delete kept (undo.ts): only the person or the
+   * caller that deleted it, only while nothing has its id, within the kept time. A routine that was on is scheduled again.
+   */
+  async "recipes.routine.restore.v1"(input, ctx) {
+    const id = String(input?.id ?? "");
+    if (!id) throw new Error('"id" is required');
+    const kept = await kv.get<KeptRoutine<Routine, RunRecord>>(ctx, KEY.kept + id);
+    const existsNow = (await kv.get<Routine>(ctx, KEY.routine + id)) !== null;
+    const problem = restoreProblem(kept, input?.keptAt, callerOf(ctx), existsNow, Date.now());
+    if (problem || !kept) throw Object.assign(new Error(problem?.message ?? "That routine is no longer kept."), { code: problem?.code ?? "not_found", detail: { routine: id } });
+    const routine: Routine = { ...kept.routine, id, updatedAt: Date.now() };
+    delete routine.nextSlot;
+    await saveRoutine(ctx, routine);
+    if (kept.history.length) await kv.set(ctx, KEY.history + id, kept.history);
+    try {
+      await hostSet(ctx, routine);
+    } catch (e) {
+      // Nothing half put back: the routine goes again and stays kept, so the way back can be tried later.
+      await Promise.all([kv.del(ctx, KEY.routine + id), kv.del(ctx, KEY.history + id)]);
+      throw e;
+    }
+    await kv.del(ctx, KEY.kept + id);
+    if (!isHeartbeat(routine)) await publishSidebar(ctx);
+    return { routine, undo: undoCreate(routine) };
   },
 
   async "recipes.widget.next.v1"(input, ctx) {

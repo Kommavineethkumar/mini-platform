@@ -118,13 +118,25 @@ describe("ImportPreviewDialog", () => {
     expect(onImport.mock.calls[0]?.[0].items.map((x: { title: string }) => x.title)).toEqual(["GitHub", "Bread", "Loose"]);
   });
 
+  it("uses the exact included folders even when Import is pressed before the checkbox repaints", async () => {
+    await act(() => { box("Work").click(); button("Import").click(); });
+    expect(onImport).toHaveBeenCalledTimes(1);
+    expect(onImport.mock.calls[0]?.[0].items.map((x: { title: string }) => x.title)).toEqual(["GitHub", "Bread", "Loose"]);
+  });
+
+  it("Cancel retires the old Import action before repaint", async () => {
+    await act(() => { button("Cancel").click(); button("Import").click(); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onImport).not.toHaveBeenCalled();
+  });
+
   it("Import is off with nothing ticked; Cancel and Escape import nothing", async () => {
     for (const f of ["Bookmarks bar", "Recipes", "Not in a folder"]) await untick(f);
     expect(button("Import").disabled).toBe(true);
     await act(async () => { button("Cancel").click(); });
     expect(onClose).toHaveBeenCalledTimes(1);
     await act(async () => { must(dialog(), "the dialog").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
-    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onClose).toHaveBeenCalledTimes(1);
     expect(onImport).not.toHaveBeenCalled();
   });
 });

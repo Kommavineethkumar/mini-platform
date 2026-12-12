@@ -10,7 +10,7 @@ import { ChildJobCards } from "./parts";
 // and the open bot's health.
 import { Button, Dialog, Icon, IconButton, Pill, Tabs, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ContextBreakdown, Conversation, Goal, PermissionDecision, Run } from "../core/types";
+import type { ContextBreakdown, Conversation, Goal, PermissionDecision, RewindReviewedFile, Run } from "../core/types";
 import { TodoList, dur, kTokens, openInEditor, openRun, openView } from "./common";
 import { DECISION_WORDS, healthOf, rulesThatMatched } from "./inspectorTabs";
 import { ledgerParams, markWords, useTrustMarks } from "./trustMark";
@@ -265,7 +265,7 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
 
 function FilesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; conv?: Conversation }) {
   const [busy, setBusy] = useState("");
-  const [notes, setNotes] = useState<Record<string, { text: string; conflict?: boolean }>>({});
+  const [notes, setNotes] = useState<Record<string, { text: string; conflict?: RewindReviewedFile }>>({});
   // A file can be put back when the run's checkpoint kept it.
   const cp = run ? conv?.checkpoints?.find((x) => x.runId === run.id) : undefined;
   const [net, setNet] = useState<import("../core/types").StepDiff[] | null>(null);
@@ -280,14 +280,14 @@ function FilesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
     return () => { alive = false; };
   }, [c, run?.id, cp?.files]);
   const kept = (path: string) => !!cp?.files.some((f) => f.path === path || (f.id && `notes/${f.id}` === path));
-  const revert = async (path: string, force = false) => {
+  const revert = async (path: string, reviewed?: RewindReviewedFile) => {
     if (!cp) return;
     setBusy(path);
-    let note: { text: string; conflict?: boolean };
+    let note: { text: string; conflict?: RewindReviewedFile };
     try {
-      const r = await c.restoreCheckpointFiles(cp.id, { paths: [path], ...(force ? { force: true } : {}) });
-      const conflict = !force && (r.conflicts ?? []).some((x) => x.reason === "modified_since_run");
-      note = conflict ? { text: "This file was changed after the run. Reverting it overwrites that change.", conflict: true }
+      const r = await c.restoreCheckpointFiles(cp.id, { paths: [path], ...(reviewed ? { reviewed: [reviewed] } : {}) });
+      const conflict = reviewed ? undefined : r.reviewedFiles?.find(file => file.path === path);
+      note = conflict ? { text: "This file was changed after the run. Reverting it overwrites that change.", conflict }
         : { text: r.errors.length ? r.errors.join(" ") : r.restored ? "Reverted to how it was before the run." : r.steps?.find((x) => x.op === "skip")?.reason ?? "Nothing needed reverting." };
     } catch (e) {
       note = { text: errText(e) };
@@ -320,7 +320,7 @@ function FilesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
                 {note && <span class="ag-change-note" role={note.conflict ? "alert" : "status"} style={{ flex: 1, minWidth: 0, color: note.conflict ? "var(--danger-ink)" : "var(--muted)" }}>{note.text}</span>}
                 {!note && <span style={{ flex: 1 }} />}
                 {note?.conflict
-                  ? <Button size="sm" kind="ghost" disabled={!!busy || s.session.running} label={`Revert ${path} anyway`} onClick={() => void revert(path, true)}>Revert anyway</Button>
+                  ? <Button size="sm" kind="ghost" disabled={!!busy || s.session.running} label={`Revert ${path} anyway`} onClick={() => void revert(path, note.conflict)}>Revert anyway</Button>
                   : <Button size="sm" kind="ghost" icon="history" disabled={!!busy || s.session.running} label={`Revert ${path}`} onClick={() => void revert(path)}>{busy === path ? "Reverting…" : "Revert"}</Button>}
               </div>
             )}

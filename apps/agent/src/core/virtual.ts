@@ -7,6 +7,8 @@ import { surfaceToolSpec } from "./surface";
 // review artifacts of plan and review mode, and hand-offs to bots. They are not Mini actions: the loop handles them.
 // Everything a sub-agent or an answer leads to still goes through the dispatcher, so mode, rules and approvals are the host's.
 import { deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry } from "./bot-state";
+import { botMemCustomsNote, botMemoryFor, walledKey, walledKeyAnswer, type BotMemWall } from "./customs-botmem";
+import type { RoomTag } from "./memory/rooms";
 import type { AskQuestion, AskQuestionPart, BotMemoryEntry, KvStore, PlanArtifact, PlanStep, ReviewFinding, ReviewReport, SubagentRoleId, Thinking, TodoItem, TodoStatus, ToolSpec, WaitFor } from "./types";
 
 import { TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, BOT_STATE_SET, BOT_STATE_GET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN, BOT_MEMORY_TOOLS, READ_ONLY_VIRTUAL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL, WAKE_TOOLS, SHOW_UI_TOOL, REPORT_ISSUE, BOARD_TOOLS } from "./virtual-names";
@@ -779,6 +781,8 @@ export interface BotMemoryToolResult {
   content: string;
   isError?: boolean;
   changed?: boolean;
+  /** Customs (labs), round sixty-one: what stayed at the border in this call, per other Room. Counts only. */
+  walled?: BotMemWall[];
 }
 
 const KINDS: NonNullable<BotMemoryEntry["kind"]>[] = ["cursor", "seen", "summary", "note"];
@@ -792,36 +796,43 @@ const failure = (e: unknown) => (e && typeof e === "object" && "message" in e ? 
  * Run one of the bot working-memory tools against `store` (the real one, or an in-memory copy for dry runs and the
  * Test Bench). Undefined for a name that is not one of them.
  */
-export async function execBotMemoryTool(name: string, input: unknown, store: KvStore, conversationId: string, now: number): Promise<BotMemoryToolResult | undefined> {
+export async function execBotMemoryTool(name: string, input: unknown, store: KvStore, conversationId: string, now: number, room?: RoomTag): Promise<BotMemoryToolResult | undefined> {
   if (!BOT_MEMORY_TOOLS.has(name)) return undefined;
   const i = isRecord(input) ? input : {};
+  // Customs (labs), round sixty-one: a run in a Room or the hallway reads only the keys written there or shared
+  // (core/customs-botmem.ts). Writes take the run's Room. With no Room (the lab off), everything as before.
+  const here = room?.id;
   try {
     if (name === BOT_STATE_GET) {
       const key = typeof i.key === "string" ? i.key.trim() : "";
       if (!key) return { content: "key is required.", isError: true };
       const doc = await readBotMemoryDoc(store, conversationId, now);
-      const entry = doc.keys[key];
+      const wall = walledKey(doc, key, here);
+      if (wall) return { content: walledKeyAnswer(key, wall), walled: [wall] };
+      const entry = Object.hasOwn(doc.keys, key) ? doc.keys[key] : undefined;
       if (!entry) return { content: `No key ${key} in this bot's memory.` };
       return { content: JSON.stringify({ key, value: entry.value, ...(entry.kind ? { kind: entry.kind } : {}), updatedAt: entry.updatedAt, ...(entry.ttlMs ? { ttlMs: entry.ttlMs } : {}) }) };
     }
     if (name === BOT_STATE_LIST) {
-      const doc = await readBotMemoryDoc(store, conversationId, now);
+      const seenDoc = botMemoryFor(await readBotMemoryDoc(store, conversationId, now), here);
+      const doc = seenDoc.doc;
       const keys = Object.entries(doc.keys).slice(0, 100).map(([key, e]) => ({ key, ...(e.kind ? { kind: e.kind } : {}), preview: preview(e.value), updatedAt: e.updatedAt }));
       const seen = Object.fromEntries(Object.entries(doc.seen ?? {}).map(([k, v]) => [k, v.length]));
-      return { content: JSON.stringify({ keys, ...(Object.keys(seen).length ? { seen } : {}) }) };
+      const customs = botMemCustomsNote(seenDoc.walled, here);
+      return { content: JSON.stringify({ keys, ...(Object.keys(seen).length ? { seen } : {}), ...(customs ? { customs } : {}) }), ...(seenDoc.walled.length ? { walled: seenDoc.walled } : {}) };
     }
     if (name === BOT_STATE_SET) {
       // `{state: {...}}` (and the older `{patch: {...}}`) patch several keys at once; `{key, value}` sets one.
       const patch = isRecord(i.state) ? i.state : isRecord(i.patch) ? i.patch : undefined;
       if (patch) {
-        await patchBotMemoryObject(store, conversationId, patch, now);
+        await patchBotMemoryObject(store, conversationId, patch, now, room);
         return { content: `Saved ${Object.keys(patch).length} key${Object.keys(patch).length === 1 ? "" : "s"} to this bot's memory.`, changed: true };
       }
       const key = typeof i.key === "string" ? i.key.trim() : "";
       if (!key || !("value" in i)) return { content: "Give {key, value} (or {state: {...}} for several keys).", isError: true };
       const kind = KINDS.includes(i.kind as NonNullable<BotMemoryEntry["kind"]>) ? (i.kind as BotMemoryEntry["kind"]) : undefined;
       const ttlMs = typeof i.ttlMs === "number" && Number.isFinite(i.ttlMs) && i.ttlMs > 0 ? Math.floor(i.ttlMs) : undefined;
-      await setBotMemoryEntry(store, conversationId, key, i.value, { kind, ttlMs, now });
+      await setBotMemoryEntry(store, conversationId, key, i.value, { kind, ttlMs, now, ...(room ? { room } : {}) });
       return { content: i.value === null ? `Removed ${key}.` : `Saved ${key}.`, changed: true };
     }
     if (name === BOT_STATE_DELETE) {

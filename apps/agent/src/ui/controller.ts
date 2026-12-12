@@ -5,6 +5,7 @@ import { registerBotSchedules, startControllerScheduler } from "./controllerSche
 import type * as reviews from "./controllerContextReview";
 import type { ContextDraft } from "../core/context-preview";
 import type { ContextReview } from "../core/context-review";
+import type { BotPrecheck } from "../core/bot-precheck";
 import { BOT_STUDIO_FIELDS } from "../core/bot-fields";
 import { scheduleTriggerOf } from "../core/bot-schedules";
 import { scheduledRuns, type ScheduledRun } from "../core/schedule-queue";
@@ -3476,6 +3477,8 @@ export class Controller {
     if (stop.kind === "terminal") return fail("A terminal session is not brought across. Ask in its room instead.");
     // Round fifty-three: nor is an item another app keeps; it belongs to that app.
     if (stop.kind === "stores") return fail("An item in another app is not brought across. Ask in its room instead.");
+    // Round sixty-one: nor is a key of a bot's working memory written in another Room.
+    if (stop.kind === "botmem") return fail("A bot's memory is not brought across. Ask in its room instead.");
     const ctx = this.bringContext(run, room);
     say("bringing");
     try {
@@ -3507,7 +3510,7 @@ export class Controller {
     const run = this.state.runs[runId] ?? (await this.store.getRun(runId).catch(() => undefined));
     const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
     const room = roomOfContext(run?.context);
-    if (!run || !stop || !room || stop.kind === "results" || stop.kind === "notes" || stop.kind === "files" || stop.kind === "panes" || stop.kind === "terminal" || stop.kind === "stores" || stop.room === room.id || isHallway(room.id)) return false;
+    if (!run || !stop || !room || stop.kind === "results" || stop.kind === "notes" || stop.kind === "files" || stop.kind === "panes" || stop.kind === "terminal" || stop.kind === "stores" || stop.kind === "botmem" || stop.room === room.id || isHallway(room.id)) return false;
     const r = await this.memory.peekAcross(stop.itemId, this.bringContext(run, room), { author: "person", chatId: run.conversationId }).catch((e) => ({ status: "refused" as const, reason: errMessage(e) }));
     if (r.status !== "ok") {
       this.set({ customs: { ...this.state.customs, [stepId]: { state: "failed", text: r.reason } } });
@@ -5295,10 +5298,10 @@ export class Controller {
 
   /**
    * Put the files and notes a run changed back to how its checkpoint has them, from the full copies kept out of band.
-   * A file changed since the run is a conflict and is left alone unless `force`; `dryRun` only plans and checks;
+   * A file changed since the run is left alone unless its current state matches the review; `dryRun` only plans and checks;
    * `paths` narrows it to some files. `restored` counts everything put back (files rewritten and new files removed).
    */
-  async restoreCheckpointFiles(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "force" | "paths" | "reviewed"> = {}): Promise<RestoreFilesResult> {
+  async restoreCheckpointFiles(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed"> = {}): Promise<RestoreFilesResult> {
     const none = (error: string): RestoreFilesResult => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] });
     const conv = this.state.conv;
     if (!conv?.checkpoints?.some((c) => c.id === checkpointId)) return none("That checkpoint is no longer kept.");
@@ -6993,8 +6996,8 @@ export class Controller {
   getBotWakes(convId: string) { return this.bots((b) => b.getBotWakes(convId)); }
   cancelBotWake(convId: string, id: string) { return this.bots((b) => b.cancelBotWake(convId, id)); }
   getBotPrechecks(convId: string) { return this.bots((b) => b.getBotPrechecks(convId)); }
-  setBotPrecheck(convId: string, triggerId: string, value: unknown) { return this.bots((b) => b.setBotPrecheck(convId, triggerId, value)); }
-  testBotPrecheck(convId: string, value: unknown) { return this.bots((b) => b.testBotPrecheck(convId, value)); }
+  setBotPrecheck(convId: string, triggerId: string, value: unknown, reviewed: BotPrecheck | null) { return this.bots((b) => b.setBotPrecheck(convId, triggerId, value, reviewed)); }
+  testBotPrecheck(convId: string, triggerId: string, value: unknown) { return this.bots((b) => b.testBotPrecheck(convId, triggerId, value)); }
   saveRecipe(...a: Parameters<BotActions["saveRecipe"]>) { return this.bots((b) => b.saveRecipe(...a)); }
 
   // ---------------------------------------------------------------- runs of other chats (H3)

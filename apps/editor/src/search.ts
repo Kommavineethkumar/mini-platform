@@ -15,12 +15,14 @@ export const MAX_SCAN_FILE_BYTES = 512 * 1024;
 export const MAX_SCAN_FILES = 1500;
 export const MAX_SCAN_BYTES = 6 * 1024 * 1024;
 const SNIPPET = 180, LEAD = 40;
+const SIGMA = /[Σσς]/;
+const foldCase = (text: string): string => text.toLowerCase().replace(/ς/g, "σ");
 
 /** The line shortened to fit a result row, with the match positions moved to fit. */
 export function snippet(lineText: string, matches: [number, number][]): { text: string; ranges: [number, number][] } {
   const indent = lineText.length - lineText.trimStart().length;
   let from = indent, lead = "";
-  const first = matches[0]![0];
+  const first = matches[0]?.[0] ?? indent;
   if (first - indent > LEAD && lineText.length - indent > SNIPPET) { from = first - LEAD; lead = "…"; }
   const to = Math.min(lineText.length, from + SNIPPET);
   const text = lead + lineText.slice(from, to).trimEnd() + (to < lineText.length ? "…" : "");
@@ -33,10 +35,10 @@ export function snippet(lineText: string, matches: [number, number][]): { text: 
 export function findInText(text: string, query: string, opts: SearchOptions = {}, max = MAX_HITS_PER_FILE): { hits: LineHit[]; more: boolean } {
   const hits: LineHit[] = [];
   if (!query) return { hits, more: false };
-  const needle = opts.caseSensitive ? query : query.toLowerCase();
+  const needle = opts.caseSensitive ? query : foldCase(query);
   const lines = text.split(/\r\n?|\n/);
   for (let n = 0; n < lines.length; n++) {
-    const line = lines[n]!, hay = opts.caseSensitive ? line : line.toLowerCase();
+    const line = lines[n] ?? "", hay = opts.caseSensitive ? line : foldCase(line);
     const starts: number[] = [];
     for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + needle.length)) starts.push(at);
     if (!starts.length) continue;
@@ -51,16 +53,16 @@ export function findInText(text: string, query: string, opts: SearchOptions = {}
         for (let i = 0; i < char.toLowerCase().length; i++) { offsets.push(at); ends.push(end); }
         at = end;
       }
-      for (const match of matches) { match[0] = offsets[match[0]]!; match[1] = ends[match[1] - 1]!; }
+      for (const match of matches) { match[0] = offsets[match[0]] ?? match[0]; match[1] = ends[match[1] - 1] ?? match[1]; }
     }
-    hits.push({ line: n + 1, col: matches[0]![0] + 1, ...snippet(line, matches) });
+    hits.push({ line: n + 1, col: (matches[0]?.[0] ?? 0) + 1, ...snippet(line, matches) });
   }
   return { hits, more: false };
 }
 
 const nameMatches = (path: string, query: string, caseSensitive: boolean): boolean => {
   const name = path.slice(path.lastIndexOf("/") + 1);
-  return caseSensitive ? name.includes(query) : name.toLowerCase().includes(query.toLowerCase());
+  return caseSensitive ? name.includes(query) : foldCase(name).includes(foldCase(query));
 };
 
 /** Matches grouped by file, files in path order, lines in file order. A file whose name matches is listed even without a matching line. */
@@ -102,7 +104,8 @@ export async function searchWorkspace(query: string, opts: SearchOptions, deps: 
   if (cancelled()) return null;
   let truncated = false, source: SearchResult["source"] = "files";
   let paths: string[];
-  const remote = await deps.remote(q).catch(() => null);
+  // Older Files workers lowercase sigma contextually and can drop a valid candidate before we read it.
+  const remote = SIGMA.test(q) ? null : await deps.remote(q).catch(() => null);
   if (cancelled()) return null;
   if (remote) { paths = remote.paths; truncated = remote.truncated; }
   else {

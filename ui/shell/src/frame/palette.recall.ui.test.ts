@@ -263,7 +263,7 @@ describe("Half-remembered, round ten: how sure, and the floating palette", () =>
     // Nothing changed in this window: the main window is asked to run the restore through its own undoable path.
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["dev.mini.term"]);
     const bridge = await import("../state/desktopBridge");
-    expect(bridge.dispatchPalettePayload).toHaveBeenCalledWith({ kind: "command", command: "recall:rc2" });
+    expect(bridge.dispatchPalettePayload).toHaveBeenCalledWith({ kind: "command", command: expect.stringMatching(/^recall:rc2(#|$)/) }); // with the sentence saying why, if any (state/recallWhy.ts)
     expect(bridge.closeFloatingPalette).toHaveBeenCalled();
     settings.mockRestore();
   });

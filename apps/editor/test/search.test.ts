@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { MAX_HITS, MAX_HITS_PER_FILE, MAX_SCAN_FILE_BYTES, findInText, flatten, groupResults, searchWorkspace, snippet, type SearchDeps } from "../src/search";
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
 describe("findInText", () => {
   const text = "const a = 1;\n  let Foo = foo();\nnone";
@@ -35,12 +36,24 @@ describe("snippet", () => {
 
 it("uses original columns and highlight ranges after Unicode lowercase expansion", () => {
   const line = "İ 🧭 target TARGET";
-  const first = findInText(line, "target").hits[0]!;
+  const first = must(findInText(line, "target").hits[0]);
   expect(first.col).toBe(line.indexOf("target") + 1);
   expect(first.ranges.map(([start, end]) => first.text.slice(start, end))).toEqual(["target", "TARGET"]);
-  const dotted = findInText(line, "i").hits[0]!;
+  const dotted = must(findInText(line, "i").hits[0]);
   expect(dotted.col).toBe(1);
   expect(dotted.ranges.map(([start, end]) => dotted.text.slice(start, end))).toEqual(["İ"]);
+});
+
+it("matches both Greek sigma forms without changing exact-case results or their columns", () => {
+  const line = "İ ΟΣ — οσ — ος";
+  const hit = must(findInText(line, "Σ").hits[0]);
+  expect(hit.col).toBe(line.indexOf("Σ") + 1);
+  expect(hit.ranges.map(([start, end]) => hit.text.slice(start, end))).toEqual(["Σ", "σ", "ς"]);
+  const exact = must(findInText(line, "Σ", { caseSensitive: true }).hits[0]);
+  expect(exact.ranges.map(([start, end]) => exact.text.slice(start, end))).toEqual(["Σ"]);
+  expect(groupResults([{ path: "docs/ΟΣ-plan.md", text: "body" }], "Σ-plan").groups).toMatchObject([
+    { path: "docs/ΟΣ-plan.md", nameOnly: true },
+  ]);
 });
 
 describe("groupResults", () => {
@@ -129,6 +142,15 @@ describe("searchWorkspace", () => {
     expect(skipped).toMatchObject({ groups: [], truncated: true });
     const buffered = await searchWorkspace("needle", {}, deps({ remote, walk, buffers: new Map([[big.path, "needle in memory"]]) }));
     expect(buffered).toMatchObject({ total: 1, truncated: false });
+  });
+
+  it.each([false, true])("does not let an older Files prefilter hide sigma matches (Match case: %s)", async caseSensitive => {
+    const remote = vi.fn(async () => ({ paths: [], truncated: false }));
+    const walk = vi.fn(async () => ({ files: [{ path: "docs/ΟΣ-plan.md", size: 10 }], truncated: false }));
+    const result = await searchWorkspace("ΟΣ", { caseSensitive }, deps({ remote, walk, read: async () => "A Greek ΟΣ" }));
+    expect(result).toMatchObject({ source: "scan", total: 1, truncated: false, groups: [{ path: "docs/ΟΣ-plan.md" }] });
+    expect(remote).not.toHaveBeenCalled();
+    expect(walk).toHaveBeenCalledOnce();
   });
 
   it("does not search for a query shorter than two characters", async () => {

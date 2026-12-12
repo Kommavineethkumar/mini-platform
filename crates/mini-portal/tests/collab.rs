@@ -42,6 +42,39 @@ fn add_viewer(p: &TestPortal, c: &Crew, email: &str) -> (String, String) {
 }
 
 #[test]
+fn notes_brief_initialization_is_atomic_between_two_members() {
+    let p = start();
+    let c = crew(&p);
+    let r = project_room(&c, "notes.brief").replace(APP, "dev.mini.notes");
+    let init = format!("{r}/notes-brief-initialize-v1");
+    let body = |id: &str| json!({"sections": [{"id": id, "heading": id, "body": format!("Reviewed by {id}")}]});
+    assert_eq!(p.ok(p.get(&r, &c.rahul))["head"], 0);
+    assert_eq!(p.ok(p.get(&r, &c.priya))["head"], 0);
+    let gate = std::sync::Barrier::new(2);
+    let (first, second) = std::thread::scope(|s| {
+        let a = s.spawn(|| { gate.wait(); p.post(&init, &c.rahul, body("alpha")) });
+        let b = s.spawn(|| { gate.wait(); p.post(&init, &c.priya, body("beta")) });
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    let (winner, rejected, winner_id, rejected_id) = if first.0 == 200 {
+        (first, second, "alpha", "beta")
+    } else {
+        (second, first, "beta", "alpha")
+    };
+    assert_eq!(winner.0, 200, "{:?}", winner.1);
+    assert_eq!(rejected.0, 409, "{:?}", rejected.1);
+    assert_eq!(rejected.1["error"]["detail"]["code"], "notes_brief_initialized");
+    let a = p.ok(p.get(&r, &c.rahul));
+    let b = p.ok(p.get(&r, &c.priya));
+    assert_eq!(a["entries"], b["entries"]);
+    assert_eq!(a["arrangement"]["order"]["value"], json!([winner_id]));
+    assert_eq!(a["entries"][winner_id]["value"]["body"], format!("Reviewed by {winner_id}"));
+    assert!(a["entries"].get(rejected_id).is_none());
+    let other = format!("{}/notes-brief-initialize-v1", project_room(&c, "notes.brief"));
+    assert_eq!(p.post(&other, &c.rahul, body("not_notes")).0, 404);
+}
+
+#[test]
 fn ops_get_monotonic_seqs_and_since_returns_only_what_is_newer() {
     let p = start();
     let c = crew(&p);

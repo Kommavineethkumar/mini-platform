@@ -2,7 +2,7 @@
 // many new bookmarks each holds, every folder ticked. Unticking a folder leaves it out with everything inside it; Import
 // brings in only what is still ticked, then the import button says what came in. The file was read on this device as
 // text (core/bookmarkImport.ts); nothing in it is opened, loaded or sent anywhere.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog } from "@mini/kit";
 import { IMPORT_MAX, LOOSE_KEY, flattenImportTree, importFolderTree, selectImport, type BookmarkImport, type ImportFolderNode } from "../core/bookmarkImport";
 import { occlude } from "../shell";
@@ -31,18 +31,33 @@ export function ImportPreviewDialog(props: { file: string; imp: BookmarkImport; 
   const rows = useMemo(() => flattenImportTree(tree.folders), [tree]);
   const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
   const chosen = useMemo(() => selectImport(props.imp, unticked), [props.imp, unticked]);
+  const currentUnticked = useRef(unticked);
   const busy = useRef(false);
+  const retired = useRef(false);
+  useLayoutEffect(() => () => { retired.current = true; }, []);
   const [working, setWorking] = useState(false);
-  const toggle = (key: string, on: boolean) => setUnticked((cur) => { const next = new Set(cur); if (on) next.delete(key); else next.add(key); return next; });
+  const toggle = (key: string, on: boolean) => {
+    if (retired.current || busy.current) return;
+    const next = new Set(currentUnticked.current);
+    if (on) next.delete(key); else next.add(key);
+    currentUnticked.current = next;
+    setUnticked(next);
+  };
   // A folder inside an unticked one is left out with it: shown unticked and not tickable until its outer folder is.
   const parentOff = (r: ImportFolderNode) => rows.some((p) => p.depth < r.depth && unticked.has(p.key) && r.key.startsWith(`${p.key}\u001f`));
   const go = async () => {
-    if (busy.current || !chosen.items.length) return;
+    if (retired.current || busy.current) return;
+    const selected = selectImport(props.imp, currentUnticked.current);
+    if (!selected.items.length) return;
     busy.current = true;
     setWorking(true);
-    try { await props.onImport(chosen); } finally { busy.current = false; setWorking(false); }
+    try { await props.onImport(selected); } finally { busy.current = false; if (!retired.current) setWorking(false); }
   };
-  const close = () => { if (!busy.current) props.onClose(); };
+  const close = () => {
+    if (retired.current || busy.current) return;
+    retired.current = true;
+    props.onClose();
+  };
   return (
     <Dialog title={`Import from “${props.file}”`} sub="Read on this device. Untick a folder to leave it out." width={440} onClose={close}
       footer={<>

@@ -11,10 +11,10 @@
 // reconnect, or a write refused because the writer's access was revoked while it waited in the offline queue) is kept
 // as a DRAFT on this device only, until its author compares it with the shared text and recovers or discards it.
 //
-// Personal notes never pass through here. A personal note reaches the brief only through `shareAsBrief`, which the UI
+// Personal notes never pass through here. A personal note reaches the brief only through `initializeSharedBrief`, which the UI
 // calls after the person confirms who will see it.
-import type { CollabRoom } from "@mini/sdk";
-import type { CollabPeer } from "@mini/types";
+import { MiniApiError, type CollabRoom } from "@mini/sdk";
+import type { CollabDoc, CollabPeer, CollabScope } from "@mini/types";
 import { MAX_TEXT } from "./core";
 
 export const BRIEF_ROOM = "notes.brief";
@@ -54,7 +54,7 @@ export function splitSections(text: string): { heading: string; body: string }[]
   const out: { heading: string; lines: string[] }[] = [];
   for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
     const m = HEADING.exec(line);
-    if (m) out.push({ heading: m[1]!.trim().slice(0, MAX_HEADING), lines: [] });
+    if (m) out.push({ heading: (m[1] ?? "").trim(), lines: [] });
     else if (out.length) out[out.length - 1]!.lines.push(line);
     else out.push({ heading: "", lines: [line] });
   }
@@ -300,11 +300,21 @@ export function briefSession(room: BriefRoom, drafts: DraftStore, now = () => Da
 export type BriefSession = ReturnType<typeof briefSession>;
 
 /** Make a personal note's text the project brief. Only on an empty brief: sharing never overwrites shared text. */
+export function briefShareProblem(parts: readonly Pick<Section, "heading">[]): string | null {
+  const count = parts.length;
+  if (!count) return "The note is empty.";
+  if (count > MAX_SECTIONS) return `This note has too many sections (${count}). A project brief supports up to ${MAX_SECTIONS}. Nothing will be shared.`;
+  const longHeading = parts.findIndex(part => part.heading.length > MAX_HEADING);
+  if (longHeading >= 0) return `Section ${longHeading + 1}’s heading is too long. Shorten it to ${MAX_HEADING} characters or fewer. Nothing will be shared.`;
+  return null;
+}
+
 export async function shareAsBrief(room: BriefRoom, text: string, now = () => Date.now()): Promise<{ count: number; confirmed: boolean }> {
   if (!room.capabilities.canWrite) throw new Error("You cannot write to this project's brief.");
   if (room.entries().length) throw new Error("This project already has a brief. Open it and add your text there.");
-  const parts = splitSections(text).slice(0, MAX_SECTIONS);
-  if (!parts.length) throw new Error("The note is empty.");
+  const parts = splitSections(text);
+  const problem = briefShareProblem(parts);
+  if (problem) throw new Error(problem);
   let t = now();
   const ids = parts.map(() => sectionId(t++));
   await room.batch([
@@ -317,4 +327,69 @@ export async function shareAsBrief(room: BriefRoom, text: string, now = () => Da
     return entry && !entry.pending && sameText(entry.value, parts[i]!);
   });
   return { count: parts.length, confirmed };
+}
+
+export class BriefShareRefused extends Error {}
+export type BriefPublisher = (room: BriefRoom, text: string) => Promise<{ count: number; confirmed: boolean }>;
+
+/** First briefs are online-only: an ordinary room batch cannot enforce an empty brief across devices. */
+export async function initializeSharedBrief(
+  room: BriefRoom, text: string, currentScope: () => CollabScope | undefined,
+  request: (method: "GET" | "POST", path: string, body?: unknown) => Promise<unknown>,
+): ReturnType<BriefPublisher> {
+  const scope = room.scope;
+  const id = scope.kind === "project" ? scope.projectId : scope.workspaceId;
+  const writer = scope.self?.id;
+  const stillHere = () => {
+    const current = currentScope();
+    return !!current && room.status !== "closed" && room.status !== "access-removed" &&
+      current.key === scope.key && current.account === scope.account && current.orgId === scope.orgId &&
+      current.workspaceId === scope.workspaceId && current.projectId === scope.projectId && current.self?.id === writer;
+  };
+  const refuse = (reason: string) => new BriefShareRefused(`${reason} Nothing was shared.`);
+  if (scope.kind === "personal" || !id || !writer || !scope.account || !scope.orgId || !stillHere()) {
+    throw refuse("The reviewed project or account changed.");
+  }
+  if (!room.capabilities.canWrite) throw refuse("You no longer have write access to this brief.");
+  if (room.status !== "live") throw refuse("Go online before sharing a first brief.");
+  if (room.entries().length) throw refuse("This project already has a brief.");
+  const parts = splitSections(text);
+  const problem = briefShareProblem(parts);
+  if (problem) throw new BriefShareRefused(problem);
+  const now = Date.now();
+  const sections = parts.map((part, i) => ({ ...part, id: sectionId(now + i) }));
+  const path = `/api/v1/collab/${scope.kind}/${encodeURIComponent(id)}/${BRIEF_ROOM}`;
+  const query = new URLSearchParams({ account: scope.account, org: scope.orgId });
+  try {
+    const receipt = await request("POST", `${path}/notes-brief-initialize-v1?${query}`, { sections }) as
+      { head?: unknown; applied?: unknown; rejected?: unknown } | null;
+    const { head, applied, rejected } = receipt ?? {};
+    // The versioned route commits exactly these ordered section operations, optionally followed by their arrangement.
+    if (stillHere() && typeof head === "number" && Number.isSafeInteger(head) &&
+        Array.isArray(applied) && applied.length >= sections.length && applied.length <= sections.length + 1 &&
+        head >= applied.length && Array.isArray(rejected) && rejected.length === 0 &&
+        applied.every((entry, i) => entry?.i === i && entry.seq === head - applied.length + i + 1)) {
+      return { count: sections.length, confirmed: true };
+    }
+  } catch (error) {
+    if (error instanceof MiniApiError) {
+      if (error.status === 404) throw refuse("This version of Mini or Portal does not support sharing a first brief.");
+      if (error.status === 409) throw refuse("The first brief could not be created. Open the project brief to check its current contents.");
+      if (error.status === 401 || error.status === 403) throw refuse("You no longer have write access to this brief.");
+      if (error.status === 400 || error.status === 413) throw refuse("The brief does not fit the sharing limits.");
+    }
+  }
+  let confirmed = false;
+  // Without a complete receipt, check the exact entries once. Never resend this operation.
+  if (stillHere()) {
+    try {
+      const doc = await request("GET", `${path}?${query}`) as Partial<CollabDoc<Section, BriefArrangement>> | null;
+      confirmed = stillHere() && doc?.v === 1 && doc.room === BRIEF_ROOM && sections.every(section => {
+        const entry = doc.entries?.[section.id];
+        return !!entry && !("tomb" in entry) && entry.by === writer && Number.isSafeInteger(entry.seq) &&
+          entry.seq > 0 && entry.value?.id === section.id && sameText(entry.value, section);
+      });
+    } catch { /* A failed read cannot prove the write. */ }
+  }
+  return { count: sections.length, confirmed };
 }

@@ -5,7 +5,14 @@
 // opens the Requests page. With Tide on, when that entry is one request that may be answered in place (the same rule:
 // every cell known, risk below high, a once offer, not a question, install or update, nobody else may be looking, Mini not
 // locked or presenting), the entry the app gets carries the cells ("What → Where" as its subtitle, Cost and Undo as rows)
-// and two actions, Deny and Approve. Several waiting requests stay one count that opens the Requests page.
+// and two actions, Deny and Approve.
+//
+// Round sixty-two, when several wait (round sixty's "Not built: answering when several wait"; the hub's top card with "2 more
+// under it"): the entry answers the request that has waited longest of those it counts (not set aside with Not now, not held by
+// Quiet hour or Focus), the same order as the tide's tray. Its title is that request's own summary, and a row says how many more
+// wait ("Also waiting: 2 more, in Requests"). If that request can't be answered in place the entry stays the count that opens
+// the Requests page; a newer one is never offered past it. After an answer the next request comes up as a new offer, so its
+// Approve waits out the guard again, and so does any change to how many wait.
 //
 // It only answers on the person's own press, and the shell keeps the guard, not the app: Approve is sent disabled until the
 // entry has been shown, unchanged and in the same place in the list, for CLICK_GUARD_MS, and the card has been open that long
@@ -19,7 +26,9 @@ import { labTide } from "../../state/labSignals";
 import { glanceRequest } from "../../state/glanceSafe";
 import { glanceAudience } from "../../state/glanceSafeStore";
 import { audienceContext } from "../../state/audience";
-import { islandEntries, livePending } from "../../state/store";
+import { dismissedRequests, islandEntries, livePending } from "../../state/store";
+import { quietHeldRequests } from "../../state/quietSignals";
+import { focusHeldRequests, unionHeld } from "../../state/focusDimSignals";
 import { CLICK_GUARD_MS, UNDO_GLYPH, cardKey } from "../../state/trustModel";
 import { islandAnswerOf, islandDecide } from "../tideIsland";
 
@@ -28,9 +37,26 @@ export const REQUESTS_KEY = "core.requests/@island";
 export const TIDE_DENY = "tide.deny";
 export const TIDE_APPROVE = "tide.approve";
 
-/** What the last list offered: the request, its cells (`card`) and its place in the list (`at`). */
-interface Offer { id: string; card: string; place: number }
-const same = (a: Offer | null, b: Offer | null) => !!a && !!b && a.id === b.id && a.card === b.card && a.place === b.place;
+/** What the last list offered: the request, its cells (`card`), its place in the list and how many more wait under it. */
+interface Offer { id: string; card: string; place: number; more: number }
+const same = (a: Offer | null, b: Offer | null) => !!a && !!b && a.id === b.id && a.card === b.card && a.place === b.place && a.more === b.more;
+
+type Readable<T> = { readonly value: T; peek(): T };
+/**
+ * The requests the Needs you entry counts (`islandEntries` in state/store.ts: not set aside with Not now, not held by Quiet hour
+ * or Focus), longest waiting first, then by id so the order never wavers. `track` reads signals (for an effect), else peeks.
+ */
+export function waitingAsks(track = true): ApprovalRequest[] {
+  const v = <T,>(s: Readable<T>): T => (track ? s.value : s.peek());
+  const held = unionHeld(v(quietHeldRequests), v(focusHeldRequests));
+  const dismissed = v(dismissedRequests);
+  return v(livePending)
+    .filter((r) => !dismissed.has(r.id) && !held.has(r.id))
+    .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** The words for the requests under the one offered. */
+export const moreLine = (n: number) => `${n} more, in Requests`;
 
 let offered: Offer | null = null;
 /** What the app was last sent with Deny and Approve, and since when. */
@@ -71,23 +97,29 @@ export function tideAnswerItems(items: PresentedActivity[], now = Date.now()): P
   void guardClock.value;
   offered = null;
   if (!labTide.value) return items;
-  const place = items.findIndex((a) => a.key === REQUESTS_KEY && !a.endedAt && !!a.legacy?.requestId);
+  const place = items.findIndex((a) => a.key === REQUESTS_KEY && !a.endedAt && a.legacy?.state === "needs");
   if (place < 0) return items;
   const entry = items[place];
-  const requestId = entry?.legacy?.requestId;
-  if (!entry || !requestId) return items;
-  const r = livePending.value.find((x) => x.id === requestId);
-  if (!r || !showsWords(r)) return items;
+  if (!entry) return items;
+  const asks = waitingAsks(true);
+  const r = asks[0];
+  // One request: the entry names it, and it must be the one offered. Several: the one that has waited longest.
+  if (!r || (entry.legacy?.requestId && entry.legacy.requestId !== r.id) || (!entry.legacy?.requestId && asks.length < 2)) return items;
+  if (!showsWords(r)) return items;
   const answer = islandAnswerOf(r, true, true);
   if (!answer) return items;
-  offered = { id: r.id, card: cardKey(answer.card), place };
+  const more = asks.length - 1;
+  offered = { id: r.id, card: cardKey(answer.card), place, more };
   const { line } = answer;
   const cut = (s: string, n: number) => ([...s].length > n ? `${[...s].slice(0, n - 1).join("")}…` : s);
   const out = [...items];
+  const rows = [{ label: "Cost", value: cut(line.cost, 80) }, { label: "Undo", value: cut(`${UNDO_GLYPH[line.undoState]} ${line.undo}`, 80) }];
+  if (more > 0) rows.push({ label: "Also waiting", value: moreLine(more) });
   out[place] = {
     ...entry,
+    ...(more > 0 ? { title: cut(r.summary, 80) } : {}),
     subtitle: cut(`${line.what} → ${line.where}`, 120),
-    expanded: { rows: [{ label: "Cost", value: cut(line.cost, 80) }, { label: "Undo", value: cut(`${UNDO_GLYPH[line.undoState]} ${line.undo}`, 80) }] },
+    expanded: { rows },
     actions: [{ id: TIDE_DENY, label: "Deny" }, { id: TIDE_APPROVE, label: "Approve", ...(tideGuardArmed(now) ? {} : { disabled: true }) }],
   };
   return out;
@@ -128,11 +160,13 @@ export function routeTideAnswer(op: string, key: string, action: string | undefi
   if (key !== REQUESTS_KEY || op !== "action" || (action !== TIDE_DENY && action !== TIDE_APPROVE)) return null;
   if (!labTide.peek() || !shown || !same(shown, offered)) return "ignored";
   const entry = islandEntries.peek().find((e) => e.appId === "core.requests");
-  if (!entry || entry.requestId !== shown.id) return "ignored";
-  // The request and its cells as they are now, not as the last list had them.
+  if (!entry) return "ignored";
+  // The request and its cells as they are now, not as the last list had them: still the one on top, with as many under it.
   const id = shown.id;
-  const r = livePending.peek().find((x) => x.id === id);
-  const answer = r && showsWords(r) ? islandAnswerOf(r, true, true) : undefined;
+  const asks = waitingAsks(false);
+  const r = asks[0];
+  if (!r || r.id !== id || asks.length - 1 !== shown.more || (entry.requestId && entry.requestId !== id)) return "ignored";
+  const answer = showsWords(r) ? islandAnswerOf(r, true, true) : undefined;
   if (!answer || cardKey(answer.card) !== shown.card) return "ignored";
   if (action === TIDE_APPROVE && !tideGuardArmed(now)) return "ignored";
   if (busy.has(id)) return "ignored";

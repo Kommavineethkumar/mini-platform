@@ -990,7 +990,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const intents = makeIntents(async (type, payload, timeoutMs) => {
     const b = bridge ?? (() => { throw notReady(); })();
     return (await b.request(type, payload, timeoutMs)) as Record<string, unknown>;
-  }, () => state?.view.params);
+  }, () => state?.view.params, () => seam.placeNow());
 
   const collab = makeCollabLazy(callerBase, {
     init: need,
