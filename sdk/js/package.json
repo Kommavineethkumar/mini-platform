@@ -88,7 +88,11 @@
       "types": "./src/relayRpc.ts",
       "default": "./src/relayRpc.ts"
     },
-    "./layout-edit.iife": "./dist/layout-edit.iife.js"
+    "./layout-edit.iife": "./dist/layout-edit.iife.js",
+    "./runs": {
+      "types": "./src/runs.ts",
+      "default": "./src/runs.ts"
+    }
   },
   "description": "Mini app SDK: bridge, typed host client, worker typings, Vite preset.",
   "peerDependencies": {

@@ -4,6 +4,7 @@
 // and an optional prompt for Mini's agent. A routine is a recipe with saved inputs on a schedule; the host's
 // `schedule` capability fires `recipes.routine.fire.v1`, which runs the steps headless and keeps a history.
 import { type BotLookInfo, botLookOf } from "@mini/types";
+import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { ExpectedRoutine, RecipesUndo } from "./undo";
 
 export type InputType = "text" | "url" | "choice" | "path";
@@ -158,6 +159,8 @@ export interface RunRecord {
   note?: string;
   /** When a deferred run will be tried again (unix ms). */
   retryAt?: number;
+  /** The person stopped it (a recipe note's Stop): the steps after the one running did not run. */
+  stopped?: boolean;
 }
 
 export const APP_ID = "dev.mini.recipes";
@@ -172,7 +175,7 @@ export const DEFERRED_NOTE = "Deferred during Focus";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", running: "running:", kept: "kept-routine:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -1002,7 +1005,24 @@ export type RecipesActions = {
   "recipes.routine.restore.v1": { input: { id: string; keptAt: number }; output: { routine: Routine; undo?: RecipesUndo } };
   "recipes.activity.v1": { input: { day?: "today" | "yesterday"; tzOffsetMinutes?: number }; output: { text: string; count: number; apps: string[] } };
   "recipes.widget.next.v1": { input: { limit?: number } | undefined; output: RoutinesWidget };
+  "recipes.note.run.v1": { input: NoteRunInput; output: RunOutput };
+  "recipes.note.stop.v1": { input: { runKey: string }; output: { stopping: boolean } };
+  "recipes.note.runs.v1": { input: { noteId: string }; output: { runs: RunRecord[] } };
+  "recipes.kept.list.v1": { input: KeptListInput; output: KeptList };
 };
+
+/** `recipes.note.run.v1`: a recipe note's text, run as the recipe it defines (noteRuns.ts). */
+export interface NoteRunInput {
+  text: string;
+  noteId: string;
+  /** Made by the caller, so it can stop the run before it answers (`recipes.note.stop.v1`). */
+  runKey?: string;
+  inputs?: Record<string, string>;
+  headless?: boolean;
+  tzOffsetMinutes?: number;
+  /** The steps that ask first which the person said yes to for this run. */
+  confirmed?: number[];
+}
 
 /** Hand-off params for the Agent's panel (apps/agent/src/core/launch.ts). */
 export function handoffFor(prompt: string, recipe: Recipe, steps: StepResult[]): { app: string; view: string; params: Record<string, unknown> } {

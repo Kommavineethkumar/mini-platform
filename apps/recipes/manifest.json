@@ -860,6 +860,184 @@
       "sideEffect": "local",
       "handler": "worker",
       "timeoutMs": 600000
+    },
+    {
+      "id": "recipes.note.run.v1",
+      "title": "Run a recipe note",
+      "description": "Runs the recipe a recipe note's text defines (the form in @mini/sdk/runs): its steps in order under its mode, steps that ask first only with the person's yes, then its agent part, exactly as a recipe kept in Recipes. Only for the person, from Notes or Recipes; an agent run is refused (it has recipes.run.v1). The run is kept under the note.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The note's text"
+          },
+          "noteId": {
+            "type": "string",
+            "description": "The note's id; its runs are kept under it"
+          },
+          "runKey": {
+            "type": "string",
+            "description": "Made by the caller (8 to 64 letters, digits, _ or -) so it can stop the run with recipes.note.stop.v1"
+          },
+          "inputs": {
+            "type": "object",
+            "description": "Input values by name"
+          },
+          "headless": {
+            "type": "boolean",
+            "description": "Run the agent part in the background instead of handing it to the Agent view"
+          },
+          "tzOffsetMinutes": {
+            "type": "integer",
+            "description": "Minutes east of UTC for dates in templates"
+          },
+          "confirmed": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Indexes of the steps that ask first which the person said yes to for this run"
+          }
+        },
+        "required": [
+          "text",
+          "noteId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "stopped": {
+            "type": "boolean"
+          },
+          "steps": {
+            "type": "array"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
+      "id": "recipes.note.stop.v1",
+      "title": "Stop a recipe note's run",
+      "description": "Stops a recipe note's run that is going: the steps after the one running now do not run. Only for the person, from Notes or Recipes.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "runKey": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "runKey"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "stopping": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stopping"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.note.runs.v1",
+      "title": "A recipe note's runs",
+      "description": "The last runs of a recipe note, newest first, as Recipes kept them. Only for the person, from Notes or Recipes.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "noteId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "noteId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "runs": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "runs"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.kept.list.v1",
+      "title": "List what Recipes keeps",
+      "description": "Lists the recipes Recipes keeps (built-in ones and your own: title and description, never a prompt, a step or a run), as rows for Notes (kept.items v1). query narrows by plain words. Read-only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 16
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array"
+          },
+          "items": {
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "topbar": {
@@ -939,6 +1117,15 @@
           }
         ]
       }
+    }
+  ],
+  "provides": [
+    {
+      "id": "kept.items",
+      "version": "1.0.0",
+      "features": [
+        "list"
+      ]
     }
   ],
   "capabilities": [

@@ -571,6 +571,19 @@ export function App() {
     onInput(text);
     setTimeout(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(text.length, text.length); } }, 0);
   };
+  /** "New recipe" / "New notebook" (runs/starters.ts): a new note of that kind holding a starter, saved at once and opened. */
+  const startKind = async (kind: NoteKind, text: string) => {
+    if (readOnlyRef.current) { denied(); return; }
+    const ws = workspace.current, source = store.current;
+    if (!await flush() || ws !== workspace.current || source !== store.current) return;
+    try {
+      const r = await source.create(text, false, ws);
+      const note = await source.update(r.id, { kind }, ws);
+      if (ws !== workspace.current || source !== store.current) return;
+      upsert(note);
+      await openNote(r.id);
+    } catch (e) { if (ws === workspace.current) setError(explain(e)); }
+  };
   const focusSearch = () => { const f = rootRef.current?.querySelector<HTMLInputElement>(".list-head input"); f?.focus(); f?.select(); };
   const back = async () => { const ws = workspace.current; const nav = ++navigation.current; if (!await flush() || nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false; setSel({ kind: "none" }); selRef.current = { kind: "none" }; return true; };
 
@@ -892,6 +905,7 @@ export function App() {
           notes={notes} room={room} ctx={ctx} error={error} setError={setError}
           trashed={trashed} purging={purging} restoreNote={restoreNote} setConfirmPurge={setConfirmPurge}
           back={back} startNew={startNew} startFrom={startFrom} focusSearch={focusSearch}
+          startKind={startKind}
           current={current} draft={draft} draftTitle={draftTitle} previewDraft={previewDraft} mode={mode} setMode={setMode} peerEditing={peerEditing}
           togglePin={togglePin} changeKind={changeKind} deleting={deleting} copy={copy}
           onDelete={() => { if (current) setConfirmDelete({ id: current.id, workspace: workspace.current, room: roomRef.current, navigation: navigation.current }); }}

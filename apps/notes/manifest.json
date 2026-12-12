@@ -839,7 +839,8 @@
         "sourceTitle": "$.sourceTitle",
         "app": "$.app",
         "kinFrom": "$.kinFrom",
-        "kinPage": "$.kinPage"
+        "kinPage": "$.kinPage",
+        "kind": "$.kind"
       }
     }
   ],
@@ -863,11 +864,17 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes. Run a recipe or notebook note in Recipes or Moldable, only when you press Run",
       "actions": [
         "*.kept.list.v1",
         "*.kept.about.v1",
-        "*.kept.item.v1"
+        "*.kept.item.v1",
+        "recipes.note.run.v1",
+        "recipes.note.stop.v1",
+        "recipes.note.runs.v1",
+        "moldable.notebook.run.v1",
+        "moldable.notebook.stop.v1",
+        "moldable.notebook.runs.v1"
       ]
     }
   ],

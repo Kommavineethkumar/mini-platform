@@ -6,7 +6,7 @@ import { Button, Chip, EmptyPanel, ErrorCard, ErrorNote, Icon, IconButton, IconS
 import type { NotesRoom } from "../collab";
 import { ConflictBanner } from "../ConflictBanner";
 import type { Choice } from "../conflict";
-import type { NoteKind, NoteView } from "../core";
+import { kindOf, type NoteKind, type NoteView } from "../core";
 import { BatonReviewSlot, BatonStripSlot } from "../labs/BatonSlots";
 import { AlsoOnButton, AlsoOnMenu, SurfaceStrip } from "../labs/SurfaceStrip";
 import type { Baton } from "../labs/useBaton";
@@ -16,6 +16,8 @@ import type { NoteSaveFailureCard } from "../saveFailure";
 import type { NoteHistory } from "./NoteHistory";
 import { HistoryPanel } from "./NoteHistory";
 import { KindMenu } from "./KindMenu";
+import { RunBlock } from "../runs/RunBlock";
+import { RUN_STARTERS, runKindOf } from "../runs/starters";
 import { MODES, type Announce, type Mode, type NoteConflict, type NotesRefs, type PurgeChoice, type Ref, type SaveState, type Sel } from "./types";
 
 /** Starters offered by the empty editor: each opens a new note already holding the template (saved like any typing). */
@@ -33,6 +35,8 @@ export interface NoteEditorProps {
   /** The note in Trash being looked at, if it is still there. */
   trashed: NoteView | undefined; purging: boolean; restoreNote: (id: string) => Promise<void>; setConfirmPurge: (choice: PurgeChoice | null) => void;
   back: () => Promise<boolean>; startNew: () => Promise<boolean>; startFrom: (text: string) => Promise<void>; focusSearch: () => void;
+  /** "New recipe" / "New notebook": a new note of that kind holding a starter (App.tsx `startKind`). Absent: not offered. */
+  startKind?: (kind: NoteKind, text: string) => Promise<void>;
   /** The open note as the list has it (undefined for a new note not saved yet). */
   current: NoteView | undefined; draft: string; draftTitle: string; previewDraft: string;
   mode: Mode; setMode: (next: Mode) => void;
@@ -54,7 +58,7 @@ export interface NoteEditorProps {
 export function NoteEditor({
   refs: { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer },
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
-  back, startNew, startFrom, focusSearch, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, deleting, onDelete, onShareBrief, copy,
+  back, startNew, startFrom, startKind, focusSearch, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, deleting, onDelete, onShareBrief, copy,
   surface, baton, history, actionItems, handOff, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
   toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, backlinks, openNote, failCard, announce, save, saveErr, wordsCount,
 }: NoteEditorProps) {
@@ -89,6 +93,7 @@ export function NoteEditor({
               actions={!readOnly && (<>
                 <Button kind="primary" icon="plus" onClick={() => void startNew()}>New note<Kbd>⌘N</Kbd></Button>
                 {STARTERS.map((t) => <Button key={t.label} icon={t.icon} onClick={() => void startFrom(t.text)}>{t.label}</Button>)}
+                {startKind && RUN_STARTERS.map((t) => <Button key={t.label} icon={t.icon} onClick={() => void startKind(t.kind, t.text)}>{t.label}</Button>)}
               </>)}>
               {!!notes?.length && <Button kind="ghost" size="sm" icon="search" onClick={focusSearch}>Search {notes.length} {notes.length === 1 ? "note" : "notes"}</Button>}
             </EmptyPanel>
@@ -126,6 +131,9 @@ export function NoteEditor({
             </div>
           )}
           <HistoryPanel history={history} workspace={workspace} />
+          {!previewing && current && runKindOf(kindOf(current)) && (
+            <RunBlock key={`${workspace.current}:${current.id}`} kind={runKindOf(kindOf(current))!} noteId={current.id} text={draft} shared={team} />
+          )}
           {previewing ? (
             <div class="body rev-preview" role="document" aria-label={`Earlier version: ${previewing.title}`} tabIndex={0}>{previewing.text}</div>
           ) : (

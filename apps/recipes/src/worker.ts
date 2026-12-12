@@ -83,6 +83,7 @@ import {
   validateRecipe,
 } from "./core";
 import { type RunningMark, isLive, recipeEntries } from "./sidebar";
+import { checkNoteCaller, keptList, noteIdOf, recipeFromNote, runKeyOf } from "./noteRuns";
 
 const kv = {
   async get<T>(ctx: WorkerCtx, key: string): Promise<T | null> {
@@ -696,7 +697,18 @@ interface ExecOpts {
   untrusted?: boolean;
   /** The steps that ask first which the person said yes to for this run. Absent (a routine, an agent): every such step is skipped. */
   confirmed?: ReadonlySet<number>;
+  /** A recipe note's run: the person's Stop (`recipes.note.stop.v1`) is read before each step. */
+  stopKey?: string;
 }
+
+/** The person's Stop, written by `recipes.note.stop.v1`: read before each step of the run it names. A read that fails goes on. */
+async function stopAsked(ctx: WorkerCtx, key: string | undefined): Promise<boolean> {
+  if (!key) return false;
+  try { return (await kv.get<number>(ctx, KEY.noteStop + key)) !== null; } catch { return false; }
+}
+
+/** Why a step did not run after the person pressed Stop. */
+const STOPPED = "you stopped the run";
 
 /**
  * Run a recipe, marked as running in Mini's sidebar while its steps go (flow TAB-30): the mark is kept under
@@ -742,9 +754,16 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   const done = vars.steps as { output?: unknown; error?: string }[];
   const steps: StepResult[] = [];
   let sides: Map<string, SideEffect> | null = null;
+  let stopped = false;
   for (const [index, step] of recipe.steps.entries()) {
     const t0 = Date.now();
     const base = { action: step.action, ...(step.label ? { label: step.label } : {}) };
+    if (stopped || await stopAsked(ctx, o.stopKey)) {
+      stopped = true;
+      steps.push({ ...base, status: "skipped", error: STOPPED, ms: 0 });
+      done.push({ error: "skipped" });
+      continue;
+    }
     if (!allowed(recipe.actions, step.action) || (o.allow.length && !allowed(o.allow, step.action))) {
       steps.push({ ...base, status: "skipped", error: "it is not on this routine's list of allowed actions", ms: 0 });
       done.push({ error: "skipped" });
@@ -795,7 +814,9 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   let status: RunRecord["status"] = failed ? (steps.some((s) => s.status === "ok") ? "partial" : "error") : skipped ? "partial" : "ok";
   const out: RunOutput = { id: runId, recipeId: recipe.id, ...(o.routineId ? { routineId: o.routineId } : {}), at: started, durationMs: 0, via: o.via, status, summary: "", steps };
 
-  if (recipe.prompt.trim() && !failed) {
+  if (!stopped && recipe.prompt.trim() && await stopAsked(ctx, o.stopKey)) stopped = true;
+  if (stopped) out.stopped = true;
+  if (recipe.prompt.trim() && !failed && !stopped) {
     const notes = steps.filter((s) => s.status === "ok").map((s) => `- ${s.label ?? s.action}: ${typeof s.output === "string" ? s.output : JSON.stringify(s.output)}`.slice(0, 4000));
     const prompt = composePrompt(recipe, render(recipe.prompt, vars), notes);
     out.prompt = prompt;
@@ -819,6 +840,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   status = out.status;
   out.durationMs = Date.now() - started;
   out.summary = out.error && status !== "ok" ? out.error : summarizeRun(status, steps, recipe);
+  if (stopped) out.summary = `Stopped. ${out.summary}`;
   return out;
 }
 
@@ -960,6 +982,53 @@ export default defineWorker<RecipesActions>({
       // The run's row stops saying Running, and shows how it went once it is remembered.
       await publishSidebar(ctx);
     }
+  },
+
+  /**
+   * A recipe note's text, run as the recipe it defines (noteRuns.ts): the same steps, mode, asks-first steps and agent
+   * part as a recipe kept here, and only for the person (from Notes' view or this app's own), never for an agent run. Its
+   * runs are kept under the note, so Notes can show the last ones without keeping anything itself.
+   */
+  async "recipes.note.run.v1"(input, ctx) {
+    checkNoteCaller(ctx.actor, ctx.task);
+    const noteId = noteIdOf(input?.noteId);
+    const runKey = runKeyOf(input?.runKey);
+    const recipe = recipeFromNote(input?.text, noteId);
+    const values = resolveInputs(recipe, input?.inputs ?? {});
+    const confirmed = Array.isArray(input?.confirmed) ? new Set(input.confirmed.filter((n): n is number => Number.isInteger(n))) : undefined;
+    if (runKey) await kv.set(ctx, KEY.noteRunning + runKey, Date.now()).catch(() => undefined);
+    try {
+      const out = await runSteps(ctx, recipe, values, { headless: input?.headless === true, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: "manual", ...(confirmed ? { confirmed } : {}), ...(runKey ? { stopKey: runKey } : {}) });
+      await remember(ctx, KEY.noteRuns + noteId, out);
+      return out;
+    } finally {
+      if (runKey) {
+        await kv.del(ctx, KEY.noteRunning + runKey).catch(() => undefined);
+        await kv.del(ctx, KEY.noteStop + runKey).catch(() => undefined);
+      }
+    }
+  },
+
+  /** The person's Stop for a recipe note's run: the steps after the one running now do not run. */
+  async "recipes.note.stop.v1"(input, ctx) {
+    checkNoteCaller(ctx.actor, ctx.task);
+    const runKey = runKeyOf(input?.runKey);
+    if (!runKey) throw Object.assign(new Error('"runKey" is required.'), { code: "invalid_input" });
+    // Only a run that is going: a Stop that comes after it ended leaves nothing behind.
+    if ((await kv.get<number>(ctx, KEY.noteRunning + runKey)) === null) return { stopping: false };
+    await kv.set(ctx, KEY.noteStop + runKey, Date.now());
+    return { stopping: true };
+  },
+
+  /** A recipe note's last runs, newest first (what Notes shows as its last run and recent runs). */
+  async "recipes.note.runs.v1"(input, ctx) {
+    checkNoteCaller(ctx.actor, ctx.task);
+    return { runs: (await kv.get<RunRecord[]>(ctx, KEY.noteRuns + noteIdOf(input?.noteId))) ?? [] };
+  },
+
+  /** kept.items v1: the recipes Recipes keeps, as rows for Notes' shelf (noteRuns.ts `keptList`). Read-only. */
+  async "recipes.kept.list.v1"(input, ctx) {
+    return keptList(await allRecipes(ctx), input);
   },
 
   async "recipes.trigger.event.v1"(input, ctx) {
