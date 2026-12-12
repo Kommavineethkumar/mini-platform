@@ -17246,3 +17246,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep last confirmed waiting entries and local Runs visible, label the shared count unavailable, and provide read-only Retry.
 
 **Verification:** 45a0d206b; reproduced false zero and missing waiting row, then 51 synthetic tests and full Agent TypeScript passed. No real queue writes.
+
+## Prompt 2008: Browser packet notes survive temporarily unchecking a page
+
+**Status:** Verified on main (274a7816c). Not deployed.
+
+**Prompt:** Keep the note available inside the same review if the page and excerpt still match. Do not include notes for unchecked pages or reuse a note for changed content.
+
+**Verification:** 274a7816c; reproduced note loss, 47 focused tests passed, and full Browser TypeScript re-passed with the upstream Agent/Shell dependency change. No live actions.
