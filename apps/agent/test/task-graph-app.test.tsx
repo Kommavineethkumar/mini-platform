@@ -44,6 +44,38 @@ it("checks the checkpoint ID edited just before the saved-status submit", async 
   }
 });
 
+it("retires the old Agent checkpoint revocation control as soon as the ID changes", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const read = vi.fn().mockRejectedValue(new Error("Fixture checkpoint unavailable"));
+  const revocation = vi.fn().mockResolvedValue(true);
+  const c = { mini: { on: () => () => {} }, canPreviewTaskGraphProgress: () => true,
+    readSavedAgentProgress: read, checkAgentProgressRevocation: revocation } as unknown as Controller;
+  const first = "agp_" + "a".repeat(32), second = "agp_" + "b".repeat(32);
+  const revokeCheck = () => [...root.querySelectorAll("button")].find(b => b.textContent === "If you shared it, check revocation");
+  try {
+    await act(() => render(<SavedAgentProgress c={c} />, root));
+    const form = need(root.querySelector("form"), "checkpoint form");
+    const field = need(root.querySelector("input"), "checkpoint input");
+    const change = (id: string) => {
+      field.value = id;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => { change(first); submit(); });
+    await vi.waitFor(() => expect(revokeCheck()?.disabled).toBe(false));
+    const old = need(revokeCheck(), "old revocation check");
+    await act(() => { change(second); old.click(); });
+    expect(revocation).not.toHaveBeenCalled();
+    await act(() => { submit(); });
+    await vi.waitFor(() => expect(revokeCheck()?.disabled).toBe(false));
+    await act(() => need(revokeCheck(), "new revocation check").click());
+    expect(revocation.mock.calls.map(([id]) => id)).toEqual([second]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("does not fall back to copying progress checkpoint instructions after the workspace changes", async () => {
   const root = document.createElement("div");
   document.body.append(root);

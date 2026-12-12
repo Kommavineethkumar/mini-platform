@@ -61,8 +61,10 @@ export function SavedAgentProgress({ c }: { c: Controller }) {
       if (seq === sequence.current) pending.current = false;
     }
   };
+  const reviewedSequence = sequence.current;
   const checkRevocation = async () => {
-    if (!valid || pending.current || (phase !== "unavailable" && phase !== "revocation-unavailable")) return;
+    if (!valid || reviewedSequence !== sequence.current || pending.current ||
+        (phase !== "unavailable" && phase !== "revocation-unavailable")) return;
     const seq = ++sequence.current;
     const active = () => seq === sequence.current && c.canPreviewTaskGraphProgress();
     pending.current = true;
