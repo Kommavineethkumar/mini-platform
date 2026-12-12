@@ -6,7 +6,7 @@ import { buildTaskPrompt } from "./handoff";
 import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, BotAvatar, Button, CollabAvatarStack, CollabFieldLock, DateField, Dialog, EmptyPanel, ErrorNote, Icon, Listbox, Pill, Sheet, Skeleton, ago, useCollabRoom } from "@mini/kit";
 import { botLookOf, userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
@@ -61,6 +61,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const presence = useCollabRoom(presenceRoom);
   useEffect(() => () => presenceRoom?.setPresence({editing:null}), [presenceRoom]);
   const account = mini.context?.account, workspace = mini.context?.workspace;
+  const sheet = useMemo(() => ({ open: true }), [account, workspace, task.id, task.projectId]);
+  useLayoutEffect(() => { sheet.open = true; return () => { sheet.open = false; }; }, [sheet]);
+  const retire = () => { if (!sheet.open) return; sheet.open = false; onClose(); };
   const coverageReceipt = useMemo(() => {
     if (!account || !workspace || !task.projectId || !meId || !mini.kv) return null;
     return coveragePending(mini.kv, { account, workspace, project:task.projectId, sender:meId, task:task.id });
@@ -250,7 +253,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     } catch (e) { setError(approvalError(e, step)); }
     finally { setDeciding(false); }
   };
-  const close = () => { if (savingTask.current || reviewDraft || showProposals) return; if (dirty && canEdit && !discard) setDiscard(true); else onClose(); };
+  const close = () => { if (!sheet.open || savingTask.current || reviewDraft || showProposals) return; if (dirty && canEdit && !discard) setDiscard(true); else retire(); };
   const cancelDelete = () => {
     if (sendingDelete.current) return;
     deleteRequest.current++;
@@ -303,26 +306,29 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const post = async () => {
     const { text, parent } = commentDraft.current;
     const body = text.trim();
-    if (!body || postingComment.current) return;
+    if (!sheet.open || !canEdit || !body || postingComment.current) return;
     postingComment.current = true;
     setPosting(true);
     try {
       const c = await api.addComment(task.id, body, undefined, parent ?? undefined);
+      if (!sheet.open) return;
       commentWrites.current++;
       // A Portal refresh may already show this comment, with newer thread details.
       setComments((cur) => cur?.some(row => row.id === c.id) ? cur : [...(cur ?? []), c]);
       setText(""); setReplyTo(null); onCommented(task.id);
       requestAnimationFrame(() => listEnd.current?.scrollIntoView({ block: "nearest" }));
-    } catch (e) { setError(explain(e)); }
-    finally { postingComment.current = false; setPosting(false); }
+    } catch (e) { if (sheet.open) setError(explain(e)); }
+    finally { postingComment.current = false; if (sheet.open) setPosting(false); }
   };
 
   const reactToComment = async (id: string, emoji: string) => {
+    if (!sheet.open || !canEdit) return;
     try {
       await viewClient(account ?? "").request("POST", `/tasks/${encodeURIComponent(task.id)}/comments/${encodeURIComponent(id)}/reactions`, { emoji });
+      if (!sheet.open) return;
       commentWrites.current++;
       setCommentRefresh(value => value + 1);
-    } catch (e) { setError(explain(e)); }
+    } catch (e) { if (sheet.open) setError(explain(e)); }
   };
 
   const people = data.people;
@@ -368,7 +374,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         sub={<span class="sheet-sub"><AssigneeMark task={task} size={16} /> {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}</span>}
         footer={
           discard ? (
-            <><span class="grow muted">Discard your changes?</span><Button onClick={() => setDiscard(false)}>Keep editing</Button><Button kind="danger" onClick={onClose}>Discard</Button></>
+            <><span class="grow muted">Discard your changes?</span><Button onClick={() => setDiscard(false)}>Keep editing</Button><Button kind="danger" onClick={retire}>Discard</Button></>
           ) : canEdit ? (
             <>
               {canDelete && <Button kind="danger" icon="trash" disabled={saving || !!deletionHere} onClick={() => void beginDelete()}>Delete</Button>}
@@ -380,7 +386,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                 {saving ? "Saving…" : completingReview ? "Review completion" : "Save"}</Button>
             </>
           ) : (
-            <><span class="grow muted"><Icon name="lock" size={12} /> You can read this task but not change it.</span>{run}<Button onClick={onClose}>Close</Button></>
+            <><span class="grow muted"><Icon name="lock" size={12} /> You can read this task but not change it.</span>{run}<Button onClick={retire}>Close</Button></>
           )
         }>
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>presenceRoom?.setPresence({editing:null})}>

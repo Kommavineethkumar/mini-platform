@@ -18,6 +18,42 @@ const button = (label: string) => [...document.querySelectorAll<HTMLButtonElemen
   .find(b => b.textContent?.trim() === label);
 afterEach(() => { render(null, root); root.remove(); });
 
+it("blocks an old comment action when the Team Board task sheet closes", async () => {
+  const store = new Map<string, unknown>();
+  const api = personalApi({
+    get: async <T,>(key: string) => structuredClone(store.get(key)) as T | undefined,
+    set: async (key, value) => { store.set(key, structuredClone(value)); },
+  }, { workspace: "local:fixture" });
+  const data = await api.board(), task = data.tasks[0]!;
+  const close = vi.fn();
+  const commented = vi.fn();
+  const addComment = vi.fn(api.addComment);
+  const stub = { ...api, addComment };
+  const show = () => act(async () => {
+    render(<TaskSheet task={task} data={data} api={stub} today="2026-12-08" meId="me" agents={[]}
+      onClose={close} onSaved={() => {}} onCommented={commented} onDeleted={() => {}} />, root);
+  });
+  const type = (value: string) => act(() => {
+    const input = root.querySelector<HTMLInputElement>('[aria-label="Write a comment"]')!;
+    input.value = value; input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const submit = () => root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]')!;
+  document.body.append(root);
+  await show();
+  await type("This should remain unsent");
+  const old = submit();
+  const closeButton = root.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!;
+  await act(async () => { closeButton.click(); old.click(); closeButton.click(); });
+  expect(addComment).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+  await act(() => render(null, root));
+  await show();
+  await type("Fresh comment");
+  await act(async () => submit().click());
+  expect(addComment).toHaveBeenCalledExactlyOnceWith(task.id, "Fresh comment", undefined, undefined);
+  await vi.waitFor(() => expect(commented).toHaveBeenCalledOnce());
+});
+
 it.each(["success", "refusal"])("locks Task Sheet Save and Cancel until storage reports %s", async outcome => {
   const store = new Map<string, unknown>();
   const api = personalApi({
