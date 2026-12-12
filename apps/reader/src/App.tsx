@@ -830,7 +830,11 @@ export function App() {
   const stageBody = () => {
     if (s.status === "idle") return <Empty recent={recent} notice={notice} onPick={() => fileInput.current?.click()} onOpen={openByPath} onShortcuts={openShortcuts} />;
     if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
-    if (s.status === "error") return <div class="center err" role="alert"><Icon name="warn" size={22} /><p>{s.error}</p><Button onClick={() => session.close()}>Back</Button></div>;
+    if (s.status === "error") return <div class="center err" role="alert">
+      <Icon name="warn" size={22} /><p>{s.error}</p>
+      {session.canRetryWorkspaceRead(s.generation) && <Button onClick={() => void session.retryWorkspaceRead(s.generation)}>Retry opening PDF</Button>}
+      <Button onClick={() => session.close()}>Back</Button>
+    </div>;
     if (s.status === "password") return <PasswordForm name={s.name} retry={s.passwordRetry} onSubmit={(pw) => void session.submitPassword(pw)} onCancel={() => session.close()} />;
     if (view === "reflow") {
       if (reflowModel) return <>

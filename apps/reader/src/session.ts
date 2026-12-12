@@ -79,6 +79,7 @@ export class ReaderSession {
   private closing: Promise<void> = Promise.resolve();
   private lastLoad: Promise<void> = Promise.resolve();
   private requestedPage: number | undefined;
+  private failedWorkspaceRead = -1;
   private source: RangeSource | null = null;
   private listeners = new Set<() => void>();
   private modelWaiters: ((m: ReadingModel | null) => void)[] = [];
@@ -132,8 +133,22 @@ export class ReaderSession {
       // The host resolves the path when it is read: after a change of workspace these bytes may be either one's, so no position is kept.
       if (!sameWorkspace(context, activeContext())) this.saveTo = null;
       if (opened.kind === "whole") this.whole = opened.bytes; else { this.source = opened.source; this.set({ transfer: "ranged" }); }
-    } catch (e) { return this.state.generation === generation ? this.fail(e) : this.state; }
+    } catch (e) {
+      if (this.state.generation !== generation) return this.state;
+      this.failedWorkspaceRead = generation;
+      return this.fail(e);
+    }
     return this.load();
+  }
+
+  canRetryWorkspaceRead(generation: number): boolean {
+    return this.state.status === "error" && this.state.generation === generation && this.failedWorkspaceRead === generation &&
+      !!this.saveTo && sameWorkspace(this.saveTo.context, activeContext());
+  }
+
+  /** Retry only the current workspace read, retaining the page requested for it. */
+  retryWorkspaceRead(generation: number) {
+    if (this.canRetryWorkspaceRead(generation)) return this.openPath(this.state.path, this.requestedPage);
   }
 
   /** Open a PDF the person picked from their computer (no size limit but memory). It has no path, so no saved position. */
