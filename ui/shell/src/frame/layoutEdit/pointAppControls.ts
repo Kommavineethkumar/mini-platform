@@ -4,7 +4,11 @@
 // app's settings page saves with (`PUT /api/v1/apps/{id}/settings`, one key), the host tells the app (`app.settings`, pushed to its
 // frames as `settings`), so the app shows it at once, and Undo (the panel's button, or ⌘Z while it is open) saves the value before.
 //
-// Not live, so they still only open the app's settings on their row: numbers, text and secrets (they need typing and checking), every
+// A number changes in place only where Mini knows the range the app itself holds it to (`NUMBER_RANGES`: the Terminal's font size,
+// the island's entries, Voice's speaking rate, the Browser's tab sleep): two buttons step it, one step a press, never past the app's
+// own bounds, and the same Undo takes it back.
+//
+// Not live, so they still only open the app's settings on their row: other numbers, text and secrets (they need typing and checking), every
 // setting of the Agent, whose settings decide what it may do on its own (Default mode can give it full access), and any other app's
 // setting that decides what is asked, sent, kept or shared, or turns on a lab (`heldReason`). Nothing here runs without a press in the
 // open panel, and Undo first reads what is saved now: a value changed somewhere else since is left as it is, and the panel says so.
@@ -71,27 +75,78 @@ export function heldWords(reason: HeldReason, app: string): string {
   return `Changes only in ${app} settings, because it decides what is asked, sent, kept or shared.`;
 }
 
-/** How the panel draws a live app setting: a switch for a boolean, a list for one of several. */
-export type AppControlKind = "switch" | "select";
+/** How the panel draws a live app setting: a switch for a boolean, a list for one of several, a stepper for a number with a known range. */
+export type AppControlKind = "switch" | "select" | "number";
+
+/** A value the panel holds for an app's setting. */
+export type AppValue = boolean | string | number;
+
+/** The bounds an app holds a number to, and how far one press moves it. `max` is left out where the app sets no upper bound. */
+export interface NumberRange { min: number; max?: number; step: number }
+
+/**
+ * Numbers of Mini's own apps that may step in place, with the bounds each app clamps to when it reads them. The host keeps no `min`
+ * or `max` from a manifest, so they are named here, each from the app's own code; a number not listed stays a link.
+ */
+export const NUMBER_RANGES: Readonly<Record<string, Readonly<Record<string, NumberRange>>>> = {
+  // apps/terminal/src/settings.ts FONT_MIN, FONT_MAX.
+  "dev.mini.terminal": { fontSize: { min: 9, max: 32, step: 1 } },
+  // apps/island/src/model/present.ts MAX_VISIBLE_LIMIT (clampVisible).
+  "dev.mini.island": { maxVisible: { min: 1, max: 5, step: 1 } },
+  // apps/voice/src/core/settings.ts: 0.5 to 2, 1 is normal speed.
+  "dev.mini.voice": { rate: { min: 0.5, max: 2, step: 0.1 } },
+  // apps/browser/src/state.ts: 0 or more minutes, 0 turns sleeping off.
+  "dev.mini.browser": { sleepAfterMinutes: { min: 0, step: 1 } },
+};
+
+/** The range a number of this app steps within, or undefined when Mini does not know it. */
+export function numberRange(appId: string, key: string | undefined): NumberRange | undefined {
+  const byApp = Object.hasOwn(NUMBER_RANGES, appId) ? NUMBER_RANGES[appId] : undefined;
+  return byApp && key && Object.hasOwn(byApp, key) ? byApp[key] : undefined;
+}
+
+/** Decimals a step needs, so 0.1 steps land on 1.1 and not 1.1000000000000001. */
+const decimalsOf = (step: number): number => (String(step).split(".")[1] ?? "").length;
+
+/** A number held to its range and rounded to its step's decimals. */
+export function clampNumber(r: NumberRange, n: number): number {
+  const lo = Math.max(r.min, n);
+  const held = r.max === undefined ? lo : Math.min(r.max, lo);
+  return Number(held.toFixed(decimalsOf(r.step)));
+}
+
+/** One press up (1) or down (-1) from `n`, never past the range. */
+export const stepNumber = (r: NumberRange, n: number, dir: 1 | -1): number => clampNumber(r, n + dir * r.step);
 
 /** The live control for an app's setting, or undefined when it only opens the app's settings. */
 export function appControlKind(appId: string, s: Pick<AppSettingInfo, "type" | "options"> & SettingWords): AppControlKind | undefined {
   if (!labPointLive.value || heldReason(appId, s)) return undefined;
   if (s.type === "boolean") return "switch";
   if (s.type === "enum" && (s.options?.length ?? 0) >= 2) return "select";
+  if (s.type === "number" && numberRange(appId, s.key)) return "number";
   return undefined;
 }
 
-/** A value as the control holds it: a boolean for a switch, the option for a list (the default when nothing is saved). */
-export function controlValue(s: Pick<AppSettingInfo, "type" | "options" | "default">, raw: unknown): boolean | string {
+/**
+ * A value as the control holds it: a boolean for a switch, the option for a list (the default when nothing is saved), and a number
+ * held to its range as the app reads it (the default when nothing usable is saved).
+ */
+export function controlValue(s: Pick<AppSettingInfo, "type" | "options" | "default">, raw: unknown, range?: NumberRange): AppValue {
   const v = raw === undefined || raw === null ? s.default : raw;
   if (s.type === "boolean") return v === true;
+  if (s.type === "number") {
+    const n = typeof v === "number" && Number.isFinite(v) ? v : typeof s.default === "number" ? s.default : (range?.min ?? 0);
+    return range ? clampNumber(range, n) : n;
+  }
   const str = typeof v === "string" ? v : "";
   return s.options?.includes(str) ? str : (s.options?.[0] ?? "");
 }
 
-/** A value's words, for Undo and what is said: On or Off, or the option as the app's settings page shows it. */
-export const valueWords = (v: boolean | string): string => (typeof v === "boolean" ? (v ? "On" : "Off") : v);
+/** The value an app's setting holds now, as its control shows it. */
+export const appValueOf = (appId: string, s: AppSettingInfo, raw: unknown): AppValue => controlValue(s, raw, numberRange(appId, s.key));
+
+/** A value's words, for Undo and what is said: On or Off, the option as the app's settings page shows it, or the number. */
+export const valueWords = (v: AppValue): string => (typeof v === "boolean" ? (v ? "On" : "Off") : String(v));
 
 /** The open panel's app, its current values (as the host reports them), the key being saved now, and a line about the last Undo. */
 export interface AppPartValues { appId: string; values: Record<string, unknown>; saving: string | null; note?: string }
@@ -112,7 +167,7 @@ export function loadAppPartValues(appId: string): Promise<void> {
 export function forgetAppPartValues(): void { loadSeq++; appPartValues.value = null; }
 
 /** Save one key and take the host's answer as the values now. False (and nothing changes) when the host refused. */
-async function save(appId: string, key: string, v: boolean | string): Promise<boolean> {
+async function save(appId: string, key: string, v: AppValue): Promise<boolean> {
   const cur = appPartValues.peek();
   if (cur?.appId === appId) appPartValues.value = { ...cur, saving: key };
   try {
@@ -134,10 +189,13 @@ async function save(appId: string, key: string, v: boolean | string): Promise<bo
  * The person changed an app's setting in the open panel. Saved through the app's own settings route; a second change to the same row
  * while the panel is open is the same Undo step, back to the value before the first. Resolves true when it was saved.
  */
-export async function changeAppPartSetting(appId: string, appName: string, s: AppSettingInfo, v: boolean | string): Promise<boolean> {
+export async function changeAppPartSetting(appId: string, appName: string, s: AppSettingInfo, v: AppValue): Promise<boolean> {
   const cur = appPartValues.peek();
   if (pointPhase.peek() !== "open" || cur?.appId !== appId || cur.saving || !appControlKind(appId, s)) return false;
-  const was = controlValue(s, cur.values[s.key]);
+  const was = appValueOf(appId, s, cur.values[s.key]);
+  // A number is saved only as a value inside the app's own range, never one it would have to correct.
+  const range = numberRange(appId, s.key);
+  if (s.type === "number" && (typeof v !== "number" || !range || clampNumber(range, v) !== v)) return false;
   if (was === v) return false;
   if (!(await save(appId, s.key, v))) {
     announce(`${appName} did not take ${s.title}. Nothing changed.`, { key: "point" });
@@ -162,7 +220,7 @@ export async function changeAppPartSetting(appId: string, appName: string, s: Ap
 }
 
 /** For each Undo step, the value the panel saved last on its row: Undo puts the old value back only while that is still what is saved. */
-const setByUndo = new WeakMap<PointChange, { now: boolean | string }>();
+const setByUndo = new WeakMap<PointChange, { now: AppValue }>();
 
 /** Say something about the last Undo on the open panel (shown under its row) and to screen readers. */
 function note(appId: string, line: string): void {
@@ -176,7 +234,7 @@ function note(appId: string, line: string): void {
  * nothing to save. Anything else (changed in the app's settings, by the app, or on another device since): leave it and say so. A read
  * or a save that fails changes nothing. Resolves true when the setting is back to the value before.
  */
-async function undoAppSetting(appId: string, appName: string, s: AppSettingInfo, was: boolean | string, mine: { now: boolean | string }): Promise<boolean> {
+async function undoAppSetting(appId: string, appName: string, s: AppSettingInfo, was: AppValue, mine: { now: AppValue }): Promise<boolean> {
   const cur = appPartValues.peek();
   if (cur?.appId === appId) appPartValues.value = { ...cur, saving: s.key, note: undefined };
   let fresh: Record<string, unknown>;
@@ -191,7 +249,7 @@ async function undoAppSetting(appId: string, appName: string, s: AppSettingInfo,
   }
   const after = appPartValues.peek();
   if (after?.appId === appId) appPartValues.value = { appId, values: fresh, saving: null };
-  const now = controlValue(s, fresh[s.key]);
+  const now = appValueOf(appId, s, fresh[s.key]);
   if (now === was) return true;
   if (now !== mine.now) {
     note(appId, `${s.title} was changed somewhere else since, so Undo left it at ${valueWords(now)}.`);

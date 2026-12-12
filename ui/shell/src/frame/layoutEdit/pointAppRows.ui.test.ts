@@ -3,7 +3,8 @@
 // own settings, not only one (`rows` beside `row`, at most five; @mini/types/pointParts). The panel lists each in the app's own words,
 // first `row`, and leaves out a key the manifest does not declare. With `labs.pointlive` off every row only opens the app's settings,
 // on its own row. With it on, each plain choice changes in place on the person's press, one key at a time, with one Undo step per
-// row taken back newest first, while numbers, text and guards stay links that open their own row.
+// row taken back newest first, while text, guards and numbers with no known range stay links that open their own row (the Terminal's
+// Font size has one, so it steps: pointAppNumbers.ui.test.ts).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -135,13 +136,14 @@ describe("a part with several settings", () => {
     expect(openedRow()).toMatchObject({ row: "fontSize" });
   });
 
-  it("with changes in place on, each plain choice is live, numbers stay links, and Undo takes rows back newest first", async () => {
+  it("with changes in place on, each plain choice is live, Font size steps, and Undo takes rows back newest first", async () => {
     labPointLive.value = true;
     const panel = await openScreen();
     expect(rowKeys(panel)).toEqual(["fontSize", "cursorStyle", "cursorBlink", "scheme"]);
     expect(panel.textContent).toContain("Changes apply at once and are saved in Terminal settings");
-    // Font size is a number: a link. The other three are controls.
-    expect(panel.querySelector('button.pt-link[data-point-setting="fontSize"]')).not.toBeNull();
+    // Font size is a number with a range the Terminal holds it to: a stepper, not a link. The other three are controls.
+    expect(panel.querySelector('button.pt-link[data-point-setting="fontSize"]')).toBeNull();
+    expect(must(panel.querySelector('[data-point-setting="fontSize"] .pt-num-v')).textContent).toBe("13");
     const blink = () => must(panel.querySelector<HTMLButtonElement>('[data-point-setting="cursorBlink"] [role="switch"]'));
     const scheme = () => must(panel.querySelector<HTMLSelectElement>('[data-point-setting="scheme"] select'));
     expect(must(panel.querySelector<HTMLSelectElement>('[data-point-setting="cursorStyle"] select')).value).toBe("block");
