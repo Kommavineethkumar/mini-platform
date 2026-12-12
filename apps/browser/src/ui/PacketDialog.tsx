@@ -68,7 +68,12 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   const [prepareReady, setPrepareReady] = useState(false);
   const [otherPreparation, setOtherPreparation] = useState(false);
   const [prepareReceipt, setPrepareReceipt] = useState<PreparedPacketReservation>();
-  const [confirmDiscardPreparation, setConfirmDiscardPreparation] = useState(false);
+  const [discardReview, setDiscardReview] = useState<{ key: string }>();
+  const currentDiscardReview = useRef<typeof discardReview>();
+  const reviewDiscard = (key?: string) => {
+    currentDiscardReview.current = key ? { key } : undefined;
+    setDiscardReview(currentDiscardReview.current);
+  };
   const [notFound, setNotFound] = useState(false);
   const [confirmForget, paintConfirmForget] = useState<symbol>();
   const activeForget = useRef<symbol>();
@@ -167,11 +172,12 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   const activePreparation = preparation && draftScope && draftPreparationMatchesScope(preparation, draftScope) ? preparation : undefined;
   const receiptForActive = activePreparation && prepareReceipt?.prepareKey === activePreparation.request.prepareKey ? prepareReceipt : undefined;
 
-  async function recoverPreparation(action: "check" | "discard") {
+  async function recoverPreparation(action: "check" | "discard", reviewed?: typeof discardReview) {
     if (!activePreparation || !draftScope || submitting.current || !isCurrent()) return;
+    if (action === "discard" && (!reviewed || reviewed !== currentDiscardReview.current || reviewed.key !== activePreparation.request.prepareKey)) return;
     const owning = activePreparation;
     const stillHere = () => isCurrent() && currentDraftScope.current === draftKey;
-    submitting.current = true; setBusy(true); setError(null); setPrepareReceipt(undefined); setConfirmDiscardPreparation(false);
+    submitting.current = true; setBusy(true); setError(null); setPrepareReceipt(undefined); reviewDiscard();
     try {
       const latest = await projectChoices(mini.portal, draftScope.account);
       if (!stillHere()) return;
@@ -619,10 +625,11 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       {activePreparation && <div>
         <p role="status">{receiptForActive ? "Preparation confirmed. Review the saved draft before sending." : "A saved preparation needs a check. Checking Portal will not send the packet."}</p>
         <Button disabled={busy} onClick={() => void recoverPreparation("check")}>Check preparation</Button>
-        <Button disabled={busy} onClick={() => confirmDiscardPreparation ? void recoverPreparation("discard") : setConfirmDiscardPreparation(true)}>
-          {confirmDiscardPreparation ? "Discard preparation only" : "Review discarding preparation"}
-        </Button>
-        {confirmDiscardPreparation && <p role="status">This removes only the local preparation. Your saved draft stays on this device.</p>}
+        {discardReview && discardReview.key === activePreparation.request.prepareKey ? <>
+          <Button disabled={busy} onClick={() => reviewDiscard()}>Keep preparation</Button>
+          <Button disabled={busy} onClick={() => void recoverPreparation("discard", discardReview)}>Discard preparation only</Button>
+          <p role="status">This removes only the local preparation. Your saved draft stays on this device.</p>
+        </> : <Button disabled={busy} onClick={() => reviewDiscard(activePreparation.request.prepareKey)}>Review discarding preparation</Button>}
       </div>}
       {stale && draftNotes && <div style={{ marginBottom: "var(--sp-2)" }}>
         <p>Copy the notes and page links before you close this draft. This won’t copy excerpts or send anything to Portal.</p>

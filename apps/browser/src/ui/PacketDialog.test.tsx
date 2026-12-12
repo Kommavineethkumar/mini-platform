@@ -1241,6 +1241,14 @@ it("P121 never publishes newer notes with an older preparation and can discard o
   expect(posts()).toHaveLength(1);
   expect(await readDraftPreparation(client.kv, scope)).toEqual(marker);
   await click("Review discarding preparation");
+  const old = need([...root.querySelectorAll("button")].find(button => button.textContent === "Discard preparation only"), "old discard");
+  const keep = [...root.querySelectorAll("button")].find(button => button.textContent === "Keep preparation");
+  const calls = request.mock.calls.length;
+  await act(async () => { keep?.click(); old.click(); });
+  expect(request.mock.calls).toHaveLength(calls);
+  expect(await readDraftPreparation(client.kv, scope)).toEqual(marker);
+  expect(await readPacketDraft(client.kv, scope)).toEqual(updated);
+  await click("Review discarding preparation");
   await click("Discard preparation only");
   expect(await readDraftPreparation(client.kv, scope)).toBeUndefined();
   expect(await readPacketDraft(client.kv, scope)).toEqual(updated);
