@@ -187,6 +187,8 @@ const flush = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.
 const mount = async (privateTab = false) => { await act(() => { render(<P.StartPage onOpen={onOpen} privateTab={privateTab} />, root); }); await flush(); };
 const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s);
 const byLabel = (l: string) => root.querySelector<HTMLElement>(`[aria-label="${l}"]`);
+const openScopes = async () => { await act(async () => { must(root.querySelector<HTMLButtonElement>(".start-scope-chip"), "scope chip").click(); }); };
+const radio = (text: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.trim() === text);
 const btn = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 /** The import preview (ONB-18), drawn on the page's body. */
 const preview = () => document.body.querySelector<HTMLElement>('[role="dialog"]');
@@ -239,22 +241,27 @@ describe("StartPage", () => {
     await mount();
     await type("flex gap");
     expect(onOpen).toHaveBeenLastCalledWith("https://www.bing.com/search?q=flex+gap");
+    expect(root.querySelector('[role="radiogroup"]')).toBeNull();
+    await openScopes();
     const group = q('[role="radiogroup"]')!;
     expect(group.getAttribute("aria-label")).toBe("Search with");
     expect([...group.querySelectorAll('[role="radio"]')].map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([["Web", "true"], ["GitHub", "false"], ["MDN", "false"], ["Wikipedia", "false"]]);
-    await act(() => { btn("MDN")!.click(); });
-    expect(btn("MDN")!.getAttribute("aria-checked")).toBe("true");
-    expect(q<HTMLInputElement>("input[name=q]")!.placeholder).toBe("Search MDN or enter address");
+    await act(() => { must(radio("MDN"), "MDN scope").click(); });
+    expect(q(".start-scope-chip")?.textContent).toBe("MDN");
+    expect(q<HTMLInputElement>("input[name=q]")?.placeholder).toBe("Search MDN or type an address");
+    expect(q(".start-scope-chip")?.getAttribute("aria-label")).toBe("Search with: MDN");
+    expect(root.querySelector('[role="radiogroup"]')).toBeNull();
     await type("flex gap");
     expect(onOpen).toHaveBeenLastCalledWith("https://developer.mozilla.org/en-US/search?q=flex%20gap");
   });
 
   it("submits the current start-page query and the latest rapid scope choice", async () => {
     await mount();
+    await openScopes();
     const group = q('[role="radiogroup"]');
     const form = q("form");
     const input = q<HTMLInputElement>("input[name=q]");
-    const github = btn("GitHub");
+    const github = radio("GitHub");
     if (!group || !form || !input || !github) throw new Error("Start search controls are missing");
     const submit = (value: string) => {
       input.value = value;
@@ -267,7 +274,7 @@ describe("StartPage", () => {
       submit("grid layout");
     });
     expect(onOpen.mock.calls).toEqual([["https://developer.mozilla.org/en-US/search?q=grid%20layout"]]);
-    expect(btn("MDN")?.getAttribute("aria-checked")).toBe("true");
+    expect(radio("MDN")?.getAttribute("aria-checked")).toBe("true");
     await act(() => { github.click(); submit("new query"); });
     expect(onOpen.mock.calls).toEqual([
       ["https://developer.mozilla.org/en-US/search?q=grid%20layout"],
@@ -298,7 +305,8 @@ describe("StartPage", () => {
 
   it("keeps focus with the latest scope interaction without a delayed focus steal", async () => {
     await mount();
-    const web = btn("Web"), github = btn("GitHub"), mdn = btn("MDN");
+    await openScopes();
+    const web = radio("Web"), github = radio("GitHub"), mdn = radio("MDN");
     if (!web || !github || !mdn) throw new Error("Missing search scope pills");
     const right = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
     await act(async () => {
@@ -311,16 +319,18 @@ describe("StartPage", () => {
       web.click();
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     });
-    expect(document.activeElement).toBe(web);
-    expect(web.getAttribute("aria-checked")).toBe("true");
+    // Choosing a scope closes the list and returns to the field.
+    expect(document.activeElement).toBe(q("input[name=q]"));
+    expect(q(".start-scope-chip")?.textContent).toBe("Web");
   });
 
   it("moves between scope pills with arrow keys", async () => {
     await mount();
+    await openScopes();
     const group = q('[role="radiogroup"]')!;
     await act(() => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
-    expect(btn("Wikipedia")!.getAttribute("aria-checked")).toBe("true");
-    expect(btn("Wikipedia")!.tabIndex).toBe(0);
+    expect(radio("Wikipedia")?.getAttribute("aria-checked")).toBe("true");
+    expect(radio("Wikipedia")?.tabIndex).toBe(0);
   });
 
   it("does nothing for an empty field", async () => {
@@ -332,10 +342,10 @@ describe("StartPage", () => {
   it("never shows 'Nothing here yet' on a fresh install: starter tiles and an import instead", async () => {
     await mount();
     expect(root.textContent).not.toContain("Nothing here yet");
-    expect(root.querySelector('[aria-labelledby="starter-cap"]')).toBeTruthy();
+    expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeTruthy();
     expect(byLabel("Open Wikipedia")).toBeTruthy();
     expect(byLabel("Add GitHub to bookmarks")).toBeTruthy();
-    expect(btn("Import bookmarks…")).toBeTruthy();
+    expect(btn("Bring your bookmarks from another browser")).toBeTruthy();
     expect(q('[role="status"][aria-live="polite"]')).toBeTruthy();
     await act(() => { byLabel("Open Wikipedia")!.click(); });
     expect(onOpen).toHaveBeenCalledWith("https://en.wikipedia.org/");
@@ -359,21 +369,21 @@ describe("StartPage", () => {
     await mount();
     await act(async () => { btn("Hide suggestions")!.click(); });
     await flush();
-    expect(root.querySelector('[aria-labelledby="starter-cap"]')).toBeNull();
+    expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
     expect(store.get(P.HIDE_STARTERS_KEY)).toBe(true);
     expect(btn("Show suggestions")).toBeTruthy();
     act(() => { render(null, root); });
     P.startersHidden.value = null;
     await mount();
-    expect(root.querySelector('[aria-labelledby="starter-cap"]')).toBeNull();
+    expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
   });
 
   it("shows recent pages instead of suggestions once there is history", async () => {
     S.history.value = [{ url: "https://a.example/", title: "A site", visitedAt: 1 } as any];
     await mount();
     expect(root.querySelector('section[aria-label="Recently visited"]')!.textContent).toContain("A site");
-    expect(root.querySelector('[aria-labelledby="starter-cap"]')).toBeNull();
-    expect(btn("Import bookmarks…")).toBeUndefined();
+    expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
+    expect(btn("Bring your bookmarks from another browser")).toBeUndefined();
   });
 
   it("imports a bookmarks file and announces the count", async () => {
@@ -430,14 +440,16 @@ describe("StartPage", () => {
   it("in a private tab: a shield card and the address field, no suggestions or import", async () => {
     await mount(true);
     expect(q("h1")!.textContent).toBe("Private tab");
+    expect(root.querySelector('section[aria-label="Private browsing"]')).toBeNull();
+    await act(async () => { must(btn("What this means"), "disclosure").click(); });
     const shield = root.querySelector('section[aria-label="Private browsing"]')!;
     expect(shield).toBeTruthy();
     expect(shield.textContent).toContain("No history");
     expect(shield.textContent).toContain("Cookies cleared on close");
     expect(shield.textContent).toContain("Kept from the agent");
     expect(q("form.start-search.private")).toBeTruthy();
-    expect(root.querySelector('[aria-labelledby="starter-cap"]')).toBeNull();
-    expect(btn("Import bookmarks…")).toBeUndefined();
+    expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
+    expect(btn("Bring your bookmarks from another browser")).toBeUndefined();
     await type("example.org");
     expect(onOpen).toHaveBeenCalledWith("https://example.org/");
   });
@@ -630,7 +642,7 @@ it("finishes the selected bookmarks import before accepting another file", async
     await act(() => { pick(first); pick(second); });
     expect(readFirst).toHaveBeenCalledTimes(1);
     expect(readSecond).not.toHaveBeenCalled();
-    expect(btn("Import bookmarks…")?.disabled).toBe(true);
+    expect(btn("Bring your bookmarks from another browser")?.disabled).toBe(true);
     expect(q(".imp-status")?.textContent).toBe("Reading the file…");
     expect(S.bookmarks.value.items).toEqual([]);
   } finally { await act(async () => { finish(CHROME); await held; }); }
@@ -670,7 +682,7 @@ it("does not overwrite saved bookmarks from the cached list when storage cannot 
     await vi.waitFor(() => expect(preview()?.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t confirm the bookmark import"));
     expect(store.get(key)).toEqual(saved);
     expect(recipes.checked).toBe(false);
-    expect(btn("Import bookmarks…")?.disabled).toBe(true);
+    expect(btn("Bring your bookmarks from another browser")?.disabled).toBe(true);
     spy.mockRestore();
     await importNow();
     expect(preview()).toBeNull();
