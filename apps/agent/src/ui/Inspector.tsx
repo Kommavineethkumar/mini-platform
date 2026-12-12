@@ -11,6 +11,7 @@ import { Button, Dialog, Icon, IconButton, LinkButton, Pill, Tabs, ago } from "@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextBreakdown, Conversation, Goal, PermissionDecision, RewindReviewedFile, Run } from "../core/types";
+import { runEnd } from "./run/summary";
 import { TodoList, dur, kTokens, openInEditor, openRun, openView } from "./common";
 import { DECISION_WORDS, healthOf, rulesThatMatched } from "./inspectorTabs";
 import { ledgerParams, markWords, useTrustMarks } from "./trustMark";
@@ -33,7 +34,7 @@ import { issuesTabLabel } from "./runHealth";
 import { GraphProgressSenderReview } from "./GraphProgressSenderReview";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const RUN_STATUS: Record<string, [string, "agent" | "ok" | "neutral" | "danger"]> = { running: ["Working", "agent"], waiting: ["Waiting for you", "agent"], done: ["Done", "ok"], stopped: ["Stopped", "neutral"], error: ["Failed", "danger"] };
+const RUN_STATUS: Record<string, [string, "agent" | "ok" | "neutral" | "danger"]> = { running: ["Working", "agent"], waiting: ["Waiting for you", "agent"], done: ["Done", "ok"], stopped: ["Stopped", "neutral"], interrupted: ["Interrupted", "neutral"], error: ["Failed", "danger"] };
 const IMODE = { act: "Act", plan: "Plan", review: "Review" } as const;
 
 const empty = (text: string) => <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{text}</div>;
@@ -57,13 +58,15 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
   const [label, kind] = RUN_STATUS[run.status] ?? [run.status, "neutral"];
   const tools = run.steps.filter((x) => x.kind === "tool");
   const t = run.tokens;
+  // The footer's own end for a run that is over, so the two never tell different times.
+  const ended = run.status === "running" || run.status === "waiting" ? undefined : runEnd(run);
   const rows: [string, string][] = [
     ["Mode", `${IMODE[run.interactionMode ?? "act"]} · ${run.mode}`],
     ["Model", run.model ?? "—"],
     ["Steps", `${tools.length} action${tools.length === 1 ? "" : "s"} of ${run.maxSteps} allowed`],
     ["Tokens", `${kTokens(t.inputTokens)} in / ${kTokens(t.outputTokens)} out`],
     ["Cost", costLabel(run.cost, run.costBudgetUsd)],
-    ["Time", run.endedAt ? dur(run.endedAt - run.startedAt) : `started ${ago(run.startedAt)}`],
+    ["Time", ended !== undefined ? dur(ended - run.startedAt) : `started ${ago(run.startedAt)}`],
   ];
   const cps = (conv?.checkpoints ?? []).slice().reverse();
   const restore = async (id: string) => {

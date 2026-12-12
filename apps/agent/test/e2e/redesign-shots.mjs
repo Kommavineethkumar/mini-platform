@@ -662,7 +662,7 @@ try {
     await step("handoff narrow: the waiting panel opens", async () => { await n.f.locator(".pn-handoff").waitFor({ timeout: 20000 }); await sleep(800); });
     await n.shot("3-request");
     approving = true;
-    await step("handoff narrow: allowed, the run finishes", async () => { await n.f.getByText(/Saved it as a new note|Interrupted after/).first().waitFor({ timeout: 40000 }); await sleep(1200); });
+    await step("handoff narrow: allowed, the run finishes", async () => { await n.f.getByText(/Saved it as a new note|Interrupted/).first().waitFor({ timeout: 40000 }); await sleep(1200); });
     await n.shot("4-request-allowed");
     await n.close();
   }

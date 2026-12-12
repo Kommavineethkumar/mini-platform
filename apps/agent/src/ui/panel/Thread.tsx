@@ -108,14 +108,17 @@ export function liveReply(run: Pick<Run, "segments">): string {
 }
 
 /** How long a turn's runs took together, or nothing while none of them has ended. */
-export function turnElapsed(turn: Pick<Turn, "runIds">, runs: Readonly<Record<string, Pick<Run, "startedAt" | "endedAt"> | undefined>>): string | undefined {
+export function turnElapsed(turn: Pick<Turn, "runIds">, runs: Readonly<Record<string, Pick<Run, "startedAt"> & Partial<Pick<Run, "endedAt" | "status" | "steps">> | undefined>>): string | undefined {
   let ms = 0;
   let ended = false;
   for (const id of turn.runIds) {
     const run = runs[id];
     if (run?.endedAt === undefined) continue;
+    // The footer's own end, so an interrupted run's unknown length is left out here as it is there.
+    const end = runEnd(run);
+    if (end === undefined) continue;
     ended = true;
-    ms += Math.max(0, run.endedAt - run.startedAt);
+    ms += Math.max(0, end - run.startedAt);
   }
   return ended ? elapsedWords(ms) : undefined;
 }
@@ -309,7 +312,8 @@ function Answered({ lines }: { lines: readonly string[] | undefined }) {
 
 /**
  * One run of a turn: who answers, the activity line, anything it showed, what it left, and the reply. An ended run's
- * sub-agents are one quiet line placed after the words that led to them. What it waits on you for (`needs`, the
+ * sub-agents are one quiet line placed after the words that led to them, and each question or request the person
+ * answered (its own or a sub-agent's) leaves one muted line where it stood (`answeredLine`). What it waits on you for (`needs`, the
  * handoff card) comes after the reply: the agent's lead-in ("Before I start I need one thing from you.") is read first.
  */
 export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState; run: Run; conv: Conversation | undefined; needs?: ComponentChildren }) {
@@ -502,7 +506,7 @@ export function AllowedLine({ c, run, request }: { c: Controller; run: Run; requ
           ) : (
             <div class="pn-quiet">Nothing extra yet. {run.mode === "read" ? "Read mode: it can only read." : "Anything external or destructive asks you first."}</div>
           )}
-          <LinkButton style={{ alignSelf: "flex-start" }} onClick={() => reviewRequest(c, request)}>Review requests</LinkButton>
+          <LinkButton tone="muted" style={{ alignSelf: "flex-start" }} onClick={() => reviewRequest(c, request)}>Review requests</LinkButton>
         </div>
       )}
     </div>
@@ -561,7 +565,7 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
       {leftOpen && (
         <p class="pn-left-open" role="note">
           <span>This run ended while a request was open. It may still be waiting in Requests.</span>
-          <LinkButton onClick={() => reviewRequest(c, leftOpen)}>Review request</LinkButton>
+          <LinkButton tone="muted" onClick={() => reviewRequest(c, leftOpen)}>Review request</LinkButton>
         </p>
       )}
     </>

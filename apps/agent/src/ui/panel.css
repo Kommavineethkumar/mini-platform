@@ -152,7 +152,7 @@
 .ag-panel .pn-handoff .ask-acts :is(.btn.ghost, .btn.mini-linkbtn) { min-height: var(--hit-sm); min-width: 0; padding: 0 var(--sp-05); background: transparent; box-shadow: none; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); text-decoration-line: underline; text-decoration-color: transparent; text-underline-offset: var(--sp-05); }
 .ag-panel .pn-handoff .ask-acts :is(.btn.ghost, .btn.mini-linkbtn):hover:not(:disabled) { background: transparent; color: var(--ink); text-decoration-color: currentColor; }
 /* A run that ended with a request still open: a quiet line that points at it, not a card. */
-.ag-panel .pn-left-open { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); margin: 0; padding: 0 var(--sp-15); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.ag-panel .pn-left-open { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); margin: 0; padding: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 
 /* The composer, as the panel wears it: a raised, well-rounded box under a soft shadow, with no line around it. The
    send and stop buttons are ink circles; the agent's colour stays out of it. (Its focus and drop states, and its tool

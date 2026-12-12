@@ -22,7 +22,7 @@ import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
 import { AGENT_STATE_WORD, agentName, agentStateWord, fanoutChildId, fanoutLine, plainLine, roleName, withoutEngineIds } from "./agents/family";
 import { AgentTime, AgentViewContext, familyRootId } from "./agents/view";
-import { childAskLine, childRequests, shownRunStatus, stepHeldOnPerson, type ChildRequest } from "./childRequests";
+import { answeredLine, childAskLine, childRequests, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
 import { DiffView } from "./DiffView";
 import { HaltedCard } from "./HaltedCard";
 import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
@@ -342,7 +342,8 @@ function subReport(step: Step): string {
 /** A sub-agent (or the bot a task was handed to): who it is, how it is going, its last steps, and a way to its trace. */
 export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?: Controller; all?: boolean }) {
   const steps = (sub?.steps ?? []).filter((x) => x.kind === "tool");
-  const shown = all ? steps : steps.slice(-SUB_SHOWN);
+  // The step a request card is showing for steps aside, so the request is said once.
+  const shown = withoutHeldStep(all ? steps : steps.slice(-SUB_SHOWN), sub);
   // The engine never corrects a child's record when its process dies, so the piece is going only while the run that
   // started it is. That run is read once when it is not in memory; until it is known the piece's own record stands.
   const starterId = sub?.parentRunId;
@@ -1032,6 +1033,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
             {g.steps.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
             {waiting && g.steps.includes(waiting) && <OwnAskCard key={waiting.id} step={waiting} run={run} c={c} by={by} />}
             {heldIn(g.steps).map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}
+            {g.steps.map((st) => { const said = answeredLine(st); return said ? <div key={`ans:${st.id}`} class="ask-answered" title={said}>{said}</div> : null; })}
           </>
         ),
       )}
