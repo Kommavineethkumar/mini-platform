@@ -736,7 +736,8 @@ export function App() {
     const { doc, tree } = store.current;
     const r = await nextVersion.place(d, () => placeVersion({
       doc, tree, proposal: d.proposal, me, now: Date.now(), round: roundOf(made, d.frame), count: doc.size,
-      nextId: () => `${client.current.id}:${++client.current.n}` as ShapeId, commit: (ops) => commit(ops),
+      nextId: () => `${client.current.id}:${++client.current.n}` as ShapeId,
+      commit: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
       versions: versions.room, feedback: feedback.room,
     }));
     if (!r || roomRef.current !== room) return;

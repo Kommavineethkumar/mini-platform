@@ -3,6 +3,7 @@ import { matchesShape, roomOps, type CanvasWrite, type CanvasRoom } from "./coll
 import { buildTree, emptyHistory, record, transact, type Doc, type DocOp, type Shape, type ShapeId } from "./model";
 
 type Direction = "undo" | "redo";
+export type EditConfirmation = "not-started" | "confirmed" | "unconfirmed";
 export interface IncompleteEdit { confirmed: number; missing: ShapeId[] }
 interface Board {
   doc(): Doc;
@@ -88,30 +89,30 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     changed();
   }
 
-  function start(ops: DocOp[], extend: boolean, dir?: Direction): boolean {
+  function start(ops: DocOp[], extend: boolean, dir?: Direction): Promise<boolean> | undefined {
     const before = board.doc(), t = transact(before, ops);
-    if (!t.applied.length || !board.roomFor(before, t.doc)) return false;
+    if (!t.applied.length || !board.roomFor(before, t.doc)) return;
     let writes: CanvasWrite[];
     try {
       writes = roomOps(before, t.doc, t.applied.map((op) => op.id), room);
     } catch (e) {
       board.failed(e);
-      return false;
+      return;
     }
-    if (!writes.length) return false;
+    if (!writes.length) return;
     // A lost reply can leave us with receipts for the children but none for their deleted frame.
     // The room treats missing parents as the root, which would shift every restored child.
     if (dir && writes.some((op) => op.op === "set" && op.ifSeq === 0 && op.value.parent.id !== "root" &&
         t.doc.get(op.value.parent.id)?.kind !== "frame")) {
       board.failed(new Error("The original frame is missing. Restore it before bringing back its contents."));
-      return false;
+      return;
     }
     const parts = stages(writes, before, t.doc);
     const started = generation;
     pending++;
     if (parts.length > 1) staged = true;
 
-    async function save() {
+    async function save(): Promise<boolean> {
       const confirmed = new Set<ShapeId>();
       let error: unknown;
       try {
@@ -138,7 +139,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
           if (part.some((op) => !confirmed.has(op.id))) break;
         }
       } catch (e) { error = e; }
-      if (started !== generation || !board.current()) return;
+      if (started !== generation || !board.current()) return false;
       pending--;
       if (parts.length > 1) staged = false;
       const complete = confirmed.size === writes.length;
@@ -152,13 +153,13 @@ export function boardEdits(room: CanvasRoom, board: Board) {
           const missing = writes.map((op) => op.id).filter((id) => !confirmed.has(id));
           board.incomplete({ confirmed: confirmed.size, missing });
         }
-        return;
+        return false;
       }
       const next = pending ? undefined : requested.shift();
       if (next) travel(next);
+      return true;
     }
-    void save();
-    return true;
+    return save();
   }
 
   function travel(dir: Direction) {
@@ -183,11 +184,17 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     if (!start(step, false, dir)) requested.length = 0;
   }
 
-  function commit(ops: DocOp[], extend = false) {
-    if (!writable() || !ops.length) return false;
-    if (staged) { board.failed(new Error("The frame is still saving. Try again in a moment.")); return false; }
+  function begin(ops: DocOp[], extend: boolean) {
+    if (!writable() || !ops.length) return;
+    if (staged) { board.failed(new Error("The frame is still saving. Try again in a moment.")); return; }
     requested.length = 0;
     return start(ops, extend);
   }
-  return { commit, travel };
+  function commit(ops: DocOp[], extend = false) { return !!begin(ops, extend); }
+  async function commitConfirmed(ops: DocOp[]): Promise<EditConfirmation> {
+    const saving = begin(ops, false);
+    if (!saving) return "not-started";
+    return await saving ? "confirmed" : "unconfirmed";
+  }
+  return { commit, commitConfirmed, travel };
 }

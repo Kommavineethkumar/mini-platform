@@ -9,14 +9,15 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { CollabScope } from "@mini/types";
 
-const mocks = vi.hoisted(() => ({ collab: undefined as unknown }));
+const mocks = vi.hoisted(() => ({ collab: undefined as unknown, settings: {} as Record<string, unknown>,
+  call: undefined as ((action: string) => Promise<unknown>) | undefined }));
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
   const handle = () => () => {};
   return {
     ...real,
     mini: {
-      get collab() { return mocks.collab; }, get context() { return { workspace: "ws_1" }; }, settings: {},
+      get collab() { return mocks.collab; }, get context() { return { workspace: "ws_1" }; }, get settings() { return mocks.settings; }, get call() { return mocks.call; },
       view: { params: {} }, on: () => () => {}, handle, duplicate: real.makeDuplicate(handle),
       ui: { setTitle: () => {}, toast: vi.fn() },
       activeInterval: () => () => {},
@@ -27,6 +28,8 @@ import { COLLAB_LIMITS } from "@mini/types";
 import type { MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
+import { FEEDBACK_ROOM, newThread } from "../src/feedback";
+import { VERSIONS_ROOM } from "../src/nextVersion";
 import { HISTORY_LIMITS, HISTORY_ROOM, readTimeline, type Timeline } from "../src/history";
 import { WATCH_MS } from "../src/useBoardHistory";
 import type { ShapeId } from "../src/model";
@@ -93,6 +96,10 @@ function person(scope: CollabScope) {
       await pointer("pointerup", ...to);
       await tick();
     },
+    async selectAll() {
+      await act(() => { canvas().dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true })); });
+      await tick();
+    },
     async click(label: string) {
       const b = button(label);
       if (!b) throw new Error(`no button "${label}"`);
@@ -128,7 +135,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const p of people.splice(0)) p.close();
-  mocks.collab = undefined;
+  mocks.collab = undefined; mocks.settings = {}; mocks.call = undefined;
   vi.useRealTimers();
 });
 
@@ -331,4 +338,49 @@ describe("restoring with two editors on the board", () => {
     expect(mine.ids()).toEqual(all);
     expect(heard).toEqual([2, 2]);
   });
+});
+
+it.each(["complete", "partial"] as const)("does not share review receipts before Canvas confirms the next version (%s)", async (outcome) => {
+  mocks.settings = { labsReviewRound: true };
+  mocks.call = async action => {
+    if (action !== "agent.ask.v1") throw new Error(`Unexpected fixture action: ${action}`);
+    return { text: JSON.stringify({ summary: "Added the greeting", shapes: [{ kind: "text", x: 20, y: 20, w: 100, h: 20, text: "Hello" }],
+      answers: [{ comment: "c1", done: true, note: "Added Hello" }] }) };
+  };
+  const peer = fakeCollab(teamScope("member", ME), net).collab;
+  const board = await peer.room("canvas"), comments = await peer.room(FEEDBACK_ROOM);
+  const frame = "seed:1" as ShapeId;
+  try {
+    await board.update(frame, { kind: "frame", parent: { id: "root", pos: "V" }, x: 10, y: 20, w: 300, h: 250,
+      rot: 0, fill: "neutral", stroke: "none", text: "Sign up" }, { ifSeq: 0 });
+    await comments.update("t:aaaaaaaaaaaa", newThread(frame, ME, "Add a greeting", Date.now()), { ifSeq: 0 });
+    const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
+    await asha.selectAll();
+    await asha.click("Inspect");
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Draft next version"));
+    await asha.click("Draft next version");
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Place beside Sign up"));
+
+    const versions = net.room(VERSIONS_ROOM);
+    const feedback = net.room(FEEDBACK_ROOM);
+    net.pause();
+    try {
+      await asha.click("Place beside Sign up");
+      await vi.waitFor(() => expect(net.waiting).toBe(1));
+      expect.soft(versions.entries.size).toBe(0);
+      expect.soft(feedback.entries.size).toBe(1);
+      expect(mine.ids()).toEqual([frame]);
+      if (outcome === "partial") net.refuseAfter(1);
+    } finally { net.resume(); }
+
+    await vi.waitFor(() => expect(mine.ids()).toHaveLength(outcome === "complete" ? 3 : 2));
+    if (outcome === "complete") {
+      await vi.waitFor(() => expect(versions.entries.size).toBe(1));
+      expect(feedback.entries.size).toBe(2);
+    } else {
+      await vi.waitFor(() => expect(document.body.textContent).toContain("comment receipts were not shared"));
+      expect(versions.entries.size).toBe(0);
+      expect(feedback.entries.size).toBe(1);
+    }
+  } finally { comments.close(); board.close(); }
 });
