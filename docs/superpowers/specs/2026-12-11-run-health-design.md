@@ -198,7 +198,7 @@ Amended 2026-12-12 (stage 5): the line is on the Issues tab's header row and in 
 
 ### 9. Judged and custom signals
 
-Judged presets: task_incomplete, unsupported_claim, ignored_instruction, needless_refusal, looping, user_frustrated. Plus up to 5 custom yes/no questions per person (≤200 chars). One call per run covers all of them. It runs on finished runs with ≥2 steps or tool-using chats, at most 20-40 calls a day, queued and run outside the settle hook. Hits need confidence ≥0.7, are capped at severity 2, never alert, never go to the portal, and show as "Mini thinks…" with the model name and a "Not right" button (3 presses mute that signal in that scope).
+Judged presets: task_incomplete, unsupported_claim, ignored_instruction, needless_refusal, looping, user_frustrated. Plus up to 5 custom yes/no questions per person (≤200 chars). One call per run covers all of them. It runs on finished runs with ≥2 steps or tool-using chats, at most 20-40 calls a day (Amended 2026-12-12 (stage 5): this limit is stage 7a's to build, and 7a adds a `v: 2` ledger for it; stage 5's per-day ledger counts money only), queued and run outside the settle hook. Hits need confidence ≥0.7, are capped at severity 2, never alert, never go to the portal, and show as "Mini thinks…" with the model name and a "Not right" button (3 presses mute that signal in that scope).
 
 ### 10. Dry-run of an edit (bots)
 
@@ -235,6 +235,8 @@ User-triggered, shows a cost estimate, uses the background model. For a **bot**,
 | Share health counts with my team | **off** | portal only; also needs org policy |
 
 Amended 2026-12-12 (stage 4): this is the fifth switch; Run health off also turns off report_issue for everyone, the "The agent said..." display and the version and cost strip.
+
+Amended 2026-12-12 (stage 5): the settings behind the "Let Mini read finished runs with a cheaper model" row are `backgroundAi` (the switch, off by default), `backgroundModel` (the model id, empty until chosen) and `backgroundDailyBudgetUsd` (a string, `0` meaning off). Stage 5 builds the resolver, the cap, the spend line and the preview, but the switch has no effect until stages 7a/7b add the first background call. A call also needs the person's confirmation of the model with its price (`bg:consent`, written by the Issues tab's consent step: a model typed in Settings is not used until then; Call 16).
 
 Rule signals are on by default so chat users get them without a Labs flag. The one spend switch is what makes rollback simple: turning it off stops all model calls.
 
@@ -417,7 +419,7 @@ Each is the author's call, reason given, and easy to overturn.
 18. **Re-run `git diff` on `core/store.ts` and `core/resume.ts` before each stage that touches nearby code.** If a phase ever has to edit either file, it stops and waits for the owner's commit. Reason: makes the "no wait" call (item 5) safe.
 19. **Step 0 dead-code cleanup applies to a file over 300 lines only when a phase restructures it.** Additive lines, imports and declaration-merging additions are not treated as refactors, so you may waive them. Strict reading, if you prefer it: a cleanup commit before the first edit of `loop.ts`, `types.ts`, `controller.ts`, `controllerBots.ts`, `BotStudio.tsx`, `Inspector.tsx`, `ui/RunView.tsx`, `ui/parts.tsx` and `ui/bot.ts`. `http.rs` needs only a one-line route. Reason: the owner's rule says "structural refactor".
 20. **Issue state is independent of the 200-entry bot ledger.** Evidence links degrade to "run no longer kept". Open Issues with no new run for 30 days auto-resolve as "aged out". Resolved, muted, snoozed and ignored Issues are dropped 30 days after last seen. Reason: the ledger ages out far faster than a problem is worth forgetting.
-21. **A bot Diagnose digest includes the bot's current `instructions` text** (needed to write a find/replace patch). "Preview a digest" shows the exact payload. Reason: a patch cannot be written blind.
+21. **A bot Diagnose digest includes the bot's current `instructions` text** (needed to write a find/replace patch). "Preview a digest" shows the exact payload. Reason: a patch cannot be written blind. Amended 2026-12-12 (stage 5): stage 5 previews the digest object only; the judge's prompt and schema (7a) and the bot-instructions digest (7b) are added to the preview when those stages ship.
 22. **`report_issue` is on for bots by default and off for chats** (research §5.3 and §6).
 23. **Alerts: DND is not retried or queued.** The OS banner text is `glance` level unless Show details is on. Reason: matches `CONTRACT.md:804,835`, where the island "needs" state is skipped under DND unless `urgent`, and the island text here is not urgent.
     Amended 2026-12-12 (stage 4): the channel is the declared top-bar activity, whose `high` priority is what lets do-not-disturb win; a do-not-disturb drop is still not retried or queued.
@@ -429,7 +431,7 @@ Each is the author's call, reason given, and easy to overturn.
 - Where the Issues view lives (an Inspector tab versus Settings), and the `InspectorTab` union change (in dirty `controller.ts`).
 - Exact thresholds, tuned against the stage 1 printout.
 - Exact wording of every closed template and digest prompt.
-- The `AgentSettings`/`readSettings` fields (`core/settings.ts`) and manifest `settings` entries.
+- The `AgentSettings`/`readSettings` fields (`core/settings.ts`) and manifest `settings` entries. Amended 2026-12-12 (stage 5): the background fields are named `backgroundAi`, `backgroundModel` and `backgroundDailyBudgetUsd`.
 - Portal module names, migration numbers, route paths within the pattern above.
 
 ## Open questions only the owner can answer

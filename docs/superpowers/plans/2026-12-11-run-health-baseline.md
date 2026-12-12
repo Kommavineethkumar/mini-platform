@@ -289,6 +289,56 @@ The rulings are those in the stage plan (Rulings 1-25), applied as written; the 
 
 ## Stage 5
 
-Base: stage 4 head `3431b6b99`. Results (agent): typecheck 0 errors; tests 382 files passed, 7 skipped; 5654 tests passed, 63 skipped.
-Stage 5 adds the background model resolver, the daily spend cap, the spend line, the switch and the digest preview. No model calls are made.
-Not run: any real-host or end-to-end check, `tools/gate.sh` and its cargo test, the dev mock in a browser.
+Background model resolver, per-day spend cap, visible spend line, the switch and the digest preview (no model calls yet); the stage 4 carry-in fixes.
+
+### Base and head
+
+- Base: `3431b6b99` (stage 4 head).
+- Head: `b521581ca4fe622ec083f3567732d875757ca2ec` (the last commit before this docs fix; `git rev-parse HEAD` at the time of the gate run below). 26 commits in `3431b6b99..HEAD` after the plan commit `54d6fc9ad`; the largest touches 5 files.
+
+### Shipped (from `git log --format='%h %s' 3431b6b99..HEAD`)
+
+- Plan: `54d6fc9ad`.
+- Carry-in (stage 4): an over-cap or repeated `report_issue` is an error result `eeb76ed1e`; `cleanNote` strips format characters `4d69ab3c6`, `878469a63`; the health sweep reads list summaries and the dead letters once `eab4d001f`; one `dropKey` for alert state, and Clear says so when it could not clear `53c8ebafc`; turning alerts off forgets the device record, a deleted bot leaves no alert record `9b9add9c3`, `6a2a8cf59`; the failure-alert setting says top bar once, catalog rebuilt `f30abd21a`; a report step is not counted in step counts `4d200daf9`, `b64609abc`; distinct Details names, the agent's note wraps, Clear wording `c3f58c9d1`; gate case 6 bans any notify in the alert code `eb9e55e20`.
+- Background model: constants and the three settings readers `dc5537661`; the three settings in the manifest (1.18.0), catalog rebuilt `362719997`; the resolver `bbab23c91`; the per-day spend ledger `68ea89e55`; the background-call gate `64070446b`; the digest builder `4aac59fe6` and its fix `31fa32c39`; the words `1a10d1982`; the controller slice `3251360ac`; the Issues tab view (spend line, switch with consent, model suggestion, digest preview) `bfaee458d`; the read-only Settings entry, catalog rebuilt `eca3b11bb`; stage gates `399f7d695`.
+- Docs: `b521581ca` (this section's first version, RH6, spec amendments), then this fix round.
+
+### Results (run from the tree above, before this docs fix commit)
+
+| Command | Exit | Result |
+|---|---|---|
+| `git status --short` | 0 | empty before the docs edits |
+| `pnpm --filter @mini-app/agent typecheck` | 0 | no errors |
+| `pnpm --filter @mini-app/agent test` | 0 | Test Files 382 passed, 7 skipped (389); Tests 5654 passed, 63 skipped (5717); 0 failed |
+| `pnpm --filter @mini-app/recipes typecheck` | 0 | no errors |
+| `pnpm --filter @mini-app/recipes test` | 0 | Test Files 24 passed; Tests 201 passed |
+| `pnpm lint:style` | 0 | 216 files with literals; color 757, fontSize 655, radius 190, spacing 791, shadow 228, zIndex 191, duration 190; ok (identical to stage 4) |
+| `CARGO_TARGET_DIR=/private/tmp/run-health-target pnpm lint` | 0 | biome 15615 diagnostics in 82 rules (limit 15615); clippy 77 in 33 lints (limit 77); lint-ratchet ok |
+| `node --check ui/mock/agent.js` | 0 | no output (syntax ok) |
+| parse of `apps/agent/manifest.json` and `packages/catalog.json` | 0 | both parse; manifest version `1.18.0`; catalog has 26 entries |
+
+- Agent tests before (stage 4 end / stage 5 preflight): 369 files, 5469 passed, 63 skipped. After: 382 files, 5654 passed, 63 skipped. Not worse than baseline.
+- `tools/lint-baseline.json` is unchanged by this stage.
+
+### Constants (`THRESHOLDS` in `core/run-health.ts`; the thirteen `bg*` values)
+
+`bgDailyBudgetUsd 0.25`, `bgOverCapMultiple 2`, `bgCeilingPerM 6`, `bgMinContext 16 000`, `bgJudgeInTokens 3 000`, `bgJudgeOutTokens 400`, `bgDiagnoseInTokens 6 000`, `bgDiagnoseOutTokens 1 200`, `bgDigestRequestChars 1 200`, `bgDigestAnswerChars 2 400`, `bgDigestSteps 40`, `bgPreviewRuns 10`, `bgBytesPerToken 3`. None is a rule threshold.
+
+### Storage and manifest
+
+- New KV keys: `rh:spend:<YYYY-MM-DD>` (the device's local day; `{ v: 1, day, spent, reserved }`, under the existing `rh:` retention entry) and `bg:consent` (outside it; written by the Issues tab's consent step).
+- Manifest: three settings (`backgroundAi`, `backgroundModel`, `backgroundDailyBudgetUsd`), a `settings-page` surface and the view `background-ai`, version `1.18.0`, the failure-alert copy fix.
+- Catalog: `packages/catalog.json` was rebuilt; 24 non-agent entries had drifted from the branch point and were restored to their `522af5a80` values (1 already equal; 26 entries). Re-checked for this fix: the only entry differing from `522af5a80` is `dev.mini.agent`.
+
+### Rulings
+
+The rulings are those in the stage plan (Rulings 1-32), applied as written; the spec is amended in place (sections 8, 9, 12, Call 21, Left to the builder, and the section 5 notify line). Change request RH6 (owner question: Dream and compaction on the background-model resolver) is added to `docs/CHANGE_REQUESTS.md`, open.
+
+### Not run
+
+- Any real-host or end-to-end check (the switch does nothing yet; no model is called).
+- `tools/gate.sh` and its cargo test.
+- Any Rust build beyond the Clippy ratchet.
+- The stage 1 printout on real data.
+- The dev mock (`ui/mock/agent.js`) opened in a browser (only `node --check` ran).
+- Other packages' suites.
