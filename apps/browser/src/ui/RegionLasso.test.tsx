@@ -42,6 +42,22 @@ describe("Lasso a region layer (BRW-22)", () => {
     expect(finishRegion).toHaveBeenCalledWith({ x: 120, y: 308, w: 620, h: 204 });
   });
 
+  it.each([false, true])("focuses the new action card without taking focus from elsewhere (moved: %s)", async (moved) => {
+    const original = { tabId: "t1", url: "https://h.example/", bounds, page };
+    regionLasso.value = { ...original, phase: "picking" };
+    await show();
+    const layer = root.querySelector(".region-layer");
+    expect(document.activeElement).toBe(layer);
+    const outside = document.body.appendChild(document.createElement("input"));
+    try {
+      if (moved) outside.focus();
+      await act(() => { regionLasso.value = { ...original, phase: "picked", rect: { x: 120, y: 308, w: 620, h: 204 }, share: "62×34%", picture: page }; });
+      const card = root.querySelector('[role="dialog"]');
+      expect(card).not.toBeNull();
+      expect(document.activeElement).toBe(moved ? outside : card);
+    } finally { outside.remove(); }
+  });
+
   it("asks what to do with the region: Ask about it, Copy image, Save text to Notes or Cancel", async () => {
     regionLasso.value = { phase: "picked", tabId: "t1", url: "https://h.example/", bounds, page, rect: { x: 120, y: 308, w: 620, h: 204 }, share: "62×34%", picture: page };
     await show();
