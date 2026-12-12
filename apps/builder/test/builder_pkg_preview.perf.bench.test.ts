@@ -43,7 +43,7 @@ describe("Builder preview & installed package performance benchmark and regressi
     expect(hasBundleHandshake).toBe(true);
 
     // Permanent regression guard for <1ms preview hot updates (theme + styles + endpoint without iframe rebuild):
-    let onMsg: (m: any) => void = () => {};
+    let onMsg: (m: unknown) => void = () => {};
     const doc = new DOMParser().parseFromString(html, "text/html");
     const cfg = previewConfig(draft, { theme: "light", endpointUp: true });
     previewRuntime(cfg, { post: () => {}, document: doc, globals: {}, onMessage: (f) => (onMsg = f) });
