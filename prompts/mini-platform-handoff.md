@@ -16414,3 +16414,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the note list already has a newer confirmed version of the same note, leave that row and title in place after a late restore response.
 
 **Verification:** 62 Notes tests and TypeScript passed.
+
+## Prompt 1905: Show mute failures only for the current Browser page
+
+**Status:** Verified on main (65e92de9c). Not deployed.
+
+**Prompt:** Keep the prior WebView’s failed attempt for rollback, but do not show its notification over a successfully muted replacement.
+
+**Verification:** 211 focused Browser tests and TypeScript passed after reproof; no native audio tested.
+
+## Prompt 1906: Respect manual Reader navigation while a review passage resolves
+
+**Status:** Verified on main (a845160b4). Not deployed.
+
+**Prompt:** If the reader changes pages before model preparation finishes, preserve that choice instead of jumping back to the original passage.
+
+**Verification:** 102 focused Reader tests and TypeScript passed; two live Portal opt-ins skipped.
