@@ -103,7 +103,10 @@ export function App() {
   // The bar's percent as PageScroller last measured it (box.scale / CSS_PER_PT), tagged with the document generation it was
   // measured in. Display only: the zoom itself lives in prefs.
   const [measuredZoom, setMeasuredZoom] = useState<{ gen: number; zoom: number } | null>(null);
-  const [recent, setRecent] = useState<DocRecord[]>([]);
+  const recentRequest = useRef<{ context: ReturnType<typeof activeContext> } | null>(null);
+  const [recentRead, setRecent] = useState<{ request: NonNullable<typeof recentRequest.current>; documents: DocRecord[] }>();
+  const currentRecent = () => recentRead && recentRead.request === recentRequest.current && sameWorkspace(recentRead.request.context, activeContext());
+  const recent = currentRecent() ? recentRead?.documents ?? [] : [];
   const [notice, setNotice] = useState("");
   const agentPending = useRef<number>();
   const notesPending = useRef<number>();
@@ -273,9 +276,21 @@ export function App() {
   useEffect(() => mini.handle(SEAM_CITE, (input: unknown) => readerCite(input, docRefs.current, activeContext(), sameWorkspace, session.state)), []);
   useEffect(() => {
     void api.prefs().then((r) => setPrefs(cleanPrefs(r.prefs))).catch(() => {});
-    void api.library().then((r) => setRecent(r.documents)).catch(() => {});
+    const loadRecent = (context: ReturnType<typeof activeContext>) => {
+      const request = { context };
+      recentRequest.current = request;
+      setRecent(undefined);
+      void api.library(undefined, context).then(({ documents }) => {
+        if (recentRequest.current === request && sameWorkspace(context, activeContext())) setRecent({ request, documents });
+      }).catch(() => {});
+    };
+    loadRecent(activeContext());
     const offTheme = mini.on("theme", (t) => setMiniTheme(t === "dark" ? "dark" : "light"));
-    const offContext = mini.on("context", () => refreshReviewContext(n => n + 1));
+    const offContext = mini.on("context", () => {
+      refreshReviewContext(n => n + 1);
+      const context = activeContext();
+      if (!sameWorkspace(recentRequest.current?.context, context)) loadRecent(context);
+    });
     const ro = new ResizeObserver(([e]) => { setWidth(Math.round(e?.contentRect.width ?? 0)); setHeight(Math.round(e?.contentRect.height ?? 0)); });
     if (rootRef.current) ro.observe(rootRef.current);
     const openParams = (p: unknown) => {
@@ -305,7 +320,7 @@ export function App() {
     if (initial) openParams({ intent: initial.intent, data: initial.data, from: initial.from });
     const offIntent = mini.on("intent", (d) => openParams({ intent: d.intent, data: d.data, from: d.from }));
     const offCmd = mini.on("command", ({ name, args }) => { if (name === "view.params") openParams(args); });
-    return () => { pendingReview.current = null; offTheme(); offContext(); ro.disconnect(); offIntent(); offCmd(); };
+    return () => { pendingReview.current = null; recentRequest.current = null; offTheme(); offContext(); ro.disconnect(); offIntent(); offCmd(); };
   }, []);
 
   // ---- the agent's actions ---------------------------------------------------------------------------------
@@ -604,7 +619,11 @@ export function App() {
     if (!isPdfPath(file.name) && file.type !== "application/pdf") { setNotice(`${file.name} is not a PDF.`); return; }
     setNotice(""); setFindText(""); await session.openFile(file);
   };
-  const openByPath = async (path: string) => { setNotice(""); try { await session.openPath(path); } catch (e) { setNotice(explain(e)); } };
+  const openByPath = async (path: string) => {
+    if (!currentRecent()) return;
+    setNotice("");
+    try { await session.openPath(path); } catch (e) { if (currentRecent()) setNotice(explain(e)); }
+  };
 
   const currentMenuPage = () => menuVisit.current === reviewedMenuVisit && s.generation === session.state.generation && s.page === session.state.page;
   const sendToAgent = async () => {
