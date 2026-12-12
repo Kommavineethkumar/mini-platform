@@ -55,7 +55,7 @@ function AccessRow({ r, account, onDecided }: { r: AccessRequest; account: strin
     });
     if (!ok || scope.signal.aborted) { review.current = null; return; }
     try {
-      await wrap(() => run({ done: approve ? `${r.requester} added to ${r.workspaceName}` : `Request from ${r.requester} denied` },
+      await wrap(() => run({ signal: scope.signal, done: approve ? `${r.requester} added to ${r.workspaceName}` : `Request from ${r.requester} denied` },
         () => decideWorkspaceAccess(account, bare(r.workspaceId), r.id, decision), () => {
           available.current = false;
           if (!scope.signal.aborted) onDecided();
