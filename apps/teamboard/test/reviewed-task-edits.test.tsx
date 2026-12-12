@@ -96,6 +96,28 @@ async function show(request: PortalClient["request"], options: { personal?: bool
   return saved;
 }
 
+it("retries an unavailable original Agent plan without leaving the task or making a decision", async () => {
+  const plan = { id: "original", digest: first, output: "Checked original fixture plan", supportsChangeRequests: true };
+  const scope = { account: "a", workspace: "a/w1", reviewer: "reviewer", task: "task", workflow: "workflow", revision: first };
+  const read = vi.fn<() => Promise<AssignedAgentReviewPlan>>()
+    .mockRejectedValueOnce(new Error("Temporary read failure")).mockResolvedValueOnce(plan);
+  const signoff = vi.fn(async (_method: "GET" | "POST", _plan: AssignedAgentReviewPlan) => false);
+  const changes = vi.fn(async (_method: "GET" | "POST", _plan: AssignedAgentReviewPlan) => null);
+  await act(() => render(<AssignedAgentPlanReview scope={scope} current={() => true} read={read}
+    signoff={signoff} changes={changes} readRevision={async () => null} decideRevision={async () => null} />, root));
+  await click("Open Agent text plan");
+  await vi.waitFor(() => expect(root.textContent).toContain("Mini could not verify an Agent text plan"));
+  expect(root.textContent).not.toContain(plan.output);
+  const retry = must(button("Retry Agent text plan"), "visible retry action");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain(plan.output));
+  expect(read).toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(button("Sign off on text plan")?.disabled).toBe(false));
+  expect(signoff.mock.calls).toEqual([["GET", plan]]);
+  expect(changes.mock.calls).toEqual([["GET", plan]]);
+  expect(sdk.values.size).toBe(0);
+});
+
 it("keeps cancelled feedback on the original Agent plan private", async () => {
   const plan = { id: "original", digest: first, output: "Original plan", supportsChangeRequests: true };
   const scope = { account: "a", workspace: "a/w1", reviewer: "reviewer", task: "task", workflow: "workflow", revision: first };

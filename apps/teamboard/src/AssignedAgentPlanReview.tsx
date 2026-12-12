@@ -178,7 +178,10 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
     {state === "idle" && <Button onClick={() => void open()}>Open Agent text plan</Button>}
     {state === "loading" && <p class="gate-p" role="status">Checking for an Agent text plan…</p>}
     {state === "absent" && <p class="gate-p" role="status">No Agent text plan is available for this exact task version.</p>}
-    {state === "error" && <p class="gate-p" role="alert">Mini could not verify an Agent text plan for this task version. Close this review and reopen the task.</p>}
+    {state === "error" && <>
+      <p class="gate-p" role="alert">Mini could not verify an Agent text plan for this task version.</p>
+      <Button onClick={() => void open()}>Retry Agent text plan</Button>
+    </>}
     {typeof state === "object" && <>
       <h4>Agent text plan</h4>
       <p class="gate-p">This is a proposed plan, not proof that the work was done.</p>
