@@ -2,8 +2,8 @@
 // focused pane, or in the pane that already shows its page"). A place an app keeps (a pinned note, file, PDF or chat) is a row
 // with no `ownerInstance`, so going back to it used to show the app's first pane in the layout: with two Notes panes side by
 // side, the place opened in the left one even when the right one was focused, or already showed that very note, and the note
-// in the left pane was replaced. Now, with the lab on, the place opens in the pane that already shows it (Notes, the Editor and
-// the Reader say which pinned item their pane shows, `gravity.place`), else in the focused pane when it is that app's, else
+// in the left pane was replaced. Now, with the lab on, the place opens in the pane that already shows it (Notes, the Editor, the
+// Reader and the Agent say which pinned item their pane shows, `gravity.place`), else in the focused pane when it is that app's, else
 // where it did before. Only on the person's press (a Places row, a pinned row or its "Back to …"); nothing opens, moves or
 // closes by itself, and no pane is replaced that was not before. Kept in memory only, per frame, and dropped when the lab goes
 // off or the frame reloads.

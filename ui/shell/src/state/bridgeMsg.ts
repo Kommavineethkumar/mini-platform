@@ -374,7 +374,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return parseGravityFront(d);
     case GRAVITY_SOON: // Gravity (labs): the events on now or soon in Schedule, read only from Schedule with the lab on (frame/gravityBrowser.ts)
       return parseGravitySoon(d);
-    case GRAVITY_PLACE: // Gravity (labs): the pinned item a pane shows, read only from Notes, the Editor and the Reader with the lab on (frame/gravityBrowser.ts)
+    case GRAVITY_PLACE: // Gravity (labs): the pinned item a pane shows, read only from Notes, the Editor, the Reader and the Agent with the lab on (frame/gravityBrowser.ts)
       return parseGravityPlace(d);
     case GRAVITY_SPOTS: // Gravity (labs): how far down its page each kept spot is, read only from the Browser with the lab on (frame/gravityBrowser.ts)
       return parseGravitySpots(d);

@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 // Gravity, with Pins as places (sidebar.html#places, "Open app & split panes": "A pin opens in the focused pane, or in the pane
 // that already shows its page"). With two Notes panes side by side, going back to a pinned note opens it in the pane that
-// already shows it, else in the focused Notes pane, and no longer always in the first one. Notes, the Editor and the Reader say
-// which pinned item their pane shows (`gravity.place`); the shell keeps it only from them, only while the lab is on. The real
+// already shows it, else in the focused Notes pane, and no longer always in the first one. Notes, the Editor, the Reader and the
+// Agent say which pinned item their pane shows (`gravity.place`); the shell keeps it only from them, only while the lab is on. The real
 // shell bridge and store; nothing mocked.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ViewItem } from "../../state/layout";
@@ -107,13 +107,18 @@ describe("which pane a place opens in", () => {
 });
 
 describe("what a pane says it shows", () => {
-  it("is kept only from Notes, the Editor and the Reader, only with the lab on, and forgotten on reload or lab off", () => {
+  it("is kept only from Notes, the Editor, the Reader and the Agent, only with the lab on, and forgotten on reload or lab off", () => {
     labGravity.value = false;
     left.say({ type: "gravity.place", row: "q" });
     expect(placePanes.value.size).toBe(0);
     labGravity.value = true;
     frame("dev.mini.browser", "br").say({ type: "gravity.place", row: "t1" });
-    frame("dev.mini.agent", "ag").say({ type: "gravity.place", row: "c1" });
+    frame("dev.mini.files", "fi").say({ type: "gravity.place", row: "f1" });
+    expect(placePanes.value.size).toBe(0);
+    const ag = frame("dev.mini.agent", "ag");
+    ag.say({ type: "gravity.place", row: "c1" });
+    expect(placePanes.value.get("ag")).toEqual({ appId: "dev.mini.agent", id: "c1" });
+    ag.say({ type: "gravity.place", row: null });
     expect(placePanes.value.size).toBe(0);
     left.say({ type: "gravity.place", row: "q" });
     right.say({ type: "gravity.place", row: "r" });

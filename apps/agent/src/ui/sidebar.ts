@@ -6,6 +6,7 @@ import { runMayShare } from "../core/run-card";
 import { moreOf, morePlaceRows, placeActions, placeStateOf, spotOf, UNDO_PLACE, type ItemRef, type MorePlaceRow, type PlaceState } from "../core/place";
 import type { ConversationSummary, Run } from "../core/types";
 import { chatMarks, marksTeller, type GravityWord, type PostMarks } from "../core/placeMarks";
+import { placeTeller, shownPlace, type PostPlace } from "../core/placePane";
 import { forgetMore, forgetSpot, goBack, itemRefs, keepMore, keepSpot, pinChat, placesFor, restoreMore, undoUnpin } from "./chatPlace";
 import type { Controller } from "./controller";
 import { gravityLab } from "./gravity";
@@ -171,10 +172,10 @@ export function withFound(entries: readonly SidebarEntry[], convs: readonly Conv
 export const runOfFound = (id: string): string | undefined => (id.startsWith("found:") && id.lastIndexOf(":") > 6 ? id.slice(6, id.lastIndexOf(":")) : undefined);
 
 /** Post to the shell (the frame's parent), as Notes posts its marks; nothing when the shell is gone. */
-const postToShell: PostMarks = (msg) => { try { window.parent?.postMessage({ mini: 1, ...msg }, "*"); } catch { /* the shell is gone */ } };
+const postToShell = (msg: { type: string; [key: string]: unknown }): void => { try { window.parent?.postMessage({ mini: 1, ...msg }, "*"); } catch { /* the shell is gone */ } };
 
-/** Gravity (labs): the shell's word on the lab, and where the marks go (tests give their own). */
-export interface SidebarMarks { lab?: GravityWord; post?: PostMarks }
+/** Gravity (labs): the shell's word on the lab, where the marks go, and where the pinned chat this pane shows is said (tests give their own). */
+export interface SidebarMarks { lab?: GravityWord; post?: PostMarks; postPlace?: PostPlace }
 
 /**
  * Keep the sidebar in step with the controller (debounced, only when something changed). Returns the stop function.
@@ -220,6 +221,9 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
   // Gravity, Pins as places: how far through each pinned chat with a row its kept spots are, told to the shell only while the
   // lab is on, and only when they change. From the same one read of each chat's items as its row's state.
   const teller = marksTeller(marks.lab ?? gravityLab, marks.post ?? postToShell);
+  // Gravity, Pins as places: which pinned chat this pane shows (its row id only), so going back to it opens it here rather than
+  // in another Agent pane (core/placePane.ts). Told only while the lab is on, and only when it changes.
+  const paneTeller = placeTeller(marks.lab ?? gravityLab, marks.postPlace ?? postToShell);
   let listed = 0;
   const push = () => {
     const s = c.state;
@@ -232,6 +236,7 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
       const cv = byId.get(id);
       return cv ? itemsOf(cv)?.map((i) => i.id) ?? null : null;
     }));
+    paneTeller.set(shownPlace(s.conv?.id, shown));
     const entries = withFound(chatEntries(s.convs, s.conv?.id, c.runningConversations(), placeOf, s.runs, moreRows), s.convs, s.runs);
     const json = JSON.stringify(entries);
     if (json === last) return;
@@ -298,5 +303,5 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
     }),
   ];
   push();
-  return () => { stopped = true; unsub(); unPlaces(); teller.stop(); clearTimeout(timer); offs.forEach((f) => { f(); }); };
+  return () => { stopped = true; unsub(); unPlaces(); teller.stop(); paneTeller.stop(); clearTimeout(timer); offs.forEach((f) => { f(); }); };
 }
