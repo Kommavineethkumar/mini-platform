@@ -253,9 +253,12 @@ function ReviewPane(p: ReviewPanelProps) {
       if (!replyStorage || !scopeCurrent() || visibleKey.current !== key) return;
       const pending: PendingReply = { reviewId, commentId:note.id, revision:note.revision, contentHash:note.contentHash,
         page:note.anchor.page, requestId:crypto.randomUUID(), body, ...(sentDraft ? { savedDraftId:sentDraft.id } : {}) };
-      await replyStorage.begin(pending);
-      if (scopeCurrent()) setPendingReplies(await replyStorage.list());
-      if (!scopeCurrent() || visibleKey.current !== key) return;
+      const pendingReplies = await replyStorage.begin(pending);
+      if (closed.current || !scopeCurrent() || visibleKey.current !== key) {
+        await replyStorage.discardUnsent(pending);
+        return;
+      }
+      setPendingReplies(pendingReplies);
       const result = await client.reply(reviewId, note.id, body, pending.requestId);
       const cites = result?.reply?.cites;
       await replyStorage.confirm(pending, result?.requestId && cites ? {

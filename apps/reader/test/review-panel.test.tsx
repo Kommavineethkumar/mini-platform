@@ -591,6 +591,58 @@ describe("review panel", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it("discards only the unsent reply marker when the user closes during preparation", async () => {
+    const hash = "a".repeat(64);
+    const note: Note = { id:"note_receipt", revision:1, contentHash:hash, body:"Original figures", author:meta.createdBy, createdAt:1,
+      anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null }, outdated:false,
+      onLatest:{ revision:2, state:"same_page", pages:[2] },
+      cites:{ revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2" },
+      reference:{ reviewId:"drv_1", revision:1, page:2 }, replies:[] };
+    const reviewed = { ...view, replyReceipts:1 as const, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1])], comments:[note] };
+    const device = draftDevice();
+    const replace = device.compareExchange.bind(device);
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    let entered!: () => void;
+    const preparing = new Promise<void>(resolve => { entered = resolve; });
+    let pause = true;
+    vi.spyOn(device, "compareExchange").mockImplementation(async (...args) => {
+      if (pause && args[0].startsWith("reader.pending-replies.v1:")) {
+        pause = false;
+        entered();
+        await hold;
+      }
+      return replace(...args);
+    });
+    const request = vi.fn(async (_account: string, method: string, _path: string, body?: unknown) =>
+      method === "POST" ? { requestId:(body as { requestId:string }).requestId, reply:{ id:"sent-reply", cites:note.cites } } : reviewed);
+    const c = new ReviewClient({ request } as unknown as PortalApi, "acct");
+    const show = () => act(() => render(<ReviewPanel {...base} client={c} draftKv={device} draftWorkspace="fixture"
+      active={active({ view:reviewed })} selection={() => ""} />, host));
+    const field = () => must(host.querySelector<HTMLInputElement>('[name="reply"]'));
+    const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
+    await show();
+    await vi.waitFor(() => expect(field().readOnly).toBe(false));
+    await type(field(), "Private reply to keep");
+    await press("Keep reply draft");
+    await press("Restore saved reply");
+    await vi.waitFor(() => expect(field().value).toBe("Private reply to keep"));
+    try {
+      await submit(must(field().form));
+      await preparing;
+      await act(() => must(host.querySelector<HTMLButtonElement>('[aria-label="Close review"]')).click());
+    } finally { release(); }
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(posts()).toHaveLength(0);
+    await act(() => render(null, host));
+    await show();
+    await press("Restore saved reply");
+    await vi.waitFor(() => expect(field().value).toBe("Private reply to keep"));
+    await submit(must(field().form));
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0]?.[3]).toMatchObject({ body:"Private reply to keep" });
+  });
+
   it.each([false, true])("P164 checks one exact saved reply after reopening and never posts it again (replacement: %s)", async (replacement) => {
     const hash = "a".repeat(64);
     const note: Note = { id:"note_receipt", revision:1, contentHash:hash, body:"Original figures", author:meta.createdBy, createdAt:1,
