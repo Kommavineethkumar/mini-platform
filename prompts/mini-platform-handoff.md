@@ -16860,3 +16860,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Refresh the channel list when a leave confirms, but clear the conversation only if it is still the conversation that was left. Keep a newer conversation and its unsent draft untouched.
 
 **Verification:** The mounted test reproduced loss of the newer composer. After the latest Kit and SDK recheck, 56 focused tests and strict TypeScript passed; two live opt-ins were skipped.
+
+## Prompt 1960: Ignore commands from a stale Agent approval card
+
+**Status:** Verified on main (f55a7354d). Not deployed.
+
+**Prompt:** Check that the currently waiting action, step and request match the card before stopping the run, sending new direction or storing a deny rule. Keep valid controls and the existing cross-chat protections.
+
+**Verification:** Four stale-card cases called Stop in the old code. All 184 focused tests and full Agent TypeScript passed after the fix; no live tools, sessions or providers.
