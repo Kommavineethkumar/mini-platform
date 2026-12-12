@@ -299,6 +299,27 @@ describe("Done: install progress and review fallback", () => {
     expect(document.querySelector('[aria-live="polite"]')).toBeTruthy();
   });
 
+  it.each(["latest choice","Not now"] as const)("uses the exact current starter install review (%s)", async outcome => {
+    mockHost({ review:true });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", { headers: { "Content-Type": "application/json" } })));
+    const confirm = vi.spyOn(api,"confirmInstall").mockResolvedValue({ status:"installed", app:{ id:"dev.mini.terminal" } } as never);
+    await act(() => render(h(Done,{ ...ctx(), picked:["dev.mini.terminal"] }),root));
+    await settle(60);
+    expect(text()).toContain("Review permissions");
+    const allow = need<HTMLInputElement>('[role="dialog"] input[type="checkbox"]');
+    const submit = button("Install and allow")!;
+    expect(allow.checked).toBe(true);
+    await act(() => {
+      if (outcome === "Not now") button("Not now")!.click();
+      else allow.click();
+      submit.click();
+      if (outcome === "latest choice") submit.click();
+    });
+    await settle();
+    if (outcome === "Not now") expect(confirm).not.toHaveBeenCalled();
+    else expect(confirm).toHaveBeenCalledExactlyOnceWith("r1",[]);
+  });
+
   it("hides the recovery pill once the key is saved", async () => {
     mockHost({ dp: dp({ recovery: { acknowledged: true } }) });
     await act(() => { render(h(Done, { ...ctx(), picked: [] }), root); });

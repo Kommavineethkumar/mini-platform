@@ -485,20 +485,41 @@ function Apps(c: Ctx & { picked?: string[]; onPick: Dispatch<StateUpdater<string
 
 function CombinedReview({ reviews, onClose, onDone }: { reviews: InstallReview[]; onClose: () => void; onDone: (failed: string[]) => void }) {
   const [lines, setLines] = useState<Record<string, ReviewLine[]>>(() => Object.fromEntries(reviews.map((r) => [r.reviewId, reviewLines(r)])));
+  const latest = useRef(lines);
+  const phase = useRef<"open" | "installing" | "closed">("open");
+  useLayoutEffect(() => () => { phase.current = "closed"; }, []);
   const act = useAction();
   const n = askCount(reviews);
-  const confirm = () => act.run(async () => {
-    const failed: string[] = [];
-    for (const r of reviews) {
-      try { await api.confirmInstall(r.reviewId, acceptedIds(lines[r.reviewId] ?? [])); }
-      catch (e) { failed.push(`${r.app.name}: ${humanError(e)}`); }
-    }
-    onDone(failed);
-  });
-  const toggle = (rid: string, id: string, on: boolean) => setLines({ ...lines, [rid]: (lines[rid] ?? []).map((l) => (l.id === id ? { ...l, accepted: on } : l)) });
+  const close = () => {
+    if (phase.current !== "open") return;
+    phase.current = "closed";
+    onClose();
+  };
+  const confirm = () => {
+    if (phase.current !== "open") return;
+    phase.current = "installing";
+    const approved = reviews.map(r => ({ id: r.reviewId, name: r.app.name, grants: acceptedIds(latest.current[r.reviewId] ?? []) }));
+    void act.run(async () => {
+      const failed: string[] = [];
+      for (const r of approved) {
+        if (phase.current !== "installing") return;
+        try { await api.confirmInstall(r.id, r.grants); }
+        catch (e) { failed.push(`${r.name}: ${humanError(e)}`); }
+      }
+      if (phase.current !== "installing") return;
+      phase.current = "closed";
+      onDone(failed);
+    });
+  };
+  const toggle = (rid: string, id: string, on: boolean) => {
+    if (phase.current !== "open") return;
+    const current = latest.current;
+    latest.current = { ...current, [rid]: (current[rid] ?? []).map(l => l.id === id ? { ...l, accepted: on } : l) };
+    setLines(latest.current);
+  };
   return (
-    <Dialog title="Review permissions" sub={n ? `${n} permissions across ${reviews.length} ${reviews.length === 1 ? "app" : "apps"}. Nothing is installed until you accept.` : "These apps only use automatic permissions."} width={620} onClose={onClose}
-      footer={<><Button onClick={onClose} disabled={act.busy}>Not now</Button><Button kind="primary" onClick={confirm} disabled={act.busy}>{act.busy ? "Installing..." : "Install and allow"}</Button></>}>
+    <Dialog title="Review permissions" sub={n ? `${n} permissions across ${reviews.length} ${reviews.length === 1 ? "app" : "apps"}. Nothing is installed until you accept.` : "These apps only use automatic permissions."} width={620} onClose={close}
+      footer={<><Button onClick={close} disabled={act.busy}>Not now</Button><Button kind="primary" onClick={confirm} disabled={act.busy}>{act.busy ? "Installing..." : "Install and allow"}</Button></>}>
       {reviews.map((r) => (
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", marginBottom: "var(--sp-05)" }}>
@@ -888,17 +909,20 @@ function WorkspaceDestination(c: Ctx & {
   onChoose(account: string, dest: JoinedDestination): void;
 }) {
   const [picked, setPicked] = useState("");
+  const pickedNow = useRef("");
   const act = useAction();
   const closing = useRef(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const pickedDestination = c.destinations.find((d) => destinationKey(d) === picked);
   const open = async () => {
-    if (!pickedDestination || closing.current) return;
+    const key = pickedNow.current;
+    const destination = c.destinations.find(d => destinationKey(d) === key);
+    if (!destination || closing.current) return;
     const { id: account, user: { id: person } } = c.account;
     const lookedAt = (row: AccountNode | undefined) => row?.id === account && row.user.id === person
       && row.status !== "signed_out" && !portalUnavailable(row)
-      ? teamDestinations(row).find(dest => destinationKey(dest) === picked) : undefined;
+      ? teamDestinations(row).find(dest => destinationKey(dest) === key) : undefined;
     closing.current = true;
     try {
       await act.run(async () => {
@@ -920,17 +944,22 @@ function WorkspaceDestination(c: Ctx & {
           requested = true;
           return { account, org: dest.org, workspace: dest.workspace };
         });
-        if (!requested || !inDestination(account, pickedDestination)) throw new Error("That workspace did not open. Check your access and try again.");
-        c.onChoose(account, { org: pickedDestination.org, workspace: pickedDestination.workspace });
+        if (!requested || !inDestination(account, destination)) throw new Error("That workspace did not open. Check your access and try again.");
+        c.onChoose(account, { org: destination.org, workspace: destination.workspace });
       });
     } finally { closing.current = false; }
   };
   return <Frame title="Choose your team workspace" sub="Select where to start. Mini will only apply that workspace’s apps and settings." left={stepText(c)}
-    right={<><Button kind="ghost" disabled={act.busy} onClick={c.back}>Back</Button>
+    right={<><Button kind="ghost" disabled={act.busy} onClick={() => { if (!closing.current) c.back(); }}>Back</Button>
       <Button kind="primary" disabled={!pickedDestination || act.busy} onClick={() => void open()}>{act.busy ? "Opening…" : "Open workspace"}</Button></>}>
     <p>{c.account.user.email} · {c.account.portalUrl.replace(/^https?:\/\//, "")}</p>
     <label>Team workspace
-      <select class="inp" value={pickedDestination ? picked : ""} disabled={act.busy} onChange={(e) => setPicked(e.currentTarget.value)}>
+      <select class="inp" value={pickedDestination ? picked : ""} disabled={act.busy} onChange={(e) => {
+        if (!closing.current) {
+          pickedNow.current = e.currentTarget.value;
+          setPicked(pickedNow.current);
+        }
+      }}>
         <option value="">Choose a workspace</option>
         {c.destinations.map((d) => <option key={destinationKey(d)} value={destinationKey(d)}>{d.label}</option>)}
       </select>
