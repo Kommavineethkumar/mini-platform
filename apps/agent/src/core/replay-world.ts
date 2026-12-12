@@ -131,7 +131,14 @@ const isDelete = (action: string) => /\.delete\.v\d+$/.test(action);
 const OUTSIDE = new Set(["write_external", "send_publish", "credential"]);
 const WROTE = new Set(["write_local", "destructive"]);
 /** The app an action belongs to: everything before its verb and version (`mail` for `mail.send.v1`). */
-const appOf = (action: string | undefined) => (action ? action.split(".").slice(0, -2).join(".") : "");
+/**
+ * The app a step's action belongs to: the first part of its id (`capital` for `capital.hour.plan.v1`, `notes` for
+ * `notes.revisions.restore.v1`), as the undo hint's own-app check reads it, so an app's actions share one box and name.
+ */
+const appOf = (action: string | undefined) => {
+  const parts = action ? action.split(".") : [];
+  return parts.length >= 3 ? (parts[0] as string) : "";
+};
 const NAMES: Record<string, string> = {
   files: "Files", notes: "Notes", editor: "Editor", mail: "Mail", calendar: "Calendar", browser: "Browser", canvas: "Canvas", tasks: "Tasks", local_agent: "A local agent",
 };
