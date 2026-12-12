@@ -710,6 +710,23 @@ describe.skipIf(!packagedWorkshop)("workshops on installed Canvas", () => {
       const author = await connect(authorFixture, "rahul@acme.test", { id: authorId, name: "Author" }, "member");
       const lead = await connect(leadFixture, "priya@acme.test", { id: facilitatorId, name: "Facilitator" }, "admin");
       const a = await open(lead);
+      const openVoting = async (pane: typeof a, idea: string) => {
+        await pane.addIdea(idea);
+        await pane.click("Open review and vote");
+        // Both the stage and the revealed idea render optimistically, before Portal confirms them.
+        await vi.waitFor(() => {
+          expect(pane.ideas()).toEqual([idea]);
+          expect(pane.room.entries().some(entry => entry.pending)).toBe(false);
+          expect(pane.button("Close voting")?.disabled).toBe(false);
+        });
+      };
+      const closeVoting = async (pane: typeof a) => {
+        await pane.click("Close voting");
+        await vi.waitFor(() => {
+          expect(readSession(pane.room.entries())?.stage).toBe("decide");
+          expect(pane.room.get(sessionId(facilitatorId))?.pending).not.toBe(true);
+        });
+      };
       await vi.waitFor(() => expect(a.host.querySelector(".wk-form input")).not.toBeNull());
       await a.type(".wk-form input", "What should the team build?");
       await a.click("Start workshop");
@@ -747,10 +764,8 @@ describe.skipIf(!packagedWorkshop)("workshops on installed Canvas", () => {
         await act(async () => render(null, a.host));
         a.room.close();
         const publishing = await open(lead, false, fixture());
-        await publishing.addIdea("Preserve the exact workshop decision");
-        await publishing.click("Open review and vote");
-        await vi.waitFor(() => expect(publishing.ideas()).toEqual(["Preserve the exact workshop decision"]));
-        await publishing.click("Close voting");
+        await openVoting(publishing, "Preserve the exact workshop decision");
+        await closeVoting(publishing);
         await publishing.type('input[aria-label="Follow-up 1 title"]', "Review the recorded decision");
         await publishing.choose('select[aria-label="Follow-up 1 owner"]', lead.self.id);
         await publishing.click("Publish decision and tasks");
@@ -819,14 +834,8 @@ describe.skipIf(!packagedWorkshop)("workshops on installed Canvas", () => {
       b.room.close();
       await drain();
 
-      await a.addIdea("Facilitator's baseline idea");
-      await a.click("Open review and vote");
-      await vi.waitFor(() => expect(a.ideas()).toEqual(["Facilitator's baseline idea"]));
-      if (voting === "closed" || voting === "replaced") {
-        await vi.waitFor(() => expect(a.button("Close voting")?.disabled).toBe(false));
-        await a.click("Close voting");
-        await vi.waitFor(() => expect(readSession(a.room.entries())?.stage).toBe("decide"));
-      }
+      await openVoting(a, "Facilitator's baseline idea");
+      if (voting === "closed" || voting === "replaced") await closeVoting(a);
 
       if (voting === "replaced") {
         await a.type('input[aria-label="Follow-up 1 title"]', "Review the baseline option");

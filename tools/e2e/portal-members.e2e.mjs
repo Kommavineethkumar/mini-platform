@@ -627,6 +627,7 @@ if (withUi) {
     const row = f.getByRole("row", { name: new RegExp(uiPeople.zed.email) });
     await row.waitFor({ timeout: 20000 });
     await row.getByRole("combobox").or(row.locator("select")).first().selectOption({ label: "Admin" }).catch(async () => { await row.getByRole("combobox").first().click(); await f.getByRole("option", { name: "Admin" }).click(); });
+    await f.getByRole("dialog").filter({ hasText: uiPeople.zed.email }).getByRole("button", { name: "Change role", exact: true }).click();
     await until("role admin in the portal", async () => (await api("GET", `/orgs/${org}/members`, who.op.token)).members.find((m) => m.userId === uiPeople.zed.id)?.role === "admin", 15000, 400);
     await row.getByRole("button", { name: `Remove ${uiPeople.zed.name}` }).click();
     await f.getByRole("dialog").getByRole("button", { name: "Remove now" }).click();
@@ -718,13 +719,14 @@ if (withUi) {
       await f.getByRole("button", { name: "Next page" }).click();
       const target = f.getByRole("row", { name: /zz_p77_051@example.test/ });
       await target.waitFor();
+      await target.locator("select").selectOption("developer");
+      const confirmRole = f.getByRole("dialog").filter({ hasText: "zz_p77_051@example.test" }).getByRole("button", { name: "Change role", exact: true });
       const refreshed = page.waitForResponse((res) => {
         const u = new URL(res.url());
         return res.ok() && res.request().method() === "GET" && u.pathname.endsWith(`/orgs/${org}/members`) &&
           u.searchParams.get("q") === sameName && u.searchParams.has("cursor");
       }, { timeout: 10000 });
-      await target.locator("select").selectOption("developer");
-      await refreshed;
+      await Promise.all([refreshed, confirmRole.click()]);
       await until("the exact later-page member changed, neighbor did not", async () => {
         const rows = (await api("GET", `/orgs/${org}/members?q=zz_p77_05&limit=10`, who.op.token)).members;
         return rows.find((m) => m.userId === fixtures[51])?.role === "developer" &&

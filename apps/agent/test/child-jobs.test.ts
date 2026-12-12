@@ -75,11 +75,90 @@ describe("async mailbox", () => {
     expect(await h.p.store.get("ctl:a")).toMatchObject({ text: "do this next" });
     gate.resolve(report()); await h.jobs.wait();
   });
+  it("cancels during admission without starting work after a late save or stopping a sibling", async () => {
+    vi.useFakeTimers();
+    const h = jobs(), admission = deferred<void>();
+    try {
+      h.save.mockImplementationOnce(() => admission.promise);
+      const start = vi.fn(async () => report());
+      const id = h.jobs.start(start);
+      const other = h.jobs.start(async (bind) => { bind("sibling"); return report("sibling ok"); });
+      const cancel = h.jobs.cancel(id);
+      await vi.advanceTimersByTimeAsync(30_001);
+      await cancel;
+      admission.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(start).not.toHaveBeenCalled();
+      expect(h.jobs.list([id])[0]).toMatchObject({ state: "stopped", runId: "" });
+      expect(h.jobs.list([other])[0].state).toBe("done");
+      expect(await h.p.store.get("stop:sibling")).toBeUndefined();
+    } finally { admission.resolve(); vi.useRealTimers(); }
+  });
+
+  it("wakes pending waiters on cancellation before binding and ignores a late report", async () => {
+    vi.useFakeTimers();
+    const h = jobs(), blocked = deferred<void>();
+    try {
+      const abort = vi.fn();
+      const id = h.jobs.start(async (bind, lifetime) => {
+        lifetime.signal.addEventListener("abort", abort);
+        await blocked.promise;
+        bind("too-late");
+        return report("late result");
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      const wake = vi.fn();
+      const wait = h.jobs.wait([id]).then(wake);
+      const cancel = h.jobs.cancel(id);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(abort).toHaveBeenCalledTimes(1);
+      expect(wake).toHaveBeenCalledTimes(1);
+      await Promise.all([cancel, wait]);
+      blocked.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.jobs.list([id])[0]).toMatchObject({ state: "stopped", runId: "" });
+      expect(await h.p.store.get(`child-result:${id}`)).toBeUndefined();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { blocked.resolve(); vi.useRealTimers(); }
+  });
+
+  it("stops pending admissions as one batch even if a child cleanup fails", async () => {
+    const h = jobs(), blocked = deferred<ContentBlock>();
+    const cleanup = vi.fn();
+    try {
+      for (let i = 0; i < 4; i++) h.jobs.start(async (_bind, lifetime) => {
+        lifetime.own(() => { throw new Error("lost worker"); });
+        lifetime.own(cleanup);
+        return blocked.promise;
+      });
+      await Promise.resolve();
+      h.save.mockClear();
+      await h.jobs.settle(true);
+      expect(h.save).toHaveBeenCalledTimes(1);
+      expect(cleanup).toHaveBeenCalledTimes(4);
+      expect(h.jobs.list().every(job => job.state === "stopped" && job.endedAt !== undefined)).toBe(true);
+      for (let i = 0; i < 4; i++) h.jobs.start(async () => report());
+      await h.jobs.wait();
+    } finally { blocked.resolve(report()); }
+  });
+
   it("settles every child before allowing completion", async () => {
     const h = jobs(); const gate = deferred<ContentBlock>(); h.jobs.start(async () => gate.promise);
     let finished = false; const wait = h.jobs.settle(false).then(() => { finished = true; });
     await Promise.resolve(); expect(finished).toBe(false); gate.resolve(report()); await wait;
     expect(h.jobs.list().every((j) => j.state !== "running")).toBe(true);
+  });
+  it.each(["agent_wait", "agent_status"])("%s only returns the requested children for either selector", async (name) => {
+    const h = jobs(), gate = deferred<ContentBlock>();
+    const id = h.jobs.start(async () => report("ready"));
+    h.jobs.start(async () => gate.promise);
+    try {
+      await h.jobs.wait([id]);
+      for (const input of [{ id }, { ids: [id] }]) {
+        const reply = await h.jobs.execute({ id: "query", name, input: { ...input, timeoutMs: 0 } });
+        expect(reply).toMatchObject({ type: "tool_result", content: JSON.stringify(h.jobs.list([id])) });
+      }
+    } finally { gate.resolve(report()); await h.jobs.wait(); }
   });
   it("registers all mailbox tools as virtual tools", () => {
     for (const name of ["agent_status", "agent_cancel", "agent_send", "agent_wait"]) expect(VIRTUAL_TOOLS.has(name)).toBe(true);
@@ -240,6 +319,8 @@ describe("ChildJobs.settle (integration review)", () => {
       const p = { asyncChildren: true, store: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, v); } } } as never;
       const jobs = new ChildJobs(p, { id: "parent" } as never, "root-stop", 0, async () => {});
       jobs.start(async (bind) => { bind("stuck-run"); await new Promise(() => {}); return { type: "tool_result", toolUseId: "t", content: "" }; });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(jobs.list()[0].runId).toBe("stuck-run");
       const settled = jobs.settle(true);
       await vi.advanceTimersByTimeAsync(31_000);
       await settled;

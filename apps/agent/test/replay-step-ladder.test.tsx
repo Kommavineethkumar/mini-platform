@@ -153,7 +153,9 @@ describe("Replay: the undo ladder under the chat", () => {
     expect(toasts()?.textContent).toContain("1 earlier take-back can be undone after this one, newest first.");
 
     await click(inToasts("Undo"));
-    await settleUntil(() => !!toasts()?.textContent?.includes("Took back “Edit a.ts”"));
+    // The first take-back can still be in the toast stack while the reloaded controller restores b.ts.
+    await settleUntil(() => files.get("src/b.ts") === "b2" && !!toasts()?.textContent?.includes("Undone: src/b.ts"));
+    expect(toasts()?.textContent).toContain("Took back “Edit a.ts”");
     expect(files.get("src/b.ts")).toBe("b2");
     expect(files.get("src/a.ts")).toBe("v1");
     expect(toasts()?.textContent).toContain("Undone: src/b.ts is as the chat left it again.");

@@ -4537,7 +4537,15 @@ async fn collab_delete(
     Auth(c): Auth,
     Path(p): Path<collab::RoomPath>,
 ) -> ApiResult {
-    write!(s, c, |tx, u| collab::delete(tx, u, &p))
+    let user = c.user;
+    let answer = s.store.write_after_commit(
+        move |tx| collab::delete(tx, &user, &p),
+        |hub, (answer, event)| {
+            if let Some(event) = event { hub.publish_collab_ops(event); }
+            answer
+        },
+    ).await?;
+    Ok(Json(answer))
 }
 
 // ---------------------------------------------------------------- conversations and messages

@@ -1085,7 +1085,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
   // Mini's host firing one of the bot's schedules, as the Agent (it registered it), at the window it was due for
   const scheduledFor = typeof input.scheduledFor === "number" && Number.isFinite(input.scheduledFor) ? Math.floor(input.scheduledFor) : undefined;
-  const hostFire = !o.started && actor?.kind === "app" && actor.appId === AGENT_APP_ID && scheduledFor !== undefined && !!input.triggerId && input.prompt === undefined;
+  const hostFire = !dryRun && !o.started && actor?.kind === "app" && actor.appId === AGENT_APP_ID && scheduledFor !== undefined && !!input.triggerId && input.prompt === undefined;
   if (!conv?.bot) {
     // a bot that is gone takes its host schedule with it (Bot Studio removes it too; this is for one deleted elsewhere)
     if (hostFire) {
@@ -1112,8 +1112,10 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
         if (wake.firedAt === undefined) await removeBotWake(kv, conversationId, wakeId, Date.now()).catch(() => undefined);
         return withAliases({ fired: false, conversationId, triggerId: wakeId, reason: "not_found" });
       }
-      await markWakeFired(kv, conversationId, wakeId, Date.now());
+      // Cancellation or another delivery can win after the initial read. Only the atomic claim may start work.
+      const claimed = await markWakeFired(kv, conversationId, wakeId, Date.now());
       await dropHostEntry();
+      if (!claimed) return withAliases({ fired: false, conversationId, triggerId: wakeId, reason: "not_found" });
     }
   }
   const firingConv = wake ? withWakeTrigger(conv, wake) : conv;
@@ -1151,7 +1153,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   }
   const trigger = selected.trigger;
   const tagged: BotTriggerOutput = { ...base, ...(trigger ? { triggerId: trigger.id } : {}) };
-  const window = !dryRun && hostFire && trigger ? { id: scheduledRunId(trigger.id, scheduledFor), botId: conversationId, source: "schedule" as const, scheduledAt: scheduledFor, mark: scheduleMarkKey(conversationId, trigger.id) } : undefined;
+  const window = hostFire && trigger ? { id: scheduledRunId(trigger.id, scheduledFor), botId: conversationId, source: "schedule" as const, scheduledAt: scheduledFor, mark: scheduleMarkKey(conversationId, trigger.id) } : undefined;
   const admission = o.started ?? window;
   const scheduled = admission && scheduledAdmission(kv, admission);
   if (window) {
@@ -1309,7 +1311,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
         if (errCode(e) === "dead_letters_full") {
           if (key) {
             let releaseError: unknown;
-            const released = await releaseTriggerIdempotency(kv, conversationId, key, now, fireId, { heldAs: heldEntry.id }).catch((err) => ((releaseError = err), false));
+            const released = await releaseTriggerIdempotency(kv, conversationId, key, now, fireId, { heldAs: heldEntry.id }).catch((err) => { releaseError = err; return false; });
             if (!released) {
               throw Object.assign(new Error(`This firing was rate limited and the dead letters are full, so nothing was held or run (dead letter ${heldEntry.id} is fenced and can never land), but its idempotency key could not be given back${releaseError ? `: ${errMessage(releaseError)}` : " (a recovery or another firing holds it now)"}. Do not retry until the key is recovered in Bot Studio (recover_key).`), {
                 code: "hold_release_unconfirmed",

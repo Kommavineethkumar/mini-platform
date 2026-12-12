@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { AgentStore, FENCE, K, MemoryKv, SEARCH_INDEX_MIN_CANDIDATES } from "../src/core/store";
 import type { Conversation } from "../src/core/types";
+import { batchKvReader } from "../src/platform/common";
 import worker from "../src/worker";
 
 const isConvKey = (k: string) => /^conv:c\d+$/.test(k);
@@ -106,6 +107,13 @@ describe("with getMany (one round trip per batch)", () => {
     const hits = await f.store.fullTextSearch("needle", { limit: 3 });
     expect(hits.map((h) => h.id)).toEqual(["c2", "c22", "c21"]);
     expect(f.kv.batches).toEqual([conv(2, 23, 22), conv(21)]);
+  });
+
+  it("recovers both scoped conversations when a batch loses the first chat", async () => {
+    f.kv.getMany = batchKvReader(async keys => ({ values: keys.slice(1).map(k => f.kv.data.get(k)) }), k => f.kv.get(k));
+    const hits = await f.store.fullTextSearch("needle", { conversationIds: ["c5", "c7"] });
+    expect(hits.map(hit => hit.id)).toEqual(["c7", "c5"]);
+    expect(f.kv.gets).toEqual(conv(7, 5));
   });
 
   it("surfaces a chat-record read failure instead of reporting no matches", async () => {
