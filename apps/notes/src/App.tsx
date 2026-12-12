@@ -650,18 +650,22 @@ export function App() {
   const togglePin = async () => {
     if (!current) return;
     if (readOnlyRef.current) { denied(); return; }
-    const ws = workspace.current;
+    const ws = workspace.current, source = store.current, nav = navigation.current;
+    const sameStore = () => ws === workspace.current && ws === mini.context?.workspace && source === store.current;
+    const currentView = () => sameStore() && nav === navigation.current &&
+      selRef.current.kind === "note" && selRef.current.id === current.id;
+    if (!currentView()) return;
     const key = JSON.stringify([ws, current.id]);
     if (pinChanges.current.has(key)) return;
     pinChanges.current.add(key);
     try {
-      if (!await flush()) return;
-      if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+      if (!await flush() || !currentView()) return;
       // A pin is a place: pinning keeps where the person is in the note, quietly, before the sidebar entry is published.
       if (!current.pinned) await keepSpot(current.id);
-      const note = await store.current.update(current.id, { pinned: !current.pinned }, ws);
-      if (ws === workspace.current && ws === mini.context?.workspace) upsert(note);
-    } catch (e) { setError(explain(e)); }
+      if (!currentView()) return;
+      const note = await source.update(current.id, { pinned: !current.pinned }, ws);
+      if (sameStore()) upsert(note);
+    } catch (e) { if (currentView()) setError(explain(e)); }
     finally { pinChanges.current.delete(key); }
   };
 
