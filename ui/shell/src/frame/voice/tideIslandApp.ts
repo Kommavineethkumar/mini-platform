@@ -73,8 +73,10 @@ export function tideAnswerItems(items: PresentedActivity[], now = Date.now()): P
   if (!labTide.value) return items;
   const place = items.findIndex((a) => a.key === REQUESTS_KEY && !a.endedAt && !!a.legacy?.requestId);
   if (place < 0) return items;
-  const entry = items[place]!;
-  const r = livePending.value.find((x) => x.id === entry.legacy!.requestId);
+  const entry = items[place];
+  const requestId = entry?.legacy?.requestId;
+  if (!entry || !requestId) return items;
+  const r = livePending.value.find((x) => x.id === requestId);
   if (!r || !showsWords(r)) return items;
   const answer = islandAnswerOf(r, true, true);
   if (!answer) return items;
@@ -128,11 +130,11 @@ export function routeTideAnswer(op: string, key: string, action: string | undefi
   const entry = islandEntries.peek().find((e) => e.appId === "core.requests");
   if (!entry || entry.requestId !== shown.id) return "ignored";
   // The request and its cells as they are now, not as the last list had them.
-  const r = livePending.peek().find((x) => x.id === shown!.id);
+  const id = shown.id;
+  const r = livePending.peek().find((x) => x.id === id);
   const answer = r && showsWords(r) ? islandAnswerOf(r, true, true) : undefined;
   if (!answer || cardKey(answer.card) !== shown.card) return "ignored";
   if (action === TIDE_APPROVE && !tideGuardArmed(now)) return "ignored";
-  const id = shown.id;
   if (busy.has(id)) return "ignored";
   busy.add(id);
   void islandDecide(id, shown.card, action === TIDE_APPROVE ? "allow_once" : "deny").finally(() => { busy.delete(id); });

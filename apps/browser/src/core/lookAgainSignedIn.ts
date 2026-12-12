@@ -39,7 +39,8 @@ export function signedInSiteOf(host: string): string | null {
   h = h.replace(/^www\./, "");
   const labels = h.split(".");
   if (labels.some((l) => !l)) return null;
-  if (labels.length >= 3 && DOOR_LABEL.test(labels[0]!)) return labels.slice(1).join(".");
+  const first = labels[0];
+  if (labels.length >= 3 && first !== undefined && DOOR_LABEL.test(first)) return labels.slice(1).join(".");
   return h;
 }
 

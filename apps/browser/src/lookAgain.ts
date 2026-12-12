@@ -115,7 +115,11 @@ function saveSignedIn(fn: (sites: SignedInSite[], now: number) => SignedInSite[]
 
 /** Everything shown for a site's pages goes: pending reads, change chips, Look again offers, marks and return notes. */
 function dropSite(host: string): void {
-  for (const id of [...timers.keys()]) { const t = current(id); if (t && siteOf(t.url) && (siteOf(t.url) === host || siteOf(t.url)!.endsWith(`.${host}`))) forgetTabRead(id); }
+  for (const id of [...timers.keys()]) {
+    const t = current(id);
+    const h = t ? siteOf(t.url) : null;
+    if (h && (h === host || h.endsWith(`.${host}`))) forgetTabRead(id);
+  }
   const ofSite = (u: string) => { const h = siteOf(u); return !!h && (h === host || h.endsWith(`.${host}`)); };
   for (const [id, n] of Object.entries(changeNotes.peek())) if (ofSite(n.url)) dropNote(id, true);
   dropKept((k) => ofSite(k.url));

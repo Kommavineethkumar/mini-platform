@@ -8,26 +8,29 @@ import worker from "../src/worker";
 import { CHANGED_SINCE, UNDO_INPUT_MAX } from "../src/undo";
 
 type Undo = { action: string; input: Record<string, unknown>; title: string };
-type Answer = Record<string, any> & { undo?: Undo };
+type Answer = { undo?: Undo; deleted?: boolean; restored?: boolean; hour: { id: string; updatedAt: string; createdAt: string }; item: { id: string } };
+type KvArgs = { key: string; value: unknown; prefix: string; expectedWorkspace?: string };
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
 function fake() {
   const store = new Map<string, unknown>();
   const ctx: WorkerCtx = {
     actor: { kind: "user" }, context: { workspace: "local:one" }, settings: {}, log() {},
     invoke: async () => { throw new Error("unexpected invoke"); },
-    async cap(capability, op, args: any) {
+    async cap<T>(capability: string, op: string, raw?: unknown): Promise<T> {
+      const args = raw as KvArgs;
       if (capability !== "storage.kv") throw new Error("unexpected capability");
       if (op.endsWith("Guarded") && args.expectedWorkspace !== ctx.context.workspace) throw new Error("workspace changed");
       switch (op.replace(/Guarded$/, "")) {
-        case "get": return {value: structuredClone(store.get(args.key) ?? null)} as any;
-        case "set": store.set(args.key, structuredClone(args.value)); return {} as any;
-        case "delete": store.delete(args.key); return {} as any;
-        case "list": return {keys: [...store.keys()].filter(k => k.startsWith(args.prefix))} as any;
+        case "get": return {value: structuredClone(store.get(args.key) ?? null)} as T;
+        case "set": store.set(args.key, structuredClone(args.value)); return {} as T;
+        case "delete": store.delete(args.key); return {} as T;
+        case "list": return {keys: [...store.keys()].filter(k => k.startsWith(args.prefix))} as T;
         default: throw new Error("unexpected operation");
       }
     },
   };
-  const run = (action: string, input: Record<string, unknown>) => (worker as Record<string, (i: Record<string, unknown>, c: WorkerCtx) => Promise<unknown>>)[action]!(input, ctx) as Promise<Answer>;
+  const run = (action: string, input: Record<string, unknown>) => must((worker as Record<string, (i: Record<string, unknown>, c: WorkerCtx) => Promise<unknown>>)[action])(input, ctx) as Promise<Answer>;
   /** Run an answer's way back, as the bar or Replay would: the named action with the named input, once. */
   const back = (a: Answer) => { if (!a.undo) throw new Error("no way back"); return run(a.undo.action, a.undo.input); };
   return {ctx, store, run, back};
@@ -40,14 +43,16 @@ const item = {title: "Read the vendor notes", category: "Learning", energy: "Low
 /** What the Agent's Replay and the bar check before they offer a way back: a plain id of Capital's own action, listed, local, small. */
 function offerable(u: Undo | undefined) {
   expect(u).toBeDefined();
-  const a = manifest.actions.find(x => x.id === u!.action);
-  expect(a, u!.action).toBeDefined();
-  expect(u!.action.split(".")[0]).toBe("capital");
-  expect(a!.sideEffect).not.toBe("external");
-  for (const k of Object.keys(u!.input)) expect(Object.keys(a!.input.properties), `${u!.action} takes ${k}`).toContain(k);
-  for (const k of a!.input.required ?? []) expect(u!.input).toHaveProperty(k);
-  expect(new TextEncoder().encode(JSON.stringify(u!.input)).length).toBeLessThanOrEqual(UNDO_INPUT_MAX);
-  expect([...u!.title].length).toBeLessThanOrEqual(80);
+  const v = must(u);
+  const found = manifest.actions.find(x => x.id === v.action);
+  expect(found, v.action).toBeDefined();
+  const a = must(found);
+  expect(v.action.split(".")[0]).toBe("capital");
+  expect(a.sideEffect).not.toBe("external");
+  for (const k of Object.keys(v.input)) expect(Object.keys(a.input.properties), `${v.action} takes ${k}`).toContain(k);
+  for (const k of a.input.required ?? []) expect(v.input).toHaveProperty(k);
+  expect(new TextEncoder().encode(JSON.stringify(v.input)).length).toBeLessThanOrEqual(UNDO_INPUT_MAX);
+  expect([...v.title].length).toBeLessThanOrEqual(80);
 }
 
 describe("a planned hour's way back", () => {
@@ -60,7 +65,7 @@ describe("a planned hour's way back", () => {
     expect(gone.deleted).toBe(true);
     expect(store.size).toBe(0);
     offerable(gone.undo);
-    expect(gone.undo!.title).toBe("Put “Write the Q3 summary” at 14:00 on 2026-12-12 back on the plan");
+    expect(must(gone.undo).title).toBe("Put “Write the Q3 summary” at 14:00 on 2026-12-12 back on the plan");
     const again = await back(gone);
     expect(again).toMatchObject({restored: true, hour: {id: made.hour.id, intention: "Write the Q3 summary", createdAt: made.hour.createdAt}});
     expect(store.size).toBe(1);
@@ -137,12 +142,12 @@ describe("a backlog opportunity's way back", () => {
     const {store, run, back} = fake();
     const added = await run("capital.backlog.add.v1", item);
     offerable(added.undo);
-    expect(added.undo!.title).toBe("Take “Read the vendor notes” off the backlog");
+    expect(must(added.undo).title).toBe("Take “Read the vendor notes” off the backlog");
     const key = `capital.backlog.${added.item.id}`;
 
     const renamed = await run("capital.backlog.update.v1", {id: added.item.id, title: "Read the vendor contract", minutes: 45});
     offerable(renamed.undo);
-    expect(renamed.undo!.title).toBe("Put “Read the vendor notes” back as it was");
+    expect(must(renamed.undo).title).toBe("Put “Read the vendor notes” back as it was");
     const unrenamed = await back(renamed);
     expect(store.get(key)).toMatchObject({title: "Read the vendor notes", minutes: 30});
     await back(unrenamed);
@@ -155,7 +160,7 @@ describe("a backlog opportunity's way back", () => {
 
     const gone = await run("capital.backlog.delete.v1", {id: added.item.id});
     offerable(gone.undo);
-    expect(gone.undo!.title).toBe("Put “Read the vendor contract” back on the backlog");
+    expect(must(gone.undo).title).toBe("Put “Read the vendor contract” back on the backlog");
     expect(store.has(key)).toBe(false);
     await back(gone);
     expect(store.get(key)).toMatchObject({title: "Read the vendor contract", status: "open"});

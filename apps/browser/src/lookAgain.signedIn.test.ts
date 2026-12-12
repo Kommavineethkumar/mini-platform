@@ -34,6 +34,7 @@ const page = (url = "https://news.example/story", html = article("first")) => vi
 
 let kv: ReturnType<typeof memKv>;
 const flush = async () => { await vi.runAllTimersAsync(); };
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 const lab = (on: boolean) => { settings.value = { ...DEFAULT_SETTINGS, labsLookAgain: on }; };
 const stored = () => (kv.m.get(SIGNED_IN_KV_KEY) as { sites: { host: string; at: number }[] } | undefined)?.sites.map((s) => s.host);
 
@@ -145,24 +146,24 @@ describe("signing in through Mini", () => {
 
   it("a visit to the site renews its place on the list at most once a day", async () => {
     await L.noteSignedIn("t1", "news.example");
-    const first = (kv.m.get(SIGNED_IN_KV_KEY) as { sites: { at: number }[] }).sites[0]!.at;
+    const first = must((kv.m.get(SIGNED_IN_KV_KEY) as { sites: { at: number }[] }).sites[0]).at;
     vi.setSystemTime(first + SIGNED_IN_TOUCH_MS / 2);
     L.noteLoaded("t1", page(), 10);
     await flush();
-    expect((kv.m.get(SIGNED_IN_KV_KEY) as { sites: { at: number }[] }).sites[0]!.at).toBe(first);
+    expect(must((kv.m.get(SIGNED_IN_KV_KEY) as { sites: { at: number }[] }).sites[0]).at).toBe(first);
     vi.setSystemTime(first + SIGNED_IN_TOUCH_MS + 1);
     L.noteLoaded("t1", page(), 10);
     await flush();
-    expect((kv.m.get(SIGNED_IN_KV_KEY) as { sites: { at: number }[] }).sites[0]!.at).toBe(first + SIGNED_IN_TOUCH_MS + 1);
+    expect(must((kv.m.get(SIGNED_IN_KV_KEY) as { sites: { at: number }[] }).sites[0]).at).toBe(first + SIGNED_IN_TOUCH_MS + 1);
   });
 
   it("a private tab's visit renews nothing", async () => {
     await L.noteSignedIn("t1", "news.example");
-    const first = (kv.m.get(SIGNED_IN_KV_KEY) as { sites: { at: number }[] }).sites[0]!.at;
+    const first = must((kv.m.get(SIGNED_IN_KV_KEY) as { sites: { at: number }[] }).sites[0]).at;
     vi.setSystemTime(first + 2 * SIGNED_IN_TOUCH_MS);
     tabs.value = { ...tabs.value, tabs: [tab({ private: true })] };
     L.noteLoaded("t1", page(), 10);
     await flush();
-    expect((kv.m.get(SIGNED_IN_KV_KEY) as { sites: { at: number }[] }).sites[0]!.at).toBe(first);
+    expect(must((kv.m.get(SIGNED_IN_KV_KEY) as { sites: { at: number }[] }).sites[0]).at).toBe(first);
   });
 });

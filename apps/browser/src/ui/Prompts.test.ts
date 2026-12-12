@@ -1,7 +1,7 @@
 // The bars and dialogs for what a page asks: each answer goes back through the matching op (CONTRACT § 3.1.1), the queue
 // forgets the question, and the sign-in password is sent to the engine and stored nowhere.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { h, render } from "preact";
+import { h, render, type ComponentChild } from "preact";
 import { act } from "preact/test-utils";
 
 const store = new Map<string, unknown>();
@@ -127,7 +127,7 @@ describe("HTTP sign-in", () => {
     const { onSignedIn } = await import("../signIns");
     const heard: [string, string][] = [];
     const stop = onSignedIn((tabId, host) => heard.push([tabId, host]));
-    const fresh = async (vnode: any) => { await act(() => { render(null, root); }); await mount(vnode); };
+    const fresh = async (vnode: ComponentChild) => { await act(() => { render(null, root); }); await mount(vnode); };
     try {
       await fresh(h(AuthDialog, { prompt: prompt() }));
       await click("Cancel");

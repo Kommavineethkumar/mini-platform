@@ -60,11 +60,11 @@ export function LookAgainForget() {
         </div>
       )}
       {signedIn.length > 0 && (
-        <div class="la-never-list" role="group" aria-label="Sites you signed in to, not kept">
+        <fieldset class="la-never-list" aria-label="Sites you signed in to, not kept" style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
           <span class="muted">Signed in through Mini, not kept:</span>
           {signedIn.map(({ host }) => <Chip key={host} size="sm" title={`You signed in to ${host} with a saved login or the sign-in dialog. Mini keeps only the site's name, never the login.`}
             removeLabel={`Keep pages from ${host} again, although you signed in`} onRemove={() => void keepSignedInSiteAgain(host).catch(() => {})}>{host}</Chip>)}
-        </div>
+        </fieldset>
       )}
     </section>
   );
