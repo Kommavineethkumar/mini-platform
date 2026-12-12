@@ -196,6 +196,35 @@ describe("saving a test case", () => {
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("The host said no.");
   });
 
+  it("saves the latest Agent test case name and exact assertions entered before repaint", async () => {
+    mocked.saveBotTestCases.mockResolvedValue([]);
+    const root = mount(<TestBench c={C} s={S} conv={conv([])} />);
+    await type(field("Event topic"), "deploy.finished");
+    await type(field("Name"), "Old name");
+    const writeGuard = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    if (!writeGuard) throw new Error("Missing safety assertion");
+    const change = (label: string, value: string) => {
+      const input = label === "At most this many steps" ? root.querySelector<HTMLInputElement>('input[placeholder="No limit"]') : field(label);
+      if (!input) throw new Error("Missing " + label);
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(() => {
+      change("Name", "Reviewed deployment check");
+      change("Answer must contain", "rollback");
+      change("Answer must not contain", "all clear");
+      change("At most this many steps", "3");
+      writeGuard.click();
+      buttonText("Save test case").click();
+      buttonText("Save test case").click();
+    });
+    expect(mocked.saveBotTestCases).toHaveBeenCalledExactlyOnceWith(C, "b1", [
+      expect.objectContaining({ label: "Reviewed deployment check", event: "deploy.finished",
+        expect: { contains: ["rollback"], notContains: ["all clear"], maxSteps: 3, noMutations: true } }),
+    ]);
+    expect(mocked.runSandbox).not.toHaveBeenCalled();
+  });
+
   it("stops showing a pass or fail once the case it described is changed", async () => {
     const kase: BotTestCase = { id: "case1", label: "Quick check", event: "a" };
     const out = { status: "ok", triggerMatched: true, assertions: { passed: true, checks: [] }, metrics: { durationMs: 1, steps: 1, tokens: { inputTokens: 1, outputTokens: 1 } }, proposedMutations: [], stateDiff: { changedKeys: [], before: {}, after: {} }, handoffPreview: [], trace: [] } as unknown as BotTestOutput;
