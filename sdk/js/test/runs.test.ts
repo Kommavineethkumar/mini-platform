@@ -2,8 +2,9 @@
 // boundary parsers for what the engines answer.
 import { describe, expect, it } from "vitest";
 import {
-  MAX_DEFINITION, MAX_STEPS, NOTEBOOK_STARTER, RECIPE_STARTER, RUN_ACTIONS, mayRunNote, outputText, parseNotebookNote, parseNotebookRun,
-  parseRecipeNote, parseRecipeRun, parseRuns, recipeNoteText, runText,
+  MAX_DEFINITION, MAX_STEPS, NOTEBOOK_STARTER, NOTE_ENGINE_ACTIONS, OUTPUT_LIMITS, RECIPE_STARTER, RUN_ACTIONS, clockWords, definitionDigest, mayRunNote,
+  outputText, parseNoteSchedule, parseNotebookNote, parseNotebookRun, parseRecipeNote, parseRecipeRun, parseRuns, parseScheduleForm, recipeNoteText,
+  runText, scheduleWords, stepOutputView,
 } from "../src/runs";
 
 const STANDUP = `# Standup summary
@@ -96,14 +97,14 @@ describe("parseRecipeNote", () => {
     for (const bad of [null, 42, {}, "\u0000\u202e".repeat(1000), "#".repeat(70_000), "## Steps\n".repeat(5000)]) {
       expect(() => parseRecipeNote(bad)).not.toThrow();
     }
-    expect(parseRecipeNote("x".repeat(MAX_DEFINITION + 1)).problems[0]!.message).toMatch(/too long/);
+    expect(parseRecipeNote("x".repeat(MAX_DEFINITION + 1)).problems[0]?.message).toMatch(/too long/);
   });
 
   it("keeps prototype keys and control characters out", () => {
     const { recipe } = parseRecipeNote('# T\u202e\u0007\n## Steps\n1. Go\u0000: notes.create.v1 {"text": "hi"}');
     expect(recipe.title).toBe("T");
-    expect(recipe.steps[0]!.label).toBe("Go");
-    expect(Object.getPrototypeOf(recipe.steps[0]!.input)).toBe(Object.prototype);
+    expect(recipe.steps[0]?.label).toBe("Go");
+    expect(Object.getPrototypeOf(recipe.steps[0]?.input)).toBe(Object.prototype);
   });
 
   it("caps steps", () => {
@@ -179,10 +180,12 @@ describe("the engines' answers", () => {
     });
     expect(run).toEqual({
       id: "run_1", at: 5, durationMs: 10, status: "handoff", summary: "Done", stopped: true,
-      steps: [{ action: "notes.create.v1", status: "ok", output: '{"id":"n_1"}', label: "<b>Write</b>", ms: 3 }],
+      steps: [{ action: "notes.create.v1", status: "ok", output: '{"id":"n_1"}', view: { kind: "fields", fields: [{ name: "id", value: "n_1" }], raw: '{\n  "id": "n_1"\n}' }, label: "<b>Write</b>", ms: 3 }],
       handoff: { app: "dev.mini.agent", view: "panel", params: { prompt: "p", send: true } },
     });
-    expect(parseRecipeRun({ status: "ok", steps: [], summary: "", handoff: { app: "dev.mini.browser", view: "main", params: {} } })!.handoff).toBeUndefined();
+    expect(parseRecipeRun({ status: "ok", steps: [], summary: "", handoff: { app: "dev.mini.browser", view: "main", params: {} } })?.handoff).toBeUndefined();
+    expect(parseRecipeRun({ status: "ok", steps: [], summary: "", via: "schedule" })?.via).toBe("schedule");
+    expect(parseRecipeRun({ status: "ok", steps: [], summary: "", via: "agent" })?.via).toBeUndefined();
     expect(parseRecipeRun({ status: "done", steps: [] })).toBeNull();
     expect(parseRecipeRun(null)).toBeNull();
   });
@@ -196,7 +199,7 @@ describe("the engines' answers", () => {
         { index: 1.5, kind: "script", status: "ok" },
       ],
     });
-    expect(run!.cells).toEqual([
+    expect(run?.cells).toEqual([
       { index: 0, kind: "script", status: "ok", type: "Number", value: "16", printed: ["hi"] },
       { index: 1, kind: "example", status: "error", error: "AssertionError: no", line: 2, examples: [{ name: "a", status: "fail", error: "no" }] },
     ]);
@@ -215,5 +218,88 @@ describe("the engines' answers", () => {
     expect(outputText({ a: 1 })).toBe('{"a":1}');
     const loop: Record<string, unknown> = {}; loop.self = loop;
     expect(outputText(loop)).toBeUndefined();
+  });
+});
+
+describe("a step's output, readable", () => {
+  it("draws text as text, and a JSON string as what it holds", () => {
+    expect(stepOutputView("three notes changed")).toEqual({ kind: "text", text: "three notes changed" });
+    expect(stepOutputView(42)).toEqual({ kind: "text", text: "42" });
+    expect(stepOutputView('{"title": "A"}')).toMatchObject({ kind: "fields", fields: [{ name: "title", value: "A" }] });
+    // a long output Recipes kept cut is text again
+    expect(stepOutputView('{"title": "A", "body": "…')).toEqual({ kind: "text", text: '{"title": "A", "body": "…' });
+    expect(stepOutputView(null)).toBeUndefined();
+    expect(stepOutputView(["a", "b"])).toMatchObject({ kind: "text", text: "a\nb" });
+    expect(stepOutputView([])).toMatchObject({ kind: "text", text: "Nothing" });
+  });
+
+  it("draws a list of records as titles and a few fields, the whole JSON kept for Show raw", () => {
+    const notes = Array.from({ length: 60 }, (_, i) => ({ id: `n_${i}`, title: `Note ${i}`, updatedAt: 1000 + i, tags: ["a", "b"], body: { deep: true } }));
+    const v = stepOutputView({ notes, total: 60 });
+    expect(v?.kind).toBe("records");
+    if (v?.kind !== "records") return;
+    expect(v.label).toBe("notes");
+    expect(v.items).toHaveLength(OUTPUT_LIMITS.records);
+    expect(v.more).toBe(10);
+    expect(v.items[0]).toEqual({ title: "Note 0", fields: [{ name: "id", value: "n_0" }, { name: "updated at", value: "1000" }, { name: "tags", value: "a, b" }] });
+    expect(JSON.parse(v.raw).notes).toHaveLength(60);
+  });
+
+  it("draws an object with a long text as that text, and a flat object as fields", () => {
+    const digest = { text: "Yesterday: 3 notes changed in Notes, 2 pages read in Browser, one run in Recipes.", count: 6, apps: ["Notes", "Browser"] };
+    expect(stepOutputView(digest)).toMatchObject({ kind: "text", text: digest.text });
+    expect(stepOutputView({ id: "n_1", created: true, at: 5 })).toMatchObject({ kind: "fields", fields: [{ name: "id", value: "n_1" }, { name: "created", value: "yes" }, { name: "at", value: "5" }] });
+    expect(stepOutputView({ deep: { er: { x: 1 } } })).toMatchObject({ kind: "raw" });
+  });
+
+  it("keeps hostile text plain and prototype keys out", () => {
+    const v = stepOutputView([{ title: "a\u202eb\u0000c", __proto__: { x: 1 }, constructor: "y" }]);
+    expect(v).toMatchObject({ kind: "records", items: [{ title: "ab c", fields: [] }] });
+    const loop: Record<string, unknown> = {}; loop.self = loop;
+    expect(stepOutputView(loop)).toBeUndefined();
+    expect(() => stepOutputView({ big: "x".repeat(100_000) })).not.toThrow();
+  });
+});
+
+describe("a recipe note's schedule", () => {
+  it("names Notes' exact engine actions in the manifest's order, schedule last", () => {
+    expect(NOTE_ENGINE_ACTIONS).toEqual([
+      "recipes.note.run.v1", "recipes.note.stop.v1", "recipes.note.runs.v1",
+      "moldable.notebook.run.v1", "moldable.notebook.stop.v1", "moldable.notebook.runs.v1", RUN_ACTIONS.recipe.schedule,
+    ]);
+    expect(RUN_ACTIONS.recipe.schedule).toBe("recipes.note.schedule.v1");
+  });
+
+  it("reads a schedule form and refuses what is not one", () => {
+    expect(parseScheduleForm({ kind: "weekdays", at: "08:00" })).toEqual({ kind: "weekdays", at: "08:00" });
+    expect(parseScheduleForm({ kind: "days", at: "09:30", days: [4, 1] })).toEqual({ kind: "days", at: "09:30", days: [1, 4] });
+    expect(parseScheduleForm({ kind: "hours", every: 2 })).toEqual({ kind: "hours", every: 2 });
+    for (const bad of [null, { kind: "minutes", every: 1 }, { kind: "daily", at: "8:00" }, { kind: "daily", at: "24:00" }, { kind: "days", at: "08:00", days: [] }, { kind: "days", at: "08:00", days: [7] }, { kind: "hours", every: 0 }, { kind: "hours", every: 1.5 }, { kind: "cron", cron: "* * * * *" }]) {
+      expect(parseScheduleForm(bad)).toBeNull();
+    }
+  });
+
+  it("says a schedule in words", () => {
+    expect(scheduleWords({ kind: "weekdays", at: "08:00" })).toBe("every weekday at 8:00");
+    expect(scheduleWords({ kind: "daily", at: "18:30" })).toBe("every day at 18:30");
+    expect(scheduleWords({ kind: "days", at: "09:00", days: [1, 4] })).toBe("every Monday and Thursday at 9:00");
+    expect(scheduleWords({ kind: "days", at: "09:00", days: [0, 1, 2] })).toBe("every Sunday, Monday and Tuesday at 9:00");
+    expect(scheduleWords({ kind: "hours", every: 1 })).toBe("every hour");
+    expect(scheduleWords({ kind: "hours", every: 3 })).toBe("every 3 hours");
+    expect(clockWords("07:05")).toBe("7:05");
+  });
+
+  it("reads Recipes' answer about a schedule, dropping what cannot be trusted", () => {
+    const s = parseNoteSchedule({ routineId: "rt_1", form: { kind: "daily", at: "08:00" }, enabled: true, digest: "abc-1z", savedAt: 5, mode: "ask", inputs: { day: "yesterday", "bad key": "x" }, nextAt: 9, timeZone: "Europe/Berlin", pausedReason: "\u202e" });
+    expect(s).toEqual({ routineId: "rt_1", form: { kind: "daily", at: "08:00" }, enabled: true, digest: "abc-1z", savedAt: 5, mode: "ask", inputs: { day: "yesterday" }, nextAt: 9, timeZone: "Europe/Berlin" });
+    expect(parseNoteSchedule(null)).toBeNull();
+    expect(parseNoteSchedule({ routineId: "rt_1", form: { kind: "daily", at: "08:00" }, digest: "x", mode: "loud" })).toBeNull();
+    expect(parseNoteSchedule({ routineId: "rt 1", form: { kind: "daily", at: "08:00" }, digest: "x", mode: "ask" })).toBeNull();
+  });
+
+  it("gives the same digest for the same text, another for any edit", () => {
+    expect(definitionDigest(RECIPE_STARTER)).toBe(definitionDigest(String(RECIPE_STARTER)));
+    expect(definitionDigest(RECIPE_STARTER)).not.toBe(definitionDigest(`${RECIPE_STARTER} `));
+    expect(definitionDigest("")).toMatch(/^[a-z0-9]+-0$/);
   });
 });

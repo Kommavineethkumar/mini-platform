@@ -3,8 +3,8 @@
 // Nothing here keeps the recipe: only its runs are kept, by note, in Recipes' storage. And the kept.items provider rows.
 // Pure: the worker passes the reads in.
 import { KEPT_LIMITS, type KeptItem, type KeptList, type KeptListInput, type KeptSource } from "@mini/sdk/kept";
-import { NOTE_ID, RUN_KEY, mayRunNote, parseRecipeNote } from "@mini/sdk/runs";
-import { APP_ID, type Recipe, validateRecipe } from "./core";
+import { NOTE_ID, RUN_KEY, mayRunNote, parseRecipeNote, parseScheduleForm, type NoteScheduleForm, type NoteScheduleView } from "@mini/sdk/runs";
+import { APP_ID, type Recipe, type Routine, type ScheduleForm, validateRecipe } from "./core";
 
 /** Why a note may not be run by this caller, in plain words. */
 export const NOT_YOURS = "Only you can run a recipe note, from Notes or Recipes. An agent can run a kept recipe with recipes.run.v1.";
@@ -38,8 +38,8 @@ export function noteRecipeId(noteId: string): string {
  */
 export function recipeFromNote(text: unknown, noteId: string): Recipe {
   const { recipe, problems } = parseRecipeNote(text);
-  if (problems.length) {
-    const p = problems[0]!;
+  const p = problems[0];
+  if (p) {
     const more = problems.length > 1 ? ` (and ${problems.length - 1} more)` : "";
     throw bad(`${p.line ? `Line ${p.line}: ` : ""}${p.message}${more}.`);
   }
@@ -48,6 +48,43 @@ export function recipeFromNote(text: unknown, noteId: string): Recipe {
     inputs: recipe.inputs, prompt: recipe.prompt, mode: recipe.mode, actions: recipe.actions, apps: [],
     steps: recipe.steps.map(({ line: _line, ...s }) => s),
   });
+}
+
+// ---------------------------------------------------------------- a recipe note's schedule
+
+/**
+ * The schedule Notes asked for, as Recipes' own form, or a plain-words refusal. Notes offers every day, weekdays, some
+ * days (at a time) and every few hours; never minutes or cron, so a note cannot be made to run every minute.
+ */
+export function scheduleOfNote(v: unknown): ScheduleForm {
+  const f = parseScheduleForm(v);
+  if (!f) throw bad('"schedule" must be every day, every weekday or some days at a time like 08:00, or every 1 to 24 hours.');
+  switch (f.kind) {
+    case "hours": return { kind: "hours", every: f.every ?? 1 };
+    case "days": return { kind: "days", at: f.at, days: f.days ?? [] };
+    default: return { kind: f.kind, at: f.at };
+  }
+}
+
+/** A routine's schedule as Notes draws it; null for a form Notes does not offer (minutes, cron). */
+export function noteFormOf(f: ScheduleForm): NoteScheduleForm | null {
+  return parseScheduleForm(f.kind === "hours" ? { kind: "hours", every: Number(f.every) } : { kind: f.kind, at: f.at, ...(f.kind === "days" ? { days: f.days ?? [] } : {}) });
+}
+
+/** The note routine that runs this note, if any (one per note). */
+export const noteRoutineOf = <R extends Pick<Routine, "kind" | "note">>(routines: readonly R[], noteId: string): R | undefined =>
+  routines.find((r) => r.kind === "note" && r.note?.noteId === noteId);
+
+/** What Notes shows of a note's schedule (`recipes.note.runs.v1` `schedule`): never the copy's text. */
+export function noteScheduleView(r: Routine, nextAt: number | null | undefined): NoteScheduleView | null {
+  const form = noteFormOf(r.schedule);
+  if (!form || !r.note) return null;
+  return {
+    routineId: r.id, form, enabled: r.enabled, digest: r.note.digest, savedAt: r.note.savedAt, mode: r.note.mode, inputs: { ...r.inputs },
+    ...(r.schedule.timeZone ? { timeZone: r.schedule.timeZone } : {}),
+    ...(r.pausedReason ? { pausedReason: r.pausedReason } : {}),
+    ...(r.enabled && typeof nextAt === "number" && nextAt > 0 ? { nextAt } : {}),
+  };
 }
 
 // ---------------------------------------------------------------- kept.items (provider side)
@@ -95,3 +132,10 @@ export function keptList(recipes: readonly Recipe[], input: KeptListInput | unde
   });
   return { sources: [source], items, total: ordered.length, ...(from + limit < ordered.length ? { nextCursor: String(from + limit) } : {}) };
 }
+
+/**
+ * Why a note routine set up from Notes is off: the host lets only Recipes itself (its view, its own firing) put an entry on
+ * its schedule, never Recipes' worker answering another app (schedule.rs `ScheduleCap`). So the person turns it on here,
+ * in the app that will run it; Resume in Routines does that as Recipes.
+ */
+export const NOTE_TURN_ON = "Waiting for you to turn it on in Recipes";

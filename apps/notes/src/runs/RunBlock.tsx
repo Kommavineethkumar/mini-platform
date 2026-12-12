@@ -1,16 +1,19 @@
 // The run block of a note that runs (kinds `recipe` and `notebook`), above the note's text: what the note's text defines
-// (a recipe's inputs and steps, a notebook's scripts and examples), how its last run went, and Run / Stop. The text IS the
-// definition (@mini/sdk/runs); the engine app (Recipes, Moldable) runs it under its own rules and keeps its runs. This
-// block keeps answers in memory only, and runs nothing unless the person presses Run.
+// (a recipe's inputs and steps, a notebook's scripts and examples), how its last run went, Run / Stop, and for a recipe
+// its schedule. The text IS the definition (@mini/sdk/runs); the engine app (Recipes, Moldable) runs it under its own
+// rules and keeps its runs and schedule. This block keeps answers in memory only, and runs or schedules nothing unless the
+// person presses Run or Schedule.
 import { mini } from "@mini/sdk";
 import { Button, Checkbox, Field, Icon, IconButton, Pill, Select, Spinner, ago } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
-  RUN_ACTIONS, parseNotebookNote, parseRecipeNote,
-  type NotebookRunCell, type NotebookRunView, type RecipeNoteDraft, type RecipeRunStep, type RecipeRunView, type RunKind, type RunProblem,
+  RUN_ACTIONS, definitionDigest, parseNotebookNote, parseRecipeNote,
+  type NoteScheduleForm, type NoteScheduleView, type NotebookRunCell, type NotebookRunView, type RecipeNoteDraft, type RecipeRunStep, type RecipeRunView, type RunKind, type RunProblem,
 } from "@mini/sdk/runs";
 import { newRunKey, type RunFailure, type RunsClient } from "./client";
 import { runsClient } from "./host";
+import { Clip, StepOutput } from "./Output";
+import { ScheduleForm, ScheduleLine } from "./Schedule";
 import "./runs.css";
 
 export interface RunBlockProps {
@@ -75,6 +78,14 @@ function actionWords(action: string): string {
 
 const SHOW_RUNS = 5;
 
+/** A run's line under Recent runs: when, how it went, and whether the schedule started it. */
+export function historyLine(r: AnyRun): string {
+  const v = runVerdict(r);
+  const what = "cells" in r ? notebookSummary(r) : r.summary && r.summary !== v.text ? r.summary : "";
+  const via = !("cells" in r) && r.via === "schedule" ? " · on schedule" : "";
+  return `${v.text}${via}${what ? ` · ${what}` : ""}`;
+}
+
 export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlockProps) {
   const client = useMemo(() => given ?? runsClient(), [given]);
   const engine = RUN_ACTIONS[kind];
@@ -91,17 +102,29 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
   const [open, setOpen] = useState(true);
   const [values, setValues] = useState<Record<string, string>>({});
   const [background, setBackground] = useState(false);
+  /** A rule asks the person before the run (or the Stop) goes ahead: it waits in Requests. */
+  const [waiting, setWaiting] = useState<"run" | "stop" | null>(null);
+  const [schedule, setSchedule] = useState<NoteScheduleView | null>(null);
+  const [scheduling, setScheduling] = useState<"idle" | "form" | "saving">("idle");
+  const [scheduleFailure, setScheduleFailure] = useState<string | null>(null);
   const live = useRef(true);
-  const current = useRef<{ key: string; abort: AbortController } | null>(null);
+  const current = useRef<{ key: string; abort: AbortController; waiting: boolean } | null>(null);
   useEffect(() => () => { live.current = false; }, []);
 
-  // Is the engine here, and how did this note's last runs go (the engine keeps them; Notes asks again each time).
+  // Is the engine here, how did this note's last runs go, and is it scheduled (the engine keeps them; Notes asks again).
   useEffect(() => {
     let gone = false;
     void client.available(kind).then((a) => {
       if (gone) return;
       setAvail(a);
-      if (a !== "absent") void client.history(kind, noteId).then((runs) => { if (!gone) { setHistory(runs); setLast((l) => l ?? (runs[0] ? { run: runs[0], text: "" } : null)); } });
+      if (a !== "absent") {
+        void client.history(kind, noteId).then(({ runs, schedule: s }) => {
+          if (gone) return;
+          setHistory(runs);
+          setSchedule(s);
+          setLast((l) => l ?? (runs[0] ? { run: runs[0], text: "" } : null));
+        });
+      }
     });
     return () => { gone = true; };
   }, [client, kind, noteId]);
@@ -117,17 +140,23 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
     if (kind === "recipe" && asking.length && !confirmed) { setPhase("review"); return; }
     const key = newRunKey();
     const abort = new AbortController();
-    current.current = { key, abort };
+    const mine = { key, abort, waiting: false };
+    current.current = mine;
     setFailure(null);
+    setWaiting(null);
     setPhase("running");
     const ranText = text;
     const input: Record<string, unknown> = kind === "recipe"
       ? { text, noteId, runKey: key, inputs: Object.fromEntries(inputs.map((i) => [i.name, inputValue(i.name)])), headless: background && !!recipe?.recipe.prompt, tzOffsetMinutes: -new Date().getTimezoneOffset(), ...(confirmed?.length ? { confirmed } : {}) }
       : { text, noteId, runKey: key };
-    const out = await client.run(kind, input, abort.signal);
+    const out = await client.run(kind, input, abort.signal, (now) => {
+      mine.waiting = now;
+      if (live.current && current.current === mine) setWaiting(now ? "run" : null);
+    });
     if (!live.current || current.current?.key !== key) return;
     current.current = null;
     setPhase("idle");
+    setWaiting(null);
     if (!out.ok) {
       setFailure({ reason: out.reason, message: out.message });
       if (out.reason === "absent") setAvail("absent");
@@ -142,12 +171,42 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
     }
   };
 
+  /**
+   * Stop. A run still waiting for the person's OK has not started: ending the wait is enough (the SDK ends it at once),
+   * and nothing is sent to the engine. A run that is going gets the engine's stop for its key. Stop is not exempt from the
+   * person's rules: a rule that asks before the engine's actions asks before Stop too, and the block says so.
+   */
   const stop = async () => {
     const c = current.current;
     if (!c || phase !== "running") return;
     setPhase("stopping");
-    c.abort.abort(); // a run still waiting for a decision stops waiting
-    await client.stop(kind, c.key);
+    c.abort.abort();
+    if (c.waiting) return;
+    await client.stop(kind, c.key, (now) => { if (live.current && current.current === c) setWaiting(now ? "stop" : null); });
+  };
+
+  const saveSchedule = async (form: NoteScheduleForm) => {
+    setScheduling("saving");
+    setScheduleFailure(null);
+    const inputsNow = Object.fromEntries(inputs.map((i) => [i.name, inputValue(i.name)]));
+    const zone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return undefined; } })();
+    const out = await client.schedule({ noteId, text, schedule: form, inputs: inputsNow, tzOffsetMinutes: -new Date().getTimezoneOffset(), ...(zone ? { timeZone: zone } : {}) });
+    if (!live.current) return;
+    if (!out.ok) { setScheduling("form"); setScheduleFailure(out.message); return; }
+    setSchedule(out.schedule);
+    setScheduling("idle");
+    mini.ui.toast(!out.schedule ? "Schedule stopped" : out.schedule.enabled ? "Scheduled in Recipes" : "Saved in Recipes. Turn it on there to let it run.");
+  };
+
+  const stopSchedule = async () => {
+    setScheduling("saving");
+    setScheduleFailure(null);
+    const out = await client.schedule({ noteId, stop: true });
+    if (!live.current) return;
+    setScheduling("idle");
+    if (!out.ok) { setScheduleFailure(out.message); return; }
+    setSchedule(null);
+    mini.ui.toast("Schedule stopped");
   };
 
   // A step's or a cell's state shows only while the note still has that step where the run had it.
@@ -159,6 +218,12 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
   const cellOf = (i: number, cellKind: string) => (notebookRun?.cells.find((c) => c.index === i && c.kind === cellKind));
   const verdict = ran ? runVerdict(ran) : null;
   const region = `${words.label}: run`;
+  const digest = useMemo(() => definitionDigest(text), [text]);
+  const scheduleChanged = !!schedule && schedule.digest !== digest;
+  const canSchedule = kind === "recipe" && !!recipe && avail === "ready" && !problems.length && scheduling === "idle";
+  // Recent runs: the runs before the one the status line shows (that one is not listed twice), so the heading only ever
+  // stands over rows.
+  const earlier = history.filter((r) => r.id !== ran?.id).slice(0, SHOW_RUNS);
 
   return (
     <section class={`run-block${open ? "" : " closed"}`} aria-label={region} data-mini-region="editor/run" data-mini-region-label="Run block">
@@ -169,13 +234,14 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
           {busy
             ? <Button size="sm" icon="stop" onClick={() => void stop()} disabled={phase === "stopping"}>{phase === "stopping" ? "Stopping…" : "Stop"}</Button>
             : <Button size="sm" kind="primary" icon="play" onClick={() => void run()} disabled={!canRun || phase === "review"} title={problems.length ? "Fix the lines below first" : avail === "absent" ? `${engine.appName} is not here` : undefined}>{ran ? "Run again" : "Run"}</Button>}
+          {canSchedule && !schedule && !busy && <Button size="sm" icon="clock" onClick={() => { setOpen(true); setScheduling("form"); }}>Schedule…</Button>}
           <IconButton icon={open ? "up" : "down"} label={open ? `Hide the ${words.unit}s` : `Show the ${words.unit}s`} expanded={open} onClick={() => setOpen(!open)} />
         </span>
       </div>
 
       <div class="run-status" role="status">
-        {busy ? <><Spinner /> {phase === "stopping" ? `Stopping after the ${words.unit} that is running…` : `Running in ${engine.appName}…`}</>
-          : verdict && ran ? <><Pill kind={verdict.kind} dot>{verdict.text}</Pill> <span class="run-summary">{"cells" in ran ? notebookSummary(ran) : ran.summary}</span>{ran.at ? <span class="run-when"> · {ago(ran.at)}</span> : null}</>
+        {busy ? <><Spinner /> {phase === "stopping" ? (waiting === "stop" ? "Stop waits for your OK in Requests: your rules ask before it too." : `Stopping after the ${words.unit} that is running…`) : waiting === "run" ? "Waiting for your OK in Requests…" : `Running in ${engine.appName}…`}</>
+          : verdict && ran ? <><Pill kind={verdict.kind} dot>{verdict.text}</Pill> <span class="run-summary">{"cells" in ran ? notebookSummary(ran) : ran.summary}</span>{!("cells" in ran) && ran.via === "schedule" ? <span class="run-when"> · on schedule</span> : null}{ran.at ? <span class="run-when"> · {ago(ran.at)}</span> : null}</>
           : avail === "checking" ? null
           : avail === "absent" ? null
           : <span class="muted">Not run yet</span>}
@@ -191,6 +257,15 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
         )}
         {failure && <div class="run-note danger" role="alert"><Icon name="warn" size={12} /><span>{failure.message}</span></div>}
         {shared && <div class="run-note"><Icon name="users" size={12} /><span>Someone in this space may have written these {words.unit}s. Read them before you run them: they run as you.</span></div>}
+        {schedule && scheduling !== "form" && <ScheduleLine schedule={schedule} changed={scheduleChanged} busy={scheduling === "saving"} onChange={() => { setScheduleFailure(null); setScheduling("form"); }} onStop={() => void stopSchedule()}
+          onOpen={() => mini.ui.openView({ app: engine.app, view: "main", slot: "pane", params: { tab: "routines", routineId: schedule.routineId } })} />}
+        {scheduleFailure && <div class="run-note danger" role="alert"><Icon name="warn" size={12} /><span>{scheduleFailure}</span></div>}
+        {recipe && (scheduling === "form" || (scheduling === "saving" && !schedule)) && (
+          problems.length
+            ? <div class="run-note warn"><Icon name="warn" size={12} /><span>Fix the lines below before you schedule this note.</span></div>
+            : <ScheduleForm recipe={recipe.recipe} inputs={Object.fromEntries(inputs.map((i) => [i.name, inputValue(i.name)]))} current={schedule} shared={shared} busy={scheduling === "saving"}
+                onSave={(f) => void saveSchedule(f)} onCancel={() => { setScheduling("idle"); setScheduleFailure(null); }} />
+        )}
         {problems.length > 0 && (
           <div class="run-note warn">
             <Icon name="warn" size={12} />
@@ -206,7 +281,7 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
         {recipe?.recipe.prompt && (
           <Checkbox checked={background} onChange={setBackground} disabled={busy} label="Run the Agent part in the background" sub="Without opening the Agent; its answer shows here when it is done." />
         )}
-        {recipeRun?.text && <section class="run-answer" aria-label="The Agent's answer">{recipeRun.text}</section>}
+        {recipeRun?.text && <section class="run-answer" aria-label="The Agent's answer"><Clip text={recipeRun.text} label="the Agent's answer" /></section>}
         {notebook && <NotebookParts cells={notebook.cells} cellOf={cellOf} busy={busy} />}
 
         {phase === "review" && (
@@ -221,16 +296,13 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
           </fieldset>
         )}
 
-        {history.length > 0 && (
-          <div class="run-history">
-            <div class="cap">Recent runs</div>
+        {earlier.length > 0 && (
+          <section class="run-history" aria-label="Recent runs">
+            <div class="cap" aria-hidden="true">Recent runs</div>
             <ul>
-              {history.slice(0, SHOW_RUNS).map((r) => {
-                const v = runVerdict(r);
-                return <li key={r.id}><span class={`run-dot ${v.kind}`} aria-hidden="true" /><span class="run-h-when">{r.at ? ago(r.at) : "Earlier"}</span><span class="run-h-what">{v.text}{"cells" in r ? ` · ${notebookSummary(r)}` : r.summary && r.summary !== v.text ? ` · ${r.summary}` : ""}</span></li>;
-              })}
+              {earlier.map((r) => <li key={r.id}><span class={`run-dot ${runVerdict(r).kind}`} aria-hidden="true" /><span class="run-h-when">{r.at ? ago(r.at) : "Earlier"}</span><span class="run-h-what">{historyLine(r)}</span></li>)}
             </ul>
-          </div>
+          </section>
         )}
         <p class="run-foot">{kind === "recipe"
           ? "Every step runs under your rules and the recipe's mode. Anything that sends data out or deletes waits for your OK."
@@ -267,15 +339,16 @@ function RecipeParts({ recipe, inputValue, setValue, stepOf, busy }: {
       {recipe.steps.length > 0 && (
         <ol class="run-steps" aria-label="Steps">
           {recipe.steps.map((s, i) => {
-            const st = busy ? { text: "Running…", tone: "muted" as const } : stepState(stepOf(i, s.action));
-            const out = busy ? undefined : stepOf(i, s.action)?.output;
+            // The engine answers once, at the end: which step is going is not known here, so no step claims to be running
+            const st = busy ? { text: "In this run", tone: "muted" as const } : stepState(stepOf(i, s.action));
+            const got = busy ? undefined : stepOf(i, s.action);
             return (
               <li key={`${i}-${s.action}`} class={`run-step tone-${st.tone}`}>
                 <span class="run-num" aria-hidden="true">{i + 1}</span>
                 <div class="run-step-body">
                   <div class="run-step-top"><strong>{s.label ?? s.action}</strong><span class="run-kind">{actionWords(s.action)}{s.ask ? " · asks first" : ""}</span></div>
                   <span class={`run-state tone-${st.tone}`}>{st.text}</span>
-                  {out && <pre class="run-out" tabIndex={0}>{out}</pre>}
+                  {got?.view ? <StepOutput view={got.view} label={`step ${i + 1}`} /> : got?.output ? <Clip text={got.output} label={`step ${i + 1}`} /> : null}
                 </div>
               </li>
             );
@@ -306,17 +379,17 @@ function NotebookParts({ cells, cellOf, busy }: { cells: { kind: "script" | "exa
     <ol class="run-steps" aria-label="Scripts">
       {cells.map((c, i) => {
         const got = busy ? undefined : cellOf(i, c.kind);
-        const st = busy ? { text: "Running…", tone: "muted" as const } : cellState(got);
+        const st = busy ? { text: "In this run", tone: "muted" as const } : cellState(got);
         const lines = c.source.split("\n");
         return (
           <li key={`${i}-${c.kind}`} class={`run-step tone-${st.tone}`}>
             <span class="run-num" aria-hidden="true">{i + 1}</span>
             <div class="run-step-body">
               <div class="run-step-top"><strong>{c.kind === "example" ? "Example" : "Script"}</strong><span class="run-kind">{lines.length} {lines.length === 1 ? "line" : "lines"}</span></div>
-              <pre class="run-code" tabIndex={0}>{lines.slice(0, 6).join("\n")}{lines.length > 6 ? "\n…" : ""}</pre>
+              <pre class="run-code">{lines.slice(0, 6).map((l) => (l.length > 160 ? `${l.slice(0, 159)}…` : l)).join("\n")}{lines.length > 6 ? "\n…" : ""}</pre>
               <span class={`run-state tone-${st.tone}`}>{st.text}</span>
-              {got?.status === "ok" && c.kind === "script" && got.value !== undefined && got.type !== "undefined" && <pre class="run-out run-value" tabIndex={0}>{got.type ? `${got.type}: ` : ""}{got.value}</pre>}
-              {got?.printed && <pre class="run-out" tabIndex={0}>{got.printed.join("\n")}</pre>}
+              {got?.status === "ok" && c.kind === "script" && got.value !== undefined && got.type !== "undefined" && <Clip mono cls="run-value" text={`${got.type ? `${got.type}: ` : ""}${got.value}`} label={`the value of script ${i + 1}`} />}
+              {got?.printed && <Clip mono text={got.printed.join("\n")} label={`what script ${i + 1} printed`} />}
               {got?.examples && (
                 <ul class="run-examples">
                   {got.examples.map((e) => <li key={e.name} class={e.status === "pass" ? "tone-ok" : "tone-danger"}><Icon name={e.status === "pass" ? "check" : "x"} size={11} /> {e.name}{e.error ? `: ${e.error}` : ""}</li>)}

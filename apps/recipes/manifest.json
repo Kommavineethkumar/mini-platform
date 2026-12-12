@@ -964,7 +964,7 @@
     {
       "id": "recipes.note.runs.v1",
       "title": "A recipe note's runs",
-      "description": "The last runs of a recipe note, newest first, as Recipes kept them. Only for the person, from Notes or Recipes.",
+      "description": "The last runs of a recipe note, newest first, as Recipes kept them, and the note's schedule if it has one (never the note's text). Only for the person, from Notes or Recipes.",
       "input": {
         "type": "object",
         "properties": {
@@ -984,6 +984,12 @@
             "items": {
               "type": "object"
             }
+          },
+          "schedule": {
+            "type": [
+              "object",
+              "null"
+            ]
           }
         },
         "required": [
@@ -991,6 +997,62 @@
         ]
       },
       "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.note.schedule.v1",
+      "title": "Schedule a recipe note",
+      "description": "Runs a recipe note on a schedule (every day, weekdays, some days at a time, or every 1 to 24 hours), changes it, or stops it (stop: true). What runs is a copy of the note's text as given now: later edits run only when it is scheduled again. It runs under the note's mode, with the Agent part in the background, and skips steps that ask first. One schedule per note. Only for the person, from Notes or Recipes.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "noteId": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "The note's text now: the copy that runs"
+          },
+          "schedule": {
+            "type": "object",
+            "description": "{kind: daily|weekdays|days|hours, at?: \"HH:MM\", days?: [0-6], every?: 1-24}"
+          },
+          "inputs": {
+            "type": "object",
+            "description": "Input values by name"
+          },
+          "tzOffsetMinutes": {
+            "type": "integer",
+            "description": "Minutes east of UTC"
+          },
+          "timeZone": {
+            "type": "string",
+            "description": "IANA zone for a daily, weekday or days schedule"
+          },
+          "stop": {
+            "type": "boolean",
+            "description": "Stop the note's schedule"
+          }
+        },
+        "required": [
+          "noteId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "schedule": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "schedule"
+        ]
+      },
+      "sideEffect": "local",
       "handler": "worker"
     },
     {

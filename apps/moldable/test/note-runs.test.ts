@@ -18,7 +18,7 @@ function fakeCtx(actor: unknown = NOTES, task?: string, onGet?: (key: string) =>
   const kv = new Map<string, unknown>();
   const ctx = {
     log: () => {}, settings: {}, actor, ...(task ? { task } : {}), context: { workspace: "local:test" },
-    async cap(c: string, op: string, a: any) {
+    async cap(c: string, op: string, a: { key: string; value?: unknown; prefix?: string }) {
       if (c === "storage.kv") {
         if (op === "get") { onGet?.(a.key); return { value: kv.get(a.key) ?? null }; }
         if (op === "set") { kv.set(a.key, a.value); return {}; }
@@ -39,7 +39,7 @@ const NOTE = [
   "```moldscript", "throw new Error('boom')", "```",
 ].join("\n");
 
-const run = (input: Record<string, unknown>, ctx: WorkerCtx) => worker["moldable.notebook.run.v1"]({ noteId: "n_1", ...input } as any, ctx);
+const run = (input: Record<string, unknown>, ctx: WorkerCtx) => worker["moldable.notebook.run.v1"]({ noteId: "n_1", ...input } as Parameters<(typeof worker)["moldable.notebook.run.v1"]>[0], ctx);
 
 describe("moldable.notebook.run.v1", () => {
   it("runs each cell in order, then the examples, and answers what Notes can draw", async () => {
@@ -49,7 +49,7 @@ describe("moldable.notebook.run.v1", () => {
     expect(out.status).toBe("failed");
     expect(out.cells.map((c) => [c.kind, c.status])).toEqual([["script", "ok"], ["example", "error"], ["script", "error"]]);
     expect(out.cells[0]).toMatchObject({ type: "number", value: "16", printed: ["adding"] });
-    expect(out.cells[1]!.examples).toEqual([{ name: "adds up", status: "pass" }, { name: "wrong", status: "fail", error: "AssertionError: Expected 2 but got 1" }]);
+    expect(out.cells[1]?.examples).toEqual([{ name: "adds up", status: "pass" }, { name: "wrong", status: "fail", error: "AssertionError: Expected 2 but got 1" }]);
     expect(out.cells[2]).toMatchObject({ error: "Error: boom", line: 1 });
     expect([out.pass, out.fail]).toEqual([1, 1]);
     // only the run is kept: no page, no tool
@@ -94,7 +94,7 @@ describe("moldable.notebook.run.v1", () => {
     let stop: (() => unknown) | null = null;
     let reads = 0;
     // the first stop check happens before cell 1; press Stop on the second check (before cell 2)
-    const { ctx, kv } = fakeCtx(NOTES, undefined, (key) => { if (key.startsWith("note-stop:") && ++reads === 2) void stop!(); });
+    const { ctx, kv } = fakeCtx(NOTES, undefined, (key) => { if (key.startsWith("note-stop:") && ++reads === 2) void stop?.(); });
     stop = () => kv.set("note-stop:key_12345", 1);
     const out = await run({ text: NOTE, runKey: "key_12345" }, ctx);
     expect(out.status).toBe("stopped");
@@ -133,7 +133,7 @@ describe("moldable.kept.list.v1", () => {
     expect(parseKeptList(json), "list reply against @mini/sdk/kept").toEqual(json);
     return raw;
   };
-  const list = async (input: unknown, ctx: WorkerCtx) => meetsContract(await worker["moldable.kept.list.v1"](input as any, ctx));
+  const list = async (input: unknown, ctx: WorkerCtx) => meetsContract(await worker["moldable.kept.list.v1"](input as Parameters<(typeof worker)["moldable.kept.list.v1"]>[0], ctx));
 
   it("lists pages edited last first, never a script, opening each in Moldable", async () => {
     const { ctx, kv } = fakeCtx();
@@ -154,8 +154,8 @@ describe("moldable.kept.list.v1", () => {
 
   it("is declared as Notes finds it", () => {
     expect(manifest.actions.find((a) => a.id === "moldable.kept.list.v1")).toMatchObject({ sideEffect: "none", handler: "worker" });
-    expect((manifest as any).provides).toEqual([{ id: "kept.items", version: "1.0.0", features: ["list"] }]);
+    expect((manifest as { provides?: unknown }).provides).toEqual([{ id: "kept.items", version: "1.0.0", features: ["list"] }]);
     for (const id of [RUN_ACTIONS.notebook.run, RUN_ACTIONS.notebook.stop, RUN_ACTIONS.notebook.runs]) expect(manifest.actions.some((a) => a.id === id), id).toBe(true);
-    expect(manifest.actions.find((a) => a.id === RUN_ACTIONS.notebook.run)!.sideEffect).toBe(manifest.actions.find((a) => a.id === "moldable.examples.run.v1")!.sideEffect);
+    expect(manifest.actions.find((a) => a.id === RUN_ACTIONS.notebook.run)?.sideEffect).toBe(manifest.actions.find((a) => a.id === "moldable.examples.run.v1")?.sideEffect);
   });
 });
