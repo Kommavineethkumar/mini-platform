@@ -1,4 +1,4 @@
-// Joint runs (Prompt 58): who pays for one job shared by two teams. Pure (unit-tested); the section only renders it.
+// Runs with partners (Prompt 58): who pays for one job shared by two teams. Pure (unit-tested); the section only renders it.
 // Money is whole micro-USD on the wire. A missing price or missing usage is a gap, never an invented number.
 import { MAX_MICROS, dollarsToMicros, formatUsd } from "./gateway";
 

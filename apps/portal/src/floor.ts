@@ -1,6 +1,6 @@
 // The org at a glance (Labs, `labsFloor`; portal.html#floor): the organisation as a floor plan. Teams (workspaces) are
 // rooms, members stand in the rooms of the teams they are in, agents are small figures (team bots, and the shared Agent
-// runs the Run desk lists), and shared compute pools and the AI Gateway are fixtures along the wall. Live state is drawn on
+// runs the Agent runs lists), and shared compute pools and the AI Gateway are fixtures along the wall. Live state is drawn on
 // it: who has a request waiting, which agent run is going, which room is over its AI budget.
 //
 // A view over data the Portal already loads for its own sections, nothing more. No I/O here: the caller hands in what it
@@ -143,7 +143,7 @@ export function buildFloor(input: FloorInput): Floor {
     if (!r) continue;
     r.agents.push({ id: `bot:${b.id}`, name: b.name || "Team bot", kind: "bot", running: false, waiting: false, face: botFace(b), label: `Team bot ${b.name || "without a name"}${b.role ? `, ${b.role}` : ""}.`, open: to("teambots") });
   }
-  // Shared Agent runs the viewer may read (the Run desk's own list). Only runs going or waiting are drawn.
+  // Shared Agent runs the viewer may read (the Agent runs's own list). Only runs going or waiting are drawn.
   for (const o of input.orders ?? []) {
     for (const run of o.runs ?? []) {
       const running = run.outcome === "in_flight";

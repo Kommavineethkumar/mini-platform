@@ -99,7 +99,7 @@ describe("permission matrix", () => {
   });
   it("groups keep order", () => {
     const g = permissionGroups();
-    expect(g.map((x) => x.group)).toEqual(["People", "Workspaces", "Catalog", "Agent and policy", "Audit", "Collaboration"]);
+    expect(g.map((x) => x.group)).toEqual(["People", "Workspaces", "Catalog", "Agent and policy", "Activity", "Collaboration"]);
     expect(g.reduce((n, x) => n + x.items.length, 0)).toBe(PERMISSIONS.length);
   });
 });

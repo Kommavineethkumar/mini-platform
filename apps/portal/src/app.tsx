@@ -153,7 +153,7 @@ export function Shell({ session: s, pendingSection, clearPending, answer }: { se
     { label: "Operator", items: inGroup("operator") },
   ].filter((g) => g.items.length);
   const openFromList = (id: NavId) => { setPicking(false); openItem(id); };
-  const tabs = item && hasTabs(item) ? item.sections.map((x) => ({ value: x.id, label: badge(x.id) > 0 ? <>{x.label}<span class="num portal-navtabs-count" aria-label={`${badge(x.id)} waiting`}>{badge(x.id)}</span></> : x.label })) : undefined;
+  const tabs = item && hasTabs(item) ? item.sections.map((x) => ({ value: x.id, label: badge(x.id) > 0 ? <>{x.label}<span class="num portal-navtabs-count" aria-hidden="true">{badge(x.id)}</span><span class="sr-only">, {badge(x.id)} waiting</span></> : x.label })) : undefined;
 
   return (
     <div ref={rootRef} class="portal-shell" style={{ height: "100%", display: "flex", flexDirection: narrow ? "column" : "row", minWidth: 0 }}>

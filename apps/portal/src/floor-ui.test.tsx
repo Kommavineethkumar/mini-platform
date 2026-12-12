@@ -84,7 +84,7 @@ describe("on Overview, for an admin", () => {
     expect(rooms.map((r) => r.dataset.state)).toEqual(["over", "busy"]);
     expect(button(/^Dana Lee: 1 agent request waiting for a decision\. Opens Approvals\.$/)).toBeTruthy();
     expect(button(/^Team bot Scout, Triage\. Opens Team bots\.$/)).toBeTruthy();
-    expect(button(/^Agent run “Nightly sweep”: running\. Opens Run desk\.$/)).toBeTruthy();
+    expect(button(/^Agent run “Nightly sweep”: running\. Opens Agent runs\.$/)).toBeTruthy();
     expect(button(/^AI budgets: \$2\.00 this month, no monthly limit\. Opens AI budgets\.$/)).toBeTruthy();
     expect(root.querySelector(".floor-room[data-state=\"over\"]")?.textContent).toContain("Over budget");
   });

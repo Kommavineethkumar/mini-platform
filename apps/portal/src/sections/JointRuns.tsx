@@ -29,7 +29,7 @@ function JointRunsView({ account, person, org }: { account: string; person: stri
   if (api.getAccount() !== account) return null;
   return (
     <Page>
-      <PageHead icon="layers" title="Joint runs" sub="One job shared by two teams: agree in advance which workspace pays, then reconcile the same work order once."
+      <PageHead icon="layers" title="Runs with partners" sub="One job shared by two teams: agree first which workspace pays, then settle the costs once."
         right={<Button kind="primary" disabled={proposal.busy || !!proposal.pending} onClick={() => setStarting(true)}>Propose who pays</Button>} />
       {proposal.pending && <Card>
         <p>Saved check for work order {proposal.pending.order} · ceiling {money(proposal.pending.ceiling)}.</p>

@@ -89,7 +89,7 @@ describe("the nav by role", () => {
     const tabs = (id: string) => navFor("admin").find((n) => n.id === id)!.sections.map((s) => s.label);
     expect(tabs("people")).toEqual(["People", "Workspaces"]);
     expect(tabs("library")).toEqual(["Shared", "Knowledge", "Team bots"]);
-    expect(tabs("agentwork")).toEqual(["Run desk", "Joint runs", "Shared compute", "App rollouts"]);
+    expect(tabs("agentwork")).toEqual(["Agent runs", "Runs with partners", "Shared compute", "App rollouts"]);
     expect(tabs("access")).toEqual(["Members", "Offboarding", "Groups and roles", "Devices"]);
     expect(tabs("apps")).toEqual(["Catalog", "App settings"]);
     expect(tabs("policies")).toEqual(["Policies", "AI budgets"]);
@@ -109,7 +109,7 @@ describe("Release readiness in the nav", () => {
   it("is the last Agent work tab once the section is allowed (the flag on)", () => {
     const nav = navFrom([...sectionsFor("member"), releases]);
     expect(nav).toHaveLength(7);
-    expect(nav.find((n) => n.id === "agentwork")?.sections.map((s) => s.label)).toEqual(["Run desk", "Joint runs", "Shared compute", "App rollouts", "Release readiness"]);
+    expect(nav.find((n) => n.id === "agentwork")?.sections.map((s) => s.label)).toEqual(["Agent runs", "Runs with partners", "Shared compute", "App rollouts", "Release readiness"]);
     expect(navItemOf("releases")?.id).toBe("agentwork");
   });
 });

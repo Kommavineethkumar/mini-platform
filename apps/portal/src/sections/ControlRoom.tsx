@@ -40,7 +40,7 @@ export function ControlRoom() {
   };
   return (
     <Page>
-      <PageHead title="Run desk" sub="Shared Agent runs you may see. Pause new work for one work order, review what is running, then resume." />
+      <PageHead title="Agent runs" sub="Shared Agent runs you may see. Pause new work for one work order, review what is running, then resume." />
       {elsewhere.length > 0 && (
         <Note icon="warn" tone="warn">
           {elsewhere.length === 1 ? "1 blocked job is" : `${elsewhere.length} blocked jobs are`} not on this list. Who it was escalated to and their acknowledgement are in Approvals.{" "}
