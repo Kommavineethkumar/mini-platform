@@ -71,7 +71,7 @@ export async function markAgentNo(tab: NoTab, origin: string, permission: string
   const req = agentNoMarkRequest(requestId);
   const id = beforeMarkId(req);
   let raw: unknown;
-  try { raw = await run(beforeMarkScript({ requestId: req, origin, perms, decision: "deny", at: anchor.box })); } catch { return false; }
+  try { raw = await run(beforeMarkScript({ requestId: req, origin, perms, decision: "deny", at: anchor.box, name: anchor.name })); } catch { return false; }
   if (!beforeMarkDrawn(raw)) return false;
   // One chip per permission set on a tab: the agent saying no again replaces the earlier one, and a tab keeps only the newest few.
   for (const m of [...marks.values()]) if (m.tabId === tab.id && m.permission === permission && m.id !== id) drop(m);
