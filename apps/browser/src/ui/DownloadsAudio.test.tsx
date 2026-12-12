@@ -53,6 +53,20 @@ it("retries unreadable saved downloads without calling the list empty", async ()
   expect(live.downloads.value).toMatchObject([{ id: saved.id }]);
 });
 
+it("does not remove a newly finished download from an old in-progress row", async () => {
+  live.noteDownload({ downloadId: "transition", state: "started", suggestedFilename: "transition.pdf" }, { private: true });
+  await act(() => render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root));
+  const remove = () => document.querySelector<HTMLButtonElement>('[aria-label="Remove transition.pdf from the list"]');
+  const old = must(remove());
+  await act(() => {
+    live.noteDownload({ downloadId: "transition", state: "completed", path: "/fixture/transition.pdf" }, { private: true });
+    old.click();
+  });
+  expect(live.downloads.value).toMatchObject([{ downloadId: "transition", state: "completed" }]);
+  await act(() => must(remove()).click());
+  expect(live.downloads.value).toHaveLength(0);
+});
+
 it("does not clear the download list from a dismissed popover", async () => {
   live.noteDownload({ downloadId: "old", state: "completed", path: "/fixture/old.pdf" }, { private: true });
   const onClose = vi.fn();
