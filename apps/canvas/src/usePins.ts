@@ -194,7 +194,13 @@ export function usePins(host: PinsHost): PinsApi {
       if (r.scope.key !== id) { elsewhere(id); return { done: false }; }
       const kv = kvApi();
       let spot: unknown;
-      try { spot = kv && ws ? (await inTurn(() => loadPlaces(kv, ws))).places.pins.find((p) => p.key === id)?.spot : undefined; } catch { spot = undefined; }
+      try {
+        if (!kv || !ws) throw new Error("Saved places are unavailable.");
+        spot = (await inTurn(() => loadPlaces(kv, ws))).places.pins.find((p) => p.key === id)?.spot;
+      } catch {
+        if (workspaceNow() === ws && roomRef.current === r) setToast("Could not read the saved spot. Try again.");
+        return { done: false };
+      }
       // A drag, resize or marquee under way is the person's: going back waits for it rather than cut it short (text being
       // typed is left to finish as their own edit when the canvas takes focus).
       if (workspaceNow() !== ws || roomRef.current !== r || (mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return { done: false };

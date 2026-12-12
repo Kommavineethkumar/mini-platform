@@ -174,6 +174,24 @@ it("does not apply a saved view after the workspace changes during its read", as
   } finally { finish(); }
 });
 
+it("keeps an unreadable saved spot distinct from no saved spot and allows a deliberate retry", async () => {
+  await pinOnRight();
+  await clickAt(-20,500);
+  const before = (canvas().getAttribute("aria-label"));
+  const get = appKv.get;
+  appKv.get = async key => {
+    if (key === placesKey("local:ws_1")) throw new Error("Temporary fixture read failure");
+    return get(key);
+  };
+  const args = { id:SCOPE.key,action:"place" };
+  expect(await command("action",args)).toEqual({ done:false });
+  expect(host.textContent).toContain("Could not read the saved spot. Try again.");
+  expect(canvas().getAttribute("aria-label")).toBe(before);
+  appKv.get = get;
+  expect(await command("action",args)).toEqual({ done:true,found:"exact" });
+  expect(canvas().getAttribute("aria-label")).toContain("1 selected");
+});
+
 it("goes back to the view, zoom and selection kept, and never writes to the board", async () => {
   await pinOnRight();
   const spot = must(kept()?.pins[0]?.spot, "spot");
