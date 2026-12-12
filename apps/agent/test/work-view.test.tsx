@@ -542,3 +542,23 @@ it("recovers when the Agent Work controller cannot open without moving an assign
     root.remove();
   }
 });
+
+it("keeps unfinished Agent Work reports private until an explicit post", async () => {
+  const { root, workAct } = page(task(), "Original reviewed report");
+  const report = must(root.querySelector<HTMLTextAreaElement>("#work-report-t1"), "report");
+  const post = must(button(root, "Post report"), "post");
+  await act(() => {
+    report.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    report.value = "ka";
+    report.dispatchEvent(new Event("input", { bubbles: true }));
+    post.click();
+  });
+  expect(workAct).not.toHaveBeenCalled();
+  await act(() => {
+    report.value = "確認しました";
+    report.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    expect(workAct).not.toHaveBeenCalled();
+    post.click(); post.click();
+  });
+  expect(workAct).toHaveBeenCalledExactlyOnceWith("post", "t1", "確認しました", { run: "run_1", hash: "x" });
+});

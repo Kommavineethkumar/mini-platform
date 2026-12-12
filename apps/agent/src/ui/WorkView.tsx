@@ -252,6 +252,10 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
   const [editing, setEditing] = useState<{ key: string; text: string } | null>(null);
   const [priorDraft, setPriorDraft] = useState("");
   const running = useRef(false);
+  const composing = useRef<string>();
+  const reportBox = useRef<HTMLTextAreaElement>(null);
+  const activePost = useRef<string>();
+  useLayoutEffect(() => () => { activePost.current = undefined; }, []);
   const revision = t.work?.held;
   const key = revision ? JSON.stringify([revision.run, revision.hash]) : "";
   const previousEdit = editing && editing.key !== key ? editing.text : "";
@@ -259,7 +263,7 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
   const heldDecision = t.work?.wait === "result";
   const cannotDecline = heldDecision && (!revision || held === undefined || !!previousEdit);
   const act = async (op: "start" | "post" | "decline" | "retry", text?: string) => {
-    if (running.current || (op === "post" && (!revision || previousEdit)) || (op === "decline" && cannotDecline)) return;
+    if (running.current || (op === "post" && (!revision || activePost.current !== key || composing.current === key || !text?.trim())) || (op === "decline" && cannotDecline)) return;
     running.current = true;
     setBusy(true);
     setNote(null);
@@ -277,15 +281,19 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
   const w = t.work;
   const id = `work-report-${t.id}`;
   const showReport = w?.state === "waiting_owner" && w.wait === "result" && held !== undefined && !!revision;
+  activePost.current = showReport && !previousEdit ? key : undefined;
+  const editReport = (text: string) => {
+    if (activePost.current === key && !running.current) setEditing(text === held ? null : { key, text });
+  };
   return (
     <span class="ag-mail-acts">
       {showReport && (
         <span class="ag-work-report">
           <label class="lbl" for={id}>The report, as it will be posted on the task (you can edit it)</label>
-          <textarea id={id} class="inp" rows={6} maxLength={MAX_REPORT} value={draft} disabled={busy} readOnly={!!previousEdit} onInput={(e) => {
-            const text = (e.target as HTMLTextAreaElement).value;
-            setEditing(text === held ? null : { key, text });
-          }} />
+          <textarea id={id} ref={reportBox} class="inp" rows={6} maxLength={MAX_REPORT} value={draft} disabled={busy} readOnly={!!previousEdit}
+            onInput={e => editReport(e.currentTarget.value)}
+            onCompositionStart={() => { if (activePost.current === key && !running.current) composing.current = key; }}
+            onCompositionEnd={e => { if (composing.current === key) { composing.current = undefined; editReport(e.currentTarget.value); } }} />
         </span>
       )}
       {(previousEdit || priorDraft) && <span class="ag-work-report">
@@ -297,7 +305,7 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
         setEditing(null);
       }}>Review current report</Button>}
       {w?.state === "waiting_owner" && w.wait !== "result" && <Button size="sm" kind="primary" disabled={busy} onClick={() => void act("start")}>{busy ? "Working…" : "Start"}</Button>}
-      {showReport && <Button size="sm" kind="primary" disabled={busy || !!previousEdit || !draft.trim()} onClick={() => void act("post", draft)}>Post report</Button>}
+      {showReport && <Button size="sm" kind="primary" disabled={busy || !!previousEdit || !draft.trim()} onClick={() => void act("post", reportBox.current?.value)}>Post report</Button>}
       {w?.state === "waiting_owner" && <Button size="sm" disabled={busy || cannotDecline} onClick={() => void act("decline")}>Turn down</Button>}
       {w?.state === "waiting_owner" && heldDecision && !showReport && <span class="muted">Review the current report before turning it down.</span>}
       {w?.state === "failed" && <Button size="sm" disabled={busy} onClick={() => void act("retry")}>Try again</Button>}
