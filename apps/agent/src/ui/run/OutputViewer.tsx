@@ -26,11 +26,25 @@ export function highlight(text: string, query: string): ComponentChildren {
   const out: ComponentChildren[] = [];
   const hay = text.toLowerCase();
   const needle = q.toLowerCase();
+  const sourceSpans: { start: number; end: number }[] = [];
+  // Lowercasing can expand a character (for example İ); those offsets cannot slice the original string.
+  if (hay.length !== text.length) {
+    let start = 0;
+    for (const char of text) {
+      const span = { start, end: start + char.length };
+      for (let i = 0; i < char.toLowerCase().length; i++) sourceSpans.push(span);
+      start = span.end;
+    }
+  }
   let at = 0;
-  for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, at)) {
-    if (i > at) out.push(text.slice(at, i));
-    out.push(<mark class="out-hit">{text.slice(i, i + needle.length)}</mark>);
-    at = i + needle.length;
+  for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + needle.length)) {
+    const start = sourceSpans[i]?.start ?? i;
+    const last = i + needle.length - 1;
+    const end = sourceSpans[last]?.end ?? last + 1;
+    if (end <= at) continue;
+    if (start > at) out.push(text.slice(at, start));
+    out.push(<mark class="out-hit">{text.slice(Math.max(at, start), end)}</mark>);
+    at = end;
   }
   if (!out.length) return text;
   if (at < text.length) out.push(text.slice(at));

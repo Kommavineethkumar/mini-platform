@@ -116,3 +116,26 @@ it("does not reuse another Agent output store with the same step reference", asy
     pane.remove();
   }
 });
+
+it("highlights the exact words in output search after a character expands in lowercase", async () => {
+  const { h, render } = await import("preact");
+  const { act } = await import("preact/test-utils");
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const pane = document.body.appendChild(document.createElement("div"));
+  const output = "İ: Ready and READY";
+  const store = { get: async <T,>() => output as T, set: vi.fn(async () => {}) };
+  try {
+    await act(() => render(h(OutputViewer, { store, outputRef: "out:unicode:step", title: "Unicode output", onClose() {} }), pane));
+    await vi.waitFor(() => expect(pane.querySelector(".out-text")?.textContent).toBe(output));
+    const field = must(pane.querySelector<HTMLInputElement>('input[type="search"]'));
+    await act(() => {
+      field.value = "ready";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(pane.querySelector(".out-match .t")?.textContent).toBe(output));
+    expect([...pane.querySelectorAll(".out-match mark")].map(mark => mark.textContent)).toEqual(["Ready", "READY"]);
+  } finally {
+    await act(() => render(null, pane));
+    pane.remove();
+  }
+});
