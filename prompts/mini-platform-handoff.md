@@ -16802,3 +16802,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Distinguish a failed storage read from a confirmed missing chat. An explicit retry can reopen only the same trace step; do not write state or open anything on failure.
 
 **Verification:** The old Replay misreported a transient failure while correctly reporting a truly missing chat. All 43 Replay tests and full Agent TypeScript passed after the fix.
+
+## Prompt 1953: Keep a teammate’s reviewer update when saving Team Board settings
+
+**Status:** Verified on main (768c4882c). Not deployed.
+
+**Prompt:** Skip untouched workflow settings when saving a column edit. If the confirmed workflow changes while a local workflow draft is open, keep that draft but do not submit the older reviewer.
+
+**Verification:** Both regression cases failed before the fix; 57 focused tests and strict Team Board TypeScript passed. Two live opt-ins were skipped; no Portal write or server compare-and-swap claim.
