@@ -94,7 +94,13 @@ export function Messages() {
   const learn = useCallback((more: Names | undefined) => { if (more && Object.keys(more).length) setExtraNames((n) => ({ ...n, ...more })); }, []);
 
   const listRead = useRef(0);
-  const confirmedReads = useMemo(() => new Map<string, number>(), [msgs, me]);
+  const observedHeads = useMemo(() => new Map<string, number>(), [msgs, me]);
+  const confirmedReads = useMemo(() => new Map<string, number>(), [msgs, me, s.account, org]);
+  const activeReadScope = useRef<typeof confirmedReads>();
+  useLayoutEffect(() => {
+    activeReadScope.current = confirmedReads;
+    return () => { activeReadScope.current = undefined; };
+  }, [confirmedReads]);
   const load = useCallback(async () => {
     const read = ++listRead.current;
     try {
@@ -102,6 +108,7 @@ export function Messages() {
       if (read !== listRead.current) return;
       const last = new Map(mail.map((m) => [m.id, m.last]));
       setConvs(list.map(c => {
+        observedHeads.set(c.id, Math.max(c.head, observedHeads.get(c.id) ?? 0));
         const row = { ...c, last: (c as MailItem).last ?? last.get(c.id) };
         const ack = confirmedReads.get(c.id);
         if (ack === undefined) return row;
@@ -114,7 +121,7 @@ export function Messages() {
     } catch (e) {
       if (read === listRead.current) { setError(explain(e)); setState((x) => (x === "ready" ? x : "error")); }
     }
-  }, [msgs, me, confirmedReads]);
+  }, [msgs, me, confirmedReads, observedHeads]);
   useEffect(() => {
     setState("loading"); void load();
     return () => { listRead.current++; };
@@ -180,23 +187,31 @@ export function Messages() {
       offs.push(mini.on("portal.message.created", (e: any) => {
         if (!ours(e)) return;
         const d = e.data ?? {};
-        const m = d.message as Message | undefined;
+        const id = d.conversation;
+        const seq = Number(d.seq);
+        if (typeof id !== "string" || !Number.isSafeInteger(seq) || seq <= 0) { soon(); return; }
+        // Replays cannot move a row back or replace the line for a newer sequence, even within one render turn.
+        if (seq < (observedHeads.get(id) ?? 0)) return;
+        observedHeads.set(id, seq);
+        const value = d.message as Message | undefined;
+        const m = value?.conversation === id && value.seq === seq && typeof value.body === "string" ? value : undefined;
         setConvs((list) => {
-          const at = list.findIndex((c) => c.id === d.conversation);
+          const at = list.findIndex((c) => c.id === id);
           if (at < 0) return list;
           const c = list[at]!;
-          const next = { ...c, head: Math.max(c.head, Number(d.seq) || 0), lastAt: m?.at ?? Date.now(), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };
+          const next = { ...c, head: Math.max(c.head, seq), lastAt: Math.max(c.lastAt ?? 0, m?.at ?? Date.now()), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };
           return [next, ...list.filter((_, i) => i !== at)].sort(byRecent);
         });
-        if (m && d.conversation) { fetched.current.set(d.conversation, m.seq); setPreviews((p) => ({ ...p, [d.conversation]: m })); }
+        if (m) { fetched.current.set(id, seq); setPreviews((p) => ({ ...p, [id]: m })); }
         soon();
       }));
       offs.push(mini.on("portal.resync", (e: any) => { if (ours(e)) soon(); }));
     } catch { /* no host events: the list refreshes when it is opened again */ }
     return () => { if (timer) clearTimeout(timer); offs.forEach((f) => f()); };
-  }, [s.account, org, load]);
+  }, [s.account, org, load, observedHeads]);
 
   const markedRead = useCallback((id: string, seq: number) => {
+    if (activeReadScope.current !== confirmedReads) return;
     const through = Math.max(confirmedReads.get(id) ?? 0, seq);
     confirmedReads.set(id, through);
     setConvs(list => list.map(c => c.id === id ? throughReadMark(c, me, through) : c));
@@ -421,10 +436,11 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
     setReadMarkFailed(false);
     try {
       await h.markRead({ seq });
+      // The named row can settle after this thread closes; only thread-local state requires the original open handle.
+      onRead(id, seq);
       if (handle.current !== h) return;
       readRefused.current = null;
       setReadSeq(current => Math.max(seq, current));
-      onRead(id, seq);
     } catch {
       if (handle.current === h) {
         readRefused.current = h;

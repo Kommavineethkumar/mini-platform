@@ -9,14 +9,14 @@ import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({
-  collab: undefined as unknown, kv: undefined as unknown, toast: vi.fn(),
+  collab: undefined as unknown, kv: undefined as unknown, toast: vi.fn(), workspace:"local:ws_1",
   handlers: new Map<string, (args: { id: string; action?: string }) => unknown>(),
   set: vi.fn(async (_entries: unknown[]) => 0),
 }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
-    get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return undefined; }, get context() { return { workspace: "local:ws_1" }; },
+    get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return undefined; }, get context() { return { workspace: mocks.workspace }; },
     settings: {}, view: { params: {} }, on: () => () => {},
     ui: { setTitle: vi.fn(), toast: (t: string) => mocks.toast(t), openView: vi.fn() },
     sidebar: { set: mocks.set, on: (cmd: string, fn: (args: { id: string; action?: string }) => unknown) => { mocks.handlers.set(cmd, fn); return () => { mocks.handlers.delete(cmd); }; } },
@@ -64,7 +64,7 @@ const host = document.createElement("div");
 document.body.append(host);
 let roomKv: ReturnType<typeof fakeKv>, appKv: ReturnType<typeof fakeKv>;
 beforeEach(async () => {
-  mocks.handlers.clear(); mocks.set.mockClear(); mocks.toast.mockReset();
+  mocks.handlers.clear(); mocks.set.mockClear(); mocks.toast.mockReset(); mocks.workspace = "local:ws_1";
   const f = fakeCollab(SCOPE);
   roomKv = f.kv; appKv = fakeKv();
   const r = await f.collab.room<Shape, never>("canvas", { validate: validShape });
@@ -121,6 +121,95 @@ it("publishes nothing until the board is pinned, then the board as a place", asy
   expect(toasts()).toContain("Pinned My space to the sidebar");
 });
 
+it("ignores the old board’s Pin button as soon as the host changes workspace", async () => {
+  const board = roomState();
+  const oldPin = must(button("Pin this board"),"old pin button");
+  mocks.workspace = "local:ws_2";
+  await click(oldPin);
+  expect(kept()).toBeUndefined();
+  expect(appKv.store.has(placesKey("local:ws_2"))).toBe(false);
+  expect(mocks.set).not.toHaveBeenCalled();
+  expect(roomState()).toBe(board);
+  mocks.workspace = "local:ws_1";
+  await click(button("Pin this board"));
+  expect(kept()?.pins).toMatchObject([{ key:SCOPE.key }]);
+  mocks.workspace = "local:ws_2";
+  expect(await command("action", { id:SCOPE.key,action:"spot" })).toEqual({ done:false });
+  expect(appKv.store.has(placesKey("local:ws_2"))).toBe(false);
+  expect(mocks.set).toHaveBeenCalledTimes(1);
+});
+
+it("does not publish a saved pin or say it pinned after the workspace changes", async () => {
+  let finish!: () => void, entered!: () => void;
+  const held = new Promise<void>(resolve => { finish=resolve; });
+  const saving = new Promise<void>(resolve => { entered=resolve; });
+  const save = appKv.set;
+  const writes: string[] = [];
+  appKv.set = async (key,value) => {
+    if (key === placesKey("local:ws_1")) { writes.push(key); entered(); await held; }
+    await save(key,value);
+  };
+  const before = roomState();
+  try {
+    await act(() => button("Pin this board")!.click());
+    await saving;
+    mocks.workspace = "local:ws_2";
+    await act(async () => finish());
+    await tick();
+    expect(writes).toEqual([placesKey("local:ws_1")]);
+    expect(kept()?.pins).toMatchObject([{ key:SCOPE.key }]);
+    expect(appKv.store.has(placesKey("local:ws_2"))).toBe(false);
+    expect(mocks.set).not.toHaveBeenCalled();
+    expect(toasts()).not.toContain("Pinned My space to the sidebar");
+    expect(roomState()).toBe(before);
+  } finally { finish(); }
+});
+
+it("does not apply a saved view after the workspace changes during its read", async () => {
+  await pinOnRight();
+  await clickAt(-20,500);
+  const before = roomState();
+  const zoom = zoomLabel();
+  const selection = canvas().getAttribute("aria-label");
+  expect(selection).toBe("Canvas with 2 shapes");
+  let finish!: () => void, entered!: () => void;
+  const held = new Promise<void>(resolve => { finish=resolve; });
+  const reading = new Promise<void>(resolve => { entered=resolve; });
+  const get = appKv.get;
+  appKv.get = async key => {
+    if (key === placesKey("local:ws_1")) { entered(); await held; }
+    return get(key);
+  };
+  try {
+    const going = command("action",{ id:SCOPE.key,action:"place" });
+    await reading;
+    mocks.workspace = "local:ws_2";
+    finish();
+    expect(await going).toEqual({ done:false });
+    expect(canvas().getAttribute("aria-label")).toBe(selection);
+    expect(zoomLabel()).toBe(zoom);
+    expect(roomState()).toBe(before);
+  } finally { finish(); }
+});
+
+it("keeps an unreadable saved spot distinct from no saved spot and allows a deliberate retry", async () => {
+  await pinOnRight();
+  await clickAt(-20,500);
+  const before = (canvas().getAttribute("aria-label"));
+  const get = appKv.get;
+  appKv.get = async key => {
+    if (key === placesKey("local:ws_1")) throw new Error("Temporary fixture read failure");
+    return get(key);
+  };
+  const args = { id:SCOPE.key,action:"place" };
+  expect(await command("action",args)).toEqual({ done:false });
+  expect(host.textContent).toContain("Could not read the saved spot. Try again.");
+  expect(canvas().getAttribute("aria-label")).toBe(before);
+  appKv.get = get;
+  expect(await command("action",args)).toEqual({ done:true,found:"exact" });
+  expect(canvas().getAttribute("aria-label")).toContain("1 selected");
+});
+
 it("goes back to the view, zoom and selection kept, and never writes to the board", async () => {
   await pinOnRight();
   const spot = must(kept()?.pins[0]?.spot, "spot");
@@ -167,6 +256,35 @@ it("says plainly when a pinned board is not the one open here, and switches noth
   expect(toasts()).toContain("Launch is not the board open here. Open Canvas there to go back to it.");
   await expect(command("action", { id: "w:acct/org/ws_1", action: "spot" })).rejects.toThrow("Open this board first");
   expect((mocks.collab as MiniCollab).setMode).not.toHaveBeenCalled();
+});
+
+it("saves and publishes one pin on a rapid double-click, then allows deliberate unpin", async () => {
+  const write = vi.spyOn(appKv,"set");
+  try {
+    const pin = must(button("Pin this board"),"pin");
+    await act(() => { pin.click(); pin.click(); });
+    await tick(100);
+    expect(write.mock.calls.filter(([key]) => key===placesKey("local:ws_1"))).toHaveLength(1);
+    expect(mocks.set).toHaveBeenCalledTimes(1);
+    expect(kept()?.pins).toMatchObject([{ key:SCOPE.key }]);
+    await click(button("Pin this board"));
+    expect(kept()?.pins).toEqual([]);
+    expect(write.mock.calls.filter(([key]) => key===placesKey("local:ws_1"))).toHaveLength(2);
+  } finally { write.mockRestore(); }
+});
+
+it("allows an explicit Pin retry after the first save is refused", async () => {
+  const write = vi.spyOn(appKv,"set").mockRejectedValueOnce(new Error("Fixture save refused"));
+  try {
+    await click(button("Pin this board"));
+    expect(host.textContent).toContain("Could not pin this board");
+    expect(kept()).toBeUndefined();
+    expect(mocks.set).not.toHaveBeenCalled();
+    await click(button("Pin this board"));
+    expect(kept()?.pins).toMatchObject([{ key:SCOPE.key }]);
+    expect(write.mock.calls.filter(([key]) => key===placesKey("local:ws_1"))).toHaveLength(2);
+    expect(mocks.set).toHaveBeenCalledTimes(1);
+  } finally { write.mockRestore(); }
 });
 
 it("unpins from the sidebar and from the Pin button", async () => {
