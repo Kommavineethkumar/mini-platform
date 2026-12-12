@@ -31,6 +31,8 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
   const [room, setRoom] = useState<BriefRoom | null>(null);
   const [session, setSession] = useState<BriefSession | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [openFailed, setOpenFailed] = useState(false);
+  const retryOpen = useRef<() => void>(() => {});
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [sel, setSel] = useState<string | null>(null);
   const [edit, setEdit] = useState<BriefEdit | null>(null);
@@ -78,14 +80,32 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
     setComparison(null);
     setSharePending(false);
     let r: BriefRoom | null = null, s: BriefSession | null = null, gone = false, off = () => {};
-    open().then((opened) => {
-      if (gone) { opened.close(); return; }
-      r = opened; s = briefSession(opened, draftStore(kv, opened.scope.key));
-      const read = () => { void s!.drafts().then((d) => { if (!gone) setDrafts(d); }); };
-      off = s.onDraftsChanged(read); read();
-      setRoom(opened); setSession(s);
-    }, (e) => { if (!gone) setError(msg(e)); });
-    return () => { gone = true; off(); s?.close(); r?.close(); };
+    let opening = false, failed = false;
+    const load = async () => {
+      if (gone || closed.current || opening) return;
+      opening = true;
+      failed = false;
+      setOpenFailed(false);
+      setError(null);
+      try {
+        const opened = await open();
+        if (gone || closed.current) { opened.close(); return; }
+        r = opened; s = briefSession(opened, draftStore(kv, opened.scope.key));
+        const read = () => { void s!.drafts().then((d) => { if (!gone) setDrafts(d); }); };
+        off = s.onDraftsChanged(read); read();
+        setRoom(opened); setSession(s);
+      } catch (e) {
+        if (!gone && !closed.current) { failed = true; setOpenFailed(true); setError(msg(e)); }
+      } finally { opening = false; }
+    };
+    const retry = () => { if (failed) void load(); };
+    retryOpen.current = retry;
+    void load();
+    return () => {
+      gone = true;
+      if (retryOpen.current === retry) retryOpen.current = () => {};
+      off(); s?.close(); r?.close();
+    };
   }, [open, kv]);
 
   // The rendered list follows the room; `state` changes whenever entries, order, presence or access change.
@@ -309,6 +329,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
       </header>
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
       <ErrorNote error={error} />
+      {openFailed && <Button size="sm" onClick={() => retryOpen.current()}>Retry opening brief</Button>}
       {sharePending && <p class="brief-note" role="status">Sharing is not confirmed yet. Check the project brief before trying again.</p>}
       {room && readOnly ? <p class="brief-note" role="note">You can read this brief but not edit it ({room.scope.role}).</p> : null}
 
