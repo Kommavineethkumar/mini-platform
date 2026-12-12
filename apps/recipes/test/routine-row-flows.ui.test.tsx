@@ -108,6 +108,26 @@ describe("AGT-64: Delete in a routine row's menu", () => {
     await v.close();
   });
 
+  it.each(["routine", "history"] as const)("keeps a routine until its complete %s can be read for Undo", async blocked => {
+    const shown = row("rt_a", "Shown", [rec()]);
+    const saved = { ...shown, label: "Stored" };
+    const history = [rec(), rec({ id: "older" })];
+    let readable = false;
+    vi.spyOn(mini.kv, "get").mockImplementation((async (key: string) => {
+      if (!readable && key === KEY[blocked] + shown.id) throw new Error("Fixture storage unavailable");
+      return key.startsWith(KEY.routine) ? saved : history;
+    }) as never);
+    const remove = vi.spyOn(api, "removeRoutine").mockResolvedValue();
+    await expect(api.deleteRoutine(shown)).rejects.toThrow("Nothing was deleted");
+    expect(remove).not.toHaveBeenCalled();
+
+    readable = true;
+    const receipt = await api.deleteRoutine(shown);
+    expect(receipt.routine.label).toBe("Stored");
+    expect(receipt.history).toEqual(history);
+    expect(remove).toHaveBeenCalledExactlyOnceWith(shown.id);
+  });
+
   it("api.deleteRoutine keeps the stored routine and the whole history; restoreRoutine schedules it again and writes the history back", async () => {
     const kv = new Map<string, unknown>([[`${KEY.routine}rt_a`, { ...row("rt_a", "Stored", [], { enabled: false }), history: undefined }], [`${KEY.history}rt_a`, [rec(), rec({ id: "older" })]]]);
     vi.spyOn(mini.kv, "get").mockImplementation((async (k: string) => kv.get(k) ?? null) as never);

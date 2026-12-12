@@ -126,10 +126,14 @@ export const api = {
    */
   deleteRoutine: async (row: RoutineRow): Promise<DeletedRoutine> => {
     const { history: _h, host: _s, ...shown } = row;
-    const stored = await mini.kv.get<Routine>(KEY.routine + row.id).catch(() => null);
-    const history = (await mini.kv.get<RunRecord[]>(KEY.history + row.id).catch(() => null)) ?? row.history;
+    const [stored, history] = await Promise.all([
+      mini.kv.get<Routine>(KEY.routine + row.id),
+      mini.kv.get<RunRecord[]>(KEY.history + row.id),
+    ]).catch(() => {
+      throw new Error("Mini could not read the routine and its history for Undo. Nothing was deleted. Try again.");
+    });
     await api.removeRoutine(row.id);
-    return { routine: stored ?? shown, history };
+    return { routine: stored ?? shown, history: history ?? row.history };
   },
 
   /** Undo a delete: schedule the routine again as it was (paused stays paused) and put its history back. */
