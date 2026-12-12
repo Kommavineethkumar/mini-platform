@@ -79,3 +79,19 @@ it("waits for composition to finish before inserting a history match", async () 
   });
   expect(pick).toHaveBeenCalledExactlyOnceWith("fixture 確定");
 });
+
+it("highlights the exact original text after a Unicode case expansion", async () => {
+  document.body.append(root);
+  const command = "fixture İstanbul logs";
+  const search = (q: string) => command.toLowerCase().includes(q.toLowerCase()) ? [command] : [];
+  await act(() => render(<HistoryPicker search={search} ended={false} onPick={vi.fn()} onClose={() => {}} />, root));
+  const input = root.querySelector<HTMLInputElement>('[role="combobox"]');
+  if (!input) throw new Error("Missing history search field");
+  await act(() => {
+    input.value = "LOGS";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const row = root.querySelector('[role="option"]');
+  expect(row?.textContent).toBe(command);
+  expect(row?.querySelector("b")?.textContent).toBe("logs");
+});

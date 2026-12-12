@@ -5,9 +5,22 @@ import { Kbd } from "@mini/kit";
 /** The parts of `text` that match any search term, as [start, end) ranges in order, merged where they touch or overlap. */
 export function matchRanges(text: string, query: string): [number, number][] {
   const hay = text.toLowerCase();
+  // A lowercase expansion (for example İ → i + combining dot) shifts later offsets.
+  const original: [number, number][] = [];
+  if (hay.length !== text.length) {
+    let offset = 0;
+    for (const char of text) {
+      const end = offset + char.length;
+      for (let i = 0; i < char.toLowerCase().length; i++) original.push([offset, end]);
+      offset = end;
+    }
+  }
   const found: [number, number][] = [];
   for (const term of query.toLowerCase().split(/\s+/).filter(Boolean)) {
-    for (let at = hay.indexOf(term); at >= 0; at = hay.indexOf(term, at + term.length)) found.push([at, at + term.length]);
+    for (let at = hay.indexOf(term); at >= 0; at = hay.indexOf(term, at + term.length)) {
+      const end = at + term.length;
+      found.push([original[at]?.[0] ?? at, original[end - 1]?.[1] ?? end]);
+    }
   }
   found.sort((a, b) => a[0] - b[0]);
   const out: [number, number][] = [];
