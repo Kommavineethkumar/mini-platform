@@ -551,12 +551,15 @@ export class BotActions {
   }
 
   /** Run a check now, as the bot's schedule would (same command, time limit and rules). Nothing is recorded. */
-  async testBotPrecheck(convId: string, value: unknown): Promise<PrecheckResult> {
+  async testBotPrecheck(convId: string, triggerId: string, value: unknown): Promise<PrecheckResult> {
     const parsed = parsePrecheck(value);
     if (!parsed.ok) throw new Error(parsed.error);
     if (!parsed.value) throw new Error("Enter a command to run.");
     const conv = await this.h.store.getConversation(convId);
-    return runPrecheck((input) => this.h.mini.cap("host.process", "run", input), parsed.value, { rules: conv?.permissionRules });
+    if (!conv?.bot || !conv.botTriggers?.some(t => t.id === triggerId && t.kind === "schedule")) {
+      throw new Error("This saved schedule is no longer available. Nothing ran.");
+    }
+    return runPrecheck((input) => this.h.mini.cap("host.process", "run", input), parsed.value, { rules: conv.permissionRules });
   }
 
   /** After a bot's triggers were saved: forget the checks of those it no longer has. An orphan runs nothing, so best effort. */

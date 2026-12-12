@@ -6,6 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PRECHECK_LIMITS, botPrecheckKey, botPrecheckLastKey } from "../src/core/bot-precheck";
+import { K } from "../src/core/store";
 import type { BotTrigger } from "../src/core/types";
 import { BotStudioModal } from "../src/ui/BotStudio";
 import { TriggerPrecheck } from "../src/ui/bots/TriggerPrecheck";
@@ -248,6 +249,19 @@ describe("check first, in Bot Studio", () => {
     });
     expect(row()?.textContent).toContain("failed (exit 127), 3 times in a row");
     expect(row()?.querySelector('[role="alert"]')?.textContent).toBe("This check has failed 3 times in a row, so the bot has not run. Last error: sh: gh: command not found");
+  });
+
+  it.each(["bot", "schedule"] as const)("does not run a check once its %s was removed elsewhere", async (removed) => {
+    const { data, id, procs } = await setup();
+    await click("Add a check");
+    await type("test -f harmless.fixture");
+    const key = K.conv(id);
+    if (removed === "bot") data.delete(key);
+    else data.set(key, { ...(data.get(key) as Record<string, unknown>), botTriggers: [EVENT] });
+    await click("Run check now");
+    expect(procs).toEqual([]);
+    expect(row()?.querySelector('[role="alert"]')?.textContent).toContain("Nothing ran");
+    expect(row()?.querySelector<HTMLInputElement>("input")?.value).toBe("test -f harmless.fixture");
   });
 
   it("does not show the result of a command that has since changed", async () => {
