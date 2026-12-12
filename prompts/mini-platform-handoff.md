@@ -17270,3 +17270,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When Results caps navigation at 200, label the navigable count as shown while keeping the full hit count in the sidebar.
 
 **Verification:** f224b265a; reproduced the misleading denominator, 68 focused tests and Reader TypeScript passed again on the updated shared Kit. No real document or native run.
+
+## Prompt 2011: Agent Changes sends only saved review note wording
+
+**Status:** Verified on main (14037e6f7). Not deployed.
+
+**Prompt:** Block the global Send and affected file's Send while its review note is open for edit. Other files can still send; Save then Send pins the updated wording.
+
+**Verification:** 14037e6f7; both stale sends reproduced, then 47 mock tests and full Agent TypeScript passed against the latest upstream UI. No live Agent or file writes.
