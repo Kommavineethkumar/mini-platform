@@ -101,8 +101,7 @@ body { background: var(--ground); overflow: hidden; }
 .req.mini-approval .mini-approval-badge { padding: 0; border-radius: 0; background: transparent; color: var(--ink2); font-family: inherit; font-size: var(--fs-meta); font-weight: var(--fw-medium); }
 .req.mini-approval .mini-approval-who { text-transform: none; }
 .req.mini-approval .mini-approval-risk { font-size: var(--fs-meta); font-weight: var(--fw-medium); }
-.req.mini-approval .mini-approval-cell dt { text-transform: none; letter-spacing: normal; font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--muted); }
-.req.mini-approval .mini-approval-cell dd { font-weight: var(--fw-regular); }
+.req.mini-approval .mini-approval-cell > .cap { text-transform: none; letter-spacing: normal; font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--muted); }
 /* A request in the thread (TRUST-SPEC 5.11): the compact card, then what it would change (diff, stained values, preview). */
 .req-thread { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 /* Agent IDs (Labs): who an MCP call signs in as, on its own line above the card's note. Information only. */
@@ -697,6 +696,15 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-insp-tabs .mini-tabs[data-more-x="both"] { -webkit-mask-image: linear-gradient(to right, transparent var(--ag-tabs-start-cut), black var(--ag-tabs-start-full), black calc(100% - var(--ag-tabs-end-full)), transparent calc(100% - var(--ag-tabs-end-cut))); mask-image: linear-gradient(to right, transparent var(--ag-tabs-start-cut), black var(--ag-tabs-start-full), black calc(100% - var(--ag-tabs-end-full)), transparent calc(100% - var(--ag-tabs-end-cut))); }
 :root[data-contrast="more"] .ag-insp-tabs .mini-tabs[data-more-x] { -webkit-mask-image: none; mask-image: none; }
 @media (forced-colors: active) { .ag-insp-tabs .mini-tabs[data-more-x] { -webkit-mask-image: none; mask-image: none; } }
+/* The cut tab is not drawn, so a side with more tabs past it gets a quiet chevron beside the row (outside it, so it
+   never covers a whole tab), from the kit's data-more-x. CSS draws it: not read, not focused (arrow keys reach every
+   tab). With no overflow there is no chevron and the row is as wide as before. */
+.ag-insp-tabrow { flex: 1; min-width: 0; display: flex; align-items: center; --ag-tabs-cue: var(--muted); }
+@media (forced-colors: active) { .ag-insp-tabrow { --ag-tabs-cue: CanvasText; } }
+:root[data-contrast="more"] .ag-insp-tabrow { --ag-tabs-cue: var(--ink2); }
+.ag-insp-tabrow::before, .ag-insp-tabrow::after { content: ""; display: none; flex: none; box-sizing: border-box; width: 6px; height: 6px; border: solid var(--ag-tabs-cue); border-width: 0 1.5px 1.5px 0; pointer-events: none; }
+.ag-insp-tabrow:has(> .ag-insp-tabs > .mini-tabs:is([data-more-x="start"], [data-more-x="both"]))::before { display: block; margin-inline: var(--sp-05) var(--sp-1); transform: rotate(135deg); }
+.ag-insp-tabrow:has(> .ag-insp-tabs > .mini-tabs:is([data-more-x="end"], [data-more-x="both"]))::after { display: block; margin-inline: var(--sp-1) var(--sp-05); transform: rotate(-45deg); }
 .ag-fork-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-fork-badge { max-width: 100%; min-width: 0; display: inline-flex; align-items: center; min-height: var(--hit-sm, 24px); box-sizing: border-box; gap: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--c-badge-r, var(--r-pill)); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); white-space: nowrap; }
 .ag-folder-note { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-15) var(--sp-3); background: var(--wash); border-top: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--ink2); }
@@ -987,6 +995,15 @@ button.bot-working-open:hover { background: var(--wash); }
      still explains it): at the wide spacing the last buttons ran past the edge of a 400px pane. */
   .ag-topbar { gap: var(--sp-1); }
   .ag-follow-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+/* A phone-width pane (360px): the Bots page bar holds the list toggle, Following and eleven icon buttons, which wrapped
+   to a second row at the spacing above. Here the buttons touch (each keeps its full hit box; the icons stay a gap apart
+   inside them), Following is a square icon button like the rest, and the bar's sides are narrower, so they fit one row.
+   Nothing is hidden: every button keeps its place and its name. A bar with still more (Stop, a chat's own controls)
+   wraps, as above. */
+@container ag-workspace (max-width: 400px) {
+  .ag-topbar { gap: 0; padding-inline: var(--sp-2); }
+  .ag-topbar .ag-follow { width: var(--icon-hit); min-width: var(--icon-hit); padding-inline: 0; }
 }
 @media (hover: none), (pointer: coarse) { .ag-turn-actions { opacity: 1; } }
 @media (pointer: coarse) {

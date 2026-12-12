@@ -102,7 +102,7 @@ export function childAskLine(req: Pick<ChildRequest, "name" | "step">): string {
 }
 
 /** A step's title as a request card heads it ("Create a note", not "Create a note · Notes"). */
-const askedFor = (step: Pick<Step, "title">): string => step.title.split(" · ")[0]!.replace(/\s+/g, " ").trim();
+const askedFor = (step: Pick<Step, "title">): string => (step.title.split(" · ")[0] ?? step.title).replace(/\s+/g, " ").trim();
 
 /**
  * What the person said to a request or a question, once it is answered, as one quiet line for the thread: "You answered:

@@ -312,7 +312,7 @@ describe("the panel's transcript, drawn", () => {
     await show(c);
     const lines = all(".pn-run .ask-answered");
     expect(lines.map((x) => x.textContent)).toEqual(["You answered: Shopping", "You allowed: Create a note", "You declined: Send the mail"]);
-    expect(lines[0]!.getAttribute("title")).toBe("You answered: Shopping");
+    expect(lines[0]?.getAttribute("title")).toBe("You answered: Shopping");
     // In the run's order: the lead-in, what was answered, then the words after it.
     const order = all(".pn-run > *").map((x) => x.className.includes("ask-answered") ? x.textContent : x.className.includes("pn-reply") ? (x.textContent ?? "").trim() : null).filter(Boolean);
     expect(order).toEqual(["Before I start I need one thing from you.", "You answered: Shopping", "Thanks. I will start with that list.", "You allowed: Create a note", "You declined: Send the mail", "All done."]);
@@ -327,7 +327,10 @@ describe("the panel's transcript, drawn", () => {
     await show(c);
     // The sub-agent's run is not in memory: the panel reads it, then draws the line.
     await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    const line = one(".pn-run .ask-answered");
     expect(all(".pn-run .ask-answered").map((x) => x.textContent)).toEqual(["You allowed: Create a note"]);
+    expect(line.previousElementSibling?.textContent).toContain("A helper will file it.");
+    expect(all(".pn-reply").at(-1)?.textContent).toContain("Filed.");
   });
 
   it("a bot's chat: the reply carries the bot's face and name, and the handoff card names the bot", async () => {
