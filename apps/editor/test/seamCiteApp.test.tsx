@@ -51,14 +51,14 @@ describe("a quote's source, in the Editor", () => {
   });
   afterEach(() => { act(() => render(null, root)); root.remove(); });
 
-  it("names the file and the line the selection starts on, and forgets it with the workspace", async () => {
+  it("names the file and the lines the selection covers, and forgets it with the workspace", async () => {
     await act(async () => { root.querySelector<HTMLElement>('.trow[title="ring.ts"]')?.click(); }); await flush();
     await showing("const a = 1;\nconst b = 2;\nconst c = 3;");
     act(() => editor().dispatch({ selection: { anchor: editor().state.doc.line(2).from, head: editor().state.doc.line(3).to } }));
     const place = await placeNow();
     const cite = must(host.handlers.get("seam.cite"), "cite handler");
     fs.write.mockClear(); fs.read.mockClear();
-    expect(await cite({ place })).toEqual({ ok: true, title: "ring.ts, line 2" });
+    expect(await cite({ place })).toEqual({ ok: true, title: "ring.ts, lines 2 to 3" });
     expect(fs.write).not.toHaveBeenCalled();
     expect(fs.read).not.toHaveBeenCalled();
     expect(editor().state.doc.toString()).toBe("const a = 1;\nconst b = 2;\nconst c = 3;");

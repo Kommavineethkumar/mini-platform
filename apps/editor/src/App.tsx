@@ -28,7 +28,7 @@ import { useGravityFront } from "./gravityFront";
 import { type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
 import { type DirState, Tree } from "./Tree";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
-import { createSeamFollow, editorCite, editorQuoteRefusal, editorSeamRefusal, FileRefs, landSeams, parseSeamQuote, placeQuote, placeSeams, quoteStyleOf, SEAM_CITE, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
+import { createSeamFollow, editorCite, editorSpotOf, editorQuoteRefusal, editorSeamRefusal, FileRefs, landSeams, parseSeamQuote, placeQuote, placeSeams, quoteStyleOf, SEAM_CITE, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
 import { SEAM_TAKE_MAX } from "@mini/types/seam";
 import { INK_AT, INK_CUT, INK_PICK, INK_UNCUT, makeEditorInk } from "./ink";
 import { BarDryRunView, useBarDryRun, type KeptSource } from "./BarDryRun";
@@ -83,7 +83,8 @@ function CursorPos({ tracker }: { tracker: CursorTracker }) {
 }
 
 interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; external?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string }
-type Pos = { line?: number; column?: number };
+/** Where to open a file: a line and column and, from a seam's place over several lines, the last line to select through. */
+type Pos = { line?: number; column?: number; endLine?: number };
 type Mode = "edit" | "preview" | "diff";
 class ReviewLeft extends Error {}
 type CheckpointDiff = { path: string } & ({ loading: true } | { error: string } | { none: true } | { rows: DiffRow[]; note?: string; label: string });
@@ -324,12 +325,15 @@ export function App() {
     if (v) {
       cbs.current.onSelection(v);
       if (at?.line) {
-        const line = at.line, column = at.column;
+        const line = at.line, column = at.column, endLine = at.endLine;
         const jump = () => {
           if (activeRef.current !== path) return;
           const ln = v.state.doc.line(Math.min(Math.max(1, line), v.state.doc.lines));
           const head = Math.min(ln.to, ln.from + Math.max(0, (column ?? 1) - 1));
-          v.dispatch({ selection: core.EditorSelection.cursor(head), effects: core.EditorView.scrollIntoView(head, { y: "center" }) });
+          // Living seams (round seventy-six): a place over several lines selects through the end of its last line.
+          const last = endLine && endLine > ln.number ? v.state.doc.line(Math.min(endLine, v.state.doc.lines)) : null;
+          const selection = last && last.number > ln.number ? core.EditorSelection.range(head, last.to) : core.EditorSelection.cursor(head);
+          v.dispatch({ selection, effects: core.EditorView.scrollIntoView(head, { y: "center" }) });
           v.focus();
         };
         // A jump to a line always lands in the editor; when another mode was showing, wait until the editor is laid out again.
@@ -842,7 +846,7 @@ export function App() {
     // Living seams (labs): "Go to where it came from" hands back the place a copy here was lifted from, `{ fileRef, line? }`.
     const back = seamTarget(params, fileRefs.current);
     if (back === "gone") { mini.ui.toast("The Editor no longer knows which file that came from. Open it from the files."); return; }
-    if (back) { void openFile(back.path, { line: back.line, column: back.column }).catch(() => {}); return; }
+    if (back) { void openFile(back.path, { line: back.line, column: back.column, endLine: back.endLine }).catch(() => {}); return; }
     const p = params as { path?: unknown; line?: unknown; column?: unknown; draft?: unknown; review?: unknown } | null | undefined;
     if (p?.draft) { openDraft(p.draft); return; }
     if (p?.review !== undefined) {
@@ -1270,14 +1274,15 @@ export function App() {
   }, [dupActs]);
 
   // Living seams (labs): a copy or drag from here names the file in front by a session id (never its path) and, while its
-  // text shows, the line and column the selection starts at, so the seam's ledger can bring the person back to it.
+  // text shows, the line and column the selection starts at (and the last line it covers, round seventy-six), so the seam's
+  // ledger can bring the person back to it and a quote can name the lines it came from.
   useEffect(() => placeSeams(() => {
     const path = activeRef.current;
     if (!path) return null;
     const v = view.current, tab = tabsRef.current.find((t) => t.path === path);
     if (!v || tab?.kind !== "text" || modeRef.current !== "edit") return { path };
-    const from = v.state.selection.main.from, l = v.state.doc.lineAt(from);
-    return { path, line: l.number, column: from - l.from + 1 };
+    const { from, to } = v.state.selection.main;
+    return editorSpotOf(v.state.doc, path, from, to);
   }, fileRefs.current), []);
 
   // Living seams, Undo one item and a living source (labs; src/seams.ts, CONTRACT § 5). A paste or drop from another pane

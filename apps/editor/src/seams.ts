@@ -56,16 +56,46 @@ export class FileRefs {
   get size(): number { return this.byPath.size; }
 }
 
-/** Where in the Editor a copy or drag starts: the file in front and, when its text is showing, the spot it starts at. */
-export interface EditorSpot { path: string; line?: number; column?: number }
+/**
+ * Where in the Editor a copy or drag starts: the file in front and, when its text is showing, the spot it starts at and,
+ * for a selection over several lines, the last line it covers (round seventy-six).
+ */
+export interface EditorSpot { path: string; line?: number; column?: number; endLine?: number }
 
 const whole = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 1;
 
-/** The place for `at`: `{ fileRef, line?, column? }`, ids and numbers only; null for no file or a draft (not a file). */
+/** A text's lines as CodeMirror's `Text` gives them: enough to name where a selection starts and ends. */
+export interface SeamLines { lineAt(pos: number): { number: number; from: number } }
+
+/**
+ * The spot of the selection `from`..`to` in `doc` (round seventy-six): the line and column it starts at and, when it covers
+ * more than one line, the last of them. A selection that ends at the very start of a line ends on the line before it, as a
+ * quote's place does, so selecting three whole lines with the line break names three lines, not four.
+ */
+export function editorSpotOf(doc: SeamLines, path: string, from: number, to = from): EditorSpot {
+  const start = Math.min(from, to), end = Math.max(from, to);
+  const first = doc.lineAt(start);
+  const spot: EditorSpot = { path, line: first.number, column: start - first.from + 1 };
+  if (end > start) {
+    let last = doc.lineAt(end);
+    if (last.number > first.number && end === last.from) last = doc.lineAt(end - 1);
+    if (last.number > first.number) spot.endLine = last.number;
+  }
+  return spot;
+}
+
+/**
+ * The place for `at`: `{ fileRef, line?, column?, endLine? }`, ids and numbers only, at most the four fields a place may
+ * hold; null for no file or a draft (not a file). `endLine` only after `line`, and only when it is a later line.
+ */
 export function editorPlace(at: EditorSpot | null | undefined, refs: FileRefs): SeamPlace | null {
   if (!at || typeof at.path !== "string" || !at.path || at.path.startsWith("draft:")) return null;
   const place: SeamPlace = { fileRef: refs.refOf(at.path) };
-  if (whole(at.line)) { place.line = at.line; if (whole(at.column)) place.column = at.column; }
+  if (whole(at.line)) {
+    place.line = at.line;
+    if (whole(at.column)) place.column = at.column;
+    if (whole(at.endLine) && at.endLine > at.line) place.endLine = at.endLine;
+  }
   return place;
 }
 
@@ -78,16 +108,21 @@ export function placeSeams(where: () => EditorSpot | null, refs: FileRefs, seam:
 }
 
 /**
- * View params handed back by "Go to where it came from" (`{ fileRef, line?, column? }`): the file and spot to open, `"gone"`
+ * View params handed back by "Go to where it came from" (`{ fileRef, line?, column?, endLine? }`): the file and spot to open, `"gone"`
  * when the id is one this frame no longer knows, or null when these params are not a seam's place at all.
  */
 export function seamTarget(params: unknown, refs: FileRefs): EditorSpot | "gone" | null {
   if (!params || typeof params !== "object" || Array.isArray(params)) return null;
-  const p = params as { fileRef?: unknown; line?: unknown; column?: unknown };
+  const p = params as { fileRef?: unknown; line?: unknown; column?: unknown; endLine?: unknown };
   if (p.fileRef === undefined) return null;
   const path = refs.pathOf(p.fileRef);
   if (!path) return "gone";
-  return { path, ...(whole(p.line) ? { line: p.line } : {}), ...(whole(p.line) && whole(p.column) ? { column: p.column } : {}) };
+  if (!whole(p.line)) return { path };
+  return {
+    path, line: p.line,
+    ...(whole(p.column) ? { column: p.column } : {}),
+    ...(whole(p.endLine) && p.endLine > p.line ? { endLine: p.endLine } : {}),
+  };
 }
 
 // ---------------------------------------------------------------- Undo one item and a living source (round twenty-three)
@@ -439,7 +474,10 @@ function fitFileName(name: string, tail: string, max: number): string {
   return `${name.slice(0, keep)}...${ext}`;
 }
 
-/** The Editor's answer to `seam.cite { place }`: "seams.ts, line 42" for a file id this frame made; a reason otherwise. */
+/**
+ * The Editor's answer to `seam.cite { place }`: "seams.ts, line 42", or "seams.ts, lines 42 to 47" for a selection over
+ * several lines (round seventy-six), for a file id this frame made; a reason otherwise.
+ */
 export function editorCite(input: unknown, refs: FileRefs): EditorCite {
   const place = input && typeof input === "object" && !Array.isArray(input) ? (input as { place?: unknown }).place : undefined;
   const back = seamTarget(place, refs);
@@ -447,6 +485,6 @@ export function editorCite(input: unknown, refs: FileRefs): EditorCite {
   if (!back) return { ok: false, reason: "That is not a place in the Editor." };
   const name = (back.path.split(/[\\/]/).pop() ?? "").replace(/\s+/g, " ").trim();
   if (!name) return { ok: false, reason: "That file has no name the Editor can give." };
-  const tail = back.line ? `, line ${back.line}` : "";
+  const tail = !back.line ? "" : back.endLine ? `, lines ${back.line} to ${back.endLine}` : `, line ${back.line}`;
   return { ok: true, title: `${fitFileName(name, tail, EDITOR_CITE_MAX)}${tail}` };
 }
