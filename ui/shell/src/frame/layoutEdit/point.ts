@@ -216,14 +216,36 @@ export function stepTarget(targets: readonly HTMLElement[], cur: HTMLElement | n
 /** The registry entry for a part's element. */
 export const partOf = (el: HTMLElement): Part | undefined => partFor(regionIdOf(el));
 
-/** What to call a part: its region's label, with the app's name for a pane's own parts ("Pane header · Notes"). */
+/**
+ * What to call a part: its region's label, or, inside a pane that shows an app, the pane by its app as the hub names it ("Notes pane",
+ * "Notes pane header"), so each split pane's panel says which pane it is. With two or more panes of one app on screen, each takes its
+ * number among them in reading order ("Notes pane 2"). Any other part in a pane keeps its label with the app's name ("List · Notes").
+ */
 export function partName(el: HTMLElement): string {
   const own = el.getAttribute("data-mini-region-label") ? labelOf(el) : partOf(el)?.name ?? labelOf(el);
-  const paneId = el.closest<HTMLElement>(".pane[data-pane]")?.dataset.pane;
-  if (!paneId) return own;
+  const pane = el.closest<HTMLElement>(".pane[data-pane]");
+  const paneId = pane?.dataset.pane;
+  if (!pane || !paneId) return own;
   const item = layout.value.items.find((i) => i.id === paneId);
   const app = item ? appById.value.get(item.appId)?.manifest.name : undefined;
-  return app ? `${own} · ${app}` : own;
+  if (!item || !app) return own;
+  const region = regionIdOf(el);
+  if (region !== "shell.pane-body" && region !== "shell.pane-header") return `${own} · ${app}`;
+  const named = `${app} pane${paneNumber(pane, item.appId)}`;
+  return region === "shell.pane-header" ? `${named} header` : named;
+}
+
+/** " 2" for the second of several panes showing one app, in reading order (top to bottom, then left to right); "" for the only one. */
+function paneNumber(pane: HTMLElement, appId: string): string {
+  const byId = new Map(layout.value.items.map((i) => [i.id, i.appId]));
+  const same = [...(pane.ownerDocument ?? document).querySelectorAll<HTMLElement>(".pane[data-pane]")]
+    .filter((p) => p.isConnected && byId.get(p.dataset.pane ?? "") === appId && visible(p))
+    .map((p) => ({ p, b: boxOf(p) }))
+    .sort((a, b) => (Math.round(a.b.y) - Math.round(b.b.y)) || (Math.round(a.b.x) - Math.round(b.b.x)))
+    .map((x) => x.p);
+  if (same.length < 2) return "";
+  const i = same.indexOf(pane);
+  return i < 0 ? "" : ` ${i + 1}`;
 }
 
 /** The part a Settings row was opened from, so Settings can show only that part's rows (pages/settings/partFilter.ts). */
