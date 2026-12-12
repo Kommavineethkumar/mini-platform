@@ -218,7 +218,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
   const store = async (next: BotTestCase[], done: string): Promise<boolean> => {
     setError("");
     try {
-      await saveBotTestCases(c, conv.id, next);
+      await saveBotTestCases(c, conv.id, next, cases);
       setResults((r) => Object.fromEntries(Object.entries(r).filter(([id]) => {
         const was = cases.find((t) => t.id === id);
         const now = next.find((t) => t.id === id);
@@ -235,7 +235,8 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
   };
   const saveCase = () => {
     if (inFlight.current) return;
-    const { name, contains, lacks, maxSteps, noWrites } = latestCase.current;
+    const reviewedCase = latestCase.current;
+    const { name, contains, lacks, maxSteps, noWrites } = reviewedCase;
     if (!name.trim()) { setError("Name the test case."); return; }
     const current = latestDraft.current;
     const problem = validatePayload(current.payload);
@@ -243,17 +244,22 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
     const input = formInput(current);
     if (!input.triggerId && !input.event && !input.prompt) { setError("Pick a trigger, or enter an event topic or a prompt."); return; }
     const steps = Number(maxSteps);
+    if (maxSteps.trim() && (!Number.isSafeInteger(steps) || steps < 1)) {
+      setError("Use a whole number of at least 1 for the step limit, or leave it blank.");
+      return;
+    }
     const expect: NonNullable<BotTestCase["expect"]> = {
       ...(parseList(contains).length ? { contains: parseList(contains) } : {}),
       ...(parseList(lacks).length ? { notContains: parseList(lacks) } : {}),
-      ...(maxSteps.trim() && Number.isInteger(steps) && steps > 0 ? { maxSteps: steps } : {}),
+      ...(maxSteps.trim() ? { maxSteps: steps } : {}),
       ...(noWrites ? { noMutations: true } : {}),
     };
     const made = testCaseOf(name, input, expect, cases);
     const replaces = cases.some((t) => t.id === made.id);
     if (!replaces && cases.length >= MAX_BOT_TEST_CASES) { setError(`A bot keeps at most ${MAX_BOT_TEST_CASES} test cases.`); return; }
     void exclusively(async () => {
-      if (await store(replaces ? cases.map((t) => (t.id === made.id ? made : t)) : [...cases, made], `Saved test case “${made.label}”.`)) setCase("name", "");
+      const saved = await store(replaces ? cases.map((t) => (t.id === made.id ? made : t)) : [...cases, made], `Saved test case “${made.label}”.`);
+      if (saved && latestCase.current === reviewedCase) setCase("name", "");
     });
   };
   const picked = triggers.find((t) => t.id === triggerId);
