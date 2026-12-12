@@ -316,3 +316,32 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** sdk-apps (Notes "Kept about this").
 - **Needs:** Host: decide whether a `none` read one app makes of another's action from its view should be logged per call. Today every such call writes an activity row ("Notes: Kept about this"), unlike an app's read of its own actions (CR RC5). Notes keeps each answer in memory for 15 s and asks only while its panel is open, so a person browsing with the panel open adds about two rows per provider per page. Options: keep logging (it is honest: another app's data was read), or coalesce repeated identical reads by the same app within a window. No change was made.
 - **Status:** proposed
+
+## runs-RN1 — Recipes after "a note that runs": what is left before it could go
+
+- **From:** sdk-apps (Notes run block, branch `claude/notes-shelf-s4-runs`).
+- **What changed:** a recipe can now be a Notes note of kind `recipe` whose text is the definition (`@mini/sdk/runs`, `parseRecipeNote` / `recipeNoteText`). Notes' run block calls `recipes.note.run.v1` / `.stop.v1` / `.runs.v1` (Notes' `actions.invoke` lists these exact ids); Recipes runs the steps with its own `runSteps` under the recipe's mode and keeps the runs per note in its kv (`note-runs:<noteId>`). Recipes' detail panel has "Keep in Notes" (a copy, at the person's press). Recipes is a `kept.items` provider (`recipes.kept.list.v1`, feature `list`). Stored recipes keep working unchanged.
+- **Removal checklist (none of these has moved to Notes yet):**
+  1. Routines and schedules (`recipes.routine.*`, `recipes.trigger.event.v1`, the scheduler wake-ups): a note cannot be scheduled yet. Needs a design for "run this note every morning" and where the schedule lives.
+  2. The Recipes widget (`recipes.widget.next.v1`), its sidebar marks and the activity digest (`recipes.activity.v1`, used as a step by the built-ins and the recipe starter).
+  3. Callers of `recipes.run.v1` / `recipes.list.v1` / `recipes.save.v1`: the Agent and Bot Studio (heartbeat presets), the command bar dry runs and its previews, RC4 (agents may run a recipe in Read/Ask). Agents keep these; the note actions refuse agent, external, other-app and task-bearing callers by design.
+  4. The built-in recipes: they exist as data in Recipes only; "Keep in Notes" copies one on request.
+  5. A migration that offers to copy every saved recipe into Notes, and the person's choice to stop using Recipes' own list.
+  6. The run engine (`runSteps`, `mayRun`, hand-off to the Agent) must stay somewhere headless: it is what runs a recipe note.
+- **Recommendation:** keep Recipes as the engine. Do not remove it now. Revisit after (1) and (3) have a home; then Recipes can become an engine-only app (no main view, actions and worker only). Making it engine-only now is not low-risk: routines, the widget and Bot Studio presets still open its view.
+- **Status:** proposed
+
+## runs-RN2 — Moldable after "a note that runs": what is left before it could go
+
+- **From:** sdk-apps (Notes run block, branch `claude/notes-shelf-s4-runs`).
+- **What changed:** a notebook can now be a Notes note of kind `notebook`; its ```` ```moldscript ```` and ```` ```moldscript example ```` blocks are what runs (`parseNotebookNote`, the same rules as Moldable's `fromMarkdown`). Notes calls `moldable.notebook.run.v1` / `.stop.v1` / `.runs.v1`; Moldable runs the scripts in a fresh `Session` (step budget per script, examples once, no tools loaded, nothing persisted but the last 10 runs per note). A notebook page has "Keep in Notes" in Page actions, sent as the `create.note` intent with `kind: "notebook"` (Notes' intent map now maps `kind`). Moldable is a `kept.items` provider (`moldable.kept.list.v1`, feature `list`); `main` opens a page from the `page` view param.
+- **Needs (SDK types):** `IntentDataMap["create.note"]` in `sdk/types` has no `kind`; Moldable casts its data with a comment (`apps/moldable/src/host.ts`). Add `kind?: string` there and drop the cast.
+- **Removal checklist:** Play, the Inspector, Tools (loaded tool pages), Code, Spotter, the widget and `moldable.eval.v1` for agents all stay in Moldable; a notebook note does not load tools. Notebook pages stay in Moldable until the person keeps a copy.
+- **Recommendation:** keep Moldable as it is. It is a full environment, not only a runner; the note form covers plain scripts and examples. Do not make it engine-only.
+- **Status:** proposed
+
+## runs-RN3 — release: Notes, Recipes and Moldable manifests changed
+
+- **From:** sdk-apps (branch `claude/notes-shelf-s4-runs`).
+- **Needs:** Integrator: regenerate `packages/catalog.json`, and bump versions. Notes (1.5.0) adds six exact ids to `actions.invoke` (a wider permission: an existing install keeps the old manifest until a new version is reviewed, KI2) and maps `kind` in its `create.note` intent. Recipes (1.3.2) adds four actions and `provides: kept.items`; Moldable (0.2.0) adds four actions and `provides: kept.items`.
+- **Status:** open
