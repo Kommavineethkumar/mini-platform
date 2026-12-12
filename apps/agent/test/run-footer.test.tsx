@@ -42,7 +42,7 @@ it("says what a run changed, counting its sub-task's record", async () => {
   const sub = { ...base, id: "sub", steps: [step("m", { action: "mail.send.v1", risk: "send_publish" })], status: "done" } as Run;
   await show({ ...base, status: "done", endedAt: 2000, files: [{ action: "notes.create.v1", app: "dev.mini.notes", id: "n1", existed: false, at: 0 }],
     steps: [step("w", { action: "notes.create.v1", risk: "write_local" }), step("t", { action: "browser.open.v1", risk: "write_local" }), step("s", { virtual: "delegate", subRunId: "sub" })] }, { sub });
-  expect(root.querySelector(".run-summary")?.textContent).toBe("3 steps · 1s · 1 file written, 1 tab opened, 1 message sent");
+  expect(root.querySelector(".run-summary")?.textContent).toBe("3 steps · 1s · 1 note written, 1 tab opened, 1 message sent");
 });
 
 it("has no footer while the run is going", async () => {

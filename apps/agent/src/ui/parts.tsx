@@ -306,6 +306,29 @@ function shownChars(step: Step, family: ReturnType<typeof stepFamily>): number {
 
 const SUB_LOST = "The run that started it ended before it reported back.";
 
+/**
+ * Where the engine cuts a sub-agent's report, with no mark (core/loop.ts, through `reportSummary`): a sub-task's step
+ * summary keeps 80 characters of it, a parallel child's summary 200. A line that long is taken as cut.
+ */
+const STEP_REPORT_CHARS = 80;
+const CHILD_REPORT_CHARS = 200;
+/** The report line's tooltip stops here; the Agents list has the whole report. */
+const SAID_TIP_CHARS = 300;
+
+/** A report the engine may have cut, with the cut marked the way the engine's own "..." is (`childLine` ends it on a whole word). */
+const markCut = (text: string, max: number): string => (text.length >= max ? `${text}...` : text);
+
+/**
+ * What a finished sub-task reported, as one line: the whole report when the step keeps it (the stylesheet ends the line
+ * at the column's edge with an ellipsis), else the step's summary, whose cut is marked so it never ends mid-word.
+ */
+function subReport(step: Step): string {
+  const full = (step.output as { report?: unknown } | null | undefined)?.report;
+  if (typeof full === "string" && full.trim()) return withoutEngineIds(childLine(full));
+  if (!step.summary) return "";
+  return withoutEngineIds(childLine(markCut(step.summary.replace(/^\d+ steps? · /, ""), STEP_REPORT_CHARS)));
+}
+
 /** A sub-agent (or the bot a task was handed to): who it is, how it is going, its last steps, and a way to its trace. */
 export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?: Controller; all?: boolean }) {
   const steps = (sub?.steps ?? []).filter((x) => x.kind === "tool");
@@ -337,7 +360,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
   // The list is the family of the run a person started, so a card inside a sub-agent's own steps points up to that run.
   const rootId = view && c ? familyRootId(c.state.runs, starterId ?? leadRunOf(c, step)?.id) : undefined;
   // What it reported, once it is done, as one muted line under its head (the row above it reads as the task only).
-  const said = state === "done" && step.summary ? withoutEngineIds(childLine(step.summary).replace(/^\d+ steps? · /, "")) : "";
+  const said = state === "done" ? subReport(step) : "";
   return (
     <div class="sub-card" role="group" data-state={state} data-going={going ? "" : undefined} aria-label={`${step.virtual === "handoff" ? "Handed to" : "Sub-task"}: ${step.subBotTitle ?? name}`}>
       <div class="sub-head">
@@ -350,17 +373,18 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
         <span class="sub-state" data-state={state}>{AGENT_STATE_WORD[state]}</span>
         <AgentTime class="run-clock" node={{ state, startedAt: sub?.startedAt ?? step.startedAt, endedAt: sub?.endedAt ?? step.endedAt ?? (going ? undefined : starter?.endedAt) }} />
         {counts && <span class="visually-hidden">{counts}</span>}
+        {/* In the order they are drawn, so Tab reads them left to right: Cancel child and Open trace, then View at the end. */}
         <span class="sub-acts">
-          {view && rootId && <LinkButton tone="muted" class="sub-view" label={`View ${who} in the agents list`} onClick={() => view(rootId, step.id)}>View</LinkButton>}
           {subRunId && c && (
             <span class="sub-more">
               {going && <LinkButton tone="muted" label={`Cancel child: ${who}`} onClick={() => void c.requestStop(subRunId)}>Cancel child</LinkButton>}
               <LinkButton tone="muted" label={`Open trace of ${name}`} onClick={() => openRun(c, subRunId)}>Open trace</LinkButton>
             </span>
           )}
+          {view && rootId && <LinkButton tone="muted" class="sub-view" label={`View ${who} in the agents list`} onClick={() => view(rootId, step.id)}>View</LinkButton>}
         </span>
       </div>
-      {said && <div class="muted sub-said" title={said}>{said}</div>}
+      {said && <div class="muted sub-said" title={said.length > SAID_TIP_CHARS ? `${said.slice(0, SAID_TIP_CHARS - 1)}…` : said}>{said}</div>}
       {state === "lost" && <div class="muted sub-lost">{SUB_LOST}</div>}
       {steps.length > shown.length && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{steps.length - shown.length} earlier step{steps.length - shown.length === 1 ? "" : "s"}</div>}
       {shown.length > 0 && (
@@ -410,7 +434,7 @@ function FanoutChildCard({ child, stepId, c, rootId }: { child: FanoutChild; ste
   // The child as the Agents list knows it: its own id is unique only inside this step.
   const pieceId = fanoutChildId(stepId, child.id);
   // The report is clamped to a few lines here, so it is shown as plain words; the Agents list draws it in full.
-  const report = childLine(child.summary);
+  const report = childLine(child.summary && markCut(child.summary, CHILD_REPORT_CHARS));
   const acts = !!(view && rootId) || !!(child.subRunId && c);
   return (
     <li class={`fan-child ${child.status}`} data-status={child.status} aria-label={`${who}: ${child.task}`}>
@@ -437,8 +461,8 @@ function FanoutChildCard({ child, stepId, c, rootId }: { child: FanoutChild; ste
           <span class="fan-model muted num" title={child.model}>{child.model}</span>
           {acts && (
             <span class="fan-acts">
-              {view && rootId && <LinkButton tone="muted" label={`View ${who} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
               {child.subRunId && c && <LinkButton tone="muted" class="fan-trace" label={`Open trace of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>Open trace</LinkButton>}
+              {view && rootId && <LinkButton tone="muted" label={`View ${who} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
             </span>
           )}
         </div>

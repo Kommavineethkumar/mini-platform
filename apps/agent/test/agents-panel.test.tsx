@@ -435,7 +435,9 @@ describe("the transcript cards", () => {
     expect(card.querySelector(".ag-face .mini-bot")).not.toBeNull();
     expect(the(".sub-name", card).textContent).toBe("Researcher");
     expect(card.hasAttribute("data-going")).toBe(true);
-    expect(text("button", card)).toEqual(expect.arrayContaining(["Cancel child", "View", "Open trace"]));
+    // In the order they are drawn (no CSS `order`), so Tab meets them left to right and View, at the line's end, last.
+    expect(text(".sub-acts button", card)).toEqual(["Cancel child", "Open trace", "View"]);
+    expect(the(".sub-acts", card).lastElementChild?.textContent).toBe("View");
     await click(byLabel("View Researcher in the agents list", card));
     expect(seen).toEqual([["r1", "st_res"]]);
   });
@@ -467,6 +469,8 @@ describe("the transcript cards", () => {
     // The bot is working on this piece, whatever its own chat is doing: the shared dot says so.
     expect(nth(kids, 1).querySelector(".ag-face-state")?.getAttribute("data-state")).toBe("working");
     expect(the(".fan-card").textContent).not.toContain("bot:");
+    // Open trace then View, as drawn: View ends the line and is the last tab stop of the child.
+    expect(kids.map((k) => text(".fan-acts button", k))).toEqual([["Open trace", "View"], ["Open trace", "View"]]);
     await click(byLabel("View Relay in the agents list", nth(kids, 1)));
     expect(seen).toEqual([["r2", "fan:k2"]]);
   });

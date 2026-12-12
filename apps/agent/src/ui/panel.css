@@ -107,8 +107,9 @@
 .ag-panel .pn-card:hover > svg { color: var(--ink); transform: translateX(var(--sp-05)); }
 .ag-panel .pn-card:active { opacity: .8; }
 .ag-panel .pn-card-lead { flex: none; min-width: var(--sp-4); display: inline-flex; align-items: center; justify-content: center; color: var(--faint); }
-/* What it is on the left, quietly; which ones on the right, in ink. */
-.ag-panel .pn-card-t { flex: none; color: var(--muted); white-space: nowrap; }
+/* What it is on the left, quietly; which ones on the right, in ink. The count ("3 files") keeps the text's own spacing
+   (not .num's tightening, which pinched the word beside it) and tabular figures, like the panel's other counts. */
+.ag-panel .pn-card-t { flex: none; color: var(--muted); white-space: nowrap; letter-spacing: normal; font-variant-numeric: tabular-nums; }
 .ag-panel .pn-card-s { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--ink); }
 
 /* Jump to latest, for a reader who scrolled up: the strip has no height of its own. It lays the panel's ground (the

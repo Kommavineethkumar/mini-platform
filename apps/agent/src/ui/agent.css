@@ -809,10 +809,10 @@ button.bot-working-open:hover { background: var(--wash); }
 .sub-state[data-state="waiting"] { color: var(--agent-ink); }
 .sub-state:is([data-state="failed"], [data-state="lost"]), .sub-card .sub-lost { color: var(--danger-ink); }
 /* The actions end the head line, on the column's edge, View last (so it never moves): Cancel child and Open trace come
-   in on its left. Squeezed (a waiting card in a 360px window), the group wraps upward: View stays on the head line at
-   its end, the other two drop under it, right-aligned. */
+   in on its left. They are in that order in the markup too (no `order`), so Tab meets them as they are drawn. Squeezed
+   (a waiting card in a 360px window), the group wraps upward: View stays on the head line at its end, the other two
+   drop under it, right-aligned. A fan-out child's Open trace and View are in drawn order the same way. */
 .sub-acts { display: inline-flex; align-items: center; flex-wrap: wrap-reverse; justify-content: flex-end; gap: 0 var(--sp-2); flex: 0 1 auto; margin-inline-start: auto; }
-.sub-acts > .sub-view, .fan-acts > :not(.fan-trace) { order: 1; }
 .sub-more { display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 0 var(--sp-2); }
 .sub-card .sub-said { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); }
 /* Unseen, the links take no room (out of the flow, at the card's corner), so View is not held off the edge by them;

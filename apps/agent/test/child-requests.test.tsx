@@ -395,6 +395,43 @@ describe("a sub-agent's row and its card, and the run's own request", () => {
     expect(said.previousElementSibling?.classList.contains("sub-head")).toBe(true);
   });
 
+  it("reads the whole report when the step keeps it, and marks the engine's 80-character cut of the summary otherwise", async () => {
+    const { c } = await setup();
+    const report = "Status: finished.\n\nOne duplicate: **Release checklist** and **Release checklist (copy)** have the same first line.";
+    // The engine's summary keeps 80 characters of the report, cut mid-word and unmarked.
+    const cut = "1 step · One duplicate: **Release checklist** and **Release checklist (copy)** have the s";
+    const kept = delegate({ status: "ok", endedAt: NOW - 1000, summary: cut, output: { report } });
+    const p = run("parent", { steps: [kept], segments: [{ type: "step", stepId: "d1" }] });
+    await act(() => c.set({ runs: { ...c.state.runs, parent: p, child: run("child", { parentRunId: "parent", steps: [step("x")] }) } }));
+    await act(() => render(<RunBody run={p} c={c} />, root));
+    const toggle = one<HTMLButtonElement>(".steps-toggle");
+    if (toggle.getAttribute("aria-expanded") !== "true") await press(toggle);
+    // One line the stylesheet ends with an ellipsis at the column's edge, not the engine's cut.
+    expect(one(".sub-card .sub-said").textContent).toBe("One duplicate: Release checklist and Release checklist (copy) have the same first line.");
+    // An older step without the report: the cut is marked on a whole word, never "… have the s".
+    const old = { ...kept, output: undefined };
+    await act(() => render(<RunBody run={{ ...p, steps: [old] }} c={c} />, root));
+    const t2 = one<HTMLButtonElement>(".steps-toggle");
+    if (t2.getAttribute("aria-expanded") !== "true") await press(t2);
+    expect(one(".sub-card .sub-said").textContent).toBe("One duplicate: Release checklist and Release checklist (copy) have the…");
+  });
+
+  it("marks a parallel child's report the engine cut at 200 characters, and leaves a shorter one as it is", async () => {
+    const { c } = await setup();
+    const long = `${"word ".repeat(39)}cutof`;
+    expect(long).toHaveLength(200);
+    const fan = step("f1", { title: "In parallel", action: "agent.delegate_parallel.v1", virtualKind: "fanout", children: [
+      { id: "t1", task: "Look", role: "explore", status: "done", summary: long, startedAt: NOW - 3000, endedAt: NOW - 1000 },
+      { id: "t2", task: "Look again", role: "explore", status: "done", summary: "All fine", startedAt: NOW - 3000, endedAt: NOW - 1000 },
+    ] });
+    const p = run("parent", { steps: [fan], segments: [{ type: "step", stepId: "f1" }] });
+    await act(() => c.set({ runs: { ...c.state.runs, parent: p } }));
+    await act(() => render(<RunBody run={p} c={c} />, root));
+    const toggle = one<HTMLButtonElement>(".steps-toggle");
+    if (toggle.getAttribute("aria-expanded") !== "true") await press(toggle);
+    expect(all(".fan-report").map((el) => el.textContent)).toEqual([`${"word ".repeat(38)}word…`, "All fine"]);
+  });
+
   it("gives the run's own request the same one-line lead a sub-agent's has", async () => {
     const { c } = await setup();
     const own = approval({ id: "ow", request: "req_own" });
