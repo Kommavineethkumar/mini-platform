@@ -36,10 +36,12 @@ it("does not undo receipt files after Keep changes, and confirms a fresh review 
     await act(() => render(<Rewind c={controller} cp={checkpoint} locked={false} />, el));
     await act(() => button("Undo").click());
     const undo = button("Yes, undo");
+    await vi.waitFor(() => expect(undo.disabled).toBe(false));
     await act(() => { button("Keep changes").click(); undo.click(); });
     expect(writes()).toEqual([]);
     await act(() => button("Undo").click());
     const fresh = button("Yes, undo");
+    await vi.waitFor(() => expect(fresh.disabled).toBe(false));
     await act(() => { fresh.click(); fresh.click(); });
     expect(writes()).toEqual([["receipt-a"]]);
     await act(async () => { finish(); await held; });
@@ -398,4 +400,33 @@ describe("checkpoints: Add a checkpoint", () => {
     const busy = paletteCommands(c, { ...c.state, session: { ...c.state.session, running: true } });
     expect(busy.some((x) => x.id === "chat.checkpoint.add")).toBe(false);
   });
+});
+
+it("retries an unavailable Agent file undo preview without restoring anything", async () => {
+  const el = document.body.appendChild(document.createElement("div"));
+  const restore = vi.fn(async (_id: string, opts?: { dryRun?: boolean }) => opts?.dryRun
+    ? { restored: 0, errors: [] as string[], steps: [{ op: "restore", path: "fixture.txt" }] }
+    : { restored: 1, errors: [] });
+  restore.mockResolvedValueOnce({ restored: 0, errors: ["Synthetic file check unavailable"], steps: [] });
+  const c = { restoreCheckpointFiles: restore } as unknown as Controller;
+  const cp = { id: "receipt-retry", runId: "fixture", label: "One fixture", itemCount: 0, historyLength: 0, createdAt: 0,
+    files: [{ action: "editor.write.v1", app: "editor", path: "fixture.txt", existed: true, beforeContent: "", afterContent: "changed", at: 1 }] };
+  const button = (name: string) => must([...el.querySelectorAll("button")].find(b => b.textContent?.trim() === name), name);
+  try {
+    await act(() => render(<Rewind c={c} cp={cp} locked={false} />, el));
+    await act(() => button("Undo").click());
+    await vi.waitFor(() => expect(restore).toHaveBeenCalledWith(cp.id, { dryRun: true }));
+    expect(button("Yes, undo").disabled).toBe(true);
+    expect(el.textContent).toContain("Synthetic file check unavailable");
+    await act(() => button("Yes, undo").click());
+    expect(restore.mock.calls).toEqual([[cp.id, { dryRun: true }]]);
+    await act(() => { const retry = button("Retry file check"); retry.click(); retry.click(); });
+    expect(restore.mock.calls).toEqual([[cp.id, { dryRun: true }], [cp.id, { dryRun: true }]]);
+    await vi.waitFor(() => expect(button("Yes, undo").disabled).toBe(false));
+    await act(() => { const undo = button("Yes, undo"); undo.click(); undo.click(); });
+    expect(restore.mock.calls).toEqual([[cp.id, { dryRun: true }], [cp.id, { dryRun: true }], [cp.id]]);
+  } finally {
+    await act(() => render(null, el));
+    el.remove();
+  }
 });
