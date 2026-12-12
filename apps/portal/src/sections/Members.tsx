@@ -307,7 +307,8 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   const [access, paintAccess] = useState<InviteAccess>({ wsIds: [], projectIds: [] });
   const currentAccess = useRef(access);
   const { wsIds, projectIds } = access;
-  const [days, setDays] = useState("7");
+  const [days, paintDays] = useState("7");
+  const currentDays = useRef(days);
   const projectOptions = (ids: string[]) => checkOnly ? [] : s.org.workspaces
     .filter(w => ids.includes(bare(w.id))).flatMap(w => w.projects.map(p => ({ id: bare(p.id), name: p.name, ws: w.name })));
   const offered = projectOptions(wsIds);
@@ -415,7 +416,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
       const projects = access.projectIds.filter(project => offered.has(project));
       const reviewed = all.map((email) => ({
         email, role: currentRole.current, workspaceIds: [...access.wsIds], ...(projects.length ? { projectIds: [...projects] } : {}),
-        expiresInDays: Number(days), message: currentMessage.current.trim() || undefined, operationId: globalThis.crypto.randomUUID(),
+        expiresInDays: Number(currentDays.current), message: currentMessage.current.trim() || undefined, operationId: globalThis.crypto.randomUUID(),
       }));
       if (!await checkActor()) {
         if (isCurrent()) setSendError("The Portal account or permission changed. No further invitations were sent.");
@@ -680,7 +681,11 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
         </div>
       </fieldset>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-35)" }}>
-        <Select label="Invite expires" disabled={busy} value={days} options={EXPIRY} onChange={setDays} />
+        <Select label="Invite expires" disabled={busy} value={days} options={EXPIRY} onChange={next => {
+          if (!isCurrent() || running.current) return;
+          currentDays.current = next;
+          paintDays(next);
+        }} />
       </div>
       <div>
         <div class="lbl">Workspaces</div>
