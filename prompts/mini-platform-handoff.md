@@ -17360,3 +17360,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not send an inline or grouped answer while text composition is active. On a deliberate Send use the completed text and current choice, even if the screen has not repainted.
 
 **Verification:** a496f3b12; reproduced three stale answers, then 11 focused question tests, 35 child-request tests and full Agent TypeScript passed. No real requests.
+
+## Prompt 2022: Browser retires extension alternatives after navigation
+
+**Status:** Verified on main (12b1914dc). Not deployed.
+
+**Prompt:** Require the current tab to still show the same extension listing before acting on its alternative suggestion. Leave current suggestions and Labs behavior intact.
+
+**Verification:** 12b1914dc; reproduced the stale mock open, then 16 focused rendered tests and full Browser TypeScript passed. No live site or installation.
