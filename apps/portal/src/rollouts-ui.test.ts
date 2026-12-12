@@ -366,8 +366,8 @@ it("does not report a Portal pilot note or version before composition finishes",
   await vi.waitFor(() => expect(button("Start pilot check")).toBeDefined());
   await act(() => button("Start pilot check").click());
   await fillPilot("0.1.1-beta.1");
-  const version = root.querySelector<HTMLInputElement>('[aria-label="Observed Portal version"]')!;
-  const note = root.querySelector<HTMLTextAreaElement>('[aria-label="Pilot note"]')!;
+  const version = root.querySelector<HTMLInputElement>('[aria-label="Observed Portal version"]') as HTMLInputElement;
+  const note = root.querySelector<HTMLTextAreaElement>('[aria-label="Pilot note"]') as HTMLTextAreaElement;
   const fire = (el: HTMLElement, name: string) => el.dispatchEvent(new Event(name, { bubbles: true }));
   const writes = () => fx.request.mock.calls.filter(([, method]) => method === "POST");
   await act(() => { fire(version, "compositionstart"); button("Submit pilot check").click(); });
@@ -427,7 +427,7 @@ it.each([false, true])("does not probe from a replaced pilot draft, even for the
   fx.request.mockImplementation(async (_account, _method, route) => route === "/me"
     ? { user: { id: "tester" }, orgs: [{ id: "org-1", workspaces: [{ id: "fixture-ws" }] }], workshopPublication: 1 }
     : { rollouts: ["canvasWorkshopPublicationV1", "browserPacketRevisionsV1"].map((capability, i) => ({
-      id: "rollout-" + i, orgId: "org-1", subject: { id: "fixture.app-" + i }, toVersion: "2.0.0",
+      id: `rollout-${i}`, orgId: "org-1", subject: { id: `fixture.app-${i}` }, toVersion: "2.0.0",
       portalRequirement: capability, pilots: [{ workspaceId: "fixture-ws", canReport: true, check: { revision: 3 } }],
     })) });
   await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",

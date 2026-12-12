@@ -192,7 +192,8 @@ export async function restoreSnapshots(
     }
     const modified = sha256 === null || sha256 !== expected;
     if (modified && !approved) {
-      (result.reviewedFiles ??= []).push({ path, action: step.action, sha256 });
+      result.reviewedFiles ??= [];
+      result.reviewedFiles.push({ path, action: step.action, sha256 });
       conflict(step, "modified_since_run", sha256 === null ? "It was removed after the run." : "It was changed after the run.");
       continue;
     }
