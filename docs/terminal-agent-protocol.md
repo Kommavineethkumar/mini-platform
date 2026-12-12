@@ -58,10 +58,11 @@ Claude Code's chat follows the design language of Claude's own app: a quiet warm
 centred column of sans-serif prose, your message in a soft bubble on the right, a turning star beside a shimmering
 word while it works, and a rounded composer underneath. It uses the system font, and no logo or brand artwork.
 
-- **Under your message** is how long ago you sent it and a button that copies it.
+- **Under your message** is how long ago you sent it, and three buttons: send it again, put it back in the message
+  box to edit, and copy it.
 - **The tools it ran** are gathered in a bordered card. Files it edited or wrote are one row each, with the lines
   added in green and removed in red, read from the result Claude Code printed ("with 3 additions and 1 removal"); the
-  card is headed "Edited 3 files" and its foot gives the total. Other tools show what they were given and what came
+  card is headed "Edited 3 files", and **View changes** at its foot gives the total and shows the terminal. Other tools show what they were given and what came
   back. A card shows four rows, and **Show N more** opens the rest.
 - **Links** in the reply open through the same `open.url` intent as links in the terminal.
 

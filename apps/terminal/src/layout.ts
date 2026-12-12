@@ -147,6 +147,23 @@ export function moveTab(tabs: Tab[], from: number, to: number): Tab[] {
   return next;
 }
 
+/**
+ * Undo a tab's splits without ending anything: the tab keeps the pane it has in focus, and every other pane becomes a
+ * tab of its own, straight after it, in the order they were laid out.
+ */
+export function unsplit(tabs: Tab[], key: string): Tab[] {
+  const out: Tab[] = [];
+  for (const t of tabs) {
+    const ids = panes(t.layout);
+    if (t.key !== key || ids.length < 2) { out.push(t); continue; }
+    const keep = ids.includes(t.focus) ? t.focus : (ids[0] ?? "");
+    const { broadcast: _sent, ...rest } = t;
+    out.push({ ...rest, layout: pane(keep), focus: keep });
+    for (const id of ids) if (id !== keep) out.push({ key: newTabKey(), name: "", layout: pane(id), focus: id });
+  }
+  return out;
+}
+
 /** Close one pane; a tab whose last pane closes goes away. Focus moves to the pane that took its place. */
 export function closePane(tabs: Tab[], id: string): Tab[] {
   const out: Tab[] = [];

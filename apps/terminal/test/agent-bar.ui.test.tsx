@@ -360,7 +360,7 @@ it("Claude's edits become one card of files with the lines they gained and lost,
   // Four rows show, the rest wait behind one button.
   expect([...(chat()?.querySelectorAll(".actfile") ?? [])].map((el) => el.textContent)).toEqual(["a.ts", "b.ts", "c.ts", "d.ts"]);
   expect(chat()?.querySelector(".actrow .acdelta")?.textContent).toBe("+1 −1");
-  expect(chat()?.querySelector(".actfoot")?.textContent).toBe("Changes+21 −6");
+  expect(chat()?.querySelector(".actfoot")?.textContent).toBe("View changes+21 −6");
   await act(async () => { must(chat()?.querySelector<HTMLButtonElement>(".actmore"), "Show more").click(); });
   expect(chat()?.querySelectorAll(".actfile").length).toBe(6);
   // The paragraph and its list stay apart, and a link the agent printed opens through Mini.
@@ -368,7 +368,14 @@ it("Claude's edits become one card of files with the lines they gained and lost,
   expect(chat()?.querySelectorAll(".acprose li").length).toBe(2);
   await act(async () => { must(chat()?.querySelector<HTMLAnchorElement>(".acprose a"), "the link").click(); });
   expect((must(fixture.intents.mock.calls.at(-1), "an intent")[0] as { intent: string; data: { url?: string } }).intent).toBe("open.url");
-  // Under the message: when it was sent, and a way to copy it.
+  // Under the message: when it was sent, then send it again, edit it, copy it.
   expect(chat()?.querySelector(".acmeta")?.textContent).toBe("Just now");
-  expect(chat()?.querySelector(".acmeta button")?.getAttribute("aria-label")).toBe("Copy your message");
+  const metaButton = (label: string) => must([...(chat()?.querySelectorAll<HTMLButtonElement>(".acmeta button") ?? [])].find((b) => b.getAttribute("aria-label") === label), label);
+  expect([...(chat()?.querySelectorAll(".acmeta button") ?? [])].map((b) => b.getAttribute("aria-label"))).toEqual(["Send this message again", "Edit and send as a new message", "Copy your message"]);
+  // Edit puts the words back in the message box and sends nothing; send again types them into the terminal once more.
+  await act(async () => { metaButton("Edit and send as a new message").click(); });
+  expect(field().value).toBe("tidy up");
+  expect(fixture.sent).toEqual([["one", "tidy up"]]);
+  await act(async () => { metaButton("Send this message again").click(); });
+  expect(fixture.sent).toEqual([["one", "tidy up"], ["one", "tidy up"]]);
 });

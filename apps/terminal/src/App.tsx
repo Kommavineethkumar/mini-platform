@@ -10,7 +10,7 @@ import { watchDpr } from "./dpr";
 import { fontsReady } from "./fonts";
 import { shortcutFor, shortcutLabel, type Shortcut } from "./keys";
 import {
-  MAX_PANES, closePane, cycle, dividers, equalize, keepPlaces, moveTab, neighbor, newTabKey, pane, panes, readPlaces, readTabs, reconcile, rects, replace, restoreTabs, setRatio, split,
+  MAX_PANES, closePane, cycle, dividers, equalize, keepPlaces, moveTab, neighbor, newTabKey, pane, panes, readPlaces, readTabs, reconcile, rects, replace, restoreTabs, setRatio, split, unsplit,
   tabOf, type Divider, type Place, type SplitDir, type Tab,
 } from "./layout";
 import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
@@ -21,9 +21,9 @@ import { PtyLink } from "./ptylink";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
 import { textLines } from "./barPreview";
-import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, sameAgent, sidebarEntries, subline, watched, withAgent } from "./sessions";
+import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, sameAgent, sidebarEntries, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
-import { barActions, type BarAction } from "./agentBar";
+import { barActions, canMessage, type BarAction } from "./agentBar";
 import { NO_CHAT, chatInTurn, chatNote, chatReply, chatStep, handoffIntent, type ChatLog } from "./agentChat";
 import { syncKeepShells } from "./keepShells";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
@@ -261,6 +261,7 @@ export function App() {
   // The agent bar (agentBar.ts): one row under the terminal while a coding agent runs in the focused pane.
   const [agentBarOn, setAgentBarOn] = useState(() => settingsRef.current.agentBar);
   const [barFocus, setBarFocus] = useState(0);
+  const [barDraft, setBarDraft] = useState({ text: "", tick: 0 });
   // The chat view (agentChat.ts): each session's agent as a conversation, and which sessions show it instead of the terminal.
   const chatLogs = useRef(new Map<string, ChatLog>());
   const [, setChatTick] = useState(0);
@@ -594,6 +595,16 @@ export function App() {
     closing.current.set(id, completed);
     return completed;
   }, [forgetEnded, refresh, setTabs]);
+
+  /** Back to one pane without ending anything: the pane in focus stays, the others each get a tab of their own. */
+  const unsplitTab = (key: string) => {
+    const t = tabsRef.current.find((x) => x.key === key);
+    if (!t || panes(t.layout).length < 2) return;
+    const moved = panes(t.layout).length - 1;
+    setTabs(unsplit(tabsRef.current, key), key);
+    mini.ui.toast(moved === 1 ? "The other pane is now in its own tab" : `The other ${moved} panes are now in their own tabs`);
+    requestAnimationFrame(() => live.current.get(t.focus)?.focus());
+  };
 
   const closeTab = async (key: string) => {
     const t = tabsRef.current.find((x) => x.key === key);
@@ -1244,6 +1255,7 @@ export function App() {
       <IconButton icon="history" label="Command history (Ctrl+Alt+R)" onClick={() => (histOpen ? closeHistory() : openHistory())} disabled={!activeId} />
       <IconButton icon="zap" label={`Snippets (${sk("snippets")})`} onClick={() => (snipOpen ? setSnipOpen(null) : openSnippets())} disabled={!activeId} />
       <IconButton icon="columns" label={`Split right (${sk("splitRight")})`} onClick={() => void newSession({ split: "row" })} disabled={busy || !activeId} />
+      {tab && panes(tab.layout).length > 1 && <IconButton icon="window" label="Unsplit: keep this pane here and move the others to their own tabs" onClick={() => unsplitTab(tab.key)} />}
     </>
   );
 
@@ -1351,6 +1363,8 @@ export function App() {
                 canStop={barActions(barAgent).some((x) => x.id === "stop" && x.keys === "\x1b")}
                 onLink={(url) => { void mini.intents.send({ intent: "open.url", data: linkData(url, active.id, sessionsRef.current) }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {}); }}
                 onCopy={(text) => { void copyToClipboard(text).then((ok) => (ok ? mini.ui.toast("Copied") : mini.ui.toastError("Could not copy"))); }}
+                onRetry={canMessage(barAgent) ? (text) => { sendToAgent(active.id, text); } : undefined}
+                onEdit={(text) => setBarDraft((d) => ({ text, tick: d.tick + 1 }))}
                 onHandoff={agent === false ? undefined : () => handoff(active.id)} onTerminal={() => viewChat(active.id, false)} />
             )}
             {sessions !== null && tab && [...rects(tab.layout)].filter(([id]) => ended.has(id)).map(([id, r]) => (
@@ -1379,27 +1393,12 @@ export function App() {
           </div>
           {barAgent && active && (
             <AgentBar key={active.id} agent={barAgent} focusTick={barFocus} shortcut={sk("agentBar")}
-              chat={!!chatRect} onView={(chat) => viewChat(active.id, chat)}
+              chat={!!chatRect} draft={barDraft} onView={(chat) => viewChat(active.id, chat)}
               onSend={(text) => sendToAgent(active.id, text)} onAction={(action) => agentAction(active.id, action)} onLeave={() => { if (!chatRect) activeLive()?.focus(); }} />
           )}
         </div>
       </div>
 
-      {!compact && (
-        <aside class="side" aria-label="Sessions" data-mini-region="sessions" data-mini-region-label="Sessions">
-          <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sessions?.length && <span class="count">{sessions.length}</span>}<span style={{ flex: 1 }} /><IconButton icon="plus" label="New terminal session" onClick={() => void newSession()} disabled={busy} /></div>
-          <div class="list" data-mini-region="sessions/list" data-mini-region-label="Session list">
-            {(sessions ?? []).map((s) => (
-              <button type="button" key={s.id} class={`srow ${dotState(s)}`} aria-current={s.id === activeId} onClick={() => select(s.id)}>
-                <span class="dot" aria-hidden="true" />
-                <span class="t"><b>{s.title}</b><span>{subline(s, s.id === activeId)}</span></span>
-                {s.ended && <span class="srow-state">Ended</span>}
-              </button>
-            ))}
-            {empty && <div style={{ padding: "var(--sp-3) var(--sp-2)", fontSize: "12.5px" }} class="muted">Sessions you start appear here.</div>}
-          </div>
-        </aside>
-      )}
 
       {pasteAsk && (
         <Dialog
@@ -1451,6 +1450,7 @@ export function App() {
           <MenuItem icon="edit" onClick={() => { setTabMenu(null); setRenaming({ key: menuTab.key, value: tabLabel(menuTab) }); }} shortcut="F2">Rename…</MenuItem>
           <MenuItem icon="columns" onClick={() => { setTabMenu(null); setTabs(tabsRef.current, menuTab.key); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
           <MenuItem icon="split" onClick={() => { setTabMenu(null); setTabs(tabsRef.current, menuTab.key); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>
+          {panes(menuTab.layout).length > 1 && <MenuItem icon="window" onClick={() => { setTabMenu(null); unsplitTab(menuTab.key); }} sub="panes move to their own tabs">Unsplit</MenuItem>}
           {panes(menuTab.layout).length > 1 && <MenuItem icon="grid" onClick={() => { setTabMenu(null); setTabs(tabsRef.current.map((x) => (x.key === menuTab.key ? { ...x, layout: equalize(x.layout) } : x))); }}>Even out panes</MenuItem>}
           <MenuItem icon="speaker" onClick={() => { setTabMenu(null); toggleBroadcast(menuTab.key); }} shortcut={sk("broadcast")}>{menuTab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>
           <MenuItem icon="download" onClick={() => { setTabMenu(null); void exportSession(menuTab.focus); }} shortcut={sk("export")}>Export output…</MenuItem>
@@ -1471,6 +1471,7 @@ export function App() {
           <MenuSep />
           <MenuItem icon="columns" onClick={() => { setMenu(null); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
           <MenuItem icon="split" onClick={() => { setMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>
+          {tab && panes(tab.layout).length > 1 && <MenuItem icon="window" onClick={() => { setMenu(null); unsplitTab(tab.key); }} sub="other panes move to their own tabs">Unsplit</MenuItem>}
           <MenuItem icon="download" onClick={() => { setMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem>
           <MenuItem icon="x" onClick={() => { setMenu(null); activeLive()?.clear(); activeLive()?.focus(); }} shortcut={`${MOD}K`}>Clear scrollback</MenuItem>
           <MenuItem icon="agent" agent onClick={() => { setMenu(null); askAgent(); }} shortcut={sk("askAgent")} sub={agent === false ? "not installed" : undefined}>Explain this error</MenuItem>

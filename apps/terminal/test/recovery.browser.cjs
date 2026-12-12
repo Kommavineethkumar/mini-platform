@@ -31,7 +31,7 @@ const assert = require('node:assert/strict');
       await page.clock.fastForward(30_000); // Run the visible session poll without a 30-second wall-clock wait.
       await page.waitForFunction(() => window.mock.calls >= 2);
       await page.locator('.pane-term:not(.hidden)').waitFor({ timeout: 3000 });
-      const selected = page.locator('.srow[aria-current="true"]');
+      const selected = page.locator('.tab-strip [role="tab"][aria-selected="true"]');
       await selected.waitFor();
       assert.match(await selected.textContent(), empty ? /zsh/ : /bash/, 'recovery selects requested or spawned session');
       assert.equal(await page.evaluate(() => window.mock.spawns), empty ? 1 : 0);
@@ -72,7 +72,7 @@ const assert = require('node:assert/strict');
       return page;
     };
     const settle = (page) => page.evaluate(() => new Promise((r) => setTimeout(r, 300)));
-    const rows = (page) => page.locator('.srow').evaluateAll((els) => els.map((e) => e.textContent));
+    const rows = (page) => page.locator('.tab-strip [role="tab"]').evaluateAll((els) => els.map((e) => e.textContent));
 
     { // 1. Nothing connects before the first session list: restored tabs can name a session that is gone.
       const page = await open({ tabs: [{ key: 't1', name: '', layout: { kind: 'pane', id: 'gone' }, focus: 'gone' }], active: 't1' }, true);
@@ -100,7 +100,7 @@ const assert = require('node:assert/strict');
     { // 2. An older list answered after a newer one is not applied.
       const page = await open();
       await page.goto(`${process.env.TEST_BASE_URL}/`);
-      await page.locator('.srow').nth(1).waitFor();
+      await page.locator('.tab-strip [role="tab"]').nth(1).waitFor();
       await page.evaluate(() => {
         window.mock.hold = true;
         window.pollSessions(); // asked while both sessions exist
@@ -109,7 +109,7 @@ const assert = require('node:assert/strict');
       });
       await page.waitForFunction(() => window.mock.pending.length === 2);
       await page.evaluate(() => window.mock.pending[1]());
-      await page.waitForFunction(() => document.querySelectorAll('.srow').length === 1);
+      await page.waitForFunction(() => document.querySelectorAll('.tab-strip [role="tab"]').length === 1);
       await page.evaluate(() => window.mock.pending[0]());
       await settle(page);
       assert.equal((await rows(page)).length, 1, `the older answer does not bring the gone session back: ${await rows(page)}`);
@@ -120,7 +120,7 @@ const assert = require('node:assert/strict');
       //    it as ended the view closes it again so the host forgets it.
       const page = await open();
       await page.goto(`${process.env.TEST_BASE_URL}/`);
-      await page.locator('.srow').nth(1).waitFor();
+      await page.locator('.tab-strip [role="tab"]').nth(1).waitFor();
       await page.evaluate(() => { window.mock.hold = true; window.pollSessions(); }); // asked before the close
       await page.waitForFunction(() => window.mock.pending.length === 1);
       await page.locator('[role="tab"][aria-selected="true"] .tclose').click();

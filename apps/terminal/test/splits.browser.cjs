@@ -81,7 +81,18 @@ const assert = require('node:assert/strict');
     await page.getByRole('menuitem', { name: /Close this pane/ }).click();
     await page.waitForFunction(() => document.querySelectorAll('.pane-term:not(.hidden)').length === 1);
     assert.equal(await page.locator('.divider').count(), 0);
+    // Split again, then unsplit from the toolbar: the focused pane stays, the other gets a tab of its own, nothing ends.
+    await page.getByRole('button', { name: /Split right/ }).click();
+    await page.waitForFunction(() => document.querySelectorAll('.pane-term:not(.hidden)').length === 2);
+    const tabsBefore = await page.getByRole('tab').count();
+    const killsBefore = await page.evaluate(() => window.mock.sessions.length);
+    await page.getByRole('button', { name: /^Unsplit/ }).click();
+    await page.waitForFunction((n) => document.querySelectorAll('[role="tab"]').length === n + 1, tabsBefore);
+    await page.waitForFunction(() => document.querySelectorAll('.pane-term:not(.hidden)').length === 1);
+    assert.equal(await page.locator('.divider').count(), 0, 'no divider once unsplit');
+    assert.equal(await page.getByRole('button', { name: /^Unsplit/ }).count(), 0, 'nothing to unsplit in a tab with one pane');
+    assert.equal(await page.evaluate(() => window.mock.sessions.length), killsBefore, 'unsplitting ends no session');
     assert.deepEqual(errors, []);
-    console.log('Terminal splits: split, broadcast, rename, restore after reload, close pane passed');
+    console.log('Terminal splits: split, broadcast, rename, restore after reload, unsplit, close pane passed');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exit(1); });

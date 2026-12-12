@@ -469,7 +469,6 @@
       "duration": 5
     },
     "apps/terminal/src/App.tsx": {
-      "fontSize": 1,
       "zIndex": 2
     },
     "apps/terminal/src/ProfileDialog.tsx": {
@@ -484,8 +483,8 @@
       "fontSize": 1
     },
     "apps/terminal/src/styles.css": {
-      "fontSize": 13,
-      "spacing": 8,
+      "fontSize": 12,
+      "spacing": 6,
       "shadow": 2,
       "zIndex": 3,
       "duration": 3

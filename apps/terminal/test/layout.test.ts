@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  closePane, cycle, dividers, equalize, keepPlaces, moveTab, neighbor, pane, panes, readPlaces, readTabs, reconcile, rects, remove, replace, restoreTabs, setRatio, split, tabOf, type Tab,
+  closePane, cycle, dividers, equalize, keepPlaces, moveTab, neighbor, pane, panes, readPlaces, readTabs, reconcile, rects, remove, replace, restoreTabs, setRatio, split, tabOf, unsplit, type Tab,
 } from "../src/layout";
 
 describe("split panes", () => {
@@ -141,3 +141,24 @@ describe("places", () => {
   });
 });
 
+
+describe("unsplit", () => {
+  it("keeps the focused pane in its tab and gives every other pane a tab of its own, straight after", () => {
+    const tabs: Tab[] = [
+      { key: "a", name: "work", layout: split(split(pane("1"), "1", "2", "row"), "2", "3", "col"), focus: "2", broadcast: true },
+      { key: "b", name: "", layout: pane("9"), focus: "9" },
+    ];
+    const out = unsplit(tabs, "a");
+    expect(out.map((t) => panes(t.layout))).toEqual([["2"], ["1"], ["3"], ["9"]]);
+    expect(out[0]).toMatchObject({ key: "a", name: "work", focus: "2" });
+    expect(out[0]?.broadcast).toBeUndefined();
+    expect(out.slice(1, 3).map((t) => t.focus)).toEqual(["1", "3"]);
+    expect(new Set(out.map((t) => t.key)).size).toBe(4);
+  });
+
+  it("leaves a tab with one pane, and every other tab, as they were", () => {
+    const tabs: Tab[] = [{ key: "a", name: "", layout: pane("1"), focus: "1" }];
+    expect(unsplit(tabs, "a")).toEqual(tabs);
+    expect(unsplit(tabs, "nope")).toEqual(tabs);
+  });
+});

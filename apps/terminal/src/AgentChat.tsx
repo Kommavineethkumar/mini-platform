@@ -34,8 +34,26 @@ function Step({ step }: { step: ChatStep }) {
   return <li class={step.kind}>{stepText(step)}</li>;
 }
 
-/** What the chat can ask of the app: open a link the agent printed, copy a message. */
-interface ChatActions { onLink: (url: string) => void; onCopy: (text: string) => void }
+/** What the chat can ask of the app: open a link the agent printed, copy a message, send it again, or put it back in the message box. */
+interface ChatActions {
+  onLink: (url: string) => void;
+  onCopy: (text: string) => void;
+  /** Sends the same message again; absent while the agent cannot take one. */
+  onRetry?: (text: string) => void;
+  onEdit: (text: string) => void;
+  onTerminal: () => void;
+}
+
+/** The small line icons of the row under a message, drawn here so they match each other's weight. */
+const GLYPH = {
+  retry: "M3.2 8a4.8 4.8 0 1 0 1.5-3.5M3 2.6v2.6h2.6",
+  edit: "M10.9 2.6 13.4 5.1 5.6 12.9 2.7 13.3 3.1 10.4zM9.4 4.1l2.5 2.5",
+  copy: "M5.6 5.6V3.4a.9.9 0 0 1 .9-.9h6.1a.9.9 0 0 1 .9.9v6.1a.9.9 0 0 1-.9.9h-2.2M3.4 5.6h6.1a.9.9 0 0 1 .9.9v6.1a.9.9 0 0 1-.9.9H3.4a.9.9 0 0 1-.9-.9V6.5a.9.9 0 0 1 .9-.9z",
+  file: "M5.8 4.6 2.6 8l3.2 3.4M10.2 4.6 13.4 8l-3.2 3.4",
+};
+function Glyph({ name, size = 14 }: { name: keyof typeof GLYPH; size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={GLYPH[name]} /></svg>;
+}
 
 function Inline({ text, onLink }: { text: string; onLink: (url: string) => void }) {
   return <>{inline(text).map((part, i) => (
@@ -58,7 +76,7 @@ const baseName = (path: string) => path.trim().replace(/\/+$/, "").split("/").po
  * lines it gained and lost, anything else with what it was given and the first line of what came back), the rest
  * behind "Show N more", and the total of the edits underneath.
  */
-function Tools({ tools }: { tools: ToolBlock[] }) {
+function Tools({ tools, onTerminal }: { tools: ToolBlock[]; onTerminal: () => void }) {
   const [all, setAll] = useState(false);
   const shown = all || tools.length <= TOOLS_SHOWN + 1 ? tools : tools.slice(0, TOOLS_SHOWN);
   const total = toolsTotal(tools);
@@ -70,7 +88,7 @@ function Tools({ tools }: { tools: ToolBlock[] }) {
         const edit = isEdit(t);
         return (
           <div key={i} class="actrow" title={[edit ? t.args : "", t.result].filter(Boolean).join("\n") || undefined}>
-            <span class="acticon"><Icon name={edit ? "code" : TOOL_ICON[t.name] ?? "zap"} size={13} /></span>
+            <span class="acticon">{edit ? <Glyph name="file" size={13} /> : <Icon name={TOOL_ICON[t.name] ?? "zap"} size={13} />}</span>
             {edit ? <span class="actfile">{baseName(t.args)}</span> : <><b class="actool">{t.name}</b><code class="actargs">{t.args}</code></>}
             <span class="actgrow" />
             {d ? <Delta d={d} /> : t.result && <span class="actres">{t.result.split("\n")[0]}</span>}
@@ -78,13 +96,15 @@ function Tools({ tools }: { tools: ToolBlock[] }) {
         );
       })}
       {shown.length < tools.length && <button type="button" class="actmore" onClick={() => setAll(true)}>Show {tools.length - shown.length} more</button>}
-      {total && tools.length > 1 && <div class="actfoot"><span>Changes</span><Delta d={total} /></div>}
+      {total && tools.length > 1 && (
+        <button type="button" class="actfoot" title="Shows the terminal, where the changes are printed" onClick={onTerminal}><span>View changes</span><Delta d={total} /></button>
+      )}
     </div>
   );
 }
 
 /** What the agent printed, read as prose and tool cards (agentChat.ts `replyBlocks`). */
-function Reply({ text, onLink }: { text: string; onLink: (url: string) => void }) {
+function Reply({ text, onLink, onTerminal }: { text: string; onLink: (url: string) => void; onTerminal: () => void }) {
   const groups: (ToolBlock[] | Extract<ReplyBlock, { kind: "text" }>)[] = [];
   for (const b of replyBlocks(text)) {
     const last = groups.at(-1);
@@ -94,7 +114,7 @@ function Reply({ text, onLink }: { text: string; onLink: (url: string) => void }
   return (
     <div class="acprose">
       {groups.map((g, i) => (Array.isArray(g)
-        ? <Tools key={i} tools={g} />
+        ? <Tools key={i} tools={g} onTerminal={onTerminal} />
         : paragraphs(g.text).map((para, k) => (para.kind === "list"
             ? <ul key={`${i}-${k}`}>{para.items.map((item, n) => <li key={n}><Inline text={item} onLink={onLink} /></li>)}</ul>
             : para.kind === "pre" ? <pre key={`${i}-${k}`}>{para.text}</pre>
@@ -103,33 +123,36 @@ function Reply({ text, onLink }: { text: string; onLink: (url: string) => void }
   );
 }
 
-/** Under the person's message: how long ago it was sent, and a button to copy it. */
-function Meta({ turn, onCopy }: { turn: ChatTurn; onCopy: (text: string) => void }) {
+/** Under the person's message: how long ago it was sent, then send it again, edit it, copy it. */
+function Meta({ turn, acts }: { turn: ChatTurn; acts: ChatActions }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
   const ago = agoText(turn.key, now);
   const you = turn.you;
+  const retry = acts.onRetry;
   if (!ago && !you) return null;
   return (
     <div class="acmeta">
       {ago && <span>{ago}</span>}
-      {you && <button type="button" aria-label="Copy your message" title="Copy your message" onClick={() => onCopy(you)}><Icon name="copy" size={12} /></button>}
+      {you && retry && turn.state !== "working" && <button type="button" aria-label="Send this message again" title="Send this message again" onClick={() => retry(you)}><Glyph name="retry" /></button>}
+      {you && <button type="button" aria-label="Edit and send as a new message" title="Edit and send as a new message" onClick={() => acts.onEdit(you)}><Glyph name="edit" /></button>}
+      {you && <button type="button" aria-label="Copy your message" title="Copy your message" onClick={() => acts.onCopy(you)}><Glyph name="copy" /></button>}
     </div>
   );
 }
 
-function Turn({ turn, agent, canStop, onLink, onCopy }: { turn: ChatTurn; agent: AgentInfo; canStop: boolean } & ChatActions) {
+function Turn({ turn, agent, canStop, acts }: { turn: ChatTurn; agent: AgentInfo; canStop: boolean; acts: ChatActions }) {
   const note = turnNote(turn, agent.label);
   // Claude Code prints its tools and words in a form that can be read back; any other agent's text is shown as printed.
   const rich = agent.id === "claude";
   return (
     <article class={`acturn ${turn.state}`}>
       <div class="acyou"><span class="acwho">You</span><p>{turn.you ?? "Typed in the terminal"}</p></div>
-      <Meta turn={turn} onCopy={onCopy} />
+      <Meta turn={turn} acts={acts} />
       <div class="acthem">
         <span class="acwho">{agent.label}</span>
         {turn.steps.length > 0 && !(rich && turn.reply) && <ul class="acsteps">{turn.steps.map((s, i) => <Step key={i} step={s} />)}</ul>}
-        {turn.reply && (rich ? <Reply text={turn.reply} onLink={onLink} /> : <pre class="acreply">{turn.reply}</pre>)}
+        {turn.reply && (rich ? <Reply text={turn.reply} onLink={acts.onLink} onTerminal={acts.onTerminal} /> : <pre class="acreply">{turn.reply}</pre>)}
         {turn.state === "working"
           ? <p class="acnote working" role="status" aria-label={note ?? undefined}>
               <Star /><span class="acword">{workingWord(turn)}…</span>
@@ -150,7 +173,6 @@ export function AgentChat(props: {
   canStop: boolean;
   /** Hand the conversation to Mini's own Agent; absent when that app is not installed. */
   onHandoff?: () => void;
-  onTerminal: () => void;
 } & ChatActions) {
   const a = props.agent;
   const turns = props.log.turns;
@@ -176,7 +198,7 @@ export function AgentChat(props: {
             Everything from before is in the terminal. <LinkButton onClick={props.onTerminal}>Show the terminal</LinkButton>
           </p>
         )}
-        {turns.map((t) => <Turn key={t.key} turn={t} agent={a} canStop={props.canStop} onLink={props.onLink} onCopy={props.onCopy} />)}
+        {turns.map((t) => <Turn key={t.key} turn={t} agent={a} canStop={props.canStop} acts={props} />)}
         <div ref={end} />
       </div>
     </section>

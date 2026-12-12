@@ -22,6 +22,8 @@ export function AgentBar(props: {
   onLeave: () => void;
   /** The chat view (agentChat.ts) is showing instead of the terminal: the composer stays open. */
   chat: boolean;
+  /** A message to put in the composer for editing (the chat view's edit button); `tick` changes with each request. */
+  draft?: { text: string; tick: number };
   onView: (chat: boolean) => void;
 }) {
   const a = props.agent;
@@ -37,6 +39,7 @@ export function AgentBar(props: {
 
   useEffect(() => { if (props.focusTick > 0) { wantFocus.current = true; setAsked(true); field.current?.focus(); } }, [props.focusTick]);
   useEffect(() => { if (open && wantFocus.current && field.current) { wantFocus.current = false; field.current.focus(); } }, [open]);
+  useEffect(() => { if (props.draft && props.draft.tick > 0) { setText(props.draft.text); setAsked(true); field.current?.focus(); } }, [props.draft?.tick]);
   // The field is as tall as its text: one line when empty, a few lines for a long prompt.
   useLayoutEffect(() => {
     const el = field.current;
@@ -80,11 +83,12 @@ export function AgentBar(props: {
                 if (props.chat && stop && !text) props.onAction(stop); else close();
               }
             }} />
-          <button type="submit" class="absend" disabled={!can || !text.trim()} aria-label="Send" title="Types your message into the terminal and presses Enter"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3.5M3.5 8 8 3.5 12.5 8" /></svg></button>
+          <button type="submit" class="absend" disabled={!can || !text.trim()} aria-label="Send" title="Types your message into the terminal and presses Enter"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={props.chat && a.id === "claude" ? "M13 3.5v4.2a1.8 1.8 0 0 1-1.8 1.8H3.5M6.4 6.6 3.5 9.5l2.9 2.9" : "M8 13V3.5M3.5 8 8 3.5 12.5 8"} /></svg></button>
         </form>
       )}
       <div class="abrow">
         <span class="abmark" role="img" aria-label={a.label} title={a.label}>{a.mark}</span>
+        {props.chat && <span class="abname">{a.label}</span>}
         <span class={`abstat ${a.status}`} role="status" title={statusText(a)}><span class="abdot" aria-hidden="true" />{barStatus(a)}</span>
         {a.title && <span class="abtitle" title={a.title}>{a.title}</span>}
         <span class="abgrow" />
