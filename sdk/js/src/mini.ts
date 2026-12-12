@@ -103,7 +103,14 @@ export interface InvokeOptions {
   /** The input carries text from these sites (TRUST-HOST.md Part 2): the host always asks, and offers only Allow once and Don't allow. */
   stain?: TrustStain;
 }
-export interface InvokeOrWaitOptions extends InvokeOptions { /** Give up waiting for a person's decision after this long (default 10 minutes). */ timeoutMs?: number; signal?: AbortSignal }
+export interface InvokeOrWaitOptions extends InvokeOptions {
+  /** Give up waiting for a person's decision after this long (default 10 minutes). */
+  timeoutMs?: number;
+  /** Stop waiting for a person's decision: the wait ends at once (not at the next long-poll) and the call throws `timeout`. */
+  signal?: AbortSignal;
+  /** Called once each time the call waits for a person's decision (a rule asks), with the request's id. */
+  onPending?: (request: string) => void;
+}
 
 export interface ReadyOptions {
   /** How long to wait for the shell's `init` (default 4000 ms). */
@@ -931,11 +938,21 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const deadline = Date.now() + (opts.timeoutMs ?? 10 * 60_000);
     let context = opts.context;
     let res = await invoke(action, input, { task: opts.task, context, waitMs: opts.waitMs ?? 0, ...(opts.stain ? { stain: opts.stain } : {}) });
+    const cancelled = () => new MiniApiError("timeout", "Cancelled while waiting for a decision.");
+    let told = "";
     while (res.status === "pending") {
-      if (opts.signal?.aborted) throw new MiniApiError("timeout", "Cancelled while waiting for a decision.");
+      if (opts.signal?.aborted) throw cancelled();
+      if (told !== res.request) { told = res.request; opts.onPending?.(res.request); }
       const left = deadline - Date.now();
       if (left <= 0) throw new MiniApiError("timeout", "Timed out waiting for a person to decide on this request.");
-      const req = await http().request<{ status: RequestStatus; detail?: { context?: Context } }>("GET", `/api/v1/requests/${encodeURIComponent(res.request)}/wait?timeoutMs=${Math.min(left, 25_000)}`);
+      // The long-poll carries the caller's signal, so a Stop ends the wait now instead of at the poll's end (up to 25 s).
+      let req: { status: RequestStatus; detail?: { context?: Context } };
+      try {
+        req = await http().request<{ status: RequestStatus; detail?: { context?: Context } }>("GET", `/api/v1/requests/${encodeURIComponent(res.request)}/wait?timeoutMs=${Math.min(left, 25_000)}`, undefined, opts.signal ? { signal: opts.signal } : undefined);
+      } catch (e) {
+        if (opts.signal?.aborted) throw cancelled();
+        throw e;
+      }
       if (req.status === "pending") continue;
       if (req.status === "denied") return { status: "denied", error: { code: "request_denied", message: "The request was denied." }, invocation: res.invocation };
       if (req.status === "expired") return { status: "denied", error: { code: "request_expired", message: "The request expired before anyone decided." }, invocation: res.invocation };
