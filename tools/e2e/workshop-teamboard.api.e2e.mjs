@@ -1,8 +1,9 @@
 // Opt-in, synthetic API-only. Never launches a browser or builds/downloads fixtures.
-// env -i PATH=/usr/bin:/bin TMPDIR=/tmp <absolute-node> tools/e2e/workshop-teamboard.api.e2e.mjs INPUT_JSON INPUT_SHA256
+// env -i PATH=/usr/bin:/bin TMPDIR=/tmp <absolute-node> tools/e2e/workshop-teamboard.api.e2e.mjs INPUT_JSON INPUT_SHA256 [--restart-teammate]
 // INPUT_JSON pins sourceCommit, host/portal { path, sha256 }, catalog { commit, path, sha256 },
 // and packages [{ id, version, sha256, path, files: { archiveMemberPath: sha256 } }] for Canvas and Team Board, in that order.
 // Generate files from the exact verified archives (not from the installed tree). Paths may be relative to INPUT_JSON.
+// --restart-teammate adds readback after restarting only the owned teammate Host with the same disposable profile.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -13,8 +14,10 @@ import { setTimeout as pause } from "node:timers/promises";
 import { guardedHostFixture } from "./guarded-host-fixture.ts";
 
 if (process.platform === "darwin") delete process.env.__CF_USER_TEXT_ENCODING;
-const [inputPath, inputSha] = process.argv.slice(2);
-assert(process.execArgv.length === 0 && process.argv.length === 4 &&
+const [inputPath, inputSha, mode] = process.argv.slice(2);
+const restartTeammate = mode === "--restart-teammate";
+assert(process.execArgv.length === 0 && ((process.argv.length === 4 && mode === undefined) ||
+  (process.argv.length === 5 && restartTeammate)) &&
   Object.keys(process.env).every(key => key === "PATH" || key === "TMPDIR") &&
   process.env.PATH === "/usr/bin:/bin" && isAbsolute(process.env.TMPDIR ?? ""),
   "Launch with the documented sterile environment, input path and exact input SHA-256.");
@@ -184,7 +187,33 @@ async function view(device, app) {
   return (method, path, body) => authority.request(method, "/portal/" + device.wanted.account + path, body);
 }
 
-async function runActions(facilitator, teammate, org, workspace, outsider, portalApi) {
+async function restartMember(fixture, recipient, facilitator, portalAddress) {
+  stage = "Snapshot teammate's exact installed app state and restart only their owned Host";
+  async function appState(device, app) {
+    const { id, version, sha256, source, scope, installedAt, firstParty, enabled, grants } = await device.shell("GET", "/apps/" + app.id);
+    return { id, version, sha256, source, scope, installedAt, firstParty, enabled,
+      grants: grants.map(({ capability, decision, scope }) => ({ capability, decision, scope })).sort((a, b) => a.capability.localeCompare(b.capability)) };
+  }
+  const before = await Promise.all(apps.map(app => appState(recipient, app)));
+  const reopened = { ...recipient, ...await fixture.restart() };
+  assert.notEqual(reopened.pid, recipient.pid);
+  assert.notEqual(reopened.pid, facilitator.pid);
+  assert.equal(fixture.profile, recipient.profile);
+
+  stage = "Verify recovered account, member context, exact installed bytes/grants and fixture safety";
+  const tree = await reopened.shell("GET", "/contexts");
+  checkContext(tree.active, recipient.wanted);
+  assert.deepEqual(tree.accounts.map(a => [a.id, a.user.id, a.portalUrl, orgRoles(a.orgs)]),
+    [[recipient.wanted.account, recipient.user, portalAddress, [[recipient.wanted.org, "member", [[recipient.wanted.workspace, "member"]]]]]]);
+  assert.deepEqual(await reopened.shell("GET", "/models/providers"), []);
+  assert.equal((await reopened.shell("GET", "/app-update")).configured, false);
+  assert.deepEqual(await Promise.all(apps.map(app => appState(reopened, app))), before, "Installed package metadata, timestamp, or grant state changed.");
+  const recoveredFiles = await Promise.all(apps.map(async app => ({ app: app.id, files: await verifyFiles(reopened.profile, app) })));
+  checkContext((await facilitator.shell("GET", "/contexts")).active, facilitator.wanted);
+  return { reopened, recoveredFiles };
+}
+
+async function runActions(facilitator, teammate, org, workspace, outsider, portalApi, reopenTeammate) {
   stage = "Check Canvas and Board scoped app-token identities and empty Board";
   const canvas = await view(facilitator, apps[0]), board = await view(teammate, apps[1]);
   const me = await canvas("GET", "/me"), other = await board("GET", "/me");
@@ -224,24 +253,39 @@ async function runActions(facilitator, teammate, org, workspace, outsider, porta
   const checkComment = row => assert.deepEqual([row.id, row.taskId, row.author.id, row.body], [comment.id, task.id, teammate.user, text]);
   checkComment(comment);
 
+  async function readBoard(device) {
+    const fresh = await view(device, apps[1]);
+    const current = await fresh("GET", "/me");
+    assert.equal(current.user.id, teammate.user);
+    assert.deepEqual(orgRoles(current.orgs), [[org, "member", [[workspace, "member"]]]]);
+    const after = await fresh("GET", detail), separate = (await fresh("GET", comments)).comments;
+    checkTask(after.task);
+    assert.deepEqual([after.task.commentCount, after.comments.length, separate.length], [1, 1, 1]);
+    checkComment(after.comments[0]); checkComment(separate[0]);
+    const rows = (await fresh("GET", scope + "/board")).tasks;
+    assert.deepEqual(rows.map(row => row.id).sort(), [decisionTask.id, task.id].sort());
+    const decision = rows.find(row => row.id === decisionTask.id);
+    assert.deepEqual([decision.title, decision.workspaceId, decision.assignee], [body.title, workspace, "user:" + facilitator.user]);
+    checkTask(rows.find(row => row.id === task.id));
+  }
   stage = "Fresh Board view token: reread exact task, unique comment and two unique Board records";
-  const fresh = await view(teammate, apps[1]);
-  assert.equal((await fresh("GET", "/me")).user.id, teammate.user);
-  const after = await fresh("GET", detail), separate = (await fresh("GET", comments)).comments;
-  checkTask(after.task);
-  assert.deepEqual([after.task.commentCount, after.comments.length, separate.length], [1, 1, 1]);
-  checkComment(after.comments[0]); checkComment(separate[0]);
-  const rows = (await fresh("GET", scope + "/board")).tasks;
-  assert.deepEqual(rows.map(row => row.id).sort(), [decisionTask.id, task.id].sort());
-  const decision = rows.find(row => row.id === decisionTask.id);
-  assert.deepEqual([decision.title, decision.workspaceId, decision.assignee], [body.title, workspace, "user:" + facilitator.user]);
-  checkTask(rows.find(row => row.id === task.id));
+  await readBoard(teammate);
 
   stage = "Verify authenticated other-workspace control cannot read task and comments";
   const deniedTask = await portalApi("GET", detail, outsider, undefined, true);
   const deniedComments = await portalApi("GET", comments, outsider, undefined, true);
   assert([403, 404].includes(deniedTask) && [403, 404].includes(deniedComments));
-  return { receiptDigest: digest, decisionRows: 1, followUpRows: 1, comments: 1, freshAppToken: true, deniedTask, deniedComments };
+  const actionReceipt = { receiptDigest: digest, decisionRows: 1, followUpRows: 1, comments: 1, freshAppToken: true, deniedTask, deniedComments };
+  if (!reopenTeammate) return actionReceipt;
+
+  const { reopened, recoveredFiles } = await reopenTeammate();
+  stage = "Fresh token on restarted teammate: reread same decision, exact follow-up and only existing comment";
+  await readBoard(reopened);
+  const retained = await canvas("GET", scope + "/workshop-publication/" + key + "?digest=" + digest);
+  assert.deepEqual(retained, saved, "Facilitator receipt changed after teammate Host restarted.");
+  return { ...actionReceipt, teammateHostRestart: { sameProfile: true, sameAccount: true, changedPid: true,
+    facilitatorStayedAvailable: true, recoveredFiles, sameCommentIdAndAuthor: true, existingComments: 1, unchangedReceipt: true,
+    publicationOrCommentReplayed: false } };
 }
 
 try {
@@ -268,13 +312,18 @@ try {
   assert.deepEqual(orgRoles(control.orgs), [[org.id, "member", [[outside, "member"]]]]);
   for (const app of apps) ownedHosts.push(await guardedHostFixture(host, app.id, apiError, { ownedTmpRoot: root }));
   const a = await connect(ownedHosts[0], pa, address, org.id, workspace, 1);
-  const b = await connect(ownedHosts[1], pb, address, org.id, workspace, 2);
+  let b = await connect(ownedHosts[1], pb, address, org.id, workspace, 2);
   assert.equal(new Set([address, a.origin, b.origin]).size, 3);
   assert.notEqual(a.profile, b.profile); assert.notEqual(a.wanted.account, b.wanted.account);
   assert.equal(new Set([a.user, b.user, control.user.id]).size, 3);
   const installed = [];
   for (const device of [a, b]) for (const app of apps) installed.push(await install(device, app));
-  const actions = await runActions(a, b, org.id, workspace, outsider.token, call);
+  const reopenTeammate = restartTeammate ? async () => {
+    const restart = await restartMember(ownedHosts[1], b, a, address);
+    b = restart.reopened;
+    return restart;
+  } : undefined;
+  const actions = await runActions(a, b, org.id, workspace, outsider.token, call, reopenTeammate);
   for (const device of [a, b]) {
     stage = "Confirm provider and release updater guards and expected app inventory on Host " + device.slot;
     checkContext((await device.shell("GET", "/contexts")).active, device.wanted);
@@ -282,7 +331,9 @@ try {
     assert.deepEqual(await device.shell("GET", "/models/providers"), []);
     assert.equal((await device.shell("GET", "/app-update")).configured, false);
   }
-  result = { outcome: "passed", scope: "synthetic API actions only; no rendered UI, client rejoin, deployment or release proof",
+  result = { outcome: "passed", scope: restartTeammate
+    ? "synthetic API actions and same-profile teammate Host restart only; no rendered UI, sign-in re-enrollment, deployment or release proof"
+    : "synthetic API actions only; no rendered UI, client rejoin, deployment or release proof",
     inputSha256: inputSha, sourceCommit: input.sourceCommit, catalogCommit: input.catalog.commit, catalogSha256: input.catalog.sha256,
     fixtureHostSha256: input.host.sha256, fixturePortalSha256: input.portal.sha256,
     packages: apps.map(({ id, version, sha256 }) => ({ id, version, sha256 })), profiles: 2, orgRole: "member", workspaceRole: "member",
