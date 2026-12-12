@@ -12,8 +12,8 @@ export interface PresentModeProps {
   order: readonly ShapeId[];
   /** The frames of `order` the board says to pass over (`slidesSkipped`). */
   skipped: ReadonlySet<ShapeId>;
-  /** Skip the frame, or show it again: a change to the board. Absent when this person cannot edit it. */
-  onSkip?: ((id: ShapeId) => void) | undefined;
+  /** Set whether to skip this frame: a change to the board. Absent when this person cannot edit it. */
+  onSkip?: ((id: ShapeId, skip: boolean) => void) | undefined;
   name: (id: ShapeId) => string;
   /** Where to begin, when that frame is in the deck. */
   from?: ShapeId | null;
@@ -140,7 +140,7 @@ export function PresentMode({ order, skipped, onSkip, name, from = null, follow,
             return (
               <li key={id} data-current={id === here.slide ? "" : undefined}>
                 <label>
-                  <input type="checkbox" checked={on} disabled={!onSkip} aria-label={`Show ${name(id)}`} aria-describedby={onSkip ? undefined : "canvas-present-fixed"} onChange={() => onSkip?.(id)} />
+                  <input type="checkbox" checked={on} disabled={!onSkip} aria-label={`Show ${name(id)}`} aria-describedby={onSkip ? undefined : "canvas-present-fixed"} onChange={(e) => onSkip?.(id, !e.currentTarget.checked)} />
                   <span>{name(id)}</span>
                 </label>
                 {!on && <span class="canvas-present-skipped">Skipped</span>}
