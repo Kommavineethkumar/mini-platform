@@ -46,6 +46,8 @@ vi.mock("../src/live", async (actual) => {
     term = { getSelection: () => "", cols: 80, rows: 24 };
     fullText() { return ""; }
     insert() {}
+    markTurn() {}
+    turnText() { return ""; }
     type() {}
     preloadFind() {}
     find() { return Promise.resolve(false); }

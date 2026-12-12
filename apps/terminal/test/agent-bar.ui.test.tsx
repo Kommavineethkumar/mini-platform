@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The agent bar in the Terminal view (App.tsx wiring): it appears under the terminal only while a coding agent runs in the
-// focused pane, follows the agent's state, and everything it does is typed into that pane's session. The host is faked.
+// focused pane, follows the agent's state, and everything it does is typed into that pane's session. Its Chat button
+// lays the conversation over the pane (agentChat.ts) and the terminal comes back with one more press. The host is faked.
 import { afterEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -26,6 +27,10 @@ const fixture = vi.hoisted(() => ({
   sent: [] as [string, string][],
   focused: [] as string[],
   takes: true,
+  marks: [] as string[],
+  screen: "",
+  apps: [] as string[],
+  intents: vi.fn(async (_intent: unknown) => ({ ok: true })),
 }));
 
 vi.mock("@mini/sdk", () => ({
@@ -38,8 +43,9 @@ vi.mock("@mini/sdk", () => ({
     pty: { snapshot: vi.fn(), rename: vi.fn(), spawn: fixture.spawn, list: fixture.list, kill: vi.fn(), update: fixture.update },
     kv: { get: async (key: string) => key === "agent-commands/v1" && fixture.agentCommandsRead ? fixture.agentCommandsRead : key === "profiles/v1" ? fixture.profileRead() : fixture.kv[key], set: async (key: string, value: unknown) => { if (key === "agent-commands/v1") await fixture.agentCommandsWrite(value);
       if (key === "profiles/v1") await fixture.profileWrite(value as Record<string, unknown>[]); }, delete: async () => {} },
-    actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: fixture.toast, toastError: vi.fn() },
+    actions: { list: async () => fixture.apps.map((appId) => ({ appId })) }, ui: { setTitle: () => {}, toast: fixture.toast, toastError: vi.fn() },
     activities: { trigger: fixture.trigger },
+    intents: { send: fixture.intents },
     sidebar: { set: fixture.sidebar, on: () => () => {} },
     updateSettings: vi.fn(async () => {}),
   },
@@ -55,6 +61,8 @@ vi.mock("../src/live", async (actual) => {
     term = { getSelection: () => "", cols: 80, rows: 24 };
     fullText() { return ""; }
     insert() {}
+    markTurn() { fixture.marks.push(this.id); }
+    turnText() { return fixture.screen; }
     type(data: string) { fixture.typed.push([this.id, data]); }
     sendMessage(text: string) { fixture.sent.push([this.id, text]); return fixture.takes; }
     focus() { fixture.focused.push(this.id); }
@@ -82,7 +90,7 @@ afterEach(async () => {
   fixture.panes.clear();
   fixture.on.clear();
   fixture.settings = {};
-  fixture.typed = []; fixture.sent = []; fixture.focused = []; fixture.takes = true;
+  fixture.typed = []; fixture.sent = []; fixture.focused = []; fixture.takes = true; fixture.marks = []; fixture.screen = ""; fixture.apps = []; fixture.intents.mockClear();
   fixture.kv = {};
   fixture.agentCommandsRead = undefined;
   fixture.agentCommandsWrite.mockReset();
@@ -193,4 +201,77 @@ it("is hidden when the setting is off, and nothing else about the agent changes"
   await act(async () => {});
   expect(bar()).toBeNull();
   expect(tabOf("Claude Code").querySelector(".tagent")?.textContent).toBe("CC");
+});
+
+// ---- the chat view
+
+const chat = () => root.querySelector<HTMLElement>(".agentchat");
+const toggle = async (text: string) => { await act(async () => { must(barButton(text), text).click(); }); };
+
+it("Chat lays the conversation over the pane, and Terminal brings the terminal back", async () => {
+  await start([shell("one", { agent: agent({ status: "done" }) })]);
+  await shown();
+  expect(chat()).toBeNull();
+  await toggle("Chat");
+  await vi.waitFor(() => expect(chat()).not.toBeNull());
+  expect(chat()?.getAttribute("data-agent")).toBe("claude");
+  expect(chat()?.textContent).toContain("Nothing to show yet");
+  expect(barButton("Terminal")?.getAttribute("aria-pressed")).toBe("true");
+  await toggle("Terminal");
+  expect(chat()).toBeNull();
+  expect(fixture.focused).toContain("one");
+});
+
+it("a message from the bar becomes a turn: the prompt, the steps, then what the terminal printed", async () => {
+  await start([shell("one", { agent: agent({ status: "done", since: 1 }) })]);
+  await shown();
+  await toggle("Chat");
+  await vi.waitFor(() => expect(chat()).not.toBeNull());
+  await write("fix the failing test");
+  await submit();
+  expect(fixture.marks).toEqual(["one"]);
+  await say("one", agent({ status: "working", since: 10, tool: "Bash" }));
+  await vi.waitFor(() => expect(chat()?.querySelector(".acyou p")?.textContent).toBe("fix the failing test"));
+  expect(chat()?.querySelector(".acsteps")?.textContent).toBe("Used Bash");
+  expect(chat()?.querySelector(".acnote")?.textContent).toBe("Claude Code is working…");
+  // The bar marked the turn when it sent the message: the turn starting does not move the mark.
+  expect(fixture.marks).toEqual(["one"]);
+  await say("one", agent({ status: "waiting", reason: "permission", since: 11, tool: "Edit", detail: "src/a.ts" }));
+  await vi.waitFor(() => expect(chat()?.querySelector(".acsteps")?.textContent).toContain("Asked permission for Edit: src/a.ts"));
+  fixture.screen = "╭──────╮\n│ > fix │\n╰──────╯\nThe test passes now.\n\n\n1 file changed";
+  await say("one", agent({ status: "done", since: 12 }));
+  await vi.waitFor(() => expect(chat()?.querySelector(".acreply")?.textContent).toBe("> fix\nThe test passes now.\n\n1 file changed"));
+  expect(chat()?.querySelector(".acnote")).toBeNull();
+});
+
+it("a turn typed in the terminal is marked where it starts and still shows", async () => {
+  await start([shell("one", { agent: agent({ status: "done", since: 1, title: "old prompt" }) })]);
+  await shown();
+  await toggle("Chat");
+  await say("one", agent({ status: "working", since: 20, title: "add a readme" }));
+  await vi.waitFor(() => expect(chat()?.querySelector(".acyou p")?.textContent).toBe("add a readme"));
+  expect(fixture.marks).toEqual(["one"]);
+  await say("one", agent({ status: "failed", since: 21, title: "add a readme", error: "out of credit" }));
+  await vi.waitFor(() => expect(chat()?.querySelector(".acnote")?.textContent).toBe("Failed: out of credit"));
+  // Mini's Agent is not installed here: no hand-off is offered.
+  expect(chat()?.textContent).not.toContain("Continue in Mini's Agent");
+});
+
+it("Continue in Mini's Agent hands over the conversation and leaves the session alone", async () => {
+  fixture.apps = ["dev.mini.agent"];
+  await start([shell("one", { agent: agent({ status: "done", since: 1 }) })]);
+  await shown();
+  await toggle("Chat");
+  await say("one", agent({ status: "working", since: 30, title: "ship it" }));
+  fixture.screen = "Shipped.";
+  await say("one", agent({ status: "done", since: 31, title: "ship it" }));
+  await vi.waitFor(() => expect(chat()?.querySelector(".acreply")?.textContent).toBe("Shipped."));
+  const link = must([...(chat()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Continue in Mini's Agent"), "the hand-off");
+  await act(async () => { link.click(); });
+  const sent = must(fixture.intents.mock.calls[0], "an intent")[0] as { intent: string; data: { prompt: string; attachments: { text: string }[] } };
+  expect(sent.intent).toBe("ask.agent");
+  expect(sent.data.prompt).toContain("Claude Code");
+  expect(sent.data.prompt).toContain("/w/one");
+  expect(sent.data.attachments[0]?.text).toBe("You: ship it\nClaude Code: Shipped.");
+  expect(fixture.typed).toEqual([]);
 });

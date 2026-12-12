@@ -1,5 +1,4 @@
 // The agent bar (agentBar.ts): shown under the terminal while a coding agent runs in the focused pane.
-import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import type { AgentInfo } from "./agents";
@@ -17,8 +16,9 @@ export function AgentBar(props: {
   onAction: (action: BarAction) => void;
   /** Esc in the field: the keyboard goes back to the terminal. */
   onLeave: () => void;
-  /** Extra controls at the end of the row. */
-  children?: ComponentChildren;
+  /** The chat view (agentChat.ts) is showing instead of the terminal. */
+  chat: boolean;
+  onToggleChat: () => void;
 }) {
   const a = props.agent;
   const [text, setText] = useState("");
@@ -52,7 +52,8 @@ export function AgentBar(props: {
         <Button key={act.id} size="sm" kind={act.primary ? "primary" : ""} title={act.hint} onClick={() => props.onAction(act)}>{act.label}</Button>
       ))}
       {open && <Button size="sm" type="submit" kind={actions.some((x) => x.primary) ? "" : "primary"} disabled={!text.trim()} title="Types your message into the terminal and presses Enter">Send</Button>}
-      {props.children}
+      <Button size="sm" kind="ghost" icon={props.chat ? "term" : "agent"} pressed={props.chat} onClick={props.onToggleChat}
+        title={props.chat ? "Go back to the terminal. Nothing in the session changes." : `Read ${a.label} as a conversation. The session keeps running in the terminal.`}>{props.chat ? "Terminal" : "Chat"}</Button>
     </form>
   );
 }

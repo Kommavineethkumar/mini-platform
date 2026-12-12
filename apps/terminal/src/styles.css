@@ -394,3 +394,28 @@ body { overflow: hidden; }
 .term .agentbar .btn { flex: none; }
 @media (prefers-reduced-motion: reduce) { .term .agentbar .abstat.working .abdot { animation: none; } }
 @media (forced-colors: active) { .term .agentbar { border-top: 1px solid CanvasText; } .term .agentbar .abdot { background: Highlight; } }
+
+/* The chat view (agentChat.ts): the agent's session as a conversation, laid over its pane. Each agent gets an accent. */
+.term .agentchat { --ac: var(--agent); position: absolute; z-index: 2; /* style-ok: above the pane it covers and the ended-pane card (1), below the find bar (3) */ display: flex; flex-direction: column; min-width: 0; box-sizing: border-box; background: var(--term-bg); color: var(--ink); }
+.term .agentchat[data-agent="claude"] { --ac: #c96442; } /* style-ok: a per-agent accent, a warm clay that reads on light and dark grounds */
+.term .agentchat[data-agent="codex"] { --ac: #6b7280; } /* style-ok: a per-agent accent, a neutral slate */
+.term .agentchat[data-agent="gemini"] { --ac: #4c7fe0; } /* style-ok: a per-agent accent, a mid blue */
+.term .agentchat .achead { flex: none; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: var(--sp-15) var(--sp-3); font-size: var(--fs-sm); border-bottom: 1px solid var(--hair); }
+.term .agentchat .achead .muted { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.term .agentchat .abmark { flex: none; font: 600 9.5px/1 var(--mono); letter-spacing: .02em; color: var(--ink2); padding: var(--sp-05) var(--sp-1); border-radius: var(--c-chip-r, var(--r-xs)); background: var(--c-chip-c, var(--fill2)); border-bottom: 2px solid var(--ac); }
+.term .agentchat .aclog { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-4); user-select: text; }
+.term .agentchat .aclog > * { width: 100%; max-width: 760px; margin: 0 auto; box-sizing: border-box; }
+.term .agentchat .acempty { color: var(--muted); font-size: var(--fs-body); line-height: 1.5; }
+.term .agentchat .acturn { display: flex; flex-direction: column; gap: var(--sp-2); }
+.term .agentchat .acwho { display: block; font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); margin-bottom: var(--sp-05); }
+.term .agentchat .acyou { align-self: flex-end; max-width: 85%; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--fill2); }
+.term .agentchat .acyou p { margin: 0; font-size: var(--fs-body); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.term .agentchat .acthem { padding-left: var(--sp-3); border-left: 2px solid var(--ac); min-width: 0; }
+.term .agentchat .acsteps { list-style: none; margin: 0 0 var(--sp-15); padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.term .agentchat .acsteps li { font-size: var(--fs-meta); color: var(--muted); padding: var(--sp-05) var(--sp-15); border-radius: var(--c-chip-r, var(--r-sm)); background: var(--c-chip-c, var(--fill2)); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term .agentchat .acsteps li:not(.tool) { color: var(--ink); }
+.term .agentchat .acreply { margin: 0; font: var(--fs-sm)/1.5 var(--mono); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.term .agentchat .acnote { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--muted); }
+.term .agentchat .acnote.waiting { color: var(--ink); font-weight: var(--fw-medium); }
+.term .agentchat .acnote.failed { color: var(--danger-ink, var(--ink)); }
+@media (forced-colors: active) { .term .agentchat .acthem { border-left-color: Highlight; } .term .agentchat .acyou { border: 1px solid CanvasText; } }

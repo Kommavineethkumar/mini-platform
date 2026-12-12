@@ -456,6 +456,34 @@ export class LiveSession {
   /** Write raw input as if typed (broadcast from another pane, snippets). */
   type(data: string): void { if (!this.ended && !this.offline && data && this.conn?.send(data)) this.sent++; }
 
+  // ---- The chat view (agentChat.ts): where the agent's turn began on the screen, and what was printed since.
+  private turnMark: IMarker | null = null;
+
+  /** Remember where the terminal is now: the agent's turn starts here. */
+  markTurn(): void {
+    this.turnMark?.dispose();
+    this.turnMark = this.term.buffer.active.type === "normal" ? (this.term.registerMarker(0) ?? null) : null;
+  }
+
+  /**
+   * The text printed since `markTurn`, wrapped lines joined. A full-screen program has no history to mark, so its
+   * screen is returned; so are the last screenfuls when the mark scrolled out of the scrollback.
+   */
+  turnText(max = 400): string {
+    const buf = this.term.buffer.active;
+    const mark = this.turnMark;
+    const marked = buf.type === "normal" && mark && !mark.isDisposed && mark.line >= 0;
+    const from = marked ? mark.line : Math.max(0, buf.length - this.term.rows * (buf.type === "normal" ? 2 : 1));
+    const lines: string[] = [];
+    for (let i = Math.max(from, buf.length - max); i < buf.length; i++) {
+      const line = buf.getLine(i);
+      if (!line) continue;
+      const text = line.translateToString(true);
+      if (line.isWrapped && lines.length) lines[lines.length - 1] += text; else lines.push(text);
+    }
+    return lines.join("\n");
+  }
+
   /**
    * The agent bar (agentBar.ts): type a message to the coding agent in this session, then press Enter a moment later.
    * False when the session cannot take input or nothing is left of the message.

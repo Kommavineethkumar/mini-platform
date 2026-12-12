@@ -1,0 +1,106 @@
+// The chat view's rules (agentChat.ts): how an agent's changing state becomes turns, and what the terminal printed
+// becomes a reply.
+import { describe, expect, it } from "vitest";
+import { parseAgent, type AgentInfo } from "../src/agents";
+import { CHAT_TURNS_MAX, NO_CHAT, chatInTurn, chatNote, chatReply, chatStep, chatTranscript, cleanReply, handoffIntent, stepText, turnNote, type ChatLog } from "../src/agentChat";
+
+const agent = (extra: Record<string, unknown> = {}): AgentInfo => {
+  const a = parseAgent({ id: "claude", label: "Claude Code", status: "working", rich: true, since: 1, ...extra });
+  if (!a) throw new Error("no agent");
+  return a;
+};
+const first = (log: ChatLog) => { const t = log.turns[0]; if (!t) throw new Error("no turn"); return t; };
+const run = (log: ChatLog, ...states: (Record<string, unknown> | null)[]) => states.reduce<ChatLog>((l, s) => chatStep(l, s ? agent(s) : null).log, log);
+
+describe("turns", () => {
+  it("an agent first met at rest starts nothing", () => {
+    const r = chatStep(NO_CHAT, agent({ status: "done" }));
+    expect(r.log.turns).toEqual([]);
+    expect(r.started).toBe(false);
+  });
+
+  it("going to work starts a turn with the bar's message, and finishing ends it", () => {
+    const noted = chatNote(run(NO_CHAT, { status: "done", since: 1 }), "  fix\nit ");
+    expect(noted.pending).toBe("fix it");
+    const a = chatStep(noted, agent({ since: 5, tool: "Bash" }));
+    expect(a.started).toBe(true);
+    expect(a.log.pending).toBeNull();
+    expect(a.log.turns).toMatchObject([{ key: 5, you: "fix it", state: "working", steps: [{ kind: "tool", text: "Bash" }] }]);
+    const b = chatStep(a.log, agent({ status: "done", since: 9 }));
+    expect(b.ended).toBe(5);
+    expect(b.log.turns[0]?.state).toBe("done");
+  });
+
+  it("uses the title the agent reports, but not one left over from the turn before", () => {
+    const stale = run(NO_CHAT, { status: "done", since: 1, title: "old" }, { since: 2, title: "old" });
+    expect(stale.turns[0]?.you).toBeNull();
+    const second = run(NO_CHAT, { status: "done", since: 1, title: "old" }, { since: 2, title: "new" });
+    expect(second.turns[0]?.you).toBe("new");
+    // A title that arrives after the turn began still names it.
+    const late = run(NO_CHAT, { status: "done", since: 1 }, { since: 2 }, { since: 2, tool: "Read", title: "late" });
+    expect(late.turns[0]?.you).toBe("late");
+  });
+
+  it("collects each tool once in a row, and what the agent asked", () => {
+    const log = run(NO_CHAT, { status: "done", since: 1 }, { since: 2, tool: "Bash" }, { since: 2, tool: "Bash" }, { since: 2, tool: "Edit" },
+      { status: "waiting", reason: "permission", since: 3, tool: "Edit", detail: "a.ts" }, { since: 4, tool: "Edit" }, { status: "waiting", reason: "question", since: 5, detail: "Which one?" });
+    expect(log.turns).toHaveLength(1);
+    expect(log.turns[0]?.steps.map(stepText)).toEqual(["Used Bash", "Used Edit", "Asked permission for Edit: a.ts", "Used Edit", "Asked: Which one?"]);
+    expect(log.turns[0]?.state).toBe("waiting");
+  });
+
+  it("a message sent while the agent works joins the running turn", () => {
+    const working = run(NO_CHAT, { status: "done", since: 1 }, { since: 2 });
+    expect(chatInTurn(working)).toBe(true);
+    const noted = chatNote(working, "also update the docs");
+    expect(noted.pending).toBeNull();
+    expect(noted.turns[0]?.steps.map(stepText)).toEqual(["You added: also update the docs"]);
+    expect(chatInTurn(run(working, { status: "done", since: 3 }))).toBe(false);
+  });
+
+  it("the agent leaving closes a running turn as stopped, and a failure keeps its reason", () => {
+    const gone = chatStep(run(NO_CHAT, { status: "done", since: 1 }, { since: 2 }), null);
+    expect(gone.ended).toBe(2);
+    expect(gone.log.turns[0]?.state).toBe("cancelled");
+    expect(gone.log.last).toBeNull();
+    const failed = run(NO_CHAT, { status: "done", since: 1 }, { since: 2 }, { status: "failed", since: 3, error: "rate limited" });
+    expect(turnNote(first(failed), "Claude Code")).toBe("Failed: rate limited");
+  });
+
+  it("keeps only the newest turns", () => {
+    let log = run(NO_CHAT, { status: "done", since: 1 });
+    for (let i = 0; i < CHAT_TURNS_MAX + 5; i++) log = run(log, { since: 10 + i * 2 }, { status: "done", since: 11 + i * 2 });
+    expect(log.turns).toHaveLength(CHAT_TURNS_MAX);
+    expect(log.turns.at(-1)?.key).toBe(10 + (CHAT_TURNS_MAX + 4) * 2);
+  });
+});
+
+describe("the reply", () => {
+  it("drops the frame of the agent's input box and folds blank runs", () => {
+    expect(cleanReply("Done.\r\n\n\n\n╭────────╮\n│ > next  │\n╰────────╯\n   \n")).toBe("Done.\n\n> next");
+    expect(cleanReply("  indented code stays\n| a pipe stays |")).toBe("  indented code stays\n| a pipe stays |");
+    expect(cleanReply("\n \n")).toBe("");
+  });
+
+  it("is attached once, to the turn that ended", () => {
+    const log = run(NO_CHAT, { status: "done", since: 1 }, { since: 2 }, { status: "done", since: 3 });
+    const withReply = chatReply(log, 2, "All good.");
+    expect(withReply.turns[0]?.reply).toBe("All good.");
+    expect(chatReply(withReply, 2, "something later")).toBe(withReply);
+    expect(chatReply(log, 99, "no such turn")).toBe(log);
+    expect(chatReply(log, 2, "  \n")).toBe(log);
+    expect(turnNote(first(log), "Claude Code")).toBe("Finished. Its answer is in the terminal.");
+    expect(turnNote(first(withReply), "Claude Code")).toBeNull();
+  });
+});
+
+describe("handing over to Mini's Agent", () => {
+  it("sends the conversation as an attachment with a prompt to continue", () => {
+    const log = chatReply(run(chatNote(run(NO_CHAT, { status: "done", since: 1 }), "fix it"), { since: 2, tool: "Bash" }, { status: "done", since: 3 }), 2, "Fixed.");
+    expect(chatTranscript(log, "Claude Code")).toBe("You: fix it\n  - Used Bash\nClaude Code: Fixed.");
+    const intent = handoffIntent(log, "Claude\x07 Code", "/w/site\n");
+    expect(intent.intent).toBe("ask.agent");
+    expect(intent.data.prompt).toBe("I was working with Claude Code in my terminal, in /w/site. Read the conversation so far and help me continue from where it stopped.");
+    expect(intent.data.attachments).toEqual([{ kind: "terminal", title: "Claude Code conversation", text: "You: fix it\n  - Used Bash\nClaude Code: Fixed." }]);
+  });
+});

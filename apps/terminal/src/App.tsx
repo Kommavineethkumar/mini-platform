@@ -24,6 +24,7 @@ import { textLines } from "./barPreview";
 import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, sameAgent, sidebarEntries, subline, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import type { BarAction } from "./agentBar";
+import { NO_CHAT, chatInTurn, chatNote, chatReply, chatStep, handoffIntent, type ChatLog } from "./agentChat";
 import { syncKeepShells } from "./keepShells";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
@@ -53,6 +54,7 @@ const HistoryPicker = lazyComponent(() => import("./HistoryPicker").then((m) => 
 const SnippetPicker = lazyComponent(() => import("./SnippetPicker").then((m) => m.SnippetPicker));
 const ProfileDialog = lazyComponent(() => import("./ProfileDialog").then((m) => m.ProfileDialog));
 const AgentBar = lazyComponent(() => import("./AgentBar").then((m) => m.AgentBar));
+const AgentChat = lazyComponent(() => import("./AgentChat").then((m) => m.AgentChat));
 const AgentCommandsDialog = lazyComponent(() => import("./AgentCommandsDialog").then((m) => m.AgentCommandsDialog));
 
 const AGENT_APP = "dev.mini.agent";
@@ -259,6 +261,11 @@ export function App() {
   // The agent bar (agentBar.ts): one row under the terminal while a coding agent runs in the focused pane.
   const [agentBarOn, setAgentBarOn] = useState(() => settingsRef.current.agentBar);
   const [barFocus, setBarFocus] = useState(0);
+  // The chat view (agentChat.ts): each session's agent as a conversation, and which sessions show it instead of the terminal.
+  const chatLogs = useRef(new Map<string, ChatLog>());
+  const [, setChatTick] = useState(0);
+  const [chatOn, setChatOn] = useState<ReadonlySet<string>>(() => new Set());
+  const setChatLog = (id: string, log: ChatLog) => { chatLogs.current.set(id, log); setChatTick((n) => n + 1); };
   useEffect(() => {
     let active = true;
     setPatternsState("loading");
@@ -1092,6 +1099,32 @@ export function App() {
   // Every change to the sessions, or to which tab is in front, is a chance for an agent to need the person or to be seen.
   useEffect(() => { if (sessions !== null) watchNow(); }, [sessions, tabs, activeTab, watchNow]);
 
+  // The chat view follows each session's agent: a turn that begins marks the terminal there, and one that ends reads
+  // what was printed since, a moment later so the agent's last repaint is in.
+  useEffect(() => {
+    if (sessions === null) return;
+    const ids = new Set(sessions.map((s) => s.id));
+    for (const id of [...chatLogs.current.keys()]) if (!ids.has(id)) chatLogs.current.delete(id);
+    setChatOn((cur) => ([...cur].every((id) => ids.has(id)) ? cur : new Set([...cur].filter((id) => ids.has(id)))));
+    for (const s of sessions) {
+      const prev = chatLogs.current.get(s.id) ?? NO_CHAT;
+      const r = chatStep(prev, s.ended ? null : s.agent ?? null);
+      if (r.log === prev) continue;
+      const id = s.id;
+      // A message from the bar marked its own start (sendToAgent); any other turn starts where the terminal is now.
+      if (r.started && prev.pending === null) live.current.get(id)?.markTurn();
+      setChatLog(id, r.log);
+      const key = r.ended;
+      if (key !== null) setTimeout(() => {
+        const cur = chatLogs.current.get(id);
+        const text = live.current.get(id)?.turnText();
+        if (!cur || !text) return;
+        const next = chatReply(cur, key, text);
+        if (next !== cur) setChatLog(id, next);
+      }, 250);
+    }
+  }, [sessions]);
+
   useEffect(() => {
     if (sessions === null || !mini.sidebar) return;
     const entries = sidebarEntries(sessions, activeId, unseen);
@@ -1111,7 +1144,19 @@ export function App() {
 
   const active = sessions?.find((s) => s.id === activeId);
   const tab = tabs.find((t) => t.key === activeTab);
+  const toggleChat = (id: string) => {
+    const next = new Set(chatOn);
+    if (next.delete(id)) activeLive()?.focus(); else { next.add(id); setBarFocus((n) => n + 1); }
+    setChatOn(next);
+  };
+  const handoff = (id: string) => {
+    const v = sessionsRef.current.find((x) => x.id === id);
+    const log = chatLogs.current.get(id);
+    if (!v?.agent || !log) return;
+    void mini.intents.send(handoffIntent(log, v.agent.label, v.cwd)).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e)));
+  };
   const barAgent = agentBarOn && active && !active.ended && !ended.has(active.id) ? active.agent : undefined;
+  const chatRect = barAgent && active && tab && chatOn.has(active.id) ? rects(tab.layout).get(active.id) : undefined;
   // The bar knows the pane: a dry run of one of Terminal's actions, drawn while the person arrows onto it in the command bar.
   const dryRun = useBarDryRun(() => ({
     sessions: sessions === null ? null : sessionsRef.current, tabs: tabsRef.current, activeTab: activeTabRef.current, activeId: activeRef.current, profiles: profilesRef.current,
@@ -1173,7 +1218,10 @@ export function App() {
   const barSession = (id: string) => (activeRef.current === id && lookingRef.current ? live.current.get(id) : undefined);
   const sendToAgent = (id: string, text: string): boolean => {
     const s = barSession(id);
-    if (s?.sendMessage(text)) return true;
+    // The turn this message starts is marked from here, before the agent prints anything about it.
+    const log = chatLogs.current.get(id) ?? NO_CHAT;
+    if (s?.accepting && !chatInTurn(log)) s.markTurn();
+    if (s?.sendMessage(text)) { setChatLog(id, chatNote(log, text)); return true; }
     mini.ui.toast(!s || s.ended ? "This terminal has ended: nothing was sent" : "Not connected to this terminal: nothing was sent");
     return false;
   };
@@ -1282,7 +1330,7 @@ export function App() {
         {error && <div class="banner" data-mini-region="banner" data-mini-region-label="Error banner"><ErrorNote error={error} /></div>}
         {/* The screen itself stays "off" for the layout editor (xterm places its panes); this frame names it for pointing. */}
         <div class="screen-area" data-mini-region="screen" data-mini-region-label="Terminal screen">
-          <div class={`screen${tab?.broadcast ? " broadcasting" : ""}`} data-mini-region="off" ref={screen} onClick={() => activeId && !find.open && !histOpen && !snipOpen && live.current.get(activeId)?.focus()}>
+          <div class={`screen${tab?.broadcast ? " broadcasting" : ""}`} data-mini-region="off" ref={screen} onClick={(e) => activeId && !find.open && !histOpen && !snipOpen && !(e.target as Element | null)?.closest?.(".agentchat") && live.current.get(activeId)?.focus()}>
             {tab && dividers(tab.layout).map((d) => (
               <div key={d.path} data-divider-path={d.path} class={`divider ${d.dir}`} role="separator" aria-orientation={d.dir === "row" ? "vertical" : "horizontal"} aria-valuenow={Math.round(d.ratio * 100)}
                 style={d.dir === "row"
@@ -1295,6 +1343,12 @@ export function App() {
             {snipOpen && activeId && <SnippetPicker snippets={snippets} ended={!!active?.ended} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
             {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
             {dryRun && <BarDryRunView run={dryRun} gap={GAP} />}
+            {barAgent && active && chatRect && (
+              // Placed like the pane it covers (live.ts `place`); the terminal keeps running underneath.
+              <AgentChat key={`chat-${active.id}`} agent={barAgent} log={chatLogs.current.get(active.id) ?? NO_CHAT}
+                style={{ left: `calc(${chatRect.x * 100}% + ${chatRect.x > 0 ? GAP : 0}px)`, top: `calc(${chatRect.y * 100}% + ${chatRect.y > 0 ? GAP : 0}px)`, width: `calc(${chatRect.w * 100}% - ${chatRect.x > 0 ? GAP : 0}px)`, height: `calc(${chatRect.h * 100}% - ${chatRect.y > 0 ? GAP : 0}px)` }}
+                onHandoff={agent === false ? undefined : () => handoff(active.id)} onTerminal={() => toggleChat(active.id)} />
+            )}
             {sessions !== null && tab && [...rects(tab.layout)].filter(([id]) => ended.has(id)).map(([id, r]) => (
               // Placed like a live pane (live.ts `place`); the card sits on the terminal surface where the shell was.
               <section key={`ended-${id}`} class="overlay" aria-label="Session ended" data-ended-pane={id}
@@ -1321,7 +1375,8 @@ export function App() {
           </div>
           {barAgent && active && (
             <AgentBar key={active.id} agent={barAgent} focusTick={barFocus} shortcut={sk("agentBar")}
-              onSend={(text) => sendToAgent(active.id, text)} onAction={(action) => agentAction(active.id, action)} onLeave={() => activeLive()?.focus()} />
+              chat={!!chatRect} onToggleChat={() => toggleChat(active.id)}
+              onSend={(text) => sendToAgent(active.id, text)} onAction={(action) => agentAction(active.id, action)} onLeave={() => { if (!chatRect) activeLive()?.focus(); }} />
           )}
         </div>
       </div>
