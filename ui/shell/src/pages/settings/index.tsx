@@ -115,9 +115,9 @@ export const GROUPS: { id: string; label: string; items: Item[] }[] = [
   { id: "agent", label: "Agent", items: [
     { value: "agent", label: "Agent and access", icon: "agent" },
     { value: "models", label: "Models", icon: "cpu" },
-    { value: "lasso", label: "Lasso", icon: "wand" },
+    { value: "lasso", label: "Selection shortcuts", icon: "wand" },
     { value: "agents", label: "Connected agents", icon: "link" },
-    { value: "mcp-servers", label: "MCP servers", icon: "server" },
+    { value: "mcp-servers", label: "Tools for the agent", icon: "server" },
   ] },
   { id: "workspace", label: "Workspace", items: [
     { value: "workspaces", label: "Workspaces", icon: "layers" },
@@ -129,19 +129,38 @@ export const GROUPS: { id: string; label: string; items: Item[] }[] = [
     { value: "accounts", label: "Accounts and organisations", icon: "org" },
   ] },
   { id: "system", label: "System", items: [
-    { value: "relay", label: "Mini Relay", icon: "link" },
+    { value: "relay", label: "Use Mini remotely", icon: "link" },
     { value: "channels", label: "Channels", icon: "send" },
     { value: "handoff", label: "Hand-off", icon: "laptop" },
-    { value: "running", label: "Running", icon: "refresh" },
+    { value: "running", label: "Background tasks", icon: "refresh" },
     { value: "diagnostics", label: "Diagnostics", icon: "cpu" },
     { value: "about", label: "About", icon: "info" },
     { value: "developer", label: "Developer", icon: "code" },
     { value: "labs", label: "Labs", icon: "wand" },
   ] },
 ];
-const NAV: NavItem[] = GROUPS.flatMap((g): NavItem[] => (g.items.length > 1 ? [{ group: g.label }, ...g.items] : g.items));
+/**
+ * Simple first (docs/dev/SIMPLE_FIRST.md): the sections most people never need sit under "More settings", closed until the
+ * person opens it (remembered on this device) or one of them is the open section. GROUPS keeps them in place, so search
+ * (which runs over every section), links, aliases and the part filter still reach every one.
+ */
+export const MORE_SECTIONS: ReadonlySet<string> = new Set<Section>(["lasso", "agents", "mcp-servers", "engine", "relay", "channels", "handoff", "running", "diagnostics", "developer", "labs"]);
+const MORE_KEY = "mini.settings.more";
+const readMoreOpen = () => { try { return localStorage.getItem(MORE_KEY) === "1"; } catch { return false; } };
+const writeMoreOpen = (on: boolean) => { try { if (on) localStorage.setItem(MORE_KEY, "1"); else localStorage.removeItem(MORE_KEY); } catch { /* private mode: only this visit remembers */ } };
+/** A group of one is its own item; a group of several gets a heading over them. */
+const flatten = (groups: { label: string; items: Item[] }[]): NavItem[] => groups.flatMap((g): NavItem[] => (g.items.length > 1 ? [{ group: g.label }, ...g.items] : g.items));
 /** Hand-off is Cairn's page: listed (and found by search) only while the Cairn lab is on. Its address still opens it. */
-const navFor = (cairn: boolean): NavItem[] => (cairn ? NAV : NAV.filter((n) => "group" in n || n.value !== "handoff"));
+const listed = (cairn: boolean) => (i: Item) => cairn || i.value !== "handoff";
+/** Every section, for search and labels. */
+const navFor = (cairn: boolean): NavItem[] => flatten(GROUPS.map((g) => ({ label: g.label, items: g.items.filter(listed(cairn)) })));
+/** The section list as drawn: the everyday sections in their groups, then (when shown) the rest under "More". */
+export function visibleNav(cairn: boolean, showMore: boolean): NavItem[] {
+  const base = flatten(GROUPS.map((g) => ({ label: g.label, items: g.items.filter((i) => listed(cairn)(i) && !MORE_SECTIONS.has(i.value)) })).filter((g) => g.items.length));
+  if (!showMore) return base;
+  const more = GROUPS.flatMap((g) => g.items.filter((i) => listed(cairn)(i) && MORE_SECTIONS.has(i.value)));
+  return [...base, { group: "More" }, ...more];
+}
 
 export function SettingsPage(props: PageProps) {
   useEffect(() => { wireSurfaces(); }, []);
@@ -232,11 +251,22 @@ export function SettingsPage(props: PageProps) {
   const policy = useLoad(() => api.policy().catch(() => undefined), []);
   const warnings = policy.data?.warnings ?? [];
   const pages = settingsPages(surfaces.value);
-  const baseNav = navFor(labCairn.value);
-  const fullNav: NavItem[] = pages.length ? [...baseNav, { group: "Apps" }, ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" }))] : baseNav;
+  const appNav: NavItem[] = pages.length ? [{ group: "Apps" }, ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" }))] : [];
+  const fullNav: NavItem[] = [...navFor(labCairn.value), ...appNav];
   const hits = searchSettings(fullNav.filter((n): n is { value: string; label: string; icon: string } => !("group" in n)), q);
+  // "More settings" opens on the person's word (remembered here) or because the open section is one of them.
+  const [moreOpen, setMoreOpen] = useState(readMoreOpen);
+  const moreHere = MORE_SECTIONS.has(section);
+  const toggleMore = () => { const on = !moreOpen; setMoreOpen(on); writeMoreOpen(on); };
   // While searching, the results list (with the setting that matched) takes the place of the section list.
-  const nav = q.trim() || partF ? [] : fullNav;
+  const nav = q.trim() || partF ? [] : [...visibleNav(labCairn.value, moreOpen || moreHere), ...appNav];
+  // The toggle hides itself while it could not close anything (the open section is one of the "More" ones).
+  const moreToggle = nav.length && !(moreHere && !moreOpen) ? (
+    <button type="button" class="set-more" aria-expanded={moreOpen} onClick={toggleMore}>
+      <Icon name={moreOpen ? "up" : "down"} size={12} />
+      <span>{moreOpen ? "Fewer settings" : "More settings"}</span>
+    </button>
+  ) : null;
   const labelOf = (v: string) => fullNav.find((n): n is { value: string; label: string; icon: string } => !("group" in n) && n.value === v)?.label ?? "Settings";
   const partRow = partF ? currentPartRow(partF, section, jump && jump.section === section ? jump.row : routeRow || undefined) : undefined;
   const picked = parsePageValue(section);
@@ -246,7 +276,7 @@ export function SettingsPage(props: PageProps) {
     <Page>
       <div class="set-responsive" data-drill={drill}>
         <div class="set-layout" style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
-          <SubNav<string> items={nav} value={section} onChange={go}
+          <SubNav<string> items={nav} value={section} onChange={go} tail={moreToggle}
             header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} inputRef={search} onPick={(h) => { go(h.value, h.row); setQ(""); }} />
               {partF && !q.trim() && <PartFilterList f={partF} current={{ section, row: partRow }} labelOf={labelOf} onPick={(r) => go(r.section, r.row)} onClear={clearPart} />}</>} />
           <div ref={body} class="set-pane">

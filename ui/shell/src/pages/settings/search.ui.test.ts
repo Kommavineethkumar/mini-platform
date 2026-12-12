@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../../api/client";
-import { GROUPS, SettingsPage, sectionOf } from "./index";
+import { GROUPS, MORE_SECTIONS, SettingsPage, sectionOf, visibleNav } from "./index";
 
 let root: HTMLElement;
 const navigate = vi.fn();
@@ -20,18 +20,59 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   act(() => render(h(SettingsPage, { params: { section: "general" }, navigate, toast: vi.fn() } as never), root));
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+afterEach(() => { act(() => render(null, root)); root.remove(); vi.unstubAllGlobals(); vi.clearAllMocks(); localStorage.removeItem("mini.settings.more"); });
+
+const navRows = () => [...root.querySelectorAll<HTMLButtonElement>(".set-layout nav button.row")];
+const moreToggle = () => root.querySelector<HTMLButtonElement>(".set-layout nav button.set-more");
 
 it("keeps navigation selected and navigable", () => {
-  const rows = [...root.querySelectorAll<HTMLButtonElement>(".set-layout nav button.row")];
-  // Eight groups; the three single sections stand alone and the others sit under a heading.
-  expect(rows).toHaveLength(23);
-  expect(rows.find((row) => row.textContent === "Mini Relay")).toBeDefined();
-  expect(rows.find((row) => row.textContent === "Channels")).toBeDefined();
+  const rows = navRows();
+  // Simple first: the everyday sections show; the other eleven wait under "More settings".
+  expect(rows).toHaveLength(23 - MORE_SECTIONS.size + 1); // Hand-off is listed only with its lab on
+  expect(rows.find((row) => row.textContent === "Use Mini remotely")).toBeUndefined();
   expect(rows.find((row) => row.textContent === "General")?.getAttribute("aria-current")).toBe("page");
   act(() => rows.find((row) => row.textContent === "Notifications")!.click());
   expect(navigate).toHaveBeenCalledWith("settings", { section: "notifications" });
   expect(rows.find((row) => row.textContent === "Notifications")?.getAttribute("aria-current")).toBe("page");
+});
+
+it("shows every section once More settings is open, and remembers it", () => {
+  const toggle = moreToggle()!;
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(toggle.textContent).toBe("More settings");
+  act(() => toggle.click());
+  const rows = navRows();
+  expect(rows).toHaveLength(23);
+  expect(rows.find((row) => row.textContent === "Use Mini remotely")).toBeDefined();
+  expect(rows.find((row) => row.textContent === "Channels")).toBeDefined();
+  expect(moreToggle()!.getAttribute("aria-expanded")).toBe("true");
+  expect(moreToggle()!.textContent).toBe("Fewer settings");
+  expect(localStorage.getItem("mini.settings.more")).toBe("1");
+  act(() => moreToggle()!.click());
+  expect(navRows()).toHaveLength(23 - MORE_SECTIONS.size + 1);
+  expect(localStorage.getItem("mini.settings.more")).toBeNull();
+});
+
+it("lists a More section while it is open, even with More settings closed", () => {
+  act(() => render(null, root));
+  act(() => render(h(SettingsPage, { params: { section: "labs" }, navigate, toast: vi.fn() } as never), root));
+  expect(navRows().find((row) => row.textContent === "Labs")?.getAttribute("aria-current")).toBe("page");
+  // Nothing to close while Labs is open, so the toggle stays out of the way.
+  expect(moreToggle()).toBeNull();
+});
+
+it("keeps every section reachable: the drawn list with More open covers them all", () => {
+  const ids = (open: boolean) => visibleNav(true, open).flatMap((n) => ("group" in n ? [] : [n.value]));
+  expect(ids(true).sort()).toEqual(GROUPS.flatMap((g) => g.items.map((i) => i.value)).sort());
+  for (const id of MORE_SECTIONS) expect(ids(false)).not.toContain(id);
+});
+
+it("finds a section under More settings by search, by its old name too", async () => {
+  await type("mini relay");
+  const opts = [...root.querySelectorAll<HTMLElement>('#set-hits [role="option"]')];
+  expect(opts[0]!.textContent).toContain("Use Mini remotely");
+  await type("lasso");
+  expect(root.querySelector<HTMLElement>('#set-hits [role="option"]')!.textContent).toContain("Selection shortcuts");
 });
 
 it("filters sections as you type and opens one with the keyboard", async () => {

@@ -510,7 +510,8 @@ export function PageHead({ title, sub, right, icon, count }: { title: ComponentC
   );
 }
 
-export function SubNav<T extends string>({ title, items, value, onChange, header, footer, width = 224 }: { title?: string; items: ({ group: string } | { value: T; label: string; icon: IconName | string; right?: ComponentChildren })[]; value: T; onChange: (v: T) => void; header?: ComponentChildren; footer?: ComponentChildren; width?: number }) {
+/** `tail` sits right after the last row (a "More settings" toggle), where `footer` sits at the bottom of the nav. */
+export function SubNav<T extends string>({ title, items, value, onChange, header, footer, tail, width = 224 }: { title?: string; items: ({ group: string } | { value: T; label: string; icon: IconName | string; right?: ComponentChildren })[]; value: T; onChange: (v: T) => void; header?: ComponentChildren; footer?: ComponentChildren; tail?: ComponentChildren; width?: number }) {
   return (
     <nav aria-label={title ?? "Sections"} style={{ width, flex: "none", borderRight: "var(--bw) solid var(--hair)", background: "var(--wash)", display: "flex", flexDirection: "column", paddingBottom: "var(--sp-2)", overflow: "auto" }}>
       {header}
@@ -528,6 +529,7 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
             </button>
           ),
         )}
+        {tail}
       </div>
       {footer}
     </nav>

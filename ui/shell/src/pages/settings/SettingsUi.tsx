@@ -141,6 +141,9 @@ export function settingEl(id: string, root: ParentNode = document): HTMLElement 
 export function focusSetting(id: string, root: ParentNode = document, ms = 1800): boolean {
   const el = settingEl(id, root);
   if (!el) return false;
+  // Simple first: a row may sit inside a closed "More options" disclosure. Open every one around it, so a search hit or a
+  // link always lands on something the person can see.
+  for (let d = el.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
   el.scrollIntoView?.({ block: "center", behavior: "smooth" });
   el.classList.remove("set-flash");
   void el.offsetWidth; // restart the animation when the same row is found twice
