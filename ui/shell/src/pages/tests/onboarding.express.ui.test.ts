@@ -218,9 +218,9 @@ describe("Welcome and the opening steps", () => {
     await act(() => render(h(OnboardingPage,{ toast:vi.fn(),navigate:vi.fn(),openApp:vi.fn(),params:{} } as never),root));
     await settle();
     const notes = need<HTMLButtonElement>('[data-app="dev.mini.notes"]');
-    const skip = button("Skip")!;
+    const skip = button("Skip") as HTMLButtonElement;
     await act(() => { skip.click(); notes.click(); });
-    expect(JSON.parse(localStorage.getItem(PROGRESS_KEY)!).apps).toEqual([]);
+    expect(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "{}").apps).toEqual([]);
     expect(m.install).not.toHaveBeenCalled();
   });
 
