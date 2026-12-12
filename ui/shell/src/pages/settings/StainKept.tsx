@@ -11,6 +11,8 @@
 // the relay asks again, so the mark leaves the open note or file. A marked value that is not in the list gets one "Forget this
 // mark" beside the line that says so, which asks only the Agent. Round eighty-one: Forget all also asks the Agent to forget
 // every value it kept for this workspace, so every mark leaves the open notes and files.
+// Round eighty-nine: a mark whose value is an amount finds the row that says the same amount however it is written
+// (`keptRowFor`; the reading is ../../state/stainAmount.ts, a copy of the Agent's).
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { StainKept, StainKeptList } from "@mini/types";
 import { Button, Empty, ErrorNote, LinkButton, Portal, Sheet } from "@mini/kit";
@@ -20,6 +22,7 @@ import { useLoad } from "../common/hooks";
 import { Cap, ConfirmDialog, ListRow } from "../common/ui";
 import { agoText } from "./runningModel";
 import { closeStainKept, forgetAllMarksThenTell, forgetMarkThenTell, forgetStainMark, stainForgot, stainKeptAsk } from "../../state/stainKeptAsk";
+import { amountOf, sameAmount } from "../../state/stainAmount";
 
 type Kind = StainKept["kind"];
 
@@ -68,11 +71,22 @@ const sameShown = (a: string) => a.toLowerCase().replace(/\s+/g, "");
 
 /**
  * The entry a mark's value stands for: of its site, the one whose shown value is the mark's (case-blind, without spaces).
- * A card or routing number is listed masked, so it is never found this way. Undefined when none is. Pure.
+ * A card or routing number is listed masked, so it is never found this way. Round eighty-nine: else, when the mark's value
+ * is an amount, the site's amount row that says the same amount however it is written ("EUR 22.00" is the "€22" row; a
+ * bare "$" is any dollar, as the Agent's `sameAmount` has it). Only an amount row matches by amount, never a card, a bank
+ * account or another kind. Undefined when none is. Pure.
  */
 export function keptRowFor(entries: readonly StainKept[], focus: { value: string; origin: string }): StainKept | undefined {
   const want = sameShown(focus.value);
-  return entries.find((e) => e.site === focus.origin && e.display !== null && e.kind !== "card" && e.kind !== "routing" && sameShown(e.display) === want);
+  const same = entries.find((e) => e.site === focus.origin && e.display !== null && e.kind !== "card" && e.kind !== "routing" && sameShown(e.display) === want);
+  if (same) return same;
+  const money = amountOf(focus.value);
+  if (!money) return undefined;
+  return entries.find((e) => {
+    if (e.site !== focus.origin || e.kind !== "amount" || e.display === null) return false;
+    const shown = amountOf(e.display);
+    return !!shown && sameAmount(shown, money);
+  });
 }
 
 /** What the status line says when a mark's value is not in the list. */

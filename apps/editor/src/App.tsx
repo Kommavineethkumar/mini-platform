@@ -38,6 +38,7 @@ import { dryTabMark } from "./barPreview";
 import { useBarFill } from "./barFill";
 import { readKept, sweepKept, undoKey } from "./undo";
 import { fileMarks, marksTeller, type MarksTeller } from "./placeMarks";
+import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, type AccessWord, type Held, libraryTarget, nextTaken, STORAGE_CAP, storageTakenLine } from "./accessTaken";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
 const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
@@ -210,6 +211,14 @@ export function App() {
   const owedDrafts = useRef<unknown[]>([]);
   /** Whether work begun under workspace sequence `seq` may still change what is shown: not after a workspace switch, nor once the app is gone. */
   const live = (seq: number): boolean => mounted.current && seq === contextSeq.current;
+  /** What the person took back on Mini's map (accessTaken.ts): the folder, the Editor's own storage, or both. Only followed, never asked for. */
+  const [taken, paintTaken] = useState<string[]>([]);
+  const takenRef = useRef<string[]>([]);
+  const setTaken = useCallback((next: string[]) => { takenRef.current = next; paintTaken(next); }, []);
+  const folderGone = taken.includes(FOLDER_CAP);
+  const folderTaken = (): boolean => takenRef.current.includes(FOLDER_CAP);
+  /** The last Save or open held back while the folder is taken, so the banner can say why nothing happened. */
+  const [held, setHeld] = useState<Held | null>(null);
 
   const [draftProblems, setDraftProblems] = useState(new Map<string, string>());
   const store = useMemo(() => new HostDraftStore(mini.kv, new DraftStore(browserStorage()), (ws, path, problem) => {
@@ -376,6 +385,8 @@ export function App() {
   // ------------------------------------------------------------------ tree
   /** One listing per folder at a time, so a slow one can never land after a newer one. `fresh`: the folder just changed, so a listing already running is not enough. */
   const loadDir = useCallback((rel: string, fresh = false): Promise<void> => {
+    // A folder taken back on the map is not read: the tree keeps what it showed until access comes back (accessTaken.ts).
+    if (takenRef.current.includes(FOLDER_CAP)) return Promise.resolve();
     const seq = contextSeq.current;
     return flights.run(`dir:${rel}`, async () => {
       // A folder already on screen keeps showing while it is listed again (the spinner is only for one with nothing yet), so this is no render.
@@ -479,6 +490,7 @@ export function App() {
     try { path = relPath(input); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
     setQuick(false); setFind(null);
     if (tabsRef.current.some((t) => t.path === path)) { activate(path, at); return path; }
+    if (folderTaken()) { setHeld({ kind: "open", name: basename(path) }); throw new Error(`${basename(path)} can't be opened until access comes back.`); }
     const pick = ++picks.current;
     try {
       const tab = await loadTabRecord(path, seq, false);
@@ -582,6 +594,8 @@ export function App() {
     const p = activeRef.current, v = view.current;
     const t = tabsRef.current.find((x) => x.path === p);
     if (!p || !v || !t || t.kind !== "text") return false;
+    // The folder was taken back on the map: nothing is written or read, the text stays in its buffer, and the banner says why.
+    if (folderTaken()) { setHeld({ kind: "save", name: t.name }); return false; }
     if (t.unavailable) { setSaveAs({ token: Symbol(), path: p, name: "", closeAfter: false, copy: true }); return false; }
     if (t.draft) { setSaveAs({ token: Symbol(), path: p, name: "", closeAfter }); return false; }
     const doc = v.state.doc, ws = wsRef.current, seq = contextSeq.current;
@@ -708,6 +722,7 @@ export function App() {
 
   /** Pick up edits made outside the editor (agent, terminal): reload clean tabs, flag dirty ones. Asking while a pass is running shares it: one return to the app can raise several events. */
   const checkExternal = useCallback((): Promise<void> => {
+    if (takenRef.current.includes(FOLDER_CAP)) return Promise.resolve(); // nothing is read from a folder taken back on the map
     const seq = contextSeq.current;
     return flights.run("external", async () => {
       const targets = tabsRef.current.filter((t) => t.kind === "text" && !t.draft);
@@ -1512,7 +1527,10 @@ export function App() {
       restoreOwed.current = false; owedDrafts.current = []; // what a failed editor load left waiting belonged to the workspace being left
       contextSeq.current++;
       setDraftProblems(new Map());
-      wsRef.current = ctx?.workspace ?? mini.context.workspace;
+      const nextWs = ctx?.workspace ?? mini.context.workspace;
+      // A word about access in the workspace being left does not carry over: the Editor starts from what it hears (as Files does).
+      if (nextWs !== wsRef.current) { setTaken([]); setHeld(null); }
+      wsRef.current = nextWs;
       askSeq.current++;
       tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
       flights.clear(); // work of the workspace being left must not be shared with the new one
@@ -1585,7 +1603,49 @@ export function App() {
     );
     return () => { window.clearTimeout(timer); liveWatches.current?.close(); liveWatches.current = null; };
   }, []);
-  useEffect(() => { liveWatches.current?.follow(JSON.parse(followedFolders) as string[]); }, [followedFolders]);
+  // A folder taken back on the map is not watched: every watch ends, and the same set starts again once it is put back.
+  useEffect(() => { liveWatches.current?.follow(folderGone ? [] : JSON.parse(followedFolders) as string[]); }, [followedFolders, folderGone]);
+
+  /**
+   * The folder came back: read each open file again, carefully. A file the disk still holds as last loaded or saved keeps
+   * everything; one with no unsaved text takes the disk copy; one whose disk copy moved under unsaved text gets the existing
+   * changed-on-disk banner (Compare versions, Save a copy), so unsaved text is never written over.
+   */
+  const recheckOpen = useCallback((): Promise<void> => {
+    const seq = contextSeq.current;
+    return flights.run("access-back", async () => {
+      const targets = tabsRef.current.filter((t) => t.kind === "text" && !t.draft && !t.unavailable);
+      await Promise.all(targets.map(async (t) => {
+        try {
+          const [text, st] = await Promise.all([fsx.read(t.path), fsx.stat(t.path)]);
+          if (!live(seq) || takenRef.current.includes(FOLDER_CAP)) return;
+          const now = tabsRef.current.find((x) => x.path === t.path); // as it is after the wait: saved, edited or closed meanwhile
+          if (!now) return;
+          const what = afterComeBack(text, saved.current.get(now.path)?.toString(), now.dirty || isEdited(now.path));
+          if (what === "same") { if (st.mtime !== now.mtime) patchTab(now.path, { mtime: st.mtime }); }
+          else if (what === "changed") patchTab(now.path, { external: true, mtime: st.mtime });
+          else await reload(now.path, true);
+        } catch { /* deleted or unreadable: leave the tab as is */ }
+      }));
+    }, { fresh: true, stale: () => seq !== contextSeq.current });
+  }, [flights, patchTab, reload]);
+
+  // The person took the Editor's folder or storage back on Mini's map, or put it back (the shell says so only with What it can
+  // touch on, to every window). The Editor follows: it stops watching and reading the folder and holds Save, keeping every open
+  // buffer as it is, and picks up again once it is put back. It never asks for the access itself.
+  useEffect(() => mini.on("access", (c: AccessWord) => {
+    const prev = takenRef.current;
+    setTaken(nextTaken(prev, c));
+    if (cameBack(prev, c, STORAGE_CAP)) {
+      // Recovery copies of unsaved text could not be kept while storage was taken: keep them now.
+      const ws = wsRef.current;
+      for (const t of tabsRef.current) if (!t.draft && (t.dirty || isEdited(t.path))) saver.schedule(ws, t.path, () => draftSource(ws, t.path));
+    }
+    if (!cameBack(prev, c, FOLDER_CAP)) return;
+    setHeld(null);
+    reloadTree(true);
+    void recheckOpen();
+  }), [recheckOpen, reloadTree, saver, setTaken]);
 
   const tab = tabs.find((t) => t.path === active);
   const isText = !!tab && tab.kind === "text";
@@ -1665,6 +1725,10 @@ export function App() {
   if (!tab?.unavailable) modes.push({ value: "diff", label: "Diff" });
   // Hosted, the shell already shows the Editor's icon and name, so the path bar keeps only the file path and actions.
   const shell = inShell();
+  // What it can touch: one calm banner for a folder taken back (or the line for storage alone), with one next step.
+  const takenBanner = folderTakenBanner(taken, held);
+  const storageLine = storageTakenLine(taken);
+  const openLibrary = () => { if (mounted.current) mini.ui.openView(libraryTarget()); };
 
   return (
     <div ref={rootRef} class={`ed mini-root${compact ? " compact" : ""}${shell ? " in-shell" : ""}`}>
@@ -1690,7 +1754,7 @@ export function App() {
           {!tab && <span style={{ flex: 1 }} />}
           {dirtyTab && <Button size="sm" kind="primary" onClick={() => void save()} disabled={saving.has(tab.path)}>{saving.has(tab.path) ? "Saving…" : tab.unavailable ? "Save a copy" : "Save"}</Button>}
           {isText && modes.length > 1 && <Segmented label="View" items={modes} value={shown} onChange={setMode} />}
-          {isText && !tab.draft && mini.kv && <IconButton icon="pin" label="Pin this file" title={pinnedNow ? "Unpin this file" : "Pin this file to the sidebar"} pressed={pinnedNow} active={pinnedNow} onClick={() => void togglePin()} />}
+          {isText && !tab.draft && mini.kv && !taken.includes(STORAGE_CAP) && <IconButton icon="pin" label="Pin this file" title={pinnedNow ? "Unpin this file" : "Pin this file to the sidebar"} pressed={pinnedNow} active={pinnedNow} onClick={() => void togglePin()} />}
           {showEditor && <IconButton icon="agent" label="Ask Agent about the selection" haspopup="menu" expanded={!!askMenu} color="var(--agent-ink)"
             onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAskMenu((m) => (m ? null : { x: Math.max(8, r.right - 250), y: r.bottom + 6 })); }} />}
           <IconButton icon="filter" label="Find in files (⇧⌘F)" onClick={openFind} />
@@ -1718,7 +1782,17 @@ export function App() {
                 : undefined} />
           </div>
         ) : <div style={{ padding: "var(--sp-2) var(--sp-3) 0" }}><ErrorNote error={error} /></div>)}
-        {Array.from(draftProblems, ([path, problem]) => (
+        {takenBanner ? (
+          <Banner class="ed-ext access-taken" layout="bleed" tone="warn" role="status" icon="lock" title={`${takenBanner.title}.`}
+            attrs={{ "data-access-taken": "folder" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>
+            {takenBanner.held ? <>{takenBanner.held} {takenBanner.body}</> : takenBanner.body}
+          </Banner>
+        ) : storageLine && (
+          <Banner class="ed-ext access-taken" layout="bleed" tone="warn" role="status" icon="lock"
+            attrs={{ "data-access-taken": "storage" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>{storageLine}</Banner>
+        )}
+        {/* The access banner above already says what can't be kept, so the per-file recovery warnings wait behind it (one banner at a time). */}
+        {!taken.length && Array.from(draftProblems, ([path, problem]) => (
           <Banner key={path} class="ed-ext" layout="bleed" role="alert" tone="warn">{basename(path)} · {problem}</Banner>
         ))}
         {review && <div style={{ maxHeight: "50%", overflow: "auto", flexShrink: 0 }}><LazyReviewPanel review={review} onOpenFile={() => {
