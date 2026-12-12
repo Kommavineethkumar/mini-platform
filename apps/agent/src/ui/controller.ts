@@ -253,7 +253,11 @@ function openLiveChannel(onMessage: () => void): BroadcastChannel | undefined {
 export const ATTACH_MAX_CHARS = 40_000;
 
 /** What restoring a checkpoint's files did (or, for a dry run, would do). `steps` is the plan, file by file. */
-export type RestoreFilesResult = Pick<RewindFilesResult, "restored" | "errors"> & Partial<Omit<RewindFilesResult, "restored" | "errors">> & { steps?: RewindPlanStep[] };
+export type RestoreFilesResult = Pick<RewindFilesResult, "restored" | "errors"> & Partial<Omit<RewindFilesResult, "restored" | "errors">> & {
+  steps?: RewindPlanStep[];
+  /** The file changes are known, but updating the chat's record could not be confirmed. */
+  recordWarning?: string;
+};
 
 /** The draft call is given up after this long and the template is used. */
 const SKILL_DRAFT_MS = 60_000;
@@ -5942,8 +5946,16 @@ export class Controller {
     if (!opts.dryRun && this.state.sessions[conv.id]?.running) return none("Wait for the run to finish first.");
     try {
       const r = await rewindFiles(this.platform, conv, checkpointId, opts);
-      if (!opts.dryRun && r.changed.length) await this.editConv((c) => noteFileChange(c, "back", r.changed), conv.id);
-      return { ...r, restored: r.restored + r.deleted, steps: r.plan };
+      const result = { ...r, restored: r.restored + r.deleted, steps: r.plan };
+      if (!opts.dryRun && r.changed.length) {
+        try {
+          await this.editConv((c) => noteFileChange(c, "back", r.changed), conv.id);
+        } catch {
+          // A failed chat write or missing acknowledgement does not undo a confirmed file change.
+          return { ...result, recordWarning: "Mini could not confirm that this chat was updated. Recheck the affected files before relying on earlier Agent output." };
+        }
+      }
+      return result;
     } catch (e) {
       return none(errMessage(e));
     }

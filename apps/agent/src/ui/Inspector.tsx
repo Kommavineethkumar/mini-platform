@@ -71,7 +71,8 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
     setNote("");
     try {
       const r = await c.restoreCheckpointFiles(id);
-      if (current()) setNote(r.errors.length ? `Restored ${r.restored}; ${r.errors.join(" ")}` : r.restored ? `Restored ${r.restored} file${r.restored === 1 ? "" : "s"}.` : "Nothing needed restoring.");
+      const outcome = r.errors.length ? `Restored ${r.restored}; ${r.errors.join(" ")}` : r.restored ? `Restored ${r.restored} file${r.restored === 1 ? "" : "s"}.` : "Nothing needed restoring.";
+      if (current()) setNote([outcome, r.recordWarning].filter(Boolean).join(" "));
     } catch (e) {
       if (current()) setNote(errText(e));
     } finally {
@@ -318,8 +319,9 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
     try {
       const r = await c.restoreCheckpointFiles(cp.id, { paths: [path], ...(reviewed ? { reviewed: [reviewed] } : {}) });
       const conflict = reviewed ? undefined : r.reviewedFiles?.find(file => file.path === path);
+      const outcome = r.errors.length ? r.errors.join(" ") : r.restored ? "Reverted to how it was before the run." : r.steps?.find((x) => x.op === "skip")?.reason ?? "Nothing needed reverting.";
       note = conflict ? { text: "This file was changed after the run. Reverting it overwrites that change.", conflict }
-        : { text: r.errors.length ? r.errors.join(" ") : r.restored ? "Reverted to how it was before the run." : r.steps?.find((x) => x.op === "skip")?.reason ?? "Nothing needed reverting." };
+        : { text: [outcome, r.recordWarning].filter(Boolean).join(" ") };
     } catch (e) {
       note = { text: errText(e) };
     }

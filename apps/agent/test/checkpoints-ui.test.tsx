@@ -208,6 +208,37 @@ it("records a completed file restore in its original Agent chat after switching 
   } finally { release(); await pending; }
 });
 
+it.each(["did not save", "saved but lost the reply"] as const)("reports a completed restore even when the chat note %s", async outcome => {
+  const { c, files, invoked } = await setup();
+  const cp = must(c.state.conv?.checkpoints?.find(x => x.id === "cp_2"), "checkpoint");
+  const writeNote = c.store.modifyConversation.bind(c.store);
+  const record = vi.spyOn(c.store, "modifyConversation").mockImplementationOnce(async (id, update) => {
+    expect(id).toBe("conv_1");
+    expect(files.get("q3.csv")).toBe("q1");
+    if (outcome === "saved but lost the reply") await writeNote(id, update);
+    throw new Error("Test chat storage reply unavailable");
+  });
+  try {
+    await act(() => render(<Rewind c={c} cp={cp} locked={false} />, root));
+    await click(within(root, "Undo"));
+    const undo = must(within(root, "Yes, undo"), "confirm Undo");
+    await vi.waitFor(() => expect(undo.disabled).toBe(false));
+    expect(record).not.toHaveBeenCalled();
+    expect(files.get("q3.csv")).toBe("q2");
+    await click(undo);
+    const status = () => root.querySelector(".ag-rewind-row > [role=status]")?.textContent;
+    await vi.waitFor(() => expect(status()).toBeTruthy());
+    expect(files.get("q3.csv")).toBe("q1");
+    expect(invoked.filter(a => a === "editor.write.v1")).toEqual(["editor.write.v1"]);
+    expect(record).toHaveBeenCalledTimes(1);
+    const saved = await c.store.getConversation("conv_1");
+    expect(saved?.fileNotes).toEqual(outcome === "saved but lost the reply" ? [expect.stringContaining("q3.csv")] : undefined);
+    expect(status()).toContain("Put back 1 file.");
+    expect(status()).toContain("Mini could not confirm that this chat was updated.");
+    expect(within(root, "Undo")).toBeUndefined();
+  } finally { record.mockRestore(); }
+});
+
 describe("checkpoints: the turn picker", () => {
   it("is on with the Replay lab off: the header opens it, listing each turn with the files it changed", async () => {
     const { c } = await setup();
