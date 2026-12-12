@@ -213,6 +213,30 @@ function rowsWhere(log: readonly Seam[], shown: readonly ShownPane[], max: numbe
   return { rows: all.slice(0, n), more: Math.max(0, all.length - n) };
 }
 
+// ---------------------------------------------------------------- earlier crossings (round fifty-eight)
+//
+// The hub: "keeps a ledger you can open and undo from", "click the seam, see what moved, undo one item". The ledger lists
+// the latest LEDGER_ROWS crossings and used to only count the rest ("2 earlier crossings"), so a crossing a fifth paste had
+// pushed down could not be gone back to, undone or updated, and an older crossing that changed where it came from lit the
+// count's dot with no row to act on. Now, folded, the ledger also keeps every earlier crossing that changed where it came
+// from (the dot always leads to a row), and the rest are behind "Show N earlier crossings", which lists every crossing of
+// that seam the session log still holds. Rows only; nothing new is kept.
+
+/** What a folded ledger shows: the latest `max` rows, and every earlier one that changed where it came from, latest first. */
+export interface FoldedRows { rows: LedgerRow[]; more: number }
+
+/** Fold `all` (a seam's rows, latest first) to the latest `max` plus any earlier row still marked changed; `more` counts the rest. */
+export function foldRows(all: readonly LedgerRow[], max = LEDGER_ROWS): FoldedRows {
+  const n = Math.max(0, Math.floor(max));
+  const rows = all.filter((r, i) => i < n || !!r.changed);
+  return { rows, more: all.length - rows.length };
+}
+
+/** "Show 2 earlier crossings": the button that unfolds a ledger. */
+export function earlierLine(more: number): string {
+  return more === 1 ? "Show 1 earlier crossing" : `Show ${more} earlier crossings`;
+}
+
 /** How many crossings of divider `d` changed where they came from since and are still where they landed. */
 export function changedCount(log: readonly Seam[], d: Pick<DividerSeam, "left" | "right" | "lefts" | "rights">, shown: readonly ShownPane[]): number {
   return ledgerRows(log, d, shown, Number.MAX_SAFE_INTEGER).rows.filter((r) => r.changed).length;
