@@ -1,6 +1,7 @@
 // Saving a copy of the open PDF: the file name it is offered under, and handing the bytes to the browser as a download.
 
 const MAX_NAME = 200;
+const MAX_NAME_BYTES = 255;
 const FALLBACK = "document";
 /** How long the download's blob URL lives: the browser reads it when the download starts, well within this. */
 const REVOKE_AFTER_MS = 60_000;
@@ -19,7 +20,7 @@ function trimEdges(s: string, endOnly = false): string {
 }
 
 /**
- * A safe file name for the copy: the last path segment, ending in ".pdf", at most 200 characters. The part before
+ * A safe file name for the copy: the last path segment, ending in ".pdf", at most 200 UTF-16 units and 255 UTF-8 bytes. The part before
  * ".pdf" never starts or ends with white space or a dot, before or after the cut; if nothing is left it is "document".
  */
 export function copyName(name: string): string {
@@ -32,6 +33,8 @@ export function copyName(name: string): string {
     if (/[\ud800-\udbff]$/.test(base)) base = base.slice(0, -1); // never keep half of a surrogate pair
     base = trimEdges(base);
   }
+  const { read } = new TextEncoder().encodeInto(base, new Uint8Array(MAX_NAME_BYTES - ext.length));
+  if (read < base.length) base = trimEdges(base.slice(0, read), true);
   return (base || FALLBACK) + ext;
 }
 
