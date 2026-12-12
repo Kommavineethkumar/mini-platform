@@ -4,6 +4,39 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { ProfileDialog } from "../src/ProfileDialog";
 
+it("keeps Terminal profile edits open when saving fails and retries only when asked", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let reject!: (reason: Error) => void;
+  const pending = new Promise<void>((_, no) => { reject = no; });
+  void pending.catch(() => {});
+  const save = vi.fn().mockReturnValueOnce(pending).mockResolvedValueOnce(undefined);
+  const close = vi.fn();
+  const profile = { id: "fixture", name: "Initial profile", shell: "", args: [], cwd: "", env: {}, scheme: "" as const };
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  try {
+    await act(() => render(<ProfileDialog profiles={[profile]} onSave={save} onClose={close} />, root));
+    await act(() => button("Edit")?.click());
+    const name = root.querySelector<HTMLInputElement>('input[placeholder="Node REPL"]');
+    if (!name) throw new Error("Missing profile name");
+    await act(() => { name.value = "Edited profile"; name.dispatchEvent(new Event("input", { bubbles: true })); button("Keep")?.click(); });
+    const first = button("Save");
+    await act(() => { first?.click(); first?.click(); });
+    expect(save).toHaveBeenCalledExactlyOnceWith([{ ...profile, name: "Edited profile" }]);
+    expect(close).not.toHaveBeenCalled();
+    await act(async () => { reject(new Error("Fixture storage unavailable")); await pending.catch(() => {}); });
+    expect(root.textContent).toContain("Couldn’t save Terminal profiles");
+    expect(root.textContent).toContain("Edited profile");
+    expect(close).not.toHaveBeenCalled();
+    await act(async () => button("Save")?.click());
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(close).toHaveBeenCalledOnce();
+  } finally {
+    reject(new Error("Fixture cleanup"));
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("waits for the input method before keeping profile arguments", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const onSave = vi.fn();

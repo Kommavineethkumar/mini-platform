@@ -689,7 +689,10 @@ export function App() {
     if (!run && !text.includes("\n")) s.insert(text); else { s.type(snippetInput(text, run)); s.focus(); }
   };
   const saveSnippets = (next: Snippet[]) => { setSnippets(next); void kvSet(SNIPPETS_KEY, next); };
-  const saveProfiles = (next: Profile[]) => { setProfiles(readProfiles(next)); void kvSet(PROFILES_KEY, next); };
+  const saveProfiles = async (next: Profile[]) => {
+    await mini.kv.set(PROFILES_KEY, next);
+    setProfiles(readProfiles(next));
+  };
 
   // ---- font zoom (persisted as the fontSize setting)
   const saveFont = useRef(debounce(() => { void mini.updateSettings({ fontSize: settingsRef.current.fontSize }).catch(() => {}); }, 400, 1500)).current;
