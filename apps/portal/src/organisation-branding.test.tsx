@@ -47,3 +47,32 @@ it("validates and saves the current organisation branding once before repaint", 
     root.remove();
   }
 });
+
+it("uses the finished organisation name on invitations, not text still being composed", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  fixture.patch.mockReset().mockResolvedValue(undefined);
+  try {
+    await act(() => render(<Organisation />, root));
+    const name = root.querySelector<HTMLInputElement>("input:not([aria-label])");
+    const save = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Save changes");
+    if (!name || !save) throw new Error("Branding name or save control missing");
+    const enter = (value: string) => { name.value = value; name.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => enter("Earlier name"));
+    await act(() => {
+      name.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      enter("sekkei");
+      save.click();
+    });
+    expect(fixture.patch).not.toHaveBeenCalled();
+    await act(async () => {
+      name.value = "設計チーム";
+      name.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      save.click(); save.click();
+    });
+    expect(fixture.patch).toHaveBeenCalledExactlyOnceWith("fixture-org", { name: "設計チーム", color: null, logoSvg: null });
+  } finally {
+    await act(() => render(null, root));
+    fixture.patch.mockReset();
+    root.remove();
+  }
+});
