@@ -847,8 +847,8 @@ export function Chat({ c }: { c: Controller }) {
                     {actor && (i === start || conv.items[i - 1]?.kind !== "run") && <BotTurn s={s} conv={conv} onProfile={() => c.openBotProfile(conv.id)} />}
                     <LiveRunBody runId={it.runId} c={c} by={actor} shareAnswer={!conv.bot && !conv.mailOf && !replay && !scrubbing}
                     {...(v2 && it.runId === conv.lastRunId && !s.session.running ? {
-                      onApprovePlan: (_r, mode) => void c.approvePlan(mode).catch(fail),
-                      onRevisePlan: (_r, feedback) => void c.revisePlan(feedback).catch(fail),
+                      onApprovePlan: (r, mode) => r.plan ? c.approvePlan(conv.id, r.plan, mode).catch(e => { fail(e); return false; }) : false,
+                      onRevisePlan: (r, feedback) => r.plan ? c.revisePlan(conv.id, r.plan, feedback).catch(e => { fail(e); return false; }) : false,
                       onApplyFix: (_r, prompt) => void c.applyReviewFix(prompt).catch(fail),
                     } : {})}
                     {...(v2 ? { menu: (_r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} /> } : {})} />

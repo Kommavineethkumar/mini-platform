@@ -681,6 +681,9 @@ export function App() {
   /** Replace the buffer with the file on disk (also how a restored draft is discarded). `unlessEdited`: an automatic reload gives way to a keystroke that landed while the file was being read. */
   const reload = useCallback(async (path: string, unlessEdited = false) => {
     const seq = contextSeq.current;
+    const reviewedDraft = unlessEdited ? undefined : stateOf(path)?.doc;
+    const reviewedBase = saved.current.get(path);
+    if (!unlessEdited && (!reviewedDraft || saves.current.has(path))) return;
     try {
       const [text, st] = await Promise.all([fsx.read(path), fsx.stat(path)]);
       if (!live(seq)) return;
@@ -688,6 +691,10 @@ export function App() {
       if (unlessEdited && isEdited(path)) { patchTab(path, { external: true, mtime: st.mtime }); return; }
       const isActive = activeRef.current === path && view.current;
       const base = isActive ? view.current!.state : cur;
+      if (!unlessEdited && (!reviewedDraft?.eq(base.doc) || reviewedBase !== saved.current.get(path) || saves.current.has(path))) {
+        if (isActive) mini.ui.toast("Kept your newer edits. Review your draft before discarding it again.");
+        return;
+      }
       const tr = base.update({ changes: { from: 0, to: base.doc.length, insert: text }, annotations: core.Transaction.addToHistory.of(false) });
       saved.current.set(path, tr.state.doc);
       if (isActive) view.current!.dispatch(tr); else states.current.set(path, tr.state);

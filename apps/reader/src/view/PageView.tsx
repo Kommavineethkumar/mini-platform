@@ -281,7 +281,7 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
   }, []);
 
   return (
-    <div ref={pageRef} class={`page${drawn ? " drawn" : ""}`} data-page={n} role="group" aria-label={`Page ${label}`} style={boxStyle(box) as never}>
+    <div ref={pageRef} class={`page${drawn ? " drawn" : ""}`} data-page={n} role="group" tabIndex={-1} aria-label={`Page ${label}`} style={boxStyle(box) as never}>
       <canvas ref={canvasRef} style={canvasStyle} role="img" aria-label={`Page ${label} of the PDF as an image. Switch to the reading view for text.`} />
       {/* Under the text layer, so selection and links stay on top; only while the page shows its picture and text. */}
       {shownMarks.length > 0 && <MarksLayer rects={shownMarks} />}
@@ -293,7 +293,12 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
       {failed && (
         <div class="page-error">
           <p>This page could not be shown</p>
-          <Button onClick={() => setAttempt((a) => a + 1)}>Retry</Button>
+          <Button onClick={(event) => {
+            // The retry button disappears during the redraw; keep its focus on this page instead of falling to the document.
+            const page = pageRef.current;
+            if (page && page.ownerDocument.activeElement === event.currentTarget) page.focus({ preventScroll: true });
+            setAttempt((a) => a + 1);
+          }}>Retry</Button>
         </div>
       )}
     </div>

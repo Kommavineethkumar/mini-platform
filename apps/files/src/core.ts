@@ -27,7 +27,8 @@ export function previewOf(path: string, text: string, size = new TextEncoder().e
   // A PDF is not text: never decode it here (no 1 MB limit, no "binary" dead end). The Reader app reads it.
   if (extension === "pdf") return { kind: "pdf", size, summary: `PDF document · ${formatBytes(size)}`, hint: "Read it with the Reader app: reader.text.v1 or reader.outline.v1 with this path." };
   if (size > max) return { kind: "oversize", size, summary: `Preview limited to ${formatBytes(max)}.` };
-  if (text.includes("\0") || text.includes("\uFFFD")) return { kind: "binary", size, summary: `Binary file · ${formatBytes(size)}` };
+  // The host rejects malformed UTF-8; a literal U+FFFD is valid text, not a decode failure.
+  if (text.includes("\0")) return { kind: "binary", size, summary: `Binary file · ${formatBytes(size)}` };
   if (["csv", "tsv"].includes(extension)) return { kind: "csv", size, rows: parseDelimited(text, extension === "tsv" ? "\t" : ",").slice(0, 250) };
   if (["md", "markdown"].includes(extension)) return { kind: "markdown", size, content: text, outline: text.split("\n").filter((line) => /^#{1,6}\s/.test(line)).map((line) => line.replace(/^#{1,6}\s*/, "")).slice(0, 80) };
   if (extension === "json" || extension === "jsonc") {

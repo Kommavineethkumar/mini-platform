@@ -24,6 +24,22 @@ function withUnavailableRecent(initial: Record<string, string>, refuse: "get" | 
   return { ...f, tried };
 }
 
+it("can reopen and continue editing a valid file with a literal replacement character", async () => {
+  const { ctx, unreadable } = fakeCtx({ "draft.txt": "Before", "malformed.txt": "Fixture with invalid bytes" });
+  unreadable.add("malformed.txt");
+  const next = "A literal \uFFFD in the document";
+  await expect(worker["files.write.v1"]({ path: "draft.txt", content: next, expectedRevision: contentHash("Before") }, ctx))
+    .resolves.toMatchObject({ revision: contentHash(next) });
+  await expect(worker["files.read.v1"]({ path: "draft.txt" }, ctx))
+    .resolves.toMatchObject({ preview: { kind: "text", content: next }, revision: contentHash(next) });
+  const updated = `${next} again`;
+  await expect(worker["files.write.v1"]({ path: "draft.txt", content: updated, expectedRevision: contentHash(next) }, ctx))
+    .resolves.toMatchObject({ revision: contentHash(updated) });
+  const failure = await worker["files.read.v1"]({ path: "malformed.txt" }, ctx);
+  expect(failure.preview.kind).toBe("binary");
+  expect(failure).not.toHaveProperty("revision");
+});
+
 describe("Files when Recent history is unavailable", () => {
   it.each(["get", "set"] as const)("opens readable text and PDFs when the Recent %s fails", async op => {
     const { ctx, tried } = withUnavailableRecent({ "a.txt": "Fixture text", "b.pdf": "pdf" }, op);
@@ -362,6 +378,19 @@ describe("Files actions", () => {
       expect(files.has("guides/b.md")).toBe(true);
       expect((await worker["files.bookmark.list.v1"](undefined, ctx)).bookmarks).toEqual(["guides"]);
     });
+    it.each(["get", "set"] as const)("returns the confirmed rename when refreshing Recent cannot %s", async op => {
+      const { ctx, store, files, tried } = withUnavailableRecent({ "a.txt": "Keep these bytes" }, op);
+      store.set(RECENT_KEY, [{ path: "a.txt", size: 16, mtime: 100 }]);
+      const result = worker["files.rename.v1"]({ path: "a.txt", name: "b.txt" }, ctx);
+      try {
+        await expect(result).resolves.toEqual({ path: "b.txt", from: "a.txt", trackingIncomplete: true });
+      } finally {
+        expect(files.has("a.txt")).toBe(false);
+        expect(files.get("b.txt")?.content).toBe("Keep these bytes");
+        expect(tried).toHaveBeenCalledExactlyOnceWith(op);
+      }
+    });
+
     it("moves checkpoints and Recent with a renamed file or folder, so a restore lands on the current name", async () => {
       const { ctx, files } = fakeCtx({ "docs/a.md": "one", "docs/sub/b.md": "two", "top.md": "t" });
       const a = await worker["files.checkpoint.create.v1"]({ path: "docs/a.md" }, ctx);

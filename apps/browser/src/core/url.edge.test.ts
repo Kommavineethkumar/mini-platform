@@ -1,7 +1,34 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseInput, parseUrl, securityOf } from "./url";
 
 describe("parseUrl edge cases", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("only reuses short web addresses without credentials, queries or fragments", () => {
+    let parses = 0;
+    vi.stubGlobal("URL", class extends URL {
+      constructor(raw: string) {
+        parses++;
+        super(raw);
+      }
+    });
+    const web = "https://cache.example/page";
+    for (const raw of [
+      web, "https://[invalid", "data:text/plain,private", "https://User:Pass@cache.example/",
+      `${web}?token=private`, `${web}#private`, web + "x".repeat(2048), web + "文".repeat(200),
+    ]) {
+      parses = 0;
+      parseUrl(raw);
+      parseUrl(raw);
+      expect(parses, raw).toBe(raw === web ? 1 : 2);
+    }
+  });
+  it("preserves case in credentials when the worker has no URL constructor", () => {
+    vi.stubGlobal("URL", undefined);
+    expect(parseUrl("https://Member:SeCrEt@EXAMPLE.test:8443/Path")).toMatchObject({
+      host: "example.test:8443", href: "https://Member:SeCrEt@example.test:8443/Path",
+    });
+  });
   it("returns null for non-URLs", () => {
     expect(parseUrl("not a url")).toBeNull();
     expect(parseUrl("")).toBeNull();

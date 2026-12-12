@@ -62,3 +62,39 @@ it.each([false, true])("ignores a previous workspace's pending folder response a
     root.remove();
   }
 });
+
+it("will not open a rendered folder row under another workspace before repaint", async () => {
+  sdk.workspace = "local:a";
+  api.list.mockReset().mockResolvedValueOnce(listing("a-file.txt")).mockResolvedValue(listing("b-file.txt"));
+  api.read.mockClear();
+  const root = document.body.appendChild(document.createElement("div"));
+  const row = (name: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+    .find(button => button.querySelector(".file-name")?.textContent === name);
+  try {
+    await act(async () => render(<App />, root));
+    const old = await vi.waitFor(() => {
+      const result = row("a-file.txt");
+      if (!result) throw new Error("missing original folder row");
+      return result;
+    });
+    api.read.mockClear();
+    await act(() => {
+      sdk.workspace = "local:b";
+      for (const listener of sdk.contextListeners) listener();
+      old.click();
+    });
+    expect(api.read).not.toHaveBeenCalled();
+    const next = await vi.waitFor(() => {
+      const result = row("b-file.txt");
+      if (!result) throw new Error("missing new workspace folder row");
+      return result;
+    });
+    expect(row("a-file.txt")).toBeUndefined();
+    expect(api.list.mock.calls).toEqual([["", true], ["", true]]);
+    await act(() => next.click());
+    expect(api.read).toHaveBeenCalledExactlyOnceWith("b-file.txt");
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+  }
+});

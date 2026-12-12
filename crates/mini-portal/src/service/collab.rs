@@ -997,12 +997,14 @@ pub async fn presence_fast(
         &p.scope_kind,
         &p.scope_id,
         &user.id,
-        &org_id,
-        &ws_id,
-        proj_id.as_deref(),
-        role,
-        pver,
-        uver,
+        crate::store::CachedCollabPresenceAccess {
+            org_id: org_id.as_str().into(),
+            workspace_id: ws_id.as_str().into(),
+            project_id: proj_id.as_deref().map(Into::into),
+            collab_role: role,
+            perm_ver: pver,
+            user_perm_ver: uver,
+        },
     );
     build_presence_draft(org_id, ws_id, proj_id, p, user, role, body)
 }

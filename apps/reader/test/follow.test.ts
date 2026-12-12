@@ -336,6 +336,26 @@ describe("makeFollower", () => {
     quiet(e, ["copy", "notice"]);
   });
 
+  it.each(["mail resolves", "web fallback rejects"] as const)("does not show old clipboard feedback after another PDF opens (%s)", async mode => {
+    const open = { v: true };
+    const d = deps({ open, send: async () => ({ ok: false, status: "none" }) });
+    let resolveCopy: () => void = () => { throw new Error("missing clipboard write"); };
+    let rejectCopy: (error: Error) => void = () => { throw new Error("missing clipboard write"); };
+    d.copy.mockImplementationOnce(() => new Promise<void>((resolve, reject) => {
+      resolveCopy = resolve;
+      rejectCopy = reject;
+    }));
+    const target: LinkTarget = mode === "mail resolves" ? { kind: "mail", address: "a@example.com" } : { kind: "url", url: URL_ };
+    const followed = makeFollower(d)(target);
+    await vi.waitFor(() => expect(d.copy).toHaveBeenCalledOnce());
+    open.v = false;
+    if (mode === "mail resolves") resolveCopy();
+    else rejectCopy(new Error("synthetic clipboard refusal"));
+    await followed;
+    expect(d.toast).not.toHaveBeenCalled();
+    expect(d.notice).not.toHaveBeenCalled();
+  });
+
   // Only a web link waits on a pending send, and only for the hold window.
   const never = () => new Promise<SendResult>(() => {});
 

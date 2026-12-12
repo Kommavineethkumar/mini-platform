@@ -395,11 +395,14 @@ describe("PageView", () => {
     draws[0]!.fail(new Error("broken page"));
     await flush();
     const retry = el().querySelector<HTMLButtonElement>(".page-error button");
-    expect(retry).not.toBeNull();
+    if (!retry) throw new Error("missing PDF retry button");
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
 
-    await act(async () => { retry!.click(); });
+    await act(async () => { retry.click(); });
     await flush();
     expect(el().querySelector(".page-error")).toBeNull();
+    expect(document.activeElement).toBe(el());
     expect(draws).toHaveLength(2);
     expect(drawn()).toBe(false);
     expect(canvas().width).toBe(0);

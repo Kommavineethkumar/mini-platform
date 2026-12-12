@@ -213,3 +213,31 @@ it("does not discard a match by preferring a later word start that cannot finish
     root.remove();
   }
 });
+
+it("uses the final composed file name even when input does not fire again", () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const pick = vi.fn();
+  try {
+    act(() => render(<QuickOpen files={["かな.txt", "仮名.txt"]} open={[]} loading={false} truncated={false}
+      onPick={pick} onClose={() => {}} />, root));
+    const input = must(root.querySelector("input"));
+    const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      input.value = "かな";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => {
+      input.value = "仮名";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      enter();
+    });
+    expect(pick).not.toHaveBeenCalled();
+    expect(root.querySelector('[aria-selected="true"]')?.textContent).toContain("仮名.txt");
+    act(() => { enter(); });
+    expect(pick).toHaveBeenCalledExactlyOnceWith("仮名.txt");
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+  }
+});

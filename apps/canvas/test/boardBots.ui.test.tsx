@@ -4,11 +4,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { useCollabRoom } from "@mini/kit";
+import type { CollabDriverEvent, Kv } from "@mini/sdk";
+import type { WireOp } from "@mini/types";
 import { BoardBotsBar } from "../src/BoardBotsBar";
 import { FeedbackPanel, type FeedbackProps, type FeedbackRoom } from "../src/FeedbackPanel";
-import { newReply, newThread, resolution, type Note, type Reply, type ReplyId, type Thread, type ThreadId, type ThreadView } from "../src/feedback";
-import type { BoardBot, TagStatus } from "../src/boardBots";
+import { FEEDBACK_ROOM, newReply, newThread, resolution, threads, validNote, type Note, type Reply, type ReplyId, type Thread, type ThreadId, type ThreadView } from "../src/feedback";
+import { BOT_TRIGGER, boardBotsKey, type BoardBot, type TagStatus } from "../src/boardBots";
 import { useBoardBots, type BoardBotsView } from "../src/useBoardBots";
+import { fakeCollab, relay, teamScope } from "./teamNet";
 
 const need = <T,>(v: T | null | undefined, what: string): T => {
   if (v == null) throw new Error(`Missing ${what}`);
@@ -83,6 +87,77 @@ it("keeps a late personal bot list off the next Canvas board", async () => {
   expect(el.querySelector("output")?.textContent).toBe("Current bot");
   await act(async () => { reply({ bots: [{ id: "old", title: "Previous account bot" }] }); await pending; });
   expect(el.querySelector("output")?.textContent).toBe("Current bot");
+});
+
+describe("a board bot's reply across two Canvas sessions", () => {
+  it.each(["confirmed", "refused"] as const)("does not report a queued reply as shared before it is %s", async outcome => {
+    const net = relay(FEEDBACK_ROOM);
+    const local = fakeCollab(teamScope("member", ME), net);
+    const teammate = fakeCollab(teamScope("member", { id: "usr_teammate", name: "Teammate" }), net);
+    const open = net.driver;
+    let deliver: ((event: CollabDriverEvent) => void) | undefined;
+    let flushQueued: (() => Promise<void>) | undefined;
+    const replies = vi.fn();
+    vi.spyOn(net, "driver").mockImplementation(ctx => {
+      const driver = open(ctx);
+      if (ctx.scope.self?.id !== ME.id) return driver;
+      return {
+        ...driver,
+        listen: cb => { deliver = cb; return driver.listen(cb); },
+        send: async (ops: WireOp[]) => {
+          if (!ops.some(op => op.op === "set" && (op.value as Note).kind === "reply")) return driver.send(ops);
+          replies();
+          const head = net.log.at(-1)?.seq ?? 0;
+          flushQueued = async () => {
+            const result = outcome === "confirmed" ? await driver.send(ops) :
+              { head, applied: [], rejected: [{ i: 0, code: "room_changed" }] };
+            must(deliver)({ k: "flushed", ops, result, resend: true });
+          };
+          return { head, applied: [], rejected: [], queued: true };
+        },
+      };
+    });
+    const opts = { validate: validNote, presenceMs: 0, notifySetConfirmation: true };
+    const room = await local.collab.room<Note, never>(FEEDBACK_ROOM, opts);
+    const peer = await teammate.collab.room<Note, never>(FEEDBACK_ROOM, opts);
+    const mini = { on: () => () => {}, call: vi.fn(async () => ({ fired: true, status: "done", text: "Keep the heading." })) };
+    const kv: Kv = { ...local.kv, get: async <V,>(key: string) => (await local.kv.get(key)) as V | undefined };
+    function Probe() {
+      const state = useCollabRoom<Note, never>(room);
+      const tagBots = useBoardBots({ on: true, room, mini, entries: state.entries, me: ME, kv, frameName: () => "Frame 1" });
+      return <FeedbackPanel room={room} state={state} error={null} views={threads(state.entries, () => true)} focus={FRAME}
+        frameName={() => "Frame 1"} frameExists={() => true} framesReady me={ME} composeRequest={0}
+        onShow={() => {}} onClose={() => {}} tagBots={tagBots} />;
+    }
+    const el = document.createElement("div");
+    host = el;
+    document.body.append(el);
+    const status = () => el.querySelector(".fb-tagstatus")?.textContent;
+    try {
+      await local.kv.set(boardBotsKey(room.scope.key, "canvas"), [reviewer]);
+      await act(() => render(<Probe />, el));
+      await vi.waitFor(() => expect(el.textContent).toContain("@Reviewer"));
+      await act(async () => { await room.update(T, newThread(FRAME, ME, "@Reviewer please check", Date.now())); });
+      await vi.waitFor(() => expect(room.entries().find(e => e.value.kind === "reply")?.pending).toBe(true));
+      expect(peer.entries().filter(e => e.value.kind === "reply")).toEqual([]);
+      await vi.waitFor(() => expect(status()).not.toBe("Reviewer is reading the thread…"));
+      expect(status()).toBe("Reviewer's reply is waiting for the board to confirm it.");
+      await act(async () => { await must(flushQueued)(); });
+      await vi.waitFor(() => expect(status()).toBe(outcome === "confirmed" ? "Reviewer answered." :
+        "Reviewer answered, but Canvas could not confirm its reply. Look for the answer in the Agent."));
+      const received = peer.entries().filter(e => e.value.kind === "reply");
+      expect(received).toEqual(outcome === "confirmed" ? [expect.objectContaining({ value: expect.objectContaining({
+        text: "Keep the heading.", thread: T, author: { id: "bot:usr_me/bot_rev", name: "Reviewer" },
+      }) })] : []);
+      expect(mini.call).toHaveBeenCalledExactlyOnceWith(BOT_TRIGGER, expect.any(Object));
+      expect(replies).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(() => render(null, el));
+      room.close();
+      peer.close();
+      vi.restoreAllMocks();
+    }
+  });
 });
 
 describe("Tag a bot on the board, in Comments", () => {

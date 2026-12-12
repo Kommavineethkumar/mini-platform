@@ -1278,7 +1278,7 @@ pub trait Backend: Send + Sync + 'static {
     /// Individual job errors roll back only that job via SQLite SAVEPOINT.
     fn run_write_batch(
         &self,
-        jobs: &mut [Box<dyn FnMut(&mut dyn Tx) -> MiniResult<()> + Send>],
+        jobs: &mut [WriteJob],
     ) -> Vec<BatchJobOut> {
         let mut out = Vec::with_capacity(jobs.len());
         for job in jobs.iter_mut() {
@@ -1317,8 +1317,8 @@ pub struct CachedCollabPresenceAccess {
     pub workspace_id: Arc<str>,
     pub project_id: Option<Arc<str>>,
     pub collab_role: &'static str,
-    perm_ver: u64,
-    user_perm_ver: u64,
+    pub(crate) perm_ver: u64,
+    pub(crate) user_perm_ver: u64,
 }
 
 #[derive(Clone)]
@@ -1340,10 +1340,11 @@ fn digest_shard(digest: &[u8; 32]) -> usize {
     (digest[0] as usize) & (CACHE_SHARDS - 1)
 }
 
+type WriteJob = Box<dyn FnMut(&mut dyn Tx) -> MiniResult<()> + Send>;
 type DbJob = Box<dyn FnOnce() + Send + 'static>;
 
 struct QueuedWrite {
-    run: Box<dyn FnMut(&mut dyn Tx) -> MiniResult<()> + Send + 'static>,
+    run: WriteJob,
     finish: Box<dyn FnOnce(MiniResult<()>) + Send + 'static>,
 }
 
@@ -1465,8 +1466,7 @@ impl DbPool {
             if batch.is_empty() {
                 break;
             }
-            let mut runs: Vec<Box<dyn FnMut(&mut dyn Tx) -> MiniResult<()> + Send + 'static>> =
-                Vec::with_capacity(batch.len());
+            let mut runs: Vec<WriteJob> = Vec::with_capacity(batch.len());
             let mut finishes: Vec<Box<dyn FnOnce(MiniResult<()>) + Send + 'static>> =
                 Vec::with_capacity(batch.len());
             for item in batch.drain(..) {
@@ -1536,6 +1536,7 @@ impl Drop for DbPool {
     }
 }
 
+type PresenceShard = std::collections::HashMap<(String, String, String, String), CachedCollabPresenceAccess>;
 /// One shard of the visibility cache: `(global_perm_ver, user_perm_ver, conv_perm_ver, visible)`.
 type VisShard = std::collections::HashMap<VisKey, (u64, u64, u64, bool)>;
 
@@ -1663,7 +1664,7 @@ impl VersionState {
 struct StoreCaches {
     auth: Vec<std::sync::RwLock<std::collections::HashMap<[u8; 32], CachedAuth>>>,
     vis: Vec<std::sync::RwLock<VisShard>>,
-    presence: Vec<std::sync::RwLock<std::collections::HashMap<(String, String, String, String), CachedCollabPresenceAccess>>>,
+    presence: Vec<std::sync::RwLock<PresenceShard>>,
     touches: Vec<std::sync::Mutex<std::collections::HashMap<String, TouchEntry>>>,
     touch_flushing: std::sync::atomic::AtomicBool,
 }
@@ -2031,14 +2032,10 @@ impl Store {
         scope_kind: &str,
         scope_id: &str,
         user_id: &str,
-        org_id: &str,
-        workspace_id: &str,
-        project_id: Option<&str>,
-        collab_role: &'static str,
-        pver: u64,
-        uver: u64,
+        access: CachedCollabPresenceAccess,
     ) {
-        if pver != self.perm_version() || uver != self.user_perm_version(user_id) {
+        let pver = access.perm_ver;
+        if pver != self.perm_version() || access.user_perm_ver != self.user_perm_version(user_id) {
             return;
         }
         let key = (org.to_string(), scope_kind.to_string(), scope_id.to_string(), user_id.to_string());
@@ -2050,17 +2047,7 @@ impl Store {
                     wg.clear();
                 }
             }
-            wg.insert(
-                key,
-                CachedCollabPresenceAccess {
-                    org_id: Arc::from(org_id),
-                    workspace_id: Arc::from(workspace_id),
-                    project_id: project_id.map(Arc::from),
-                    collab_role,
-                    perm_ver: pver,
-                    user_perm_ver: uver,
-                },
-            );
+            wg.insert(key, access);
         }
     }
 
@@ -2212,7 +2199,7 @@ impl Store {
         let out_slot: Arc<std::sync::Mutex<Option<T>>> = Arc::new(std::sync::Mutex::new(None));
         let out_write = out_slot.clone();
         let mut f = Some(f);
-        let run: Box<dyn FnMut(&mut dyn Tx) -> MiniResult<()> + Send + 'static> = Box::new(move |db| {
+        let run: WriteJob = Box::new(move |db| {
             let func = f
                 .take()
                 .ok_or_else(|| MiniError::internal("transaction closure ran twice"))?;

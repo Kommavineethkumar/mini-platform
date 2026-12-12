@@ -10,7 +10,7 @@ export type FilesActions = {
   "files.read.v1": { input: { path: string; maxBytes?: number }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
   "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean; expectedRevision?: string }; output: { path: string; bytes: number; checkpointId?: string; revision?: string; undo?: FilesUndo } };
   "files.create.v1": { input: { path: string; content?: string }; output: { path: string; bytes: number } };
-  "files.rename.v1": { input: { path: string; name: string }; output: { path: string; from: string; undo?: FilesUndo } };
+  "files.rename.v1": { input: { path: string; name: string }; output: { path: string; from: string; trackingIncomplete?: true; undo?: FilesUndo } };
   "files.checkpoint.create.v1": { input: { path: string; label?: string }; output: { checkpoint: Checkpoint; deduplicated: boolean } };
   "files.checkpoint.list.v1": { input: { path?: string; limit?: number } | undefined; output: { checkpoints: Checkpoint[] } };
   "files.checkpoint.diff.v1": { input: { id: string }; output: { checkpoint: Checkpoint; diff: string; currentExists: boolean; review: RestoreReview } };
@@ -366,24 +366,31 @@ export default defineWorker<FilesActions>({
     }
     // Bookmarks, Recent and checkpoints follow a renamed file or folder (and anything inside it).
     const moved = (p: string) => p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p;
-    const [bookmarks, recent, rows] = await Promise.all([
-      kv.get<string[]>(ctx, BOOKMARK_KEY),
-      kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY),
-      checkpointRows(ctx),
-    ]);
-    const writes: Promise<unknown>[] = [];
-    if (bookmarks?.some((p) => moved(p) !== p)) {
-      writes.push(kv.set(ctx, BOOKMARK_KEY, bookmarks.map(moved)));
-    }
-    if (recent?.some((r) => moved(r.path) !== r.path)) {
-      writes.push(kv.set(ctx, RECENT_KEY, recent.map((r) => ({ ...r, path: moved(r.path) }))));
-    }
-    for (const row of rows) {
-      if (moved(row.path) !== row.path) {
-        writes.push(kv.set(ctx, CHECKPOINT_PREFIX + row.id, { ...row, path: moved(row.path) }));
+    // The disk rename is already confirmed, even if updating Files' saved references fails independently.
+    try {
+      const [bookmarks, recent, rows] = await Promise.all([
+        kv.get<string[]>(ctx, BOOKMARK_KEY),
+        kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY),
+        checkpointRows(ctx),
+      ]);
+      const writes: Promise<unknown>[] = [];
+      if (bookmarks?.some((p) => moved(p) !== p)) {
+        writes.push(kv.set(ctx, BOOKMARK_KEY, bookmarks.map(moved)));
       }
+      if (recent?.some((r) => moved(r.path) !== r.path)) {
+        writes.push(kv.set(ctx, RECENT_KEY, recent.map((r) => ({ ...r, path: moved(r.path) }))));
+      }
+      for (const row of rows) {
+        if (moved(row.path) !== row.path) {
+          writes.push(kv.set(ctx, CHECKPOINT_PREFIX + row.id, { ...row, path: moved(row.path) }));
+        }
+      }
+      if ((await Promise.allSettled(writes)).some(result => result.status === "rejected")) {
+        return { path: to, from, trackingIncomplete: true };
+      }
+    } catch {
+      return { path: to, from, trackingIncomplete: true };
     }
-    if (writes.length) await Promise.all(writes);
     const undo = undoRename(from, to);
     return { path: to, from, ...(undo ? { undo } : {}) };
   },

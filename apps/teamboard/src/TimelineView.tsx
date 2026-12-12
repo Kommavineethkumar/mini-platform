@@ -117,7 +117,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
   onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void; onReschedule?: (t: Task, due: string) => void;
 }) {
   // The pointer and task that began a drag own it until release or cancellation.
-  type Drag = { id: string; pointerId: number; x: number; dayPx: number; days: number; moved: boolean };
+  type Drag = { id: string; due: string; pointerId: number; x: number; dayPx: number; days: number; moved: boolean };
   const [drag, setDrag] = useState<Drag | null>(null);
   const liveDrag = useRef<Drag | null>(null);
   const updateDrag = (next: Drag | null) => {
@@ -125,11 +125,12 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
     setDrag(next);
   };
   const down = (e: PointerEvent, t: Task) => {
-    if (liveDrag.current || !onReschedule || !isDay(t.due) || e.button !== 0) return;
+    const due = t.due;
+    if (liveDrag.current || !onReschedule || !due || !isDay(due) || e.button !== 0) return;
     const track = (e.currentTarget as HTMLElement).parentElement;
     const dayPx = track ? track.getBoundingClientRect().width / Math.max(1, tl.days) : 0;
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-    updateDrag({ id: t.id, pointerId: e.pointerId, x: e.clientX, dayPx, days: 0, moved: false });
+    updateDrag({ id: t.id, due, pointerId: e.pointerId, x: e.clientX, dayPx, days: 0, moved: false });
   };
   const move = (e: PointerEvent, t: Task) => {
     const held = liveDrag.current;
@@ -141,7 +142,8 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
     if (!held || held.pointerId !== e.pointerId || held.id !== t.id) return;
     if (!commit) { updateDrag(null); return; }
     liveDrag.current = null;
-    if (held.days !== 0 && isDay(t.due)) onReschedule?.(t, addDays(t.due!, held.days));
+    // Do not apply a gesture that was based on the day a teammate just moved.
+    if (held.days !== 0 && t.due === held.due) onReschedule?.(t, addDays(held.due, held.days));
     // Keep the visual drag through the click that ends it, without clearing a newer drag.
     window.setTimeout(() => setDrag(current => current === held ? null : current), 0);
   };
@@ -198,7 +200,8 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
                 {r.marker && <Marker milestone={r.marker.milestone} offset={r.marker.offset} onOpen={onOpenMilestone} bare />}
                 {r.items.map((it) => {
                   const due = dueInfo(it.task.due, today);
-                  const dragged = drag?.id === it.task.id ? drag : null;
+                  const ownedDrag = drag?.id === it.task.id ? drag : null;
+                  const dragged = ownedDrag?.due === it.task.due ? ownedDrag : null;
                   const also = alsoOn(it.task.id);
                   const said = `${it.task.title}${due ? `, ${due.label}` : ""}${also ? `. ${also}` : ""}`;
                   return (
@@ -208,7 +211,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
                       title={dragged?.days && it.task.due ? `${shortDay(it.task.due)} → ${shortDay(addDays(it.task.due, dragged.days))}` : `${it.task.title}${due ? `. ${due.label}` : ""}${also ? `. ${also}` : ""}`}
                       aria-label={said}
                       onPointerDown={(e) => down(e, it.task)} onPointerMove={(e) => move(e, it.task)} onPointerUp={(e) => finish(e, it.task, true)} onPointerCancel={(e) => finish(e, it.task, false)}
-                      onClick={() => { if (!dragged?.moved) onOpen(it.task); }}>
+                      onClick={() => { if (!ownedDrag?.moved) onOpen(it.task); }}>
                       {also && <Icon name="link" size={11} />}<span class="ell">{it.task.title}</span>
                     </button>
                   );

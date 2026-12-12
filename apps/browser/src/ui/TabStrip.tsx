@@ -24,6 +24,17 @@ function shownInStrip(tab: Tab, held: Owners, instance: string, current: string 
   return !tab.peek && !tab.snoozedUntil && (tab.id === current || canPlace(held, tab.id, instance, Date.now()));
 }
 
+function currentStripTab(id: string): Tab | undefined {
+  const tab = tabs.peek().tabs.find(t => t.id === id);
+  const active = activeTab.peek();
+  const current = active?.peek ? active.parentId : active?.id;
+  return tab && shownInStrip(tab, owners.peek(), instanceId(), current) ? tab : undefined;
+}
+
+function activateStripTab(id: string) {
+  if (currentStripTab(id)) void activate(id);
+}
+
 /**
  * The strip takes no props and reads its own signals, so `memo` keeps it out of the shell's re-renders; each chip is
  * memoised too, so a change to one tab re-renders that chip only (perf plan #3).
@@ -42,10 +53,7 @@ export const TabStrip = memo(function TabStrip() {
   }, [menu, mt]);
   const runMenuAction = (id: string, action: string) => {
     setMenu(null);
-    const tab = tabs.peek().tabs.find((t) => t.id === id);
-    const active = activeTab.peek();
-    const current = active?.peek ? active.parentId : active?.id;
-    if (!tab || !shownInStrip(tab, owners.peek(), instanceId(), current)) return;
+    if (!currentStripTab(id)) return;
     void handleSidebarCommand("sidebar.action", { id, action }).catch(() => {});
   };
   // Labs, Ask from where it asked: tabs whose permission card waits for the person (empty with the switch off).
@@ -84,13 +92,13 @@ export const TabStrip = memo(function TabStrip() {
 
 const TabChip = memo(function TabChip({ tab: t, selected, group: g, asking, onMenu }: { tab: Tab; selected: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void }) {
   return (
-    <div role="tab" data-tab-id={t.id} aria-selected={selected} class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.sleeping ? `${t.url} · ${SLEEP_MARK.toLowerCase()}` : t.url} onClick={() => activate(t.id)} tabIndex={0} draggable={true}
+    <div role="tab" data-tab-id={t.id} aria-selected={selected} class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.sleeping ? `${t.url} · ${SLEEP_MARK.toLowerCase()}` : t.url} onClick={() => activateStripTab(t.id)} tabIndex={0} draggable={true}
       onDragStart={(e) => startTabDrag(e, t)} onDragEnd={endTabDrag} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e, t.id)}
       onContextMenu={(e: MouseEvent) => { e.preventDefault(); onMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget || e.isComposing || e.keyCode === 229 || (e.key !== "Enter" && e.key !== " ")) return;
         e.preventDefault();
-        if (!e.repeat) void activate(t.id);
+        if (!e.repeat) activateStripTab(t.id);
       }}
       onAuxClick={(e: MouseEvent) => { if (e.button === 1) void closeTabWithUndo(t.id); }}>
       {g && <span class="br-chip-g" style={{ background: g.color }} title={g.name} />}
@@ -100,7 +108,7 @@ const TabChip = memo(function TabChip({ tab: t, selected, group: g, asking, onMe
       {asking && <AskMark line={asking} />}
       <MuteButton tab={t} />
       {t.agent && <span style={{ color: "var(--agent)", display: "flex" }}><Icon name="agent" size={12} /></span>}
-      <button type="button" class="x" aria-label={`Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); void closeTabWithUndo(t.id); }}><Icon name="x" size={10} /></button>
+      <button type="button" class="x" aria-label={t.private ? "Close private tab" : `Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); void closeTabWithUndo(t.id); }}><Icon name="x" size={10} /></button>
     </div>
   );
 });

@@ -47,7 +47,7 @@ const repoState = () => ({ head: git(repo, "rev-parse", "HEAD"), status: git(rep
 
 const ACTIONS = [action("editor.read.v1", "none"), action("editor.write.v1", "local"), action("web.fetch.v1", "none"), action("mail.send.v1", "external"), action("files.delete.v1", "destructive")];
 
-type Step = "Read source" | "Read docs" | "Review the change" | "Apply the change";
+type Step = "Read source" | "Read docs" | "Review the change" | "Apply the change" | "Verify the change";
 const flat = (c: string | ContentBlock[]) => typeof c === "string" ? c : c.map((b) => (b.type === "text" ? b.text : "")).join("");
 const stepOf = (req: CompleteRequest) => (/Step: (.+)/.exec(flat(req.messages.find((m) => m.role === "user")?.content ?? ""))?.[1] ?? "") as Step;
 const turn = (req: CompleteRequest) => req.messages.filter((m) => m.role === "assistant").length;
@@ -57,7 +57,7 @@ const turn = (req: CompleteRequest) => req.messages.filter((m) => m.role === "as
  * to travel the real path: graph signal, Prompt 12 child-job cancel, the child's stop key and control. `rogue` steps ask,
  * on their first turn, for a web fetch, mail and a write, none of which a read node is given.
  */
-interface Behaviour { hangAfterApply?: boolean; failAfterApply?: boolean; fail?: Set<Step>; hang?: Set<Step>; rogue?: Set<Step>; barrier?: { steps: Set<Step>; started: Set<Step> } }
+interface Behaviour { applyReply?: "unknown" | "denied"; hangAfterApply?: boolean; failAfterApply?: boolean; fail?: Set<Step>; hang?: Set<Step>; rogue?: Set<Step>; barrier?: { steps: Set<Step>; started: Set<Step> } }
 
 function host(b: Behaviour = {}) {
   const calls: Step[] = [];
@@ -69,6 +69,8 @@ function host(b: Behaviour = {}) {
       const file = join(repo, String(i.path ?? "").replace(/^\/+/, ""));
       if (id === "editor.read.v1") return { status: "ok", output: { content: existsSync(file) ? readFileSync(file, "utf8") : "" } };
       if (id === "editor.write.v1") {
+        if (b.applyReply === "unknown") return { status: "ok", output: { path: i.path, settled: false } };
+        if (b.applyReply === "denied") return { status: "denied", invocation: "fixture-denied", error: { code: "forbidden", message: "The fixture denied the write." } };
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, String(i.content ?? ""));
         return { status: "ok", output: { path: i.path } };
@@ -121,6 +123,7 @@ function host(b: Behaviour = {}) {
     if (step === "Read source") return turn(req) === 0 ? [tool("r1", sanitizeToolName("editor.read.v1"), { path: "src/greet.ts" }), done("tool_use")] : [text("greet concatenates 'hi ' + name."), done()];
     if (step === "Read docs") return turn(req) === 0 ? [tool("r2", sanitizeToolName("editor.read.v1"), { path: "README.md" }), done("tool_use")] : [text("README only names the project."), done()];
     if (step === "Apply the change") return turn(req) === 0 ? [tool("w1", sanitizeToolName("editor.write.v1"), { path: "src/greet.ts", content: PATCHED }), done("tool_use")] : [text("Applied the approved greeting change."), done()];
+    if (step === "Verify the change") return [text("Checked the greeting."), done()];
     throw new Error(`no model call expected for ${step}`);
   };
   p.script = Array.from({ length: 200 }, () => script);
@@ -210,6 +213,29 @@ describe("task graph on a disposable repository", () => {
     expect(tools["Apply the change"]).not.toContain(sanitizeToolName("mail.send.v1"));
     expect(tools["Apply the change"]).not.toContain(sanitizeToolName("files.delete.v1"));
     expect(calls.sort()).toEqual(["Apply the change", "Read docs", "Read source"]);
+    expect(await loadGraph(p.store, g.id)).toMatchObject({ nodes: g.nodes });
+  });
+
+  it.each(["unknown", "denied"] as const)("does not unlock dependent work when the apply write was %s", async applyReply => {
+    const { p, calls } = host({ applyReply });
+    const g = draft(p);
+    g.nodes.push({ id: "verify", title: "Verify the change", kind: "read", task: "Read the updated greeting.",
+      dependsOn: ["apply"], status: "pending", attempts: 0 });
+    const h = await graphHost(p);
+    await runGraph(h, g);
+    decide(g, "review", "approve");
+    await runGraph(h, g);
+
+    const applied = need(g.nodes.find(n => n.id === "apply"), "apply node");
+    const worker = need(await p.store.get<Run>(`run:${applied.runId}`), "apply worker");
+    expect(worker.status).toBe("done"); // The model finished talking; the host did not confirm the write.
+    expect(worker.unresolved).toEqual([expect.stringMatching(applyReply === "denied" ? /denied/ : /outcome unknown/)]);
+    expect(readFileSync(join(repo, "src/greet.ts"), "utf8")).toBe(ORIGINAL);
+    expect(p.invocations.filter(i => i.action === "editor.write.v1")).toHaveLength(1);
+    expect(status(g)).toMatchObject({ review: "approved", apply: "outcome_unknown", verify: "pending" });
+    expect(calls).not.toContain("Verify the change");
+    expect(describeNode(g, need(g.nodes.find(n => n.id === "verify"), "dependent"))).toContain("Check the outcome");
+    expect(() => retryNode(g, "apply")).toThrow("outcome is unknown");
     expect(await loadGraph(p.store, g.id)).toMatchObject({ nodes: g.nodes });
   });
 

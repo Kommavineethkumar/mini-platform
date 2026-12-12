@@ -333,6 +333,38 @@ describe("review panel", () => {
     expect(control("Restore saved draft")).toBeUndefined();
   });
 
+  it("keeps newer comment text when the earlier private draft save finishes", async () => {
+    const { c, request } = client();
+    const hash = "a".repeat(64);
+    const updated = active({ view: { ...view, revisions: [{ ...meta, sha256: hash }, must(view.revisions[1])] } });
+    const device = draftDevice();
+    const swap = device.compareExchange;
+    let release: () => void = () => { throw new Error("missing draft save hold"); };
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    const put = vi.spyOn(device, "compareExchange").mockImplementationOnce(async (...args) => {
+      await hold;
+      return swap(...args);
+    });
+    await act(() => render(<ReviewPanel {...base} client={c} active={updated} selection={() => "two percent"}
+      draftKv={device} draftWorkspace="workspace" />, host));
+    const field = must(host.querySelector<HTMLTextAreaElement>("#note-body"));
+    await type(field, "Earlier text");
+    const keep = must(control("Keep draft on device"));
+    expect(keep.disabled).toBe(false);
+    await act(() => {
+      keep.click();
+      field.value = "Newer text before the save lock rendered";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(field.value).toBe("Newer text before the save lock rendered");
+    await act(async () => { release(); await hold; });
+    await vi.waitFor(() => expect(control("Restore saved draft")).toBeDefined());
+    expect(field.value).toBe("Newer text before the save lock rendered");
+    expect(await reviewDraftStore(device, "acct", "workspace").list()).toMatchObject([{ state: "saved", draft: { body: "Earlier text" } }]);
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(0);
+  });
+
   it.each(["changed page", "newer typed text"])("ignores a late private draft restore after %s", async change => {
     const hash = "a".repeat(64);
     const revision = { ...meta, sha256: hash };

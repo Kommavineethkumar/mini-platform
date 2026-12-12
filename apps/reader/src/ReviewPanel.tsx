@@ -337,8 +337,15 @@ function ReviewPane(p: ReviewPanelProps) {
     if (!storage || !meta || !scopeCurrent() || saved) return;
     const { ref, body, passage } = d;
     await storage.keep(meta.sha256, { ref, body, passage });
-    setDraft();
-    if (scopeCurrent()) setStored(await storage.list());
+    if (!scopeCurrent() || !visibleKey.current) return;
+    setDrafts(previous => {
+      if (previous[key] !== d) return previous;
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
+    const rows = await storage.list();
+    if (scopeCurrent() && visibleKey.current) setStored(rows);
   });
   const restore = () => run(async () => {
     const current = () => scopeCurrent() && currentNavigation();

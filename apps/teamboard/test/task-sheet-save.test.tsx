@@ -72,6 +72,10 @@ it("blocks an old comment action when the Team Board task sheet closes", async (
   const closeButton = root.querySelector<HTMLButtonElement>('button[aria-label="Close"]') as HTMLButtonElement;
   await act(async () => { closeButton.click(); old.click(); closeButton.click(); });
   expect(addComment).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  const discard = must([...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Discard"));
+  await act(async () => { discard.click(); old.click(); });
+  expect(addComment).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalledOnce();
   await act(() => render(null, root));
   await show();

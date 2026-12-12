@@ -1,6 +1,6 @@
 // Install flow (LIB-03): pick a scope, confirm the app, version and scope, call api.install, show the review (L2) when
 // permissions need consent, then an Installing step while the host works and the installed screen.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { CapabilityRequest, ContextsTree, InstalledApp, Scope } from "@mini/types";
 import { Badge, Button, Checkbox, Dialog, ErrorNote, Icon, Pill, ProgressLine, Radio, textPx } from "@mini/kit";
 import { api, HostError, type ExistingApp, type InstallReview, type ShellApp } from "../../api/client";
@@ -250,21 +250,34 @@ export function useReviewConfirmation(reviewId: string | undefined, updating: bo
   const act = useAction();
   const [staleId, setStaleId] = useState<string>();
   const stale = reviewId !== undefined && staleId === reviewId;
+  const active = useRef<{ id: string | undefined; pending: boolean; settled: boolean }>();
+  useLayoutEffect(() => {
+    const scope = { id: reviewId, pending: false, settled: false };
+    active.current = scope;
+    return () => { active.current = undefined; };
+  }, [reviewId]);
   const confirm = (lines: ReviewLine[]) => {
-    if (!reviewId || stale) return;
+    const scope = active.current;
+    if (!reviewId || stale || !scope || scope.id !== reviewId || scope.pending || scope.settled) return;
+    scope.pending = true;
     return act.run(async () => {
-      let res: Awaited<ReturnType<typeof api.confirmInstall>>;
       const granted = acceptedIds(lines);
       try {
-        res = await api.confirmInstall(reviewId, granted);
+        const res = await api.confirmInstall(reviewId, granted);
+        if (active.current !== scope) return;
+        scope.settled = true;
+        onDone(res.app, granted);
       } catch (e) {
+        if (active.current !== scope) return;
         if (updating && e instanceof HostError && (e.detail as { reason?: string } | undefined)?.reason === "update_review_offer_changed") {
+          scope.settled = true;
           setStaleId(reviewId);
           return;
         }
         throw e;
+      } finally {
+        scope.pending = false;
       }
-      onDone(res.app, granted);
     });
   };
   return { busy: act.busy, error: act.error, stale, confirm };

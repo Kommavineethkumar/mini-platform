@@ -141,9 +141,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     setDeletion(undefined);
     return () => { deleteRequest.current++; sendingDelete.current = false; };
   }, [deleteScope, api]);
-  const [discard, renderDiscard] = useState<symbol>();
+  const [discard, renderDiscard] = useState<{ then: () => void }>();
   const currentDiscard = useRef<typeof discard>();
-  const setDiscard = (review?: symbol) => { currentDiscard.current = review; renderDiscard(review); };
+  const setDiscard = (review?: typeof discard) => { currentDiscard.current = review; renderDiscard(review); };
   const [showProposals, setShowProposals] = useState(false);
   const [reviewDraft, setReviewDraft] = useState<Pick<TaskPatch, "title" | "notes">>();
   useEffect(() => { if (!canEdit) setReviewDraft(undefined); }, [canEdit]);
@@ -276,10 +276,17 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     } catch (e) { if (sheet.open) setError(approvalError(e, step)); }
     finally { decisionInFlight.current = false; if (sheet.open) setDeciding(false); }
   };
-  const close = () => {
+  const requestLeave = (then: () => void) => {
     if (!sheet.open || savingTask.current || reviewDraft || showProposals || currentDiscard.current) return;
-    if ((dirty || !draftReviewed()) && canEdit) setDiscard(Symbol()); else retire();
+    const unsentComment = !postingComment.current && (composingComment.current || !!commentDraft.current.text.trim());
+    if (unsentComment || ((dirty || !draftReviewed()) && canEdit)) setDiscard({ then }); else then();
   };
+  const close = () => requestLeave(retire);
+  const openBlocker = (id: string) => requestLeave(() => {
+    if (!sheet.open || !onOpenTask) return;
+    sheet.open = false;
+    onOpenTask(id);
+  });
   const cancelDelete = () => {
     if (sendingDelete.current) return;
     deleteRequest.current++;
@@ -332,7 +339,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const post = async () => {
     const { text, parent } = commentDraft.current;
     const body = text.trim();
-    if (!sheet.open || !canEdit || !body || postingComment.current || composingComment.current) return;
+    if (!sheet.open || !canEdit || !body || postingComment.current || composingComment.current || currentDiscard.current) return;
     postingComment.current = true;
     setPosting(true);
     try {
@@ -411,7 +418,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         footer={
           discard ? (
             <><span class="grow muted">Discard your changes?</span><Button onClick={() => { if (currentDiscard.current === discard) setDiscard(); }}>Keep editing</Button><Button kind="danger"
-              onClick={() => { if (currentDiscard.current === discard) retire(); }}>Discard</Button></>
+              onClick={() => { if (currentDiscard.current === discard) discard.then(); }}>Discard</Button></>
           ) : canEdit ? (
             <>
               {canDelete && <Button kind="danger" icon="trash" disabled={saving || !!deletionHere} onClick={() => void beginDelete()}>Delete</Button>}
@@ -423,7 +430,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                 {saving ? "Saving…" : completingReview ? "Review completion" : "Save"}</Button>
             </>
           ) : (
-            <><span class="grow muted"><Icon name="lock" size={12} /> You can read this task but not change it.</span>{run}<Button onClick={retire}>Close</Button></>
+            <><span class="grow muted"><Icon name="lock" size={12} /> You can read this task but not change it.</span>{run}<Button onClick={close}>Close</Button></>
           )
         }>
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>presenceRoom?.setPresence({editing:null})}>
@@ -465,7 +472,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               people={data.people} defaultReviewer={data.board.reviewWorkflow?.reviewerId} manage={data.can.levels?.project === true}
               controls={api.reviewCoverage} readTask={api.readTaskReview} receiptStore={coverageReceipt} writable={canEdit && !dirty && !saving} />
           )}
-          <DependencyPicker task={task} tasks={data.tasks} api={api} canEdit={canEdit} onChanged={onSaved} {...(onOpenTask ? { onOpenTask } : {})} />
+          <DependencyPicker task={task} tasks={data.tasks} api={api} canEdit={canEdit} onChanged={onSaved} {...(onOpenTask ? { onOpenTask: openBlocker } : {})} />
           <div class="kv">
             <label for="ts-col">Status</label>
             <select id="ts-col" class="inp" value={column} disabled={!canEdit || saving} onChange={(e) => editDraft(() => setColumn(e.currentTarget.value))}>
@@ -581,15 +588,15 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   <div class="cm-head">{c.from && c.fromName ? <><b>{c.fromName}</b><span class="muted">bot of {c.author.name}</span></> : <b>{c.author.name}</b>}{c.via && <Pill kind="agent" icon="agent">via {c.via}</Pill>}<span class="muted">{ago(c.createdAt)}</span></div>
                   {c.thread?.parentId && <small class="muted">Reply to {comments?.find(parent=>parent.id===c.thread?.parentId)?.author.name ?? "a comment"}</small>}
                   <div class="cm-body">{c.body.replace(/@\{([^}]+)\}/g,(_,id)=>`@${data.people.find(p=>p.id===id)?.name??id}`)}</div>
-                  {!personal && canEdit && <div style={{display:"flex",gap:"var(--sp-1)"}}><button class="btn ghost sm" disabled={posting} onClick={() => { if (!postingComment.current) setReplyTo(c.id); }}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class="btn ghost sm" aria-label={`React ${emoji}`} disabled={reactionPending.has(reactionKey(c.id, emoji))} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
+                  {!personal && canEdit && <div style={{display:"flex",gap:"var(--sp-1)"}}><button class="btn ghost sm" disabled={posting || !!discard} onClick={() => { if (!postingComment.current && !currentDiscard.current) setReplyTo(c.id); }}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class="btn ghost sm" aria-label={`React ${emoji}`} disabled={reactionPending.has(reactionKey(c.id, emoji))} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
                 </div>
               </div>
             ))}
             <div ref={listEnd} />
             {canEdit && (
               <div><div class="cm-new">
-                <input class="inp" aria-label="Write a comment" placeholder="Write a comment" value={text} maxLength={4000} disabled={posting}
-                  onInput={(e) => { if (!postingComment.current) setText(e.currentTarget.value); }}
+                <input class="inp" aria-label="Write a comment" placeholder="Write a comment" value={text} maxLength={4000} disabled={posting} readOnly={!!discard}
+                  onInput={(e) => { if (!postingComment.current && !currentDiscard.current) setText(e.currentTarget.value); }}
                   onCompositionStart={() => composeComment(true)}
                   onCompositionEnd={e => { if (!postingComment.current) setText(e.currentTarget.value); composeComment(false); }}
                   onKeyDown={(e) => {
@@ -597,8 +604,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                     e.preventDefault();
                     if (!e.repeat) void post();
                   }} />
-                <Button size="sm" icon="send" label="Post comment" onClick={() => void post()} disabled={!text.trim() || posting || unfinishedComment} />
-              </div>{replyTo&&<p role="status">Replying to a comment <button class="btn ghost sm" disabled={posting} onClick={() => { if (!postingComment.current) setReplyTo(null); }}>Cancel reply</button></p>}{!personal&&<label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value="" disabled={posting} onChange={e => { const id = e.currentTarget.value; if (!postingComment.current && id) setText(`${commentDraft.current.text} @{${id}} `); }}><option value="">Choose a person…</option>{data.people.map(person=><option value={person.id}>{person.name}</option>)}</select></label>}</div>
+                <Button size="sm" icon="send" label="Post comment" onClick={() => void post()} disabled={!text.trim() || posting || unfinishedComment || !!discard} />
+              </div>{replyTo&&<p role="status">Replying to a comment <button class="btn ghost sm" disabled={posting || !!discard} onClick={() => { if (!postingComment.current && !currentDiscard.current) setReplyTo(null); }}>Cancel reply</button></p>}{!personal&&<label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value="" disabled={posting || !!discard} onChange={e => { const id = e.currentTarget.value; if (!postingComment.current && !currentDiscard.current && id) setText(`${commentDraft.current.text} @{${id}} `); }}><option value="">Choose a person…</option>{data.people.map(person=><option value={person.id}>{person.name}</option>)}</select></label>}</div>
             )}
           </div>
         </div>

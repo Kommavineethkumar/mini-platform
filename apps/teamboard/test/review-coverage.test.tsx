@@ -585,3 +585,41 @@ it("does not send a review offer if edit access changes while the receipt is sav
   expect(root.textContent).toContain("Nothing was sent");
   expect(find("Check sent offer")).toBeUndefined();
 });
+
+it.each(["open", "loading"] as const)("requires a fresh exact coverage preview when editing becomes unavailable while it is %s", async stage => {
+  let finish = () => {};
+  const held = new Promise<TaskReview>(resolve => { finish = () => resolve(saved); });
+  let reads = 0;
+  const fresh = { ...saved, task: { ...saved.task, notes: "Fresh notes after editing was restored" }, reviewedRevision: "b".repeat(64) };
+  const request = vi.fn(async (_method: string, path: string, body?: unknown) => {
+    if (path.endsWith("/review-coverage")) return { reviewCoverage: 2, offer };
+    if (path.endsWith("/offer")) return { offer };
+    if (path.endsWith("/accept")) {
+      expect(body).toEqual({ reviewedTaskRevision: fresh.reviewedRevision });
+      return { offer: { ...offer, status: "accepted" } };
+    }
+    reads++;
+    return reads === 1 ? stage === "loading" ? held : saved : fresh;
+  });
+  const api = boardApi({ request: request as PortalClient["request"] }, { account: "backup", workspace: "work", project: "proj" });
+  const show = (writable: boolean) => act(() => render(<ReviewCoverage task={task} meId="backup" workflow="rule" reviewColumn="review"
+    people={[]} controls={api.reviewCoverage} readTask={api.readTaskReview} writable={writable} />, root));
+  try {
+    await show(true);
+    await click("Open review offer");
+    await vi.waitFor(() => expect(reads).toBe(1));
+    if (stage === "open") await vi.waitFor(() => expect(find("Accept review")?.disabled).toBe(false));
+    await show(false);
+    await show(true);
+    await act(async () => { finish(); await held; });
+    await vi.waitFor(() => expect(find("Decline review")?.disabled).toBe(false));
+    expect(find("Accept review")).toBeUndefined();
+    expect(root.textContent).not.toContain(saved.task.notes);
+    expect(request.mock.calls.filter(([method]) => method === "POST")).toEqual([]);
+    await click("Open review offer");
+    await vi.waitFor(() => expect(root.textContent).toContain(fresh.task.notes));
+    await click("Accept review");
+    await vi.waitFor(() => expect(root.textContent).toContain("You accepted this review"));
+    expect(request.mock.calls.filter(([method]) => method === "POST")).toHaveLength(1);
+  } finally { finish(); }
+});

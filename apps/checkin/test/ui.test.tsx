@@ -661,3 +661,87 @@ it("adds a release sign-off only after its name is finished", async () => {
   expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
   expect(mocks.store.get(signs)).toEqual([expect.objectContaining({ title: "確認", reviewedAt: null })]);
 });
+
+it("waits for the release sign-off to be saved before capturing it for the team", async () => {
+  const project = { account: "fixture", org: "org", workspace: "workspace", project: "release" };
+  const signs = key(project, "signoffs:m1");
+  mocks.store.set(signs, [{ id: "qa", title: "QA smoke", reviewedAt: null }]);
+  let finish = () => {};
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  mocks.beforeSet.mockImplementationOnce(() => held);
+  mocks.portalRequest.mockImplementation(async (_account, method, path) => {
+    if (method === "GET" && path === "me") return { user: { name: "Fixture reviewer" } };
+    if (method === "GET" && path.endsWith("/updates")) return { updates: [] };
+    if (method === "GET" && path.endsWith("/milestones")) return { milestones: [{ id: "m1", title: "Fixture release" }] };
+    if (method === "GET" && path.endsWith("/board")) return { board: { columns: [{ id: "done" }] }, tasks: [] };
+    if (method === "POST") return {};
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  const button = (text: string) => [...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === text);
+  const snapshots = () => mocks.portalRequest.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/snapshots"));
+  try {
+    await act(() => render(<App />, host));
+    await act(() => listeners.get("context")?.(project));
+    const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Release gates");
+    if (!gates) throw new Error("Missing Release gates");
+    await act(() => gates.click());
+    await vi.waitFor(() => expect(button("Capture release snapshot")?.disabled).toBe(false));
+    const capture = button("Capture release snapshot");
+    const check = host.querySelector<HTMLInputElement>(".signoff input");
+    if (!capture || !check) throw new Error("Missing sign-off capture controls");
+    await act(() => { check.click(); capture.click(); });
+    await vi.waitFor(() => expect(mocks.beforeSet).toHaveBeenCalled());
+    expect(snapshots()).toEqual([]);
+    await act(async () => { finish(); await held; });
+    await vi.waitFor(() => {
+      expect(host.textContent).toContain("Reviewed by Fixture reviewer");
+      expect(button("Capture release snapshot")?.disabled).toBe(false);
+    });
+    await act(() => button("Capture release snapshot")?.click());
+    expect(snapshots()).toEqual([["fixture", "POST", "orgs/org/snapshots", expect.objectContaining({
+      content: expect.stringContaining("QA smoke (reviewed by Fixture reviewer)"),
+    })]]);
+  } finally { finish(); }
+});
+
+it("does not capture the previous release readiness when the Board has just requested refresh", async () => {
+  const project = { account: "fixture", org: "org", workspace: "workspace", project: "release" };
+  let finish = () => {};
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  let refresh = false, boardReads = 0;
+  mocks.portalRequest.mockImplementation(async (_account, method, path) => {
+    if (method === "GET" && path.endsWith("/updates")) return { updates: [] };
+    if (method === "GET" && path.endsWith("/milestones")) return { milestones: [{ id: "m1", title: "Fixture release" }] };
+    if (method === "GET" && path.endsWith("/board")) {
+      boardReads++;
+      const changed = refresh;
+      if (changed) await held;
+      return { board: { columns: [{ id: "todo" }, { id: "done" }] },
+        tasks: [{ id: "qa", title: "QA smoke", milestoneId: "m1", columnId: changed ? "todo" : "done", blocked: changed }] };
+    }
+    if (method === "POST") return {};
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  const capture = () => [...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Capture release snapshot");
+  const snapshots = () => mocks.portalRequest.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/snapshots"));
+  try {
+    await act(() => render(<App />, host));
+    await act(() => listeners.get("context")?.(project));
+    const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Release gates");
+    if (!gates) throw new Error("Missing Release gates");
+    await act(() => gates.click());
+    await vi.waitFor(() => expect(capture()?.disabled).toBe(false));
+    const old = capture();
+    if (!old) throw new Error("Missing Capture");
+    refresh = true;
+    await act(() => { listeners.get("portal.invalidate")?.({}); old.click(); });
+    await vi.waitFor(() => expect(boardReads).toBe(2));
+    expect(snapshots()).toEqual([]);
+    await act(async () => { finish(); await held; });
+    await vi.waitFor(() => expect(capture()?.disabled).toBe(false));
+    await act(() => capture()?.click());
+    expect(snapshots()).toEqual([["fixture", "POST", "orgs/org/snapshots", expect.objectContaining({
+      content: expect.stringContaining("Not ready\n0 / 1 tasks complete\n1 blocked tasks"),
+    })]]);
+  } finally { finish(); }
+});

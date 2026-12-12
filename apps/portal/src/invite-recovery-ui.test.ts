@@ -457,6 +457,7 @@ it("does not fall back to a different organisation when opening invitation check
 });
 
 it("finds the exact live replacement when a saved batch is reopened, never resending or showing a code", async () => {
+  let missingRoute = true;
   let children = new Map<string, ReturnType<typeof invite>>();
   const recipient = "one@acme.test";
   const original = invite("original", recipient);
@@ -465,7 +466,7 @@ it("finds the exact live replacement when a saved batch is reopened, never resen
     if (route.includes("/operations/")) return { recovered: true, invite: { ...original, status: "revoked" } };
     if (route.endsWith("/replacement")) {
       const child = children.get(need(route.split("/").at(-2), "route id"));
-      if (!child) throw { code: "not_found", status: 404, message: "Not found" };
+      if (!child) throw { code: "not_found", status: 404, message: missingRoute ? "No such endpoint." : "Invitation replacement not found." };
       return { recovered: true, invite: child, token: "never-display-this" };
     }
     return fallback(route);
@@ -481,6 +482,12 @@ it("finds the exact live replacement when a saved batch is reopened, never resen
   await text("Recipient 1: Creation confirmed");
   expect(codes()).toEqual([]);
   expect(fx.request.mock.calls.filter(c => String(c[2]).endsWith("/replacement"))).toHaveLength(0);
+  await click("Check recipient 1");
+  await text("Current status not confirmed.");
+  expect(root.textContent).not.toContain("one@acme.test: revoked.");
+  expect(posts()).toHaveLength(1);
+
+  missingRoute = false;
   await click("Check recipient 1");
   await text("one@acme.test: revoked.");
 

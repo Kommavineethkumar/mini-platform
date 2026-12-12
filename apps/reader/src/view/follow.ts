@@ -114,8 +114,12 @@ export interface FollowDeps {
 
 /** Copies `text` and toasts `done`; if the clipboard refuses, shows the text in the notice instead. */
 async function copyOr(deps: FollowDeps, text: string, done: string): Promise<void> {
-  try { await deps.copy(text); } catch { deps.notice(text); return; }
-  deps.toast(done);
+  if (!deps.current()) return;
+  try { await deps.copy(text); } catch {
+    if (deps.current()) deps.notice(text);
+    return;
+  }
+  if (deps.current()) deps.toast(done);
 }
 
 /** Follows a link: a destination moves the view (or toasts that it is missing), a named action runs its command, a web

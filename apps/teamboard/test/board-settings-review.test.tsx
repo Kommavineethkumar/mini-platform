@@ -182,3 +182,27 @@ it("does not save a draft to a scope removed by a permission refresh", async () 
     columns: expect.arrayContaining([expect.objectContaining({ id: "review", name: "Draft review column" })]),
   }));
 });
+
+it("keeps fields added by a teammate while an admin is changing only a column", async () => {
+  const { put, update } = mount(data(board));
+  const rename = [...root.querySelectorAll<HTMLInputElement>("input")].find(input => input.value === "Review");
+  if (!rename) throw new Error("Missing review column name");
+  await act(() => { rename.value = "Ready to review"; rename.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(() => update(data({ ...board, fields: [{ id: "priority", name: "Priority", type: "text" }], cardFields: ["priority"] })));
+  await submit();
+  expect(put).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ level: "project" }), {
+    onboarded: true, columns: [{ id: "review", name: "Ready to review" }, { id: "done", name: "Done" }],
+  });
+});
+
+it("does not overwrite newer shared columns that changed while the local draft was open", async () => {
+  const { put, update } = mount(data(board));
+  const rename = [...root.querySelectorAll<HTMLInputElement>("input")].find(input => input.value === "Review");
+  if (!rename) throw new Error("Missing review column name");
+  await act(() => { rename.value = "My review label"; rename.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(() => update(data({ ...board, columns: [{ id: "review", name: "Team review label" }, { id: "done", name: "Done" }] })));
+  await submit();
+  expect(put).not.toHaveBeenCalled();
+  expect(rename.value).toBe("My review label");
+  expect(root.textContent).toContain("Columns changed since you opened settings.");
+});

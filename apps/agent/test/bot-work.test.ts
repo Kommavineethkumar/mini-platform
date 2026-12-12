@@ -266,6 +266,30 @@ describe("running a task", () => {
     expect(x.comments).toHaveLength(0);
   });
 
+  it.each(["approval", "start", "failed"] as const)("does not claim a %s outcome after another device takes the task", async stage => {
+    const x = host(wt(), stage === "approval" ? { needsOwner: true, status: "stopped" } :
+      stage === "failed" ? { status: "error", error: "Test run failed" } : {});
+    const move = x.portal.move;
+    const attempts: string[] = [];
+    x.portal.move = async (id, m) => {
+      attempts.push(`${m.from}>${m.to}${m.wait ? `:${m.wait}` : ""}`);
+      if (m.from === "running") {
+        // The second device owns the card before the first device's settling write reaches the Portal.
+        x.task.work = { state: "running", host: "h2", claimedAt: 2, wait: null, error: null };
+      } else if (stage === "start") {
+        // Someone new edited the task after the first device initially reviewed the owner-only draft.
+        x.task.trust = "other";
+      }
+      return move(id, m);
+    };
+    const result = await runTask(x.h, "t1", "h1");
+    expect(x.task.work).toMatchObject({ state: "running", host: "h2" });
+    expect(x.runs).toHaveLength(stage === "start" ? 0 : 1);
+    expect(x.comments).toEqual([]);
+    expect(attempts).toEqual(["claimed>running", stage === "failed" ? "running>failed" : `running>waiting_owner:${stage}`]);
+    expect(result).toMatchObject({ outcome: "skipped", reason: expect.stringContaining("Check the task") });
+  });
+
   it("marks a failed run failed, and leaves work another device holds alone", async () => {
     const x = host(wt(), { status: "error", error: "model down" });
     expect(await runTask(x.h, "t1", "h1")).toMatchObject({ outcome: "failed", error: "model down" });

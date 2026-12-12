@@ -26,11 +26,11 @@ export async function dropTab(event: DragEvent, before?: string) {
   event.preventDefault(); event.stopPropagation(); endTabDrag();
   let payload: Partial<DragTab>;
   try { payload = JSON.parse(raw); } catch { return; }
-  if (!payload || payload.appId !== mini.app.id || typeof payload.tabId !== "string") return;
+  if (!payload || payload.appId !== mini.app.id || typeof payload.tabId !== "string" || before === payload.tabId) return;
   await refreshTabs();
   const tab = tabs.value.tabs.find((t) => t.id === payload.tabId);
   if (!tab) return;
-  if (before && before !== tab.id) {
+  if (before) {
     const target = tabs.value.tabs.find((t) => t.id === before);
     if (!target) return; // The specific row the person dropped on is gone.
     await dispatch({ type: "moveTo", id: tab.id, order: tabs.value.tabs.filter((t) => t.id !== tab.id).findIndex((t) => t.id === before), groupId: target.group });

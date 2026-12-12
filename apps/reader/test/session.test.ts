@@ -101,6 +101,36 @@ describe("ReaderSession", () => {
     }
   });
 
+  it.each(["still loading", "failed"])("offers the embedded PDF outline when text extraction is %s", async state => {
+    const pdf = textDoc([["Text on first page"], ["Text on second page"]]).doc;
+    const { promise, resolve } = deferred<void>();
+    const getPage = vi.fn(async (n: number) => {
+      await promise;
+      throw new Error(`Synthetic text extraction failure on page ${n}`);
+    });
+    const getOutline = async () => [
+      { title: "Chapter on page two", dest: [1, { name: "Fit" }], items: [] },
+    ];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const session = await openDoc({ ...pdf, getPage, getOutline });
+    try {
+      await vi.waitFor(() => expect(getPage).toHaveBeenCalledOnce());
+      if (state === "failed") {
+        resolve();
+        await expect(session.ensureModel()).resolves.toBeNull();
+      } else expect(session.state.extracted).toBe(0);
+      expect(session.state.status).toBe("ready");
+      expect(session.state.outline).toEqual([expect.objectContaining({ title: "Chapter on page two", page: 2, source: "pdf" })]);
+      session.goto(2);
+      expect(session.state.page).toBe(2);
+    } finally {
+      session.close();
+      resolve();
+      await tick();
+      warn.mockRestore();
+    }
+  });
+
   it("resumes at the saved page when the page count still matches, and a requested page wins", async () => {
     h.files.set("${workspace}/docs/a.pdf", fixture("two-column-fixture.pdf"));
     h.openPdf.mockImplementation(() => openFixture("two-column-fixture.pdf"));

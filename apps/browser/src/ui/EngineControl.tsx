@@ -56,7 +56,11 @@ export function EngineProgress({ tabId, inline = false }: { tabId: string; inlin
     const latest = pendingSwitches.peek()[tabId];
     return latest?.token === request.token ? latest : undefined;
   };
-  const retry = () => { if (current()) void requestEngine(tabId, request.engineId).catch(report); };
+  const retry = () => {
+    const latest = current();
+    if (!latest || latest.phase === "warming" || latest.phase === "switching") return;
+    if (latest.error || engineById(latest.engineId)?.download?.error) void requestEngine(tabId, latest.engineId).catch(report);
+  };
   const cancel = () => {
     const latest = current();
     if (latest && latest.phase !== "switching") void cancelEngineSwitch(tabId).catch(report);

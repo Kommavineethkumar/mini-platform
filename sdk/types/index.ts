@@ -783,7 +783,7 @@ export type HostEvent<K extends keyof HostEventMap = keyof HostEventMap> = MiniE
 
 // Contexts tree (GET /api/v1/contexts)
 export interface ProjectNode { id: string; name: string; role: string }
-export interface WorkspaceNode { id: string; name: string; slug?: string; role: string; projects: ProjectNode[] }
+export interface WorkspaceNode { id: string; /** Raw Portal ID from the Host; never inferred from a display name or slug. */ portalId?: string; name: string; slug?: string; role: string; projects: ProjectNode[] }
 export interface OrgNode { id: string; name: string; slug?: string; role: string; workspaces: WorkspaceNode[] }
 export interface AccountNode { id: string; portalUrl: string; user: { id: string; email: string; name: string }; orgs: OrgNode[]; status?: string }
 export interface ContextsTree { local: { id: string; name: string; folder?: string }[]; accounts: AccountNode[]; active: Context }

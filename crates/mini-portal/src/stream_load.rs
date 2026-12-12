@@ -26,6 +26,15 @@ async fn event(feed: &mut Feed) -> (String, Option<u64>) {
     (kind, id)
 }
 
+async fn receive_round(feed: &mut Feed, person: usize, members: usize, head: u64, started: Instant) -> u128 {
+    if person < members {
+        assert_eq!(event(feed).await, ("message.created".into(), Some(head - 1)));
+    }
+    // Nonmembers must never receive the private message, including on replay.
+    assert_eq!(event(feed).await, ("collab.ops".into(), Some(head)), "person {person}");
+    started.elapsed().as_millis()
+}
+
 async fn frame(feed: &mut Feed) -> (String, Option<u64>, String) {
     let mut data = String::new();
     let mut kind = String::new();
@@ -179,40 +188,33 @@ async fn exercise(n: usize, rounds: usize, pause: Duration) {
         let head = w.store.events().head("o");
         assert_eq!(head, cursor + 2);
         let room_ms = started.elapsed().as_millis() - channel_ms;
-        let rejoined: Vec<_> = stream::iter(
-            w.tokens[first..last]
-                .iter()
-                .map(|t| connect(addr, t, Some(cursor))),
-        )
+        // Read live sockets while the disconnected cohort rejoins. Waiting for the
+        // slowest reconnect before polling any socket inflates every live percentile.
+        let live = stream::iter(feeds.iter_mut().enumerate().map(|(i, feed)| {
+            let person = if i < first { i } else { i + resume };
+            receive_round(feed, person, members, head, started)
+        }))
+        .buffer_unordered(n)
+        .collect::<Vec<_>>();
+        let replay = stream::iter(w.tokens[first..last].iter().enumerate().map(|(i, token)| async move {
+            let mut feed = connect(addr, token, Some(cursor)).await;
+            let elapsed = receive_round(&mut feed, first + i, members, head, started).await;
+            (feed, elapsed)
+        }))
         .buffered(32)
-        .collect()
-        .await;
-        feeds.splice(first..first, rejoined);
-        let reconnect_ms = started.elapsed().as_millis() - channel_ms - room_ms;
-        let mut times: Vec<_> =
-            stream::iter(feeds.iter_mut().enumerate().map(|(i, feed)| async move {
-                if i < members {
-                    assert_eq!(
-                        event(feed).await,
-                        ("message.created".into(), Some(cursor + 1))
-                    );
-                }
-                // Nonmembers must never receive the private message, including on replay.
-                assert_eq!(
-                    event(feed).await,
-                    ("collab.ops".into(), Some(head)),
-                    "person {i}"
-                );
-                started.elapsed().as_millis()
-            }))
-            .buffer_unordered(n)
-            .collect()
-            .await;
+        .collect::<Vec<_>>();
+        let (mut times, rejoined) = tokio::join!(live, replay);
+        let mut resumed: Vec<_> = rejoined.iter().map(|(_, elapsed)| *elapsed).collect();
+        feeds.splice(first..first, rejoined.into_iter().map(|(feed, _)| feed));
         times.sort_unstable();
-        // The client drains its sockets only after all reconnects. Break out that wait
-        // so an expensive reconnect is distinguishable from slow publication or delivery.
+        resumed.sort_unstable();
+        let live_p95 = times[times.len() * 95 / 100];
+        let replay_p95 = resumed.get(resume * 95 / 100).copied().unwrap_or_default();
+        let reconnect_ms = resumed.last().copied().unwrap_or_default().saturating_sub(channel_ms + room_ms);
+        times.extend(resumed);
+        times.sort_unstable();
         eprintln!(
-            "round={round} room={n} channel={members} resumed={resume} p50_ms={} p95_ms={} max_ms={} channel_ms={channel_ms} room_ms={room_ms} reconnect_ms={reconnect_ms}",
+            "round={round} room={n} channel={members} resumed={resume} p50_ms={} p95_ms={} max_ms={} channel_ms={channel_ms} room_ms={room_ms} reconnect_ms={reconnect_ms} live_p95_ms={live_p95} replay_p95_ms={replay_p95}",
             times[n / 2], times[n * 95 / 100], times[n - 1]
         );
     }

@@ -46,6 +46,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const composing = useRef(new Set<string>());
+  const [inputComposing, setInputComposing] = useState(false);
   const visible = useRef(false);
   useLayoutEffect(() => {
     visible.current = true;
@@ -69,6 +70,11 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   const [review, setReview] = useState<symbol | null>(null);
   const activeReview = useRef<{ token: symbol; recipe: Recipe; inputs: Record<string, string>; background: boolean } | null>(null);
   const closeReview = () => { activeReview.current = null; setReview(null); };
+  const makeRoutine = () => {
+    if (!visible.current || composing.current.size || running.current || activeReview.current) return;
+    visible.current = false;
+    onRoutine(draft.current);
+  };
   const run = async (confirmed?: number[], token?: symbol) => {
     const pending = activeReview.current;
     if (!visible.current || composing.current.size > 0 || running.current || (confirmed ? !pending || token !== pending.token : pending !== null)) return;
@@ -104,7 +110,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
       footer={<>
         <Button icon="edit" kind="ghost" onClick={onEdit}>Edit</Button>
         <span style={{ flex: 1 }} />
-        <Button icon="clock" onClick={() => onRoutine(draft.current)}>Make it a routine</Button>
+        <Button icon="clock" onClick={makeRoutine} disabled={inputComposing || busy || review !== null}>Make it a routine</Button>
         <Button kind="primary" icon="play" onClick={() => void run()} disabled={busy || review !== null || missing.length > 0}>{busy ? "Running…" : "Run"}</Button>
       </>}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
@@ -135,6 +141,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
       <InputsForm recipe={recipe} values={values} onChange={editValues} onComposition={(name, active) => {
         if (active) composing.current.add(name);
         else composing.current.delete(name);
+        setInputComposing(composing.current.size > 0);
       }} />
 
       {preview && (

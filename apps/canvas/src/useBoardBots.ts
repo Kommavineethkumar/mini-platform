@@ -59,7 +59,7 @@ export function useBoardBots(o: {
     const scopeKey = room.scope.key;
     const deps: BoardBotsDeps = {
       call: (a, i) => m.call(a, i),
-      write: async (id, note) => { await room.update(id, note, { ifSeq: 0 }); },
+      write: (id, note) => room.update(id, note, { ifSeq: 0 }),
       get: (id) => room.get(id)?.value,
       kv,
       now: () => Date.now(),
@@ -72,11 +72,13 @@ export function useBoardBots(o: {
   activeEngine.current = engine;
 
   useEffect(() => {
-    if (!engine) return;
+    if (!engine || !room) return;
     const off = engine.onChange(() => bump((n) => n + 1));
+    const offReplies = room.subscribe("change", ({ entries, removed }) => engine.repliesChanged(entries, removed));
+    const offReplaced = room.subscribe("replaced", () => engine.repliesReplaced());
     void engine.load().catch(() => {});
-    return () => { off(); engine.close(); };
-  }, [engine]);
+    return () => { off(); offReplies(); offReplaced(); engine.close(); };
+  }, [engine, room]);
 
   useEffect(() => { engine?.observe(o.entries, o.frameName, o.board); }, [engine, o.entries, engine?.bots]);
 

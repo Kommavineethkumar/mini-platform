@@ -15,7 +15,7 @@ const apiMocks = vi.hoisted(() => ({
   createCheckpoint: vi.fn(async () => ({})),
   write: vi.fn(async (_path: string, content: string, _expectedRevision: string): Promise<{ path: string; bytes: number; revision?: string }> => ({ path: "README.md", bytes: content.length, revision: contentHash(content) })),
   create: vi.fn(async (path: string) => ({ path, bytes: 0 })),
-  rename: vi.fn(async (path: string, name: string) => ({ path: name, from: path })),
+  rename: vi.fn(async (path: string, name: string): Promise<{ path: string; from: string; trackingIncomplete?: true }> => ({ path: name, from: path })),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
 const sdkMocks = vi.hoisted(() => ({ currentWorkspace: "fixture-one", contextChanged: undefined as (() => void) | undefined, command: undefined as ((e: { name: string; args?: unknown }) => void) | undefined, setTitle: vi.fn(), send: vi.fn(async () => ({ ok: true, handler: "dev.mini.reader" } as { ok: boolean; handler: string | null; status?: string })), toast: vi.fn() }));
@@ -84,6 +84,50 @@ describe("Files view", () => {
     expect(host.textContent).toContain("Welcome");
     expect(host.textContent).not.toContain("Outdated preview");
   });
+  it("moves past a directory with the arrow keys and opens it only on Enter", async () => {
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+      { path: "docs", name: "docs", kind: "dir", size: 0, mtime: 1, hidden: false, blocked: false },
+      { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
+    ] });
+    await mount();
+    const before = apiMocks.list.mock.calls.length;
+    const list = host.querySelector<HTMLDivElement>('[role="listbox"][aria-label="Files and folders"]');
+    if (!list) throw new Error("missing file list");
+    const key = async (value: string) => act(async () => {
+      list.dispatchEvent(new KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true }));
+    });
+    list.focus();
+    await key("ArrowUp");
+    expect(apiMocks.list).toHaveBeenCalledTimes(before);
+    expect(list.querySelector('[role="option"][aria-selected="true"]')?.textContent).toContain("docs");
+    expect(host.querySelector(".preview-path")?.textContent).toBe("README.md");
+    await key("ArrowDown");
+    expect(apiMocks.list).toHaveBeenCalledTimes(before);
+    expect(list.querySelector('[role="option"][aria-selected="true"]')?.textContent).toContain("README.md");
+
+    await key("ArrowUp");
+    await key("Enter");
+    expect(apiMocks.list.mock.calls.slice(before)).toEqual([["docs", true]]);
+  });
+
+  it("opens the actually focused folder on Enter rather than the file in the preview", async () => {
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+      { path: "docs", name: "docs", kind: "dir", size: 0, mtime: 1, hidden: false, blocked: false },
+      { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
+    ] });
+    await mount();
+    const before = apiMocks.list.mock.calls.length;
+    const reads = apiMocks.read.mock.calls.length;
+    const folder = [...host.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(row => row.textContent?.includes("docs"));
+    if (!folder) throw new Error("missing docs folder");
+    folder.focus();
+    await act(async () => {
+      folder.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(apiMocks.list.mock.calls.slice(before)).toEqual([["docs", true]]);
+    expect(apiMocks.read.mock.calls).toHaveLength(reads);
+  });
+
   it("keeps the newer folder open when an earlier listing arrives late", async () => {
     const entry = (path: string, kind: string) => ({ path, name: path.split("/").at(-1)!, kind, size: 1, mtime: 1, hidden: false, blocked: false });
     let finish!: (v: Awaited<ReturnType<typeof apiMocks.list>>) => void;
@@ -274,10 +318,11 @@ describe("Checkpoints rewind", () => {
   });
 
   it.each([false, true])("keeps edits when an old discard confirmation is clicked during a workspace switch (notified: %s)", async notified => {
-    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+    const initial = { path: "", entries: [
       { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
       { path: "b.txt", name: "b.txt", kind: "file", size: 1, mtime: 1, hidden: false, blocked: false },
-    ] });
+    ] };
+    apiMocks.list.mockResolvedValueOnce(initial);
     await mount();
     await click(byText("Edit"));
     const area = host.querySelector<HTMLTextAreaElement>("textarea");
@@ -299,9 +344,17 @@ describe("Checkpoints rewind", () => {
       expect(host.textContent).not.toContain("Discard unsaved changes?");
     } finally {
       sdkMocks.currentWorkspace = "fixture-one";
-      if (notified) await act(() => sdkMocks.contextChanged?.());
+      if (notified) {
+        apiMocks.list.mockResolvedValueOnce(initial);
+        await act(async () => sdkMocks.contextChanged?.());
+      }
     }
-    await click(other);
+    const current = await vi.waitFor(() => {
+      const row = [...host.querySelectorAll<HTMLButtonElement>(".file-row")].find(el => el.querySelector(".file-name")?.textContent === "b.txt");
+      if (!row) throw new Error("missing current b.txt row");
+      return row;
+    });
+    await click(current);
     await click(byText("Discard changes"));
     expect(apiMocks.read).toHaveBeenCalledExactlyOnceWith("b.txt");
     expect(host.querySelector("textarea")).toBeNull();
@@ -571,6 +624,19 @@ describe("Checkpoints rewind", () => {
       finish({ bookmarks: [] });
       sdkMocks.currentWorkspace = "fixture-one";
     }
+  });
+
+  it("follows a confirmed rename even if its saved history could not be updated", async () => {
+    apiMocks.rename.mockResolvedValueOnce({ path: "renamed.md", from: "README.md", trackingIncomplete: true });
+    sdkMocks.toast.mockClear();
+    await mount();
+    await click(host.querySelector('[aria-label="Rename file"]'));
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="Name"]');
+    if (!field) throw new Error("missing filename field");
+    await type(field, "renamed.md");
+    await click(byText("Rename"));
+    await vi.waitFor(() => expect(host.querySelector(".preview-path")?.textContent).toBe("renamed.md"));
+    expect(sdkMocks.toast).toHaveBeenCalledWith("Renamed to renamed.md. Some saved bookmarks, Recent entries, or checkpoints may still use the old name.");
   });
 
   it("renames the selected file and surfaces a conflict from the worker", async () => {
@@ -943,4 +1009,25 @@ it("recovers the Files Recent filter without opening or forgetting any file", as
   await vi.waitFor(() => expect([...host.querySelectorAll(".file-row .file-name")].map(r => r.textContent)).toEqual(["README.md", "later.md"]));
   expect(apiMocks.recent.mock.calls).toHaveLength(initial + 2);
   expect(apiMocks.read.mock.calls).toHaveLength(opened);
+});
+
+it("does not add a failed open to Recent until the preview retries successfully", async () => {
+  const files = ["README.md", "later.md"].map(path => ({ path, name: path, kind: "file", size: 1, mtime: 1, hidden: false, blocked: false }));
+  apiMocks.list.mockResolvedValueOnce({ path: "", entries: files });
+  await mount();
+  const names = () => [...host.querySelectorAll(".file-row .file-name")].map(node => node.textContent);
+  const row = [...host.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(button => button.textContent?.includes("later.md"));
+  if (!row) throw new Error("missing later.md");
+  apiMocks.read.mockRejectedValueOnce(new Error("Synthetic preview read failed"));
+  await act(async () => { row.click(); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Synthetic preview read failed"));
+  const clickLabel = async (label: string) => {
+    const button = [...host.querySelectorAll("button")].find(e => e.textContent?.trim() === label);
+    if (!button) throw new Error(`missing ${label}`);
+    await act(async () => { button.click(); });
+  };
+  await clickLabel("Recent");
+  expect(names()).toEqual(["README.md"]);
+  await clickLabel("Retry preview");
+  await vi.waitFor(() => expect(names()).toEqual(["README.md", "later.md"]));
 });

@@ -141,7 +141,8 @@ const AUTO = "";
 function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () => void; onSaved: () => Promise<void> }) {
   const s = useSession();
   const directHealth = row.healthFrom === "portal" ? row.health : null;
-  const before = { description: row.description, status: row.status, health: directHealth, targetDate: row.targetDate, leadUserId: row.leadUserId };
+  // Compare edits to what the editor opened with, not a refreshed row another teammate changed.
+  const before = useRef({ description: row.description, status: row.status, health: directHealth, targetDate: row.targetDate, leadUserId: row.leadUserId }).current;
   const [draft, paintDraft] = useState({
     description: row.description ?? "", status: row.status ?? "" as ProjectStatus | "",
     health: directHealth ?? AUTO as ProjectHealth | "", targetDate: row.targetDate ?? "", leadUserId: row.leadUserId ?? "",

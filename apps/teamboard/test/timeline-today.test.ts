@@ -62,3 +62,39 @@ it("never moves another task when a second pointer releases during a timeline dr
     root.remove();
   }
 });
+
+it("does not shift a teammate's new due date using a drag begun from the prior date", async () => {
+  const today = "2026-12-09";
+  const old: Task = { id: "task", title: "Launch", due: today, boardId: "fixture", workspaceId: "fixture", projectId: null,
+    column: "todo", notes: "", order: 0, assignee: null, assigneeLabel: null, labels: [], fields: {}, createdBy: { id: "fixture", name: "Fixture" },
+    via: null, createdAt: 1, updatedAt: 1, commentCount: 0 };
+  const latest = { ...old, due: "2026-12-13", updatedAt: 2 };
+  const onReschedule = vi.fn(), onOpen = vi.fn();
+  const root = document.body.appendChild(document.createElement("div"));
+  const show = (task: Task) => act(() => render(h(TimelineView, { today, tasks: [task], selected: null, narrow: false,
+    milestones: [], columns: [{ id: "todo", name: "To Do" }], onReschedule, onOpen, onOpenMilestone() {} }), root));
+  const drag = (name: string, x: number, click = false) => act(() => {
+    const target = root.querySelector<HTMLButtonElement>('[data-task="task"]');
+    if (!target?.parentElement) throw new Error("Missing timeline task");
+    const days = Number(root.querySelector<HTMLElement>(".tl-grid")?.style.getPropertyValue("--days"));
+    target.parentElement.getBoundingClientRect = () => new DOMRect(0, 0, days * 20, 100);
+    target.dispatchEvent(new PointerEvent(name, { pointerId: 1, button: 0, clientX: x, bubbles: true }));
+    if (click) target.click();
+  });
+  try {
+    await show(old);
+    await drag("pointerdown", 0);
+    await drag("pointermove", 20);
+    await show(latest);
+    await drag("pointerup", 20, true);
+    expect(onReschedule).not.toHaveBeenCalled();
+    await drag("pointerdown", 0);
+    await drag("pointermove", 20);
+    await drag("pointerup", 20);
+    expect(onReschedule).toHaveBeenCalledExactlyOnceWith(latest, "2026-12-14");
+    expect(onOpen).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

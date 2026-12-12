@@ -30,7 +30,7 @@ const taskGraphs = () => import("../core/task-graph");
 import { indexedSearchKeys, type InitInfo, type Mini } from "@mini/sdk";
 import { clearSelection, readSelection, writeSelection } from "./restore";
 import { estimateTokens, shouldCompact } from "../core/compact";
-import { RunSlots } from "../core/control";
+import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
 import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, branchFromItem, forkConversation, switchBranch } from "../core/branch";
@@ -69,7 +69,8 @@ import { setHintState, toolActions, type HintState, type HintStore, type SkillOf
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
+import { stableStringify } from "../core/stall";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
 import { SIDE_CONTEXT_MAX, type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { type AsideWall, asideHeldLine, asideWall } from "../core/customs-aside";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
@@ -253,7 +254,11 @@ function openLiveChannel(onMessage: () => void): BroadcastChannel | undefined {
 export const ATTACH_MAX_CHARS = 40_000;
 
 /** What restoring a checkpoint's files did (or, for a dry run, would do). `steps` is the plan, file by file. */
-export type RestoreFilesResult = Pick<RewindFilesResult, "restored" | "errors"> & Partial<Omit<RewindFilesResult, "restored" | "errors">> & { steps?: RewindPlanStep[] };
+export type RestoreFilesResult = Pick<RewindFilesResult, "restored" | "errors"> & Partial<Omit<RewindFilesResult, "restored" | "errors">> & {
+  steps?: RewindPlanStep[];
+  /** The file changes are known, but updating the chat's record could not be confirmed. */
+  recordWarning?: string;
+};
 
 /** The draft call is given up after this long and the template is used. */
 const SKILL_DRAFT_MS = 60_000;
@@ -5394,29 +5399,51 @@ export class Controller {
     }
   }
 
-  /** Approve the open chat's plan and start carrying it out (in act mode, and in `modeOverride` when given). */
-  async approvePlan(modeOverride?: Mode): Promise<void> {
-    if (!this.state.conv?.activePlan) throw new Error("There is no plan to approve in this chat.");
-    await this.editConv((c) => {
-      if (!c.activePlan) return false;
-      c.activePlan = { ...c.activePlan, status: "approved", approvedAt: Date.now() };
-    });
-    this.set({ interactionMode: "act", ...(modeOverride ? { mode: modeOverride } : {}) });
-    await this.send("Execute the approved plan step by step.", { literal: true });
+  /** Decide only the draft shown on the review card, even if another pane last saved this chat. */
+  private async decidePlan(chatId: string, reviewed: PlanArtifact, status: "approved" | "revised", message: string, modeOverride?: Mode): Promise<boolean> {
+    const nav = this.navSeq, scope = this.goalWorkspaceScope();
+    const current = () => !this.disposed && this.navSeq === nav && this.state.conv?.id === chatId && this.goalWorkspaceScope() === scope;
+    const changed = "The plan changed. Review the current draft before deciding.";
+    const key = stableStringify(reviewed);
+    if (!current() || reviewed.status !== "draft" || stableStringify(this.state.conv?.activePlan) !== key) {
+      this.note(changed);
+      return false;
+    }
+    let savedDecision = false;
+    await this.editConv(latest => {
+      const draft = latest.activePlan;
+      // The store calls this again with a newer chat if another pane wins the compare-and-swap.
+      savedDecision = current() && !this.state.session.running && !!draft && stableStringify(draft) === key;
+      if (!savedDecision || !draft) return false;
+      latest.activePlan = { ...draft, status, ...(status === "approved" ? { approvedAt: Date.now() } : {}) };
+    }, chatId);
+    if (!current()) {
+      if (!this.disposed) this.note(savedDecision
+        ? "The plan decision was saved in the original chat, but its message was not sent because the chat changed."
+        : "The chat changed. The plan decision was not sent.");
+      return false;
+    }
+    if (!savedDecision) {
+      this.note(changed);
+      return false;
+    }
+    if (this.state.session.running) {
+      this.note("The plan decision was saved, but another turn started before its message could be sent.");
+      return false;
+    }
+    this.set({ interactionMode: status === "approved" ? "act" : "plan", ...(modeOverride ? { mode: modeOverride } : {}) });
+    return await this.send(message, { literal: true }) === true;
   }
 
-  /** Ask for a changed plan: the chat stays in plan mode and the feedback is sent. */
-  async revisePlan(feedback: string): Promise<void> {
+  /** Approve the displayed draft and start carrying it out (in act mode, and in `modeOverride` when given). */
+  approvePlan(chatId: string, plan: PlanArtifact, modeOverride?: Mode): Promise<boolean> {
+    return this.decidePlan(chatId, plan, "approved", "Execute the approved plan step by step.", modeOverride);
+  }
+
+  /** Send feedback on the displayed draft, not on a plan that replaced it. */
+  async revisePlan(chatId: string, plan: PlanArtifact, feedback: string): Promise<boolean> {
     const text = feedback.trim();
-    if (!text) return;
-    if (this.state.conv?.activePlan && this.state.conv.activePlan.status !== "revised" && !this.state.session.running) {
-      await this.editConv((c) => {
-        if (!c.activePlan) return false;
-        c.activePlan = { ...c.activePlan, status: "revised" };
-      }).catch(() => undefined);
-    }
-    this.set({ interactionMode: "plan" });
-    await this.send(text, { literal: true });
+    return !!text && this.decidePlan(chatId, plan, "revised", text);
   }
 
   /** Have the agent fix a review finding: act mode, and the finding's fix prompt as the message. */
@@ -5942,8 +5969,16 @@ export class Controller {
     if (!opts.dryRun && this.state.sessions[conv.id]?.running) return none("Wait for the run to finish first.");
     try {
       const r = await rewindFiles(this.platform, conv, checkpointId, opts);
-      if (!opts.dryRun && r.changed.length) await this.editConv((c) => noteFileChange(c, "back", r.changed), conv.id);
-      return { ...r, restored: r.restored + r.deleted, steps: r.plan };
+      const result = { ...r, restored: r.restored + r.deleted, steps: r.plan };
+      if (!opts.dryRun && r.changed.length) {
+        try {
+          await this.editConv((c) => noteFileChange(c, "back", r.changed), conv.id);
+        } catch {
+          // A failed chat write or missing acknowledgement does not undo a confirmed file change.
+          return { ...result, recordWarning: "Mini could not confirm that this chat was updated. Recheck the affected files before relying on earlier Agent output." };
+        }
+      }
+      return result;
     } catch (e) {
       return none(errMessage(e));
     }
@@ -7797,6 +7832,16 @@ export class Controller {
     this.announce();
   }
 
+  private async sendRemoteRunControl(runId: string, cmd: "pause" | "resume" | "takeover" | "handback"): Promise<void> {
+    const at = Date.now();
+    // A control replaces the previous control, not the steering messages queued beside it.
+    await updateKv<RemoteCommand>(this.platform.store, K.ctl(runId), (current) => {
+      const steers = remoteSteers(current);
+      return { cmd, at, ...(steers.length ? { steers } : {}) };
+    });
+    this.announce();
+  }
+
   /**
    * Pause a run at its next step. The view that owns it does so (this one, or another pane or a headless runner through a
    * flag). The run is "pausing" until it really holds at a checkpoint; only then is it "paused".
@@ -7804,20 +7849,14 @@ export class Controller {
   async requestPause(runId: string) {
     const own = this.sessionByRun(runId);
     if (own) own.pause();
-    else {
-      await this.mini.kv.set(K.ctl(runId), { cmd: "pause", at: Date.now() });
-      this.announce();
-    }
+    else await this.sendRemoteRunControl(runId, "pause");
     this.markPause(runId, "pausing");
   }
 
   async requestResume(runId: string) {
     const own = this.sessionByRun(runId);
     if (own) own.resumeRun();
-    else {
-      await this.mini.kv.set(K.ctl(runId), { cmd: "resume", at: Date.now() });
-      this.announce();
-    }
+    else await this.sendRemoteRunControl(runId, "resume");
     this.markPause(runId, "none");
   }
 
@@ -7885,10 +7924,7 @@ export class Controller {
   async takeOver(runId: string, conversationId: string) {
     const own = this.sessionByRun(runId);
     if (own) own.takeOver();
-    else {
-      await this.mini.kv.set(K.ctl(runId), { cmd: "takeover", at: Date.now() });
-      this.announce();
-    }
+    else await this.sendRemoteRunControl(runId, "takeover");
     this.markPause(runId, "pausing");
     this.set({ tasks: { ...this.state.tasks, runs: this.state.tasks.runs.map((r) => (r.id === runId ? { ...r, takenOver: true } : r)) } });
     await this.open(conversationId);
@@ -7907,10 +7943,7 @@ export class Controller {
   async handBack(runId: string) {
     const own = this.sessionByRun(runId);
     if (own) own.handBack();
-    else {
-      await this.mini.kv.set(K.ctl(runId), { cmd: "handback", at: Date.now() });
-      this.announce();
-    }
+    else await this.sendRemoteRunControl(runId, "handback");
     this.markPause(runId, "none");
   }
 

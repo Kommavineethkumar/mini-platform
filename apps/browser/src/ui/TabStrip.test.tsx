@@ -13,6 +13,7 @@ const handleSidebarCommand = vi.fn(async () => {});
 const setTabMuted = vi.fn(async () => {});
 const retryTabMute = vi.fn(async () => {});
 const activate = vi.fn(async () => {});
+const closeTabWithUndo = vi.fn(async () => {});
 const askingLines = signal<Record<string, string>>({});
 vi.mock("../state", () => ({ tabs, activeTab, instanceId: () => "pane-1" }));
 vi.mock("../pages", () => ({ audible, tabMuteStatus: muteStatus, owners, setTabMuted, retryTabMute, engineOfTab: () => undefined }));
@@ -21,6 +22,7 @@ vi.mock("../tabDrag", () => ({ allowTabDrop: vi.fn(), dropTab: vi.fn(), endTabDr
 vi.mock("../engines/registry", () => ({ engines: signal([]), menuCtx: vi.fn() }));
 vi.mock("../tabActions", () => ({ activate, closeTab: vi.fn(), newTab: vi.fn() }));
 vi.mock("../askPulse", () => ({ askingLines }));
+vi.mock("../closeUndo", () => ({ closeTabWithUndo }));
 const { TabStrip } = await import("./TabStrip");
 
 let root: HTMLDivElement;
@@ -208,4 +210,41 @@ describe("TabStrip sleeping tabs (BRW-29)", () => {
     expect(chip("b").title).toContain("asleep");
     expect(chip("a").querySelector("[data-asleep]")).toBeNull();
   });
+});
+
+it("keeps private page names and hosts out of the tab strip's close controls", async () => {
+  closeTabWithUndo.mockClear();
+  tabs.value = { tabs: [
+    tab("secret", { private: true, url: "https://fixture-secret.example/visit", title: "Private fixture visit" }),
+    tab("untitled", { private: true, url: "https://fixture-untitled.example/visit", title: "" }),
+    tab("regular", { title: "Regular fixture" }),
+  ], groups: [] };
+  await show();
+  expect(root.innerHTML).not.toContain("Private fixture visit");
+  expect(root.innerHTML).not.toContain("fixture-secret.example");
+  expect(root.innerHTML).not.toContain("fixture-untitled.example");
+  expect(root.querySelector('button[aria-label="Close Regular fixture"]')).not.toBeNull();
+  const privateClose = root.querySelector<HTMLButtonElement>('[data-tab-id="secret"] button[aria-label="Close private tab"]');
+  if (!privateClose) throw new Error("Expected an accessibly named private close button");
+  await act(() => { privateClose.click(); });
+  expect(closeTabWithUndo).toHaveBeenCalledExactlyOnceWith("secret");
+});
+
+it.each(["click", "Enter"] as const)("does not activate a background tab via %s after another pane takes it", async how => {
+  tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+  activeTab.value = tabs.value.tabs[0];
+  await show();
+  const old = chip("b");
+  const activateChip = (el: HTMLElement) => {
+    if (how === "click") el.click();
+    else el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  };
+  await act(() => {
+    owners.value = { b: { instance: "other-pane", at: Date.now() } };
+    activateChip(old);
+  });
+  expect(activate).not.toHaveBeenCalled();
+  await act(() => { owners.value = {}; });
+  await act(() => activateChip(chip("b")));
+  expect(activate).toHaveBeenCalledExactlyOnceWith("b");
 });

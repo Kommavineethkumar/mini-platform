@@ -351,6 +351,8 @@ export class ReaderSession {
     try {
       const pdfOutline = await loadOutline(doc);
       if (stale()) return;
+      // Embedded bookmarks do not depend on reflow. Let people use them even if text extraction stalls or fails.
+      if (pdfOutline.length) this.set({ outline: buildOutline(null, pdfOutline) });
       const model = await extractModel(doc, { isCancelled: stale, startPage, onPreview: (preview) => { if (!stale()) this.set({ preview }); }, onItems: (page, items) => { if (!stale()) this.pageItems.set(page, items); }, onProgress });
       if (stale() || !model) return;
       const textless = model.textLength < 20;

@@ -1,4 +1,5 @@
 // What a run tried to change and did not: named when the run ends, so a reply that reads as success cannot hide it.
+import { stableStringify } from "./stall";
 import type { Step, TodoItem } from "./types";
 
 /** What the reply ends with when the step limit stopped the run: that it is not finished, and what is still open. */
@@ -17,22 +18,20 @@ export function outcomeUnknown(output: unknown): boolean {
 }
 
 /**
- * The run's changing actions that did not go through: denied, failed, or ended with an unknown outcome
- * (`Step.unsettled`), and not followed by a plain success of the same action.
- *
- * A later success of the same action counts as the retry that worked, so a call corrected after a bad argument is not
- * reported. The cost: one failure among several calls of one action can go unlisted. Read-only actions are left out
- * (a failed look-up changes nothing), and so are steps that never tried to act: simulated ones, ones a page dialog
- * blocked, and the loop's own questions, plans and reviews.
+ * Unconfirmed changes, except for an exact recorded call that succeeded on a later try.
+ * A success with different arguments cannot settle a failed call. If its arguments were not recorded in full,
+ * keep its outcome separate rather than guessing. Read-only and unattempted changes are left out.
  */
 export function unresolvedSteps(steps: readonly Step[], readOnly: (action: string) => boolean): Step[] {
-  const last = new Map<string, Step>();
+  const last = new Map<string | Step, Step>();
   for (const s of steps) {
-    if (s.kind !== "tool" || !s.action || s.blocked || s.simulated) continue;
+    if (s.kind !== "tool" || !s.action || s.blocked || s.simulated || readOnly(s.action)) continue;
     if (s.virtual && s.virtual !== "delegate" && s.virtual !== "handoff") continue;
-    if (s.status === "ok" || s.status === "denied" || s.status === "error") last.set(s.action, s);
+    if (s.status !== "ok" && s.status !== "denied" && s.status !== "error") continue;
+    const partial = s.input === undefined || (s.input as { _truncated?: unknown } | null)?._truncated === true;
+    last.set(partial ? s : `${s.action}\0${stableStringify(s.input)}`, s);
   }
-  return [...last.entries()].filter(([action, s]) => (s.status !== "ok" || s.unsettled) && !readOnly(action)).map(([, s]) => s);
+  return [...last.values()].filter(s => s.status !== "ok" || s.unsettled);
 }
 
 const UNKNOWN = "(outcome unknown)";

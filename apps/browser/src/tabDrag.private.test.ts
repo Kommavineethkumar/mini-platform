@@ -63,6 +63,25 @@ describe("dropping a tab on a specific tab", () => {
     expect(takePage).not.toHaveBeenCalled();
   });
 
+  it("leaves selection untouched when a background tab is dropped onto itself", async () => {
+    vi.clearAllMocks();
+    tabs.value.tabs = [tab("source"), tab("target")];
+    await dropTab(event(), "source");
+    expect(setTabDrag).toHaveBeenCalledExactlyOnceWith({ active: false });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(activate).not.toHaveBeenCalled();
+    expect(takePage).not.toHaveBeenCalled();
+  });
+
+  it("still activates a tab dropped into the pane rather than onto a tab", async () => {
+    vi.clearAllMocks();
+    tabs.value.tabs = [tab("source"), tab("target")];
+    await dropTab(event());
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(activate).toHaveBeenCalledExactlyOnceWith("source");
+    expect(takePage).toHaveBeenCalledExactlyOnceWith("source");
+  });
+
   it("still moves and takes a tab when its specific target is present", async () => {
     vi.clearAllMocks();
     tabs.value.tabs = [tab("source"), tab("target")];

@@ -32,7 +32,7 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
     setBusy(true);
     try {
       const r = await c.restoreCheckpointFiles(cp.id, confirmed.length ? { reviewed: confirmed } : {});
-      setNote(r.errors.length ? `Put back ${r.restored}; ${r.errors.join(" ")}` : r.restored ? `Put back ${r.restored} file${r.restored === 1 ? "" : "s"}.` : "Nothing needed putting back.");
+      setNote(undoNote(r));
     } catch (e) {
       setNote(e instanceof Error ? e.message : String(e));
     }
@@ -74,7 +74,7 @@ const undoNote = (r: RestoreFilesResult): string => {
   const left = (r.conflicts ?? []).length;
   const put = r.restored ? `Put back ${r.restored} file${r.restored === 1 ? "" : "s"}.` : "Nothing needed putting back.";
   const kept = left ? ` ${left} changed since and ${left === 1 ? "was" : "were"} left alone.` : "";
-  return r.errors.length ? `${put} ${r.errors.join(" ")}` : put + kept;
+  return [r.errors.length ? `${put} ${r.errors.join(" ")}` : put + kept, r.recordWarning].filter(Boolean).join(" ");
 };
 
 /**

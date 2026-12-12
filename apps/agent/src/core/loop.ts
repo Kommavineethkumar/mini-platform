@@ -1478,6 +1478,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     ? namedHandoffBot(run.prompt, directory, reviewScope) : undefined;
   // Only the named bot may receive the restricted task, through the checked handoff path.
   const limitedHandoff = requestedBotId !== undefined && hasSharingLimit(run.prompt);
+  const requestedBotAnswered = () => limitedHandoff && run.steps.some(s =>
+    s.virtual === "handoff" && s.status === "ok" && s.subBotId === requestedBotId);
   // Keep the same restriction for every call in one model response, even after the bot replies.
   let awaitingHandoff = false;
   const recipientTool = (name: string) => name === HANDOFF_TOOL || name === ASK_TOOL;
@@ -2577,6 +2579,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const execHandoff = async (tu: ToolUse): Promise<ContentBlock> => {
     const err = (content: string): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, isError: true });
     const i = isPlain(tu.input) ? tu.input : {};
+    // A single model response can contain multiple calls before we refresh its tool list.
+    if (guard.mode === "read" && requestedBotAnswered()) return err("The requested bot already answered. Use its result.");
     const botId = typeof i.botId === "string" ? i.botId.trim() : "";
     const proposed = typeof i.task === "string" ? i.task.trim().slice(0, 8000) : "";
     if (!botId || !proposed) return err("botId and task are required.");
@@ -3744,8 +3748,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
         asm = new TurnAssembler();
         const todo = isSub ? "" : todoBlock(conv.todo);
-        awaitingHandoff = limitedHandoff && !run.steps.some(s => s.virtual === "handoff" && s.status === "ok" && s.subBotId === requestedBotId);
-        const requestTools = awaitingHandoff ? specs.filter(s => recipientTool(s.name)) : specs;
+        awaitingHandoff = limitedHandoff && !requestedBotAnswered();
+        const requestTools = awaitingHandoff ? specs.filter(s => recipientTool(s.name))
+          : limitedHandoff && guard.mode === "read" ? specs.filter(s => s.name !== HANDOFF_TOOL) : specs;
         const catalog = progressive && !awaitingHandoff ? progressiveCatalog(offered, activeActionIds, activatedNamespaces) : "";
         // Providers can turn text after a tool result into a separate user message.
         // Keep discovery hints before the request. A resumed or compacted turn may have lost that message.
@@ -3971,10 +3976,18 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         }
         // A reply whose last words announce an action ("Let me do that now.") with no tool call behind it leaves the
         // task undone while reading as if it were under way. One nudge: make the call, or say what was not done.
-        if (!promiseNudged && specs.length > 0 && (turn.stopReason ?? "end_turn") === "end_turn" && promisesAction(turn.text)) {
+        const skippedBot = awaitingHandoff && requestedBotId && guard.mode === "read" &&
+          run.steps.length === 1 && !/[?？؟]/u.test(turn.text);
+        if (!promiseNudged && specs.length > 0 && (turn.stopReason ?? "end_turn") === "end_turn" && (skippedBot || promisesAction(turn.text))) {
           promiseNudged = true;
-          appendUser(conv.history, promiseNote());
-          run.segments.push({ type: "notice", kind: "info", text: "Asked the agent to do what its reply said it was about to do." });
+          // Keep the unverified first draft out of the final answer and saved task outcome.
+          if (skippedBot && textSeg) run.segments = run.segments.filter(s => s !== textSeg);
+          appendUser(conv.history, skippedBot
+            ? "The requested bot has not been contacted. Use handoff_to_bot with the specified bot ID and only the permitted details. If anything is unclear, ask the person."
+            : promiseNote());
+          run.segments.push({ type: "notice", kind: "info", text: skippedBot
+            ? "Asked the agent to contact the requested bot."
+            : "Asked the agent to do what its reply said it was about to do." });
           textSeg = undefined;
           thinkSeg = undefined;
           await saveConv();

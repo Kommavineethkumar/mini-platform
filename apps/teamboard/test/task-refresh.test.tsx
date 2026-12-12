@@ -147,11 +147,11 @@ describe("onTaskChanges", () => {
 
 describe("task sheet comments", () => {
   const reads = (request: ReturnType<typeof vi.fn>) => request.mock.calls.filter((c) => c[0] === "GET" && String(c[1]).endsWith("/comments")).length;
-  async function show(personal = false, handle?: (method: string, path: string, body?: unknown) => Promise<unknown>) {
+  async function show(personal = false, handle?: (method: string, path: string, body?: unknown) => Promise<unknown>, onClose = () => {}) {
     const request = vi.fn(handle ?? (async (_method: string, path: string) => (path.endsWith("/comments") ? { comments: [] } : path.endsWith("/bots/members") ? { members: [] } : {})));
     const api = boardApi({ request: request as PortalClient["request"] }, { account: "acct", org: "org_1", workspace: "w1" });
     await act(async () => { render(<TaskSheet task={task} data={data(personal)} meId="p" api={api} today="2026-12-03" agents={[]}
-      onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root); });
+      onClose={onClose} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root); });
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     return request;
   }
@@ -161,6 +161,35 @@ describe("task sheet comments", () => {
     expect(reads(request)).toBe(1);
     await burst();
     expect(reads(request)).toBe(2);
+  });
+
+  it("lets a teammate keep an unsent reply when closing its task sheet", async () => {
+    const original: Comment = { id: "root", taskId: task.id, author: task.createdBy, via: null, body: "Teammate's comment", createdAt: 10 };
+    const reply = "Unsent response to the teammate";
+    const close = vi.fn();
+    const request = await show(false, async (method, path) => {
+      if (method === "GET" && path.endsWith("/comments")) return { comments: [original] };
+      if (method === "POST" && path.endsWith("/comments")) return { comment: { ...original, id: "reply", body: reply } };
+      return { members: [] };
+    }, close);
+    const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b =>
+      b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]');
+    if (!input || !button("Reply") || !button("Close")) throw new Error("Missing reply and close controls");
+    await act(() => {
+      button("Reply")?.click();
+      input.value = reply;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      button("Close")?.click();
+      button("Post comment")?.click();
+    });
+    expect(close).not.toHaveBeenCalled();
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([]);
+    await act(() => button("Keep editing")?.click());
+    expect(input.value).toBe(reply);
+    expect(root.textContent).toContain("Replying to a comment");
+    await act(() => button("Post comment")?.click());
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body: reply, via: undefined, parentId: original.id }]]);
   });
 
   it("renders the committed reply only once when refresh wins the race against the post response", async () => {

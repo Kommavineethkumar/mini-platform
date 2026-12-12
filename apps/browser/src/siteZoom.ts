@@ -15,18 +15,27 @@ export const siteZooms = signal<SiteZooms>({});
 
 let writes: Promise<unknown> = Promise.resolve();
 const pendingBySite = new Map<string, symbol>();
-/** One read-change-write at a time, against what is stored now (another Browser view may have changed it). */
-function change(fn: (m: SiteZooms) => SiteZooms, current: () => boolean): Promise<SiteZooms> {
+/** Merge one site's change into the shared map, retrying if another Browser view wins the write. */
+function change(fn: (m: SiteZooms) => SiteZooms, current: () => boolean): Promise<void> {
   const run = writes.then(async () => {
-    let stored: SiteZooms = siteZooms.peek();
-    try { stored = parseSiteZooms(await mini.kv.get<unknown>(KV.siteZoom)); } catch { /* keep what this view knows */ }
-    if (!current()) return siteZooms.peek();
-    const next = fn(stored);
-    siteZooms.value = next;
-    if (next !== stored) { try { await mini.kv.set(KV.siteZoom, next); } catch { /* the zoom still applies; it is just not kept */ } }
-    return next;
+    try {
+      for (let attempt = 0; attempt < 3 && current(); attempt++) {
+        const raw = await mini.kv.get<unknown>(KV.siteZoom);
+        if (!current()) return;
+        const stored = parseSiteZooms(raw);
+        const next = fn(stored);
+        if (next !== stored) {
+          const swapped = await mini.kv.compareExchange?.(KV.siteZoom, raw, next);
+          if (!current()) return;
+          if (swapped === false) continue;
+          if (swapped === undefined) await mini.kv.set(KV.siteZoom, next);
+        }
+        if (current()) siteZooms.value = next;
+        return;
+      }
+    } catch { /* The zoom still applies in this view; don't write over unreadable saved zooms. */ }
   });
-  writes = run.catch(() => {});
+  writes = run;
   return run;
 }
 

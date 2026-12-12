@@ -31,6 +31,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const [reviewerId, setReviewerId] = useState(board.reviewWorkflow?.reviewerId ?? "");
   const [fields, setFields] = useState<FieldDef[]>(board.fields ?? []);
   const [cardFields, setCardFields] = useState<string[]>(board.cardFields ?? []);
+  const [originalSetup] = useState(() => cleanSetup({ columns: board.columns, fields: board.fields ?? [], cardFields: board.cardFields ?? [] }));
   const [editing, setEditing] = useState<{ index: number; def: FieldDef } | null>(null);
   const [picking, setPicking] = useState(false);
   const [saveTpl, setSaveTpl] = useState(false);
@@ -65,27 +66,34 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
     (reviewEnabled && (reviewColumn !== board.reviewWorkflow?.reviewColumn || doneColumn !== board.reviewWorkflow?.doneColumn || reviewerId !== board.reviewWorkflow?.reviewerId || exactReviewChanged)));
   const reviewInvalid = hasReviewSetting && reviewEnabled && (reviewColumn === doneColumn ||
     !columns.some((c) => c.id === reviewColumn) || !columns.some((c) => c.id === doneColumn) || !reviewerId);
-  const dirty = ruleChanged || JSON.stringify(cleanSetup(draft)) !== JSON.stringify(cleanSetup({ columns: board.columns, fields: board.fields ?? [], cardFields: board.cardFields ?? [] }));
+  const clean = cleanSetup(draft);
+  const latestSetup = cleanSetup({ columns: board.columns, fields: board.fields ?? [], cardFields: board.cardFields ?? [] });
+  const setupKeys = ["columns", "fields", "cardFields"] as const;
+  const different = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
+  const changes = setupKeys.filter(key => different(clean[key], originalSetup[key]) && different(clean[key], latestSetup[key]));
+  const dirty = ruleChanged || changes.length > 0;
   const tasksIn = (id: string) => data.tasks.filter((t) => t.column === id).length;
 
   const save = async () => {
     if (closed.current || !levelAllowed || selectedLevel.current !== level || discardReview.current || !dirty || problems.length || reviewInvalid || savingNow.current) return;
+    const conflicting = changes.find(key => different(originalSetup[key], latestSetup[key]));
+    if (conflicting) {
+      const label = { columns: "Columns", fields: "Fields", cardFields: "Card fields" }[conflicting];
+      setError(`${label} changed since you opened settings. Your draft is still here. Reopen settings to review the latest setup before saving.`);
+      return;
+    }
     savingNow.current = true;
     setSaving(true); setError(null);
     try {
-      const clean = cleanSetup(draft);
-      const was = cleanSetup({ columns: board.columns, fields: board.fields ?? [], cardFields: board.cardFields ?? [] });
-      // only what changed is written, so a field edit does not also pin the columns at this level (they keep following the level above)
+      // Write only sections edited here; untouched settings can keep following the level above or a teammate's newer save.
       const values: Record<string, unknown> = { onboarded: true };
-      if (JSON.stringify(clean.columns) !== JSON.stringify(was.columns)) values.columns = clean.columns;
-      if (JSON.stringify(clean.fields) !== JSON.stringify(was.fields)) values.fields = clean.fields;
-      if (JSON.stringify(clean.cardFields) !== JSON.stringify(was.cardFields)) values.cardFields = clean.cardFields;
+      for (const key of changes) values[key] = clean[key];
       if (ruleChanged) {
         values.reviewWorkflow = reviewEnabled ? {
           reviewColumn, doneColumn, reviewerId,
           ...(exactReviewChanged ? { requireExactReview: exactReviewDraft, expectedRevision: reviewRevision } : {}),
         } : null;
-        if (reviewEnabled) values.columns = clean.columns;
+        if (reviewEnabled) values.columns = changes.includes("columns") ? clean.columns : latestSetup.columns;
       }
       await api.putConfig(targetOf(board, level), values);
       mini.ui.toast("Board settings saved");

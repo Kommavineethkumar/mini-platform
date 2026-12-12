@@ -1140,3 +1140,32 @@ it("preserves the local comparison draft if the brief closes before Keep theirs"
   expect(document.querySelector('[aria-label="Compare draft"]')?.textContent).toContain("Private text to keep.");
   expect(portal.log).toHaveLength(before);
 });
+
+it("keeps a newly saved private brief draft visible after an older empty list finishes", async () => {
+  const { portal, ada, ben } = await team();
+  let finish = () => {};
+  const initial = new Promise<string[]>(resolve => { finish = () => resolve([]); });
+  const list = vi.fn(ada.kv.list).mockReturnValueOnce(initial);
+  const a = await mount({ open: ada.open, kv: { ...ada.kv, list } });
+  const b = await mount(ben);
+  const local = "Unsent notes kept after the teammate deleted Goal.";
+  try {
+    expect(list).toHaveBeenCalledTimes(1);
+    await act(() => button(a.host, "Edit Goal").click());
+    const area = must(a.host.querySelector("textarea"));
+    await type(area, local);
+    await act(() => button(b.host, "Delete Goal").click());
+    await act(() => button(b.host, "Delete section").click());
+    await vi.waitFor(() => expect(a.host.textContent).toContain("This section was deleted"));
+    const before = portal.log.length;
+    await key(area, "Enter", { ctrlKey: true });
+    await vi.waitFor(() => expect(a.host.textContent).toContain("Kept drafts"));
+    await act(async () => { finish(); await initial; });
+    await settle();
+    expect(a.host.textContent).toContain("Kept drafts");
+    await act(() => button(a.host, "Compare…").click());
+    expect(must(a.host.querySelector('[aria-label="Compare draft"]')).textContent).toContain(local);
+    expect(b.host.textContent).not.toContain(local);
+    expect(portal.log).toHaveLength(before);
+  } finally { finish(); }
+});

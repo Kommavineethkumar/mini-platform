@@ -93,6 +93,13 @@ export class ChildJobs {
   private async boundRun(job: ChildJob) {
     for (const end = Math.min(Date.now() + 30_000, (this.p.deadlineAt ?? Infinity) - 5_000); !job.runId && job.state === "running" && Date.now() < end;) await new Promise((r) => setTimeout(r, 25));
   }
+  private async readReport(ref: string): Promise<string | undefined> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const report = await this.p.store.get<string>(ref).catch(() => undefined);
+      if (typeof report === "string" && report) return report;
+    }
+  }
+
   async notices(history: ModelMessage[] = []) {
     const notices: string[] = [];
     for (const job of this.list()) if (job.state !== "running" && !job.delivered) {
@@ -104,9 +111,12 @@ export class ChildJobs {
         await this.save();
         continue;
       }
-      const report = job.resultRef ? await this.p.store.get<string>(job.resultRef) : undefined;
-      // A child stopped before it reported (after a crash, or cut off at the grace period) still settles exactly once.
-      notices.push(`${marker}\n${report ?? fenceReport("subagent_report", `Async child ${job.id} (${job.state}).`, "It ended without a report.")}`);
+      const report = job.resultRef ? await this.readReport(job.resultRef) : undefined;
+      // An unreadable saved report is different from a child that never reported, and cannot suppress its siblings.
+      const missing = job.resultRef
+        ? "Its saved report could not be read. Check the child’s run before repeating its work."
+        : "It ended without a report.";
+      notices.push(`${marker}\n${report ?? fenceReport("subagent_report", `Async child ${job.id} (${job.state}).`, missing)}`);
     }
     return notices;
   }

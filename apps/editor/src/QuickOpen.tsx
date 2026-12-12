@@ -17,6 +17,7 @@ export function QuickOpen({ files, open, truncated, loading, onPick, onClose }: 
   const [i, renderSelection] = useState(0);
   const selection = useRef(0);
   const setI = (next: number) => { selection.current = next; renderSelection(next); };
+  const changeQuery = (next: string) => { setQ(next); setI(0); };
   const input = useRef<HTMLInputElement>(null);
   const picked = useRef(false);
   const dismissed = useRef(false);
@@ -58,7 +59,7 @@ export function QuickOpen({ files, open, truncated, loading, onPick, onClose }: 
     <>
       <div class="qo-scrim" onClick={dismiss} />
       <div class="qo" role="dialog" aria-label="Quick open" onKeyDown={key}>
-        <div class="qo-in"><Icon name="file" size={14} /><input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={activeId} aria-label="Go to file" placeholder="Go to file by name" value={q} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onInput={(e) => { setQ(e.currentTarget.value); setI(0); }} /></div>
+        <div class="qo-in"><Icon name="file" size={14} /><input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={activeId} aria-label="Go to file" placeholder="Go to file by name" value={q} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={(e) => { composing.current = false; changeQuery(e.currentTarget.value); }} onInput={(e) => changeQuery(e.currentTarget.value)} /></div>
         <div ref={list} class="qo-list" id={listId} role="listbox">
           {results.map((r, n) => {
             const name = basename(r.path), dir = dirname(r.path), off = r.path.length - name.length;

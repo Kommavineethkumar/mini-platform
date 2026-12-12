@@ -15641,7 +15641,7 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 1808: Make the installed Workshop-to-Team Board action API rehearsal repeatable
 
-**Status:** Repository opt-in API regression verified on main (3bff8d4f4). Wrong artifact pins rejected before startup; exact two-user action test and existing Reader fixture compatibility passed. Rendered UI, client rejoin/restart, release and deployment remain separate.
+**Status:** Repository opt-in API regression verified on main (3bff8d4f4). Wrong artifact pins rejected before startup; exact two-user action test and existing Reader fixture compatibility passed. Same-profile teammate Host restart also verified through the opt-in API mode (15538e1db): installs, grants, task and comment persisted without replay. Rendered UI, sign-in re-enrollment, release and deployment remain separate.
 
 **Prompt:** Add an opt-in Workshop-to-Team Board action API test using the existing provider-disabled Host fixture and disposable Portal example. Pin the Host, Portal, Canvas and Team Board artifacts, create two invited members in separate profiles, and install both apps in their shared workspace through ordinary scoped review. Use exact installed app view tokens for the actions. Publish one decision with a follow-up assigned to the other member, then use their Team Board session to write one comment. A new view token and fresh reads should see exactly one decision, follow-up and comment, and the outsider profile must not be able to read the task or its comments. Do not install any unrelated app, connect a real account, contact a provider, use direct DB writes, or enable release updates. Abort on mismatched scope or artifact digest, and record only sanitized receipts.
 
@@ -15694,3 +15694,515 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Infer the local Map type while applying history changes before returning the immutable document view.
 
 **Verification:** 73 history tests and full Canvas TypeScript on the isolated correction.
+
+## Prompt 1815: Recover a tagged Canvas bot reply after a temporary read error
+
+**Status:** Verified on main (0a28969a7). Not deployed.
+
+**Prompt:** Keep waiting on the same acknowledged run within the existing deadline; stop if the board closes and never trigger it again.
+
+**Verification:** 67 focused Canvas tests and full TypeScript on the corrected history baseline.
+
+## Prompt 1816: Keep a Files draft visible when folder refresh fails
+
+**Status:** Verified on main (e16ca0ddf). Not deployed.
+
+**Prompt:** Do not replace an open draft with the missing-folder screen after a late failure; preserve the normal recovery after explicit discard.
+
+**Verification:** 76 Files tests and full TypeScript.
+
+## Prompt 1817: Ask before dropping unsaved Team Board milestone edits
+
+**Status:** Verified on main (100406a17). Not deployed.
+
+**Prompt:** Back, Close, or linked-task navigation should keep an unsaved draft until the person explicitly discards it.
+
+**Verification:** 47 focused Team Board tests, two opt-ins skipped, full TypeScript.
+
+## Prompt 1818: Keep the selected Browser project profile after a read error
+
+**Status:** Verified on main (755b22b5a). Not deployed.
+
+**Prompt:** Retain the last confirmed identity within the exact same scope; never use it in another workspace.
+
+**Verification:** 86 Browser tests and full TypeScript.
+
+## Prompt 1819: Do not launch Reader from a replaced Portal workspace review
+
+**Status:** Verified on main (e9995dd11). Not deployed.
+
+**Prompt:** Guard the Reader handoff and fallback excerpt by the original workspace; keep fresh review controls usable.
+
+**Verification:** 20 mocked Portal tests and focused TypeScript.
+
+## Prompt 1820: Keep the last Browser profile chosen
+
+**Status:** Verified on main (916bfbaac). Not deployed.
+
+**Prompt:** Serialize profile-default writes in the same pane, retain the latest selection immediately, and keep queued writes scoped to the originating workspace and profile context.
+
+**Verification:** 87 Browser tests and TypeScript passed; the storage regression proves an earlier write cannot replace the last selection.
+
+## Prompt 1821: Keep federation policy fields stable while saving
+
+**Status:** Verified on main (6d2150f98). Not deployed.
+
+**Prompt:** Lock federation, Allow, and Deny controls until the reviewed save settles so edits cannot be dropped silently.
+
+**Verification:** 15 focused tests and Portal TypeScript passed using delayed replies. No live settings changed.
+
+## Prompt 1822: Keep task notes when following a blocker link
+
+**Status:** Verified on main (c80d542ae). Not deployed.
+
+**Prompt:** Route blocker navigation through the same single-use Discard or Keep editing flow as closing a dirty task sheet.
+
+**Verification:** 91 focused tests passed, four opt-ins skipped, and Team Board TypeScript passed. No live tasks changed.
+
+## Prompt 1823: Keep newer Reader text while saving a private draft
+
+**Status:** Verified on main (574475aef). Not deployed.
+
+**Prompt:** When the local save settles, clear only the draft version it actually saved and leave any newer input open.
+
+**Verification:** 67 focused tests passed, two Portal opt-ins skipped, and Reader TypeScript passed. The regression confirms no Portal write.
+
+## Prompt 1824: Keep private tab titles out of close-button labels
+
+**Status:** Verified on main (ddf56b2d2). Not deployed.
+
+**Prompt:** Use a generic accessible name for private tab close controls while retaining exact keyboard and pointer targeting.
+
+**Verification:** 33 focused Browser tests and TypeScript passed; ordinary labels remain descriptive.
+
+## Prompt 1825: Show when an invitation replacement check is unconfirmed
+
+**Status:** Verified on main (6ae087424). Not deployed.
+
+**Prompt:** Treat only the explicit no-replacement response as confirmation; a generic unavailable response leaves the current result unconfirmed.
+
+**Verification:** 21 synthetic invitation tests and scoped Portal TypeScript passed.
+
+## Prompt 1826: Wait for the board to confirm a bot reply
+
+**Status:** Verified on main (e55cd712e). Not deployed.
+
+**Prompt:** Show that a queued reply is pending until its exact delivery receipt. If it is declined, point to the existing Agent answer without running the bot again.
+
+**Verification:** 70 Canvas tests, TypeScript, and lint passed. Two rendered in-process sessions checked acceptance and refusal; no deployed or native UI tested.
+
+## Prompt 1827: Wait for the final snapshot title before sharing
+
+**Status:** Verified on main (f24bc3fd9). Not deployed.
+
+**Prompt:** Do not send a Team Board snapshot while the title input is composing. Send exactly once with the finalized title.
+
+**Verification:** 38 focused tests and TypeScript passed; three opt-ins skipped.
+
+## Prompt 1828: Refresh Reader’s recent documents when switching workspaces
+
+**Status:** Verified on main (54c4eb80b). Not deployed.
+
+**Prompt:** Fence both the recent list and its buttons to the originating workspace so a stale entry cannot open a same-named file elsewhere.
+
+**Verification:** 56 focused tests and Reader TypeScript passed. No user files accessed in the test.
+
+## Prompt 1829: Ignore tab controls left behind after a move
+
+**Status:** Verified on main (111982d4d). Not deployed.
+
+**Prompt:** Check current tab ownership before click or Enter activation in an old pane.
+
+**Verification:** 40 Browser tests and TypeScript passed, including normal activation.
+
+## Prompt 1830: Refresh review coverage after losing edit access
+
+**Status:** Verified on main (5c850918e). Not deployed.
+
+**Prompt:** Retire ready and pending previews when the view becomes nonwritable. Require a new read before accepting.
+
+**Verification:** 71 Team Board tests and TypeScript passed; five opt-ins skipped.
+
+## Prompt 1831: Report a completed Files rename even if saved references fail
+
+**Status:** Verified on main (c3c7a7d20). Not deployed.
+
+**Prompt:** Follow the path confirmed on disk; distinguish rename success from a warning about bookmarks, Recent entries, and checkpoints.
+
+**Verification:** 124 Files tests and TypeScript passed. No real files renamed.
+
+## Prompt 1832: Report the Agent file restore separately from chat history
+
+**Status:** Verified on main (b7e5f0e00). Not deployed.
+
+**Prompt:** Keep a verified file restoration visible even when its history acknowledgement is uncertain. Do not retry the file write.
+
+**Verification:** 41 Agent tests and TypeScript passed; checked no-save and lost-reply cases.
+
+## Prompt 1833: Check an uncertain workspace withdrawal without sending it again
+
+**Status:** Verified on main (902a39db3). Not deployed.
+
+**Prompt:** Hold the exact workspace request after an unconfirmed withdrawal. Use a read-only check and distinguish pending from terminal outcomes.
+
+**Verification:** 72 focused Portal tests and TypeScript passed. No real requests changed.
+
+## Prompt 1834: Keep private Notes drafts visible after delayed reads
+
+**Status:** Verified on main (5628012c4). Not deployed.
+
+**Prompt:** Only the newest read can refresh Kept drafts; an older empty reply cannot hide work just saved on-device.
+
+**Verification:** 68 Notes tests passed, four opt-ins skipped, and TypeScript passed. No teammate disclosure or shared write.
+
+## Prompt 1835: Do nothing when a Browser tab is dropped on itself
+
+**Status:** Verified on main (8a8805489). Not deployed.
+
+**Prompt:** End drag feedback on self-drop without selecting or moving the tab; ordinary drop and pane movement still work.
+
+**Verification:** 37 focused Browser tests and TypeScript passed after the tab ownership fix.
+
+## Prompt 1836: Keep Reader preferences changed during startup
+
+**Status:** Verified on main (35cdcc90e). Not deployed.
+
+**Prompt:** Merge touched keys over asynchronously loaded preferences and persist only the keys the user changed.
+
+**Verification:** 110 Reader tests and TypeScript passed; older settings do not overwrite the latest edit.
+
+## Prompt 1837: Do not overwrite teammates’ unrelated project changes
+
+**Status:** Verified on main (cef833e71). Not deployed.
+
+**Prompt:** Submit only changed project fields instead of posting an outdated full form.
+
+**Verification:** 12 Portal mocks and focused TypeScript passed; one opt-in skipped.
+
+## Prompt 1838: Capture Check-ins only after sign-off is confirmed
+
+**Status:** Verified on main (1fcecd6a8). Not deployed.
+
+**Prompt:** Wait for the pending sign-off before allowing release snapshot capture, so the snapshot reports the confirmed reviewer.
+
+**Verification:** 65 Check-ins UI tests and TypeScript passed.
+
+## Prompt 1839: Refresh Files after unsaved edits are cleared
+
+**Status:** Verified on main (49be386b6). Not deployed.
+
+**Prompt:** Remember one folder watcher event while an edit is dirty and quietly refresh the same folder once clean without interrupting navigation.
+
+**Verification:** 76 Files tests and TypeScript passed.
+
+## Prompt 1840: Keep accepted steering messages while changing Agent task control
+
+**Status:** Verified on main (c97f9af17). Not deployed.
+
+**Prompt:** Preserve queued steering when Pause, Resume, Take over, or Hand back writes the same task control, including overlapping writes.
+
+**Verification:** 115 focused Agent tests and TypeScript passed, including the four controls and one concurrent-write case. No provider called.
+
+## Prompt 1841: Do not attach old workspace evidence after Project Search switches
+
+**Status:** Verified on main (047fef5d3). Not deployed.
+
+**Prompt:** If the workspace changes during handoff recheck, stop before opening Agent. A fresh request in the original context still works.
+
+**Verification:** 11 focused Portal tests and TypeScript passed; optional cross-app fixture not run.
+
+## Prompt 1842: Keep Editor text typed during a pending disk reload
+
+**Status:** Verified on main (5002b974f). Not deployed.
+
+**Prompt:** Bind a discard-and-reload action to the draft and saved baseline reviewed at the time. Preserve later edits until the user explicitly discards again.
+
+**Verification:** 53 Editor tests and TypeScript passed.
+
+## Prompt 1843: Keep the selected Browser tab when @tabs results reorder
+
+**Status:** Verified on main (976590bae). Not deployed.
+
+**Prompt:** Track keyboard selection by tab identity rather than its old position. If that tab disappears, leave the search editable.
+
+**Verification:** 84 Browser tests and TypeScript passed, using the in-pane address UI fixture.
+
+## Prompt 1844: Reject ambiguous Reader page input
+
+**Status:** Verified on main (56513ac7d). Not deployed.
+
+**Prompt:** Accept only positive whole page numbers and keep punctuation visible for correction rather than navigating to an unintended page.
+
+**Verification:** 91 Reader tests and TypeScript passed, including localized digits.
+
+## Prompt 1845: Use the final input method text in Editor Quick Open
+
+**Status:** Verified on main (88f30e3ca). Not deployed.
+
+**Prompt:** Read finalized text on composition end even if no final input event arrives. Only a fresh Enter opens the matching file.
+
+**Verification:** 27 Editor tests and TypeScript passed.
+
+## Prompt 1846: Report when another device already took the Agent task
+
+**Status:** Verified on main (41b0f1fc6). Not deployed.
+
+**Prompt:** On a confirmed Portal ownership conflict, guide the user to check the current task instead of reporting uncommitted state. Do not repeat the write.
+
+**Verification:** 108 Agent tests and TypeScript passed, including three ownership conflicts. No live provider.
+
+## Prompt 1847: Keep a reopened Team Bots editor open during an older save
+
+**Status:** Verified on main (ca23fcd8c). Not deployed.
+
+**Prompt:** A successful save may refresh the list, but only closes the specific editor that submitted it.
+
+**Verification:** 7 Portal tests and scoped TypeScript passed.
+
+## Prompt 1848: Do not announce a Browser popup that already closed
+
+**Status:** Verified on main (ac8bcc886). Not deployed.
+
+**Prompt:** After asynchronous local lookup, confirm the tab still exists before showing a popup notification or action.
+
+**Verification:** 148 focused Browser tests and TypeScript passed.
+
+## Prompt 1849: Make Files folder keyboard traversal predictable
+
+**Status:** Verified on main (3df989eb9). Not deployed.
+
+**Prompt:** Use arrow keys to highlight folders without opening them, preview files as before, and open the highlighted folder only on Enter.
+
+**Verification:** 74 focused Files tests and TypeScript passed.
+
+## Prompt 1850: Wait for current release readiness before Check-ins capture
+
+**Status:** Verified on main (de7d9ff38). Not deployed.
+
+**Prompt:** Bind release capture to the latest confirmed task and milestone read. During refresh, do not capture stale Ready status.
+
+**Verification:** 66 Check-ins tests and TypeScript passed; a fresh capture reflects the teammate’s blocked task.
+
+## Prompt 1851: Open and review a shared Canvas frame on a teammate’s own Mini
+
+**Status:** Reproduced using the checked-in Canvas encoder and Shell resolver at `73b385d07` with two synthetic local accounts in the same fixture project. The unchanged link resolved for the author and returned the workspace refusal for the teammate, including after refreshing the workspace list. No Portal calls, installed packages, or native UI were involved. The separate team-frame locator codec is now on main (`5c7019bea`): 52 source-level tests passed, including unchanged local-link behavior. It does not open links or change permissions. A separate recipient resolver is now on main (`931929fdb`): 86 source-level tests passed using the normal project-read contract with a mock adapter. It requires one exact enrolled account and a matching project receipt. No live requests or app opening occurred. Sender sharing, Search dispatch into the live shared room, and packaged acceptance remain open.
+
+**Prompt:** In an isolated loopback fixture, invite two ordinary members into the same Portal project with independent Mini profiles. Install exact Canvas and Portal packages through the normal workspace flow. On the recipient, start in a different allowed project with a same-named frame. From the author’s Canvas, copy the original frame link and send it once in Portal Messages. Paste its unchanged text into the recipient’s Mini Search, then verify that Mini stays in the recipient’s own account, opens the exact shared workspace, project and frame, and records one anchored comment. Confirm no comment appears on the decoy. After the happy path works, interrupt the recipient’s first read for that target room and verify that reopening the same unchanged link recovers without a duplicate comment or a false acknowledgement. Do not rewrite the link, share a profile, weaken membership checks, or claim native OS link coverage from browser testing.
+
+**Verification needed:** Use a verified sandbox-enabled, loopback-only browser environment with exact Host, Portal, Shell and app package fingerprints. Record the installed bytes and scope, one delivery, exact comment and interruption recovery. If the unchanged link is refused, capture that outcome before changing product behavior. Do not retry the blocked Mac Chrome setup.
+
+## Prompt 1852: Keep unsent Team Board replies when closing a task
+
+**Status:** Verified on main (1df03b317). Not deployed.
+
+**Prompt:** Guard leaving the task if the user has an unsent reply. Keep editing restores the exact draft and thread; explicit Post sends it once.
+
+**Verification:** 92 Team Board tests and TypeScript passed; four opt-ins skipped.
+
+## Prompt 1853: Show PDF bookmarks before Reader extracts text
+
+**Status:** Verified on main (e4d64bb2d). Not deployed.
+
+**Prompt:** Publish the verified embedded outline once it is known, and keep bookmarks available if text extraction fails.
+
+**Verification:** 109 focused Reader tests and TypeScript passed.
+
+## Prompt 1854: Use finalized text when picking Terminal history
+
+**Status:** Verified on main (a83bb468a). Not deployed.
+
+**Prompt:** Do not insert a history entry while the input method is composing. A later Enter uses the finalized query.
+
+**Verification:** 3 rendered Terminal UI tests and scoped TypeScript passed. No real commands sent.
+
+## Prompt 1855: Keep site zoom updates from two Browser panes
+
+**Status:** Verified on main (35e0d8c9c). Not deployed.
+
+**Prompt:** Update only the chosen site with bounded conflict retries on supported storage so simultaneous changes no longer overwrite each other.
+
+**Verification:** 151 Browser tests and TypeScript passed. Native Browser was not launched.
+
+## Prompt 1856: Block dependent Agent tasks after unconfirmed changes
+
+**Status:** Verified on main (2e6421199). Not deployed.
+
+**Prompt:** A completed model reply does not prove a denied or unconfirmed write. Keep the task outcome unknown and do not start dependents or retry automatically.
+
+**Verification:** 71 focused Agent tests and TypeScript passed, including two actual scripted-agent cases in disposable repositories.
+
+## Prompt 1857: Do not apply a delayed Look Again reload to a different workspace
+
+**Status:** Verified on main (35655d753). Not deployed.
+
+**Prompt:** Confirm the original account, workspace, project and tab before delivering a reload after asynchronous lookup.
+
+**Verification:** 70 focused Browser tests and TypeScript passed.
+
+## Prompt 1858: Keep valid replacement characters editable in Files
+
+**Status:** Verified on main (6cf44b362). Not deployed.
+
+**Prompt:** Do not mark valid text binary just because it contains a literal replacement character. Preserve unreadable-file fallback for malformed UTF-8.
+
+**Verification:** 122 Files tests and TypeScript passed.
+
+## Prompt 1859: Keep Notes personal copies in the workspace that opened them
+
+**Status:** Verified on main (2b53373d0). Not deployed.
+
+**Prompt:** When someone moves to another workspace during a personal-copy load, close the old result and leave their new workspace view unchanged.
+
+**Verification:** 64 Notes tests and TypeScript passed; four opt-ins skipped. No real shared copies created.
+
+## Prompt 1860: Check an existing Portal’s public invite routes without creating test users
+
+**Status:** Implemented on main (`996c0e1ff`). Five simulated checks passed and the checker recognized the exact upstream asset bytes in synthetic responses. Available as `tools/portal-drill/portal-public-preflight.mjs`; no live deployment, invitation link, enrollment or first app launch checked.
+
+**Prompt:** Add an operator-run preflight for the operator’s own Portal. Check only the documented health endpoint and known public invitation asset routes on a single explicitly supplied HTTPS origin. Validate the expected response shape and content type, not just HTTP 200. Use normal certificate validation, refuse redirects, and do not send credentials, test tokens, or write requests. Report API and invite-asset health separately, with a clear next step if their reverse-proxy routes disagree. Do not label this an enrollment test.
+
+**Acceptance:** Mock or use an isolated fixture for healthy, API-only proxy, wrong content type, wrong route, redirect, certificate failure and nondefault port. Confirm no accounts, invites, workspaces or project data are created. The runbook must say that member enrollment and first app launch require a separate test.
+
+## Prompt 1861: Keep keyboard focus when retrying a PDF page
+
+**Status:** Verified on main (e3e091d2b). Not deployed.
+
+**Prompt:** If the error’s focused Retry button disappears, move focus to the same named PDF page without scrolling or adding an extra Tab stop.
+
+**Verification:** 147 Reader tests passed on a serial rerun after one unrelated parallel failure; TypeScript passed.
+
+## Prompt 1862: Finish the right Browser download when names match
+
+**Status:** Verified on main (b74cac940). Not deployed.
+
+**Prompt:** Match completion to the reporting tab before falling back to destination-only matching. Keep the existing Linux shared-hook fallback.
+
+**Verification:** 26 focused Browser tests and TypeScript passed; no native transfer was run.
+
+## Prompt 1863: Use Left and Right in the Editor file tree
+
+**Status:** Verified on main (12bca9015). Not deployed.
+
+**Prompt:** Expand/collapse the selected folder or move between parent and child without opening files.
+
+**Verification:** 18 focused Editor tests and TypeScript passed.
+
+## Prompt 1864: Deliver unaffected Agent child reports when one is temporarily unreadable
+
+**Status:** Verified on main (80cca20ef). Not deployed.
+
+**Prompt:** Retry the exact completed child report read once; show what is unavailable without hiding healthy siblings, changing child state, or rerunning it.
+
+**Verification:** 68 Agent tests and TypeScript passed; no live provider.
+
+## Prompt 1865: Add Files items to Recent only after they open
+
+**Status:** Verified on main (a9372f0f0). Not deployed.
+
+**Prompt:** Add only the preview the workspace actually displayed. If opening fails, record it after the user successfully retries.
+
+**Verification:** 82 Files tests and TypeScript passed.
+
+## Prompt 1866: Pin the Browser page actually selected
+
+**Status:** Verified on main (f466bebe1). Not deployed.
+
+**Prompt:** After refreshing the tab list, report that the tab changed rather than pinning a replacement URL or profile.
+
+**Verification:** 49 Browser tests and TypeScript passed.
+
+## Prompt 1867: Do not hide an unresolved Agent change after success elsewhere
+
+**Status:** Verified on main (f0c70b122). Not deployed.
+
+**Prompt:** Correlate later successful writes to the same recorded input. A successful write to another file must not erase a denied or unconfirmed change.
+
+**Verification:** 107 Agent tests and TypeScript passed. No provider calls.
+
+## Prompt 1868: Keep a teammate’s due date when an old Timeline drag finishes
+
+**Status:** Verified on main (78f1a9206). Not deployed.
+
+**Prompt:** Retire the pending gesture if the same card’s due date changed on the board. A fresh drag uses the current date.
+
+**Verification:** 62 Team Board tests and TypeScript passed; reran after correcting the scratch fixture’s CSS path.
+
+## Prompt 1869: Keep Reader’s clipboard feedback with its original PDF
+
+**Status:** Verified on main (a0ba402ec). Not deployed.
+
+**Prompt:** Do not display stale copied confirmation or the old link after navigating to another document. This does not cancel an OS clipboard operation already handed off.
+
+**Verification:** 226 Reader tests and TypeScript passed. No live clipboard access.
+
+## Prompt 1870: Ignore stale Browser retry after engine switching recovers
+
+**Status:** Verified on main (bc789d924). Not deployed.
+
+**Prompt:** Retry only while the current request is still in its error state. Do not restart engine switching from an old control.
+
+**Verification:** 96 focused Browser tests and TypeScript passed after exact upstream refresh.
+
+## Prompt 1871: Keep teammates’ unrelated Board Settings changes
+
+**Status:** Verified on main (6a4bce46a). Not deployed.
+
+**Prompt:** Save only locally edited sections and retain the draft if the same section diverged. Preserve latest values in sections the user did not edit.
+
+**Verification:** 98 Team Board tests and TypeScript passed; two opt-ins skipped. This guards changes the client has observed.
+
+## Prompt 1872: Retire the Files folder rows from the previous workspace
+
+**Status:** Verified on main (80bd34a9c). Not deployed.
+
+**Prompt:** Dispatch actions only for the newest accepted visible listing. A workspace switch clears old rows, keeps any draft, and loads the new root without automatically opening a file.
+
+**Verification:** 87 Files tests and TypeScript passed.
+
+## Prompt 1873: Use finalized text when opening Recipes routine setup
+
+**Status:** Verified on main (7cb7b5174). Not deployed.
+
+**Prompt:** Wait for composition to finish and open setup only once from the current recipe. Do not open a setup from a closed sheet.
+
+**Verification:** 56 Recipes tests and TypeScript passed; no routine scheduled.
+
+## Prompt 1874: Suggest a Windows-safe PDF copy name
+
+**Status:** Verified on main (7a2e38e0e). Not deployed.
+
+**Prompt:** Prefix only Windows-reserved device names while keeping extension case and ordinary filenames.
+
+**Verification:** 69 Reader tests and TypeScript passed. No native Windows download run.
+
+## Prompt 1875: Keep Browser Peek temporary if its source tab closes
+
+**Status:** Verified on main (c355c621d). Not deployed.
+
+**Prompt:** Confirm the original source tab still exists before promoting the preview into a split.
+
+**Verification:** 62 focused Browser tests and TypeScript passed after exact upstream reproof.
+
+## Prompt 1876: Save the finalized Browser bookmark title
+
+**Status:** Verified on main (e96865eda). Not deployed.
+
+**Prompt:** When title composition ends, use its final value for Save even if a later input event has not arrived.
+
+**Verification:** 84 focused Browser tests and TypeScript passed.
+
+## Prompt 1877: Apply Agent supervision decisions only to the exact reviewed draft
+
+**Status:** Verified on main (4eb50fafc). Not deployed.
+
+**Prompt:** Bind approval and feedback to the shown chat and full plan. When the user navigates during save, do not send a follow-up to the replacement chat.
+
+**Verification:** 191 focused Agent tests and TypeScript passed, including four rendered regressions. No real provider.
+
+## Prompt 1878: Confirm each Library install review once
+
+**Status:** Verified on main (7ba91c073). Not deployed.
+
+**Prompt:** Synchronously block duplicate confirmations for the exact review and ignore an old completion after it closes. A fresh review can still confirm.
+
+**Verification:** 19 focused UI tests passed, one opt-in skipped, and strict focused Shell TypeScript passed. No actual installation.

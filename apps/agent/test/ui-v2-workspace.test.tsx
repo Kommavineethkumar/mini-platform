@@ -307,11 +307,11 @@ describe("4 · Queue tray, and plan and review cards", () => {
   it("Approve & Execute approves the plan of the chat's last run", async () => {
     const { c } = await setup();
     await seed(c, chat({ activePlan: plan, interactionMode: "plan" }), [run("r1", { plan, interactionMode: "plan" })]);
-    const approve = vi.spyOn(c, "approvePlan").mockResolvedValue();
+    const approve = vi.spyOn(c, "approvePlan").mockResolvedValue(true);
     await show(c);
     expect(root.querySelector('[aria-label="Plan: Tag the notes"]')).not.toBeNull();
     await click(btn("Approve & Execute", root));
-    expect(approve).toHaveBeenCalledWith(undefined);
+    expect(approve).toHaveBeenCalledWith("conv_1", plan, undefined);
   });
 
   it("approving for real marks the plan approved, returns to Act and sends the go-ahead", async () => {
@@ -332,7 +332,7 @@ describe("4 · Queue tray, and plan and review cards", () => {
     const { c } = await setup();
     await seed(c, chat({ activePlan: plan, interactionMode: "plan" }), [run("r1", { plan, interactionMode: "plan" })]);
     expect(c.state.interactionMode).toBe("plan");
-    await act(async () => { await c.approvePlan(); });
+    await act(async () => { await c.approvePlan("conv_1", plan); });
     expect(c.state.interactionMode).toBe("act");
     await vi.waitFor(() => { expect(c.state.conv?.activePlan?.status).toBe("executing"); }, { timeout: 2000 });
     await settle();
@@ -346,6 +346,80 @@ describe("4 · Queue tray, and plan and review cards", () => {
     expect(turn.status).toBe("done");
     expect(turn.plan?.status).toBe("executing");
     expect(turn.plan?.steps.map((x) => x.status)).toEqual(["pending", "pending"]);
+  });
+
+  it("does not approve a different draft that replaced the one shown in the chat", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ activePlan: plan, interactionMode: "plan" }), [run("r1", { plan })]);
+    await show(c);
+    expect(root.textContent).toContain("Add tags in two passes.");
+    const replacement = { ...plan, id: "plan_2", title: "Review the note titles" };
+    await c.store.modifyConversation("conv_1", latest => { latest.activePlan = replacement; });
+    const send = vi.spyOn(c, "send").mockResolvedValue(true);
+    await click(btn("Approve & Execute", root));
+    await vi.waitFor(async () => {
+      expect((await c.store.getConversation("conv_1"))?.activePlan).toEqual(replacement);
+      expect(send).not.toHaveBeenCalled();
+      expect(c.state.error).toMatch(/plan changed.*review/i);
+      expect(root.textContent).not.toMatch(/approved\. (?:running|starting) the plan/i);
+    });
+    expect(c.state.interactionMode).toBe("plan");
+  });
+
+  it("keeps Inspector feedback unsent if another pane changes the steps under the same draft ID", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ activePlan: plan, interactionMode: "plan" }), [run("r1", { plan })]);
+    await act(() => c.toggleInspector(true, "plan"));
+    await act(() => render(<Inspector c={c} s={c.state} />, root));
+    await click(btn("Revise…", root));
+    const field = byLabel<HTMLInputElement>("What should change in the plan", root);
+    assert(field);
+    await type(field, "Keep only the first pass");
+    const replacement = { ...plan, steps: plan.steps.slice(0, 1).map(step => ({ ...step, text: "Check titles instead" })) };
+    await c.store.modifyConversation("conv_1", latest => { latest.activePlan = replacement; });
+    const send = vi.spyOn(c, "send").mockResolvedValue(true);
+    await click(btn("Send feedback", root));
+    await vi.waitFor(async () => {
+      expect((await c.store.getConversation("conv_1"))?.activePlan).toEqual(replacement);
+      expect(send).not.toHaveBeenCalled();
+      expect(c.state.error).toMatch(/plan changed.*review/i);
+      expect(field.isConnected).toBe(true);
+      expect(field.value).toBe("Keep only the first pass");
+      expect(root.textContent).not.toContain("Sent back for changes.");
+    });
+  });
+
+  it.each(["before", "after"] as const)("does not continue in a different chat when navigating %s the plan save", async (when) => {
+    const { c } = await setup();
+    await seed(c, chat({ activePlan: plan, interactionMode: "plan" }), [run("r1", { plan })]);
+    await seed(c, chat({ id: "conv_2", title: "Different notes", interactionMode: "review", items: [], lastRunId: undefined }), [], false);
+    await show(c);
+    let begin!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>(r => { begin = r; });
+    const held = new Promise<void>(r => { release = r; });
+    const modify = c.store.modifyConversation.bind(c.store);
+    vi.spyOn(c.store, "modifyConversation").mockImplementationOnce(async (...args) => {
+      const saved = when === "after" ? await modify(...args) : undefined;
+      begin();
+      await held;
+      return when === "before" ? modify(...args) : saved;
+    });
+    const send = vi.spyOn(c, "send").mockResolvedValue(true);
+    await click(btn("Approve & Execute", root));
+    await started;
+    try {
+      await act(async () => { await c.open("conv_2"); });
+    } finally {
+      release();
+    }
+    await vi.waitFor(async () => {
+      expect((await c.store.getConversation("conv_1"))?.activePlan?.status).toBe(when === "before" ? "draft" : "approved");
+      expect(send).not.toHaveBeenCalled();
+      expect(c.state.error).toMatch(when === "before" ? /chat changed.*not sent/i : /saved in the original chat.*not sent/i);
+      expect(c.state.interactionMode).toBe("review");
+    });
+    expect(c.state.conv?.id).toBe("conv_2");
   });
 
   it("Ask for the fix sends the finding's own prompt, in Act", async () => {
@@ -577,7 +651,7 @@ describe("6 · Inspector", () => {
     const { c } = await openOn();
     await click(tab("Plan"));
     expect(c.state.inspectorTab).toBe("plan");
-    const approve = vi.spyOn(c, "approvePlan").mockResolvedValue();
+    const approve = vi.spyOn(c, "approvePlan").mockResolvedValue(true);
     expect(pane().querySelector('[aria-label="Plan: Tag the notes"]')!.textContent).toContain("List the notes");
     await click(btn("Approve & Execute", pane()));
     expect(approve).toHaveBeenCalled();

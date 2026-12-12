@@ -222,3 +222,38 @@ it.each([true, false])("opens review instead of starting a partial sidebar run w
     expect(openView).not.toHaveBeenCalled();
   }
 });
+
+it("prepares a routine only with the finalized recipe input", async () => {
+  const recipe: Recipe = { ...RECIPE, steps: [], inputs: [{ name: "title", label: "Title", type: "text", required: true }] };
+  const onRoutine = vi.fn();
+  await act(() => render(<Detail recipe={recipe} installed={new Set()} onClose={() => {}} onEdit={() => {}} onRoutine={onRoutine} />, root));
+  const title = root.querySelector<HTMLInputElement>("input");
+  const routine = byText("Make it a routine");
+  if (!title || !routine) throw new Error("Missing routine inputs");
+  await act(() => {
+    title.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    title.value = "かく";
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+    routine.click();
+  });
+  expect(onRoutine).not.toHaveBeenCalled();
+  expect(routine.disabled).toBe(true);
+  await act(() => {
+    title.value = "確認";
+    title.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  await act(() => { routine.click(); routine.click(); });
+  expect(onRoutine).toHaveBeenCalledExactlyOnceWith({ title: "確認" });
+});
+
+it("does not open routine setup from an already closed recipe sheet", async () => {
+  const onRoutine = vi.fn();
+  const onClose = vi.fn();
+  await act(() => render(<Detail recipe={RECIPE} installed={new Set()} onClose={onClose} onEdit={() => {}} onRoutine={onRoutine} />, root));
+  const close = root.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
+  const routine = byText("Make it a routine");
+  if (!close || !routine) throw new Error("Missing recipe controls");
+  await act(() => { close.click(); routine.click(); });
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(onRoutine).not.toHaveBeenCalled();
+});

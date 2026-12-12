@@ -637,3 +637,33 @@ it("closes a project brief and its open editor when Notes changes project", asyn
   await vi.waitFor(() => expect(byLabel("Edit Original project plan")).toBeTruthy());
   expect(host.querySelector(".brief-editor textarea")).toBeNull();
 });
+
+it("does not reopen an earlier team's personal copy after changing workspace", async () => {
+  const asha = await teammate();
+  await asha.update("n_a", note("n_a", "Earlier team fixture"));
+  const c = await mount(teamScope("member"));
+  const source = await c.collab.room<Note, NotesArrangement>("notes");
+  opened.push(source);
+  const copy = await source.fork("notes.personal");
+  opened.push(copy);
+  const originalRoom = c.collab.room;
+  let finish = () => {};
+  const pending = new Promise<NotesRoom>(resolve => { finish = () => resolve(copy); });
+  const select = vi.fn((name: string, options?: CollabRoomOptions<Note>) => name === "notes.personal" ? pending : originalRoom(name, options));
+  c.collab.room = select as MiniCollab["room"];
+  try {
+    await click(host.querySelector(".collab-pill"));
+    await click(byText("Switch to my personal copy"));
+    expect(select.mock.calls.some(([name]) => name === "notes.personal")).toBe(true);
+    await act(() => {
+      mocks.state.context = { workspace: "ws_2", account: undefined };
+      c.setScope(personalCollabScope("ws_2", { workspace: "Next workspace" }));
+    });
+    await vi.waitFor(() => expect(titles()).toEqual(["Only mine"]));
+    await act(async () => { finish(); await pending; });
+    await tick();
+    expect(titles()).toEqual(["Only mine"]);
+    expect(c.collab.setMode).not.toHaveBeenCalledWith("personal");
+    expect(copy.status).toBe("closed");
+  } finally { finish(); }
+});

@@ -152,6 +152,41 @@ describe("Files with no folder", () => {
     expect(panel()?.dataset.noFolder).toBe("gone");
   });
 
+  it("keeps edits started while a folder refresh is pending visible and copyable", async () => {
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [entry("README.md")] });
+    let refuse: (error: Error) => void = () => { throw new Error("missing folder listing"); };
+    apiMocks.list.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject; }));
+    apiMocks.list.mockRejectedValue(NO_FOLDER);
+    await mount();
+    const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    const press = async (target: HTMLButtonElement | undefined) => {
+      if (!target) throw new Error("missing Files control");
+      await act(() => target.click());
+    };
+    await press(button("Workspace"));
+    expect(apiMocks.list).toHaveBeenCalledTimes(2);
+    await press(button("Edit"));
+    const draft = host.querySelector<HTMLTextAreaElement>("textarea");
+    if (!draft) throw new Error("missing Files draft");
+    await act(() => {
+      draft.value = "A new private draft";
+      draft.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => refuse(NO_FOLDER));
+    await settle();
+    expect(host.querySelector("textarea")).toBe(draft);
+    expect(draft.value).toBe("A new private draft");
+    expect(panel()).toBeNull();
+    expect(host.textContent).toContain("Your draft is still open");
+
+    // Once the person explicitly discards the draft, a fresh check may show the full no-folder recovery panel.
+    await press(button("Cancel"));
+    await press(button("Discard changes"));
+    await press(button("Workspace"));
+    await settle();
+    expect(panel()?.dataset.noFolder).toBe("gone");
+  });
+
   it("in a team workspace says who can set a folder and offers no dead button", async () => {
     sdk.workspace = "acct/general";
     apiMocks.list.mockRejectedValue(Object.assign(new Error(NO_FOLDER.message), { code: "forbidden", detail: { detail: { reason: "no_workspace_folder", unboundWorkspace: "acct/general" } } }));

@@ -96,6 +96,8 @@ describe("Policies editor with the lab on", () => {
   it("saves the latest policy choices once when edits and Save draft precede repaint", async () => {
     render(h(Harness, {}), root);
     const toggle = (label: string) => root.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${label}"]`);
+    await vi.waitFor(() => expect(panel()).toBeTruthy());
+    await flush();
     await vi.waitFor(() => expect(toggle("Read mode")?.disabled).toBe(false));
     await act(() => toggle("Read mode")?.click());
     const save = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Save draft");
