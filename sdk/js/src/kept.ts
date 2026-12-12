@@ -14,14 +14,19 @@
 // Everything here is pure (no SDK, no DOM, no `URL`), so a worker, a view, the shell and the tests share one copy. The
 // parsers are the boundary (INTEGRATION rule 4): they never throw, keep only what the spec names, drop what cannot be
 // trusted, cut what can be cut, and cap every count. See `KEPT_LIMITS` for the numbers and each parser for the rules.
+//
+// 1.1 adds one OPTIONAL read-only action, `<ns>.kept.item.v1` (feature `item`): one row's fuller plain text and a few
+// labelled facts, asked for only when a person opens that row in Notes. A 1.0 provider simply has none.
 import { isRecord } from "./protocol";
 
 export const KEPT_INTERFACE = "kept.items";
-export const KEPT_VERSION = "1.0.0";
+export const KEPT_VERSION = "1.1.0";
 export const KEPT_RANGE = "^1.0.0";
 /** The action ids a provider answers, by convention: its own action namespace, then these. */
 export const KEPT_LIST_SUFFIX = ".kept.list.v1";
 export const KEPT_ABOUT_SUFFIX = ".kept.about.v1";
+/** 1.1, optional: one item in full. */
+export const KEPT_ITEM_SUFFIX = ".kept.item.v1";
 
 export const KEPT_LIMITS = {
   // a source
@@ -36,6 +41,8 @@ export const KEPT_LIMITS = {
   subjectUrl: 2048, subjectPath: 1024, subjectChatId: 200, subjectTitle: 200,
   // a list input
   query: 200,
+  // an item answer (1.1)
+  itemText: 4000, facts: 8, factLabel: 40, factValue: 200,
 } as const;
 
 // ---------------------------------------------------------------- shapes
@@ -103,7 +110,25 @@ export type KeptSubject =
   | { kind: "chat"; chatId: string; title?: string }
   | { kind: "document"; path: string; title?: string };
 
+/** One labelled fact about an item, as plain text: "Applies to" / "This project". */
+export interface KeptFact {
+  /** At most 40 characters. */
+  label: string;
+  /** At most 200 characters. */
+  value: string;
+}
+
+/** A `<ns>.kept.item.v1` answer: the row again, its fuller text and a few facts; `item: null` when there is no such row for this caller. */
+export interface KeptDetail {
+  item: KeptItem | null;
+  /** Plain text, line breaks kept, at most 4000 characters: what the title and snippet had to cut. */
+  text?: string;
+  /** At most 8. */
+  facts?: KeptFact[];
+}
+
 export interface KeptListInput { source?: string; query?: string; limit?: number; cursor?: string }
+export interface KeptItemInput { source: string; id: string }
 export interface KeptAboutInput { subject: KeptSubject; limit?: number }
 
 /** The action map a provider declares (for `mini.typed<KeptActions<"agent">>()` and worker typing). */
@@ -111,6 +136,11 @@ export type KeptActions<NS extends string> = {
   [K in `${NS}.kept.list.v1`]: { input: KeptListInput; output: KeptList };
 } & {
   [K in `${NS}.kept.about.v1`]: { input: KeptAboutInput; output: KeptAbout };
+};
+
+/** The optional third action (feature `item`, 1.1), for a provider that answers it. */
+export type KeptItemActions<NS extends string> = {
+  [K in `${NS}.kept.item.v1`]: { input: KeptItemInput; output: KeptDetail };
 };
 
 // ---------------------------------------------------------------- text
@@ -403,6 +433,65 @@ export function parseKeptAbout(raw: unknown, perSection: number = KEPT_LIMITS.se
 }
 
 /**
+ * Several lines of plain text: control characters other than the line break become spaces, invisible direction marks
+ * are removed, spaces within a line are folded, more than one empty line in a row becomes one, and the result is cut
+ * to `max`. Not a string, or nothing left: null.
+ */
+export function keptText(v: unknown, max: number): string | null {
+  if (typeof v !== "string") return null;
+  const head = v.length > max * 4 + 64 ? v.slice(0, max * 4 + 64) : v;
+  const lines = head.replace(INVISIBLE_G, "").replace(/\r\n?|[\u2028\u2029]/g, "\n").split("\n")
+    .map((l) => l.replace(CONTROL_G, " ").replace(/\s+/g, " ").trim());
+  const s = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  const out = cut(s, max);
+  return out ? out : null;
+}
+
+function parseFact(raw: unknown): KeptFact | null {
+  if (!plain(raw)) return null;
+  const label = keptLine(own(raw, "label"), KEPT_LIMITS.factLabel);
+  const value = keptLine(own(raw, "value"), KEPT_LIMITS.factValue);
+  return label && value ? { label, value } : null;
+}
+
+/**
+ * A `<ns>.kept.item.v1` answer (1.1), or null when it is not one (not a plain object, or `item` neither an object nor
+ * null). `item: null` is an answer: no such row for this caller. An `item` that `parseKeptItem` refuses, or whose
+ * `source` or `id` is not the one asked for (when `asked` is given), is no row either: `item: null`. `text`: several
+ * lines of plain text cut to 4000; left out when not text. `facts`: at most 8, each a label (40) and a value (200),
+ * one line each; a fact missing either is dropped. Never throws.
+ */
+export function parseKeptDetail(raw: unknown, asked?: { source: string; id: string }): KeptDetail | null {
+  try {
+    if (!plain(raw)) return null;
+    const ri = own(raw, "item");
+    if (ri !== null && !plain(ri)) return null;
+    const item = ri === null ? null : parseKeptItem(ri);
+    if (!item || (asked && (item.source !== asked.source || item.id !== asked.id))) return { item: null };
+    const out: KeptDetail = { item };
+    const text = keptText(own(raw, "text"), KEPT_LIMITS.itemText);
+    if (text) out.text = text;
+    const facts = Array.isArray(own(raw, "facts")) ? (own(raw, "facts") as unknown[]).slice(0, KEPT_LIMITS.facts * 4).map(parseFact).filter((f): f is KeptFact => !!f).slice(0, KEPT_LIMITS.facts) : [];
+    if (facts.length) out.facts = facts;
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/** The input of an item call as a provider reads it, or null: a source id and an item id as `parseKeptItem` takes them. */
+export function parseKeptItemInput(raw: unknown): KeptItemInput | null {
+  try {
+    if (!plain(raw)) return null;
+    const source = own(raw, "source");
+    const id = exactId(own(raw, "id"), KEPT_LIMITS.itemId);
+    return typeof source === "string" && SOURCE_ID.test(source) && id ? { source, id } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The subject of an about call, or null when it names nothing usable (the provider then answers `{ sections: [] }`).
  * `kind` must be page, chat or document, with its field: `url` an http(s) address of at most 2048 characters with no
  * white space or control characters, `chatId` 1..200 characters with neither, `path` 1..1024 characters with no
@@ -448,9 +537,11 @@ export interface KeptProvider {
   list: string;
   /** `<ns>.kept.about.v1`, when the app has it (feature `about`). */
   about?: string;
+  /** `<ns>.kept.item.v1`, when the app has it (feature `item`, 1.1). */
+  item?: string;
 }
 
-const KEPT_ACTION = /^([a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*)\.kept\.(list|about)\.v1$/;
+const KEPT_ACTION = /^([a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*)\.kept\.(list|about|item)\.v1$/;
 const APP_ID = /^[a-z0-9][a-z0-9.-]{1,99}$/;
 
 /**
@@ -459,13 +550,13 @@ const APP_ID = /^[a-z0-9][a-z0-9.-]{1,99}$/;
  * that apply in the current workspace, so an app that is absent or switched off is simply not there. An app counts
  * when it has a `<ns>.kept.list.v1` action that is read-only (`sideEffect: "none"`) and answered by its worker
  * (`handler: "worker"`); its `<ns>.kept.about.v1` under the same namespace, held to the same two rules, is its about
- * action. An app with more than one namespace uses the first in sort order. `exclude` leaves the caller itself out.
+ * action, and its `<ns>.kept.item.v1` (1.1) likewise its item action. An app with more than one namespace uses the first in sort order. `exclude` leaves the caller itself out.
  * Sorted by app name, then id, so the order a person sees does not depend on install order. Never throws.
  */
 export function findKeptProviders(catalog: unknown, opts: { exclude?: string } = {}): KeptProvider[] {
   try {
     const list = Array.isArray(catalog) ? catalog : plain(catalog) && Array.isArray(own(catalog, "actions")) ? (own(catalog, "actions") as unknown[]) : [];
-    const byApp = new Map<string, { name: string; lists: Set<string>; abouts: Set<string> }>();
+    const byApp = new Map<string, { name: string; lists: Set<string>; abouts: Set<string>; items: Set<string> }>();
     for (const a of list.slice(0, 5000)) {
       if (!plain(a)) continue;
       const appId = own(a, "appId");
@@ -475,16 +566,16 @@ export function findKeptProviders(catalog: unknown, opts: { exclude?: string } =
       if (!m || own(a, "sideEffect") !== "none" || own(a, "handler") !== "worker") continue;
       let e = byApp.get(appId);
       if (!e) {
-        e = { name: keptLine(own(a, "appName"), 60) ?? appId, lists: new Set(), abouts: new Set() };
+        e = { name: keptLine(own(a, "appName"), 60) ?? appId, lists: new Set(), abouts: new Set(), items: new Set() };
         byApp.set(appId, e);
       }
-      (m[2] === "list" ? e.lists : e.abouts).add(m[1] as string);
+      (m[2] === "list" ? e.lists : m[2] === "about" ? e.abouts : e.items).add(m[1] as string);
     }
     const out: KeptProvider[] = [];
     for (const [appId, e] of byApp) {
       const ns = [...e.lists].sort()[0];
       if (!ns) continue;
-      out.push({ appId, appName: e.name, list: `${ns}${KEPT_LIST_SUFFIX}`, ...(e.abouts.has(ns) ? { about: `${ns}${KEPT_ABOUT_SUFFIX}` } : {}) });
+      out.push({ appId, appName: e.name, list: `${ns}${KEPT_LIST_SUFFIX}`, ...(e.abouts.has(ns) ? { about: `${ns}${KEPT_ABOUT_SUFFIX}` } : {}), ...(e.items.has(ns) ? { item: `${ns}${KEPT_ITEM_SUFFIX}` } : {}) });
     }
     return out.sort((a, b) => a.appName.localeCompare(b.appName) || (a.appId < b.appId ? -1 : a.appId > b.appId ? 1 : 0));
   } catch {
