@@ -341,7 +341,7 @@ describe("Done: install progress and review fallback", () => {
     expect(confirmed).toHaveBeenCalledTimes(1);
     const before = reads;
     refuse = false;
-    const retry = button("Retry app list")!;
+    const retry = button("Retry app list") as HTMLButtonElement;
     await act(() => { retry.click(); retry.click(); });
     await settle();
     expect(reads).toBe(before+1);
