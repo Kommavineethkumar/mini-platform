@@ -61,7 +61,7 @@ export type Slot = "full-page" | "pane" | "dock" | "sidebar-panel" | "topbar-isl
 export type SideEffect = "none" | "local" | "external" | "destructive";
 export type Handler = "worker" | "ui";
 
-export interface ViewDef { id: string; title: string; slots: Slot[]; default?: Slot; /** Never discard this view's frame while hidden (CONTRACT § 5, "Frame lifecycle"). */ keepAlive?: boolean; /** A `mini://open` link clicked outside Mini may open this view (CONTRACT § 5, "Links from outside Mini"). Off when absent. */ outsideLinks?: boolean }
+export interface ViewDef { id: string; title: string; slots: Slot[]; default?: Slot; /** Never discard this view's frame while hidden (CONTRACT § 5, "Frame lifecycle"). */ keepAlive?: boolean; /** A `mini://open` link clicked outside Mini may open this view (CONTRACT § 5, "Links from outside Mini"). Off when absent. */ outsideLinks?: boolean; /** Not offered on its own in the command palette: a view that only makes sense opened by an app with params. It still opens through `openView`, intents and links. Off when absent. */ unlisted?: boolean }
 export interface ActionDef {
   id: string; title: string; description?: string;
   input?: unknown; output?: unknown;
@@ -260,7 +260,7 @@ export interface IntentDataMap {
   "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string };
   "open.url": { url: string; /** Kin: the sender's own sidebar entry the link was followed from (`KIN_SOURCE_FIELD`); the Browser's tab reads "Opened from" it. */ kinFrom?: string };
   "open.file": { path: string; mime?: string; page?: Record<string, unknown>; /** Kin: the sender's own sidebar entry it came from (`KIN_SOURCE_FIELD`). */ kinFrom?: string };
-  "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`), by id only; Notes cites it when the host-stamped sender is the Browser (a tab). */ kinFrom?: string };
+  "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`), by id only; Notes cites it when the host-stamped sender is the Browser (a tab). */ kinFrom?: string; /** The kind of note asked for (`recipe`, `notebook`, ...); a handler that does not know it ignores it. */ kind?: string };
   "create.task": { title: string; notes?: string; due?: string | number };
   "ask.agent": { prompt: string; attachments?: { kind: string; title: string; text?: string; url?: string }[] };
 }
@@ -838,7 +838,9 @@ export type BridgeMessage =
   // `context` opens the view in another workspace the person has (the shell switches to it first; CONTRACT § 5).
   // `undoName` (this app's own views and Mini's pages): the shell says "Opened “name” in a pane", with Undo while the panes
   // are as that open left them (a new pane only); 1 to 200 characters, no control characters.
-  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; undoName?: string }
+  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; undoName?: string; ifOpen?: boolean }
+  /** The app asks the shell to close its own view (`mini.ui.close()`); the shell decides. */
+  | { mini: 1; type: "closeView" }
   | { mini: 1; type: "toast"; text: string; action?: string }
   | { mini: 1; type: "focus" }
   // One of the shell's reserved global shortcuts (./shellKeys), pressed while this frame had keyboard focus and not taken by the app.
@@ -950,6 +952,10 @@ export type BridgeMessage =
   // told that frame with `command labs.stain {on, values}`; the shell only opens its "What Stain kept" sheet focused on that value,
   // only from Notes or the Editor, with the lab on, for a value it told that frame. The press itself forgets nothing.
   | { mini: 1; type: "stain.show"; value: string; origin: string }
+  // Kin (labs, core setting `labs.kin`, round eighty-three): the person renamed a file or folder in Files' own Rename dialog. The
+  // two workspace paths only; the shell reads it only from Files with the lab on, takes the workspace from the Files frame, and
+  // says `command kin.moved {workspace, from, to}` to one Editor frame of that workspace, so its makers and Copy links follow.
+  | { mini: 1; type: "files.moved"; from: string; to: string }
   // Widget suggestions (AK10, CONTRACT § 3.7): an app → shell `widgets.suggest` (answered with `widgets.suggest.result {re, accepted, reason?}`);
   // shell → the Dashboard `suggestions {cards}` (names and a reason, never data), and the Dashboard → shell `suggestion.act` and `suggestions.watch`.
   | { mini: 1; type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: "glance" }

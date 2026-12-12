@@ -116,6 +116,22 @@ export function washKey(value: string): string | undefined {
 }
 
 /**
+ * Whether two marked values are one value for saying where else a run put it (./stain-copies.ts): the same wash key, or two
+ * amounts with a currency that say the same (`sameAmount`: "$1,200" and "1200 USD", since a bare "$" can be any dollar).
+ * Wider than the wash key on purpose and used only where matching says more: a wash still covers its own key only. A value
+ * with no key (empty, cut short) matches nothing.
+ */
+export function sameMarkedValue(a: string, b: string): boolean {
+  const ka = washKey(a);
+  const kb = washKey(b);
+  if (!ka || !kb) return false;
+  if (ka === kb) return true;
+  const ma = amountOf(normalizeStain(a));
+  const mb = amountOf(normalizeStain(b));
+  return !!ma?.cur && !!mb?.cur && sameAmount(ma, mb);
+}
+
+/**
  * The numbers a message writes as words of their own, in one form ("Refund 22, please" is 22). Numbers next to each other
  * are one number grouped by spaces ("pay 2 450" is 2450, not 2 and not 450).
  */

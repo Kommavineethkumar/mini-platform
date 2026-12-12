@@ -48,6 +48,16 @@ describe("indexedSearchKeys", () => {
   });
 });
 
+describe("indexedSearchKeys with a facet", () => {
+  it("sends the facet and keeps the keys of a host that ignored it", async () => {
+    const cap = vi.fn().mockResolvedValueOnce({ keys: ["note:a"], facet: true }).mockResolvedValueOnce({ keys: ["note:a", "note:b"] });
+    await expect(indexedSearchKeys({ cap }, "notes", ["query"], undefined, { is: "clip" })).resolves.toEqual(["note:a"]);
+    expect(cap).toHaveBeenLastCalledWith("storage.docs", "search", { collection: "notes", term: "query", facet: { is: "clip" } });
+    await expect(indexedSearchKeys({ cap }, "notes", ["query"], "local:ws", { not: ["clip"] })).resolves.toEqual(["note:a", "note:b"]);
+    expect(cap).toHaveBeenLastCalledWith("storage.docs", "search", { collection: "notes", term: "query", expectedWorkspace: "local:ws", facet: { not: ["clip"] } });
+  });
+});
+
 describe("indexedDocumentList", () => {
   const rank = (key: string) => ({ key, updatedAt: 2, pinned: true });
   const note = rank("note:a");
@@ -57,6 +67,19 @@ describe("indexedDocumentList", () => {
     const cap = vi.fn().mockResolvedValue(page);
     await expect(indexedDocumentList({ cap }, "pinnedOnly", 1)).resolves.toEqual(page);
     expect(cap).toHaveBeenCalledExactlyOnceWith("storage.docs", "list", { collection: "notes", order: "pinnedOnly", limit: 1 });
+  });
+
+  it("sends a facet and takes only an answer that says it applied one", async () => {
+    const page = { rows: [note], total: 1 };
+    const facet = { not: ["clip", "recipe"] };
+    const cap = vi.fn()
+      .mockResolvedValueOnce({ ...page, facet: true })
+      .mockResolvedValueOnce(page) // an older host: it ignored the facet and listed every note
+      .mockResolvedValueOnce({ rows: null, total: null, facet: true });
+    await expect(indexedDocumentList({ cap }, "updated", 1, facet)).resolves.toEqual(page);
+    expect(cap).toHaveBeenLastCalledWith("storage.docs", "list", { collection: "notes", order: "updated", limit: 1, facet });
+    await expect(indexedDocumentList({ cap }, "updated", 1, facet)).resolves.toBeUndefined();
+    await expect(indexedDocumentList({ cap }, "updated", 1, { is: "clip" })).resolves.toBeUndefined();
   });
 
   it("distinguishes an empty collection from an unavailable index", async () => {

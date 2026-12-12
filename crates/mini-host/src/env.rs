@@ -4,7 +4,7 @@ use crate::state::S;
 use crate::{apps, caps, dispatch};
 use mini_contract::{
     ActionGateway, ActionInfo, ActivityEvent, Actor, ApprovalRequest, BoxFuture, CapOutput, Context,
-    DocumentCollection, DocumentList, DocumentOrder, Event, HostEnv, InvokeRequest, InvokeResponse,
+    DocumentCollection, DocumentFacet, DocumentList, DocumentOrder, Event, HostEnv, InvokeRequest, InvokeResponse,
     LocalTurn, MiniError, MiniResult,
 };
 use serde_json::Value;
@@ -95,10 +95,11 @@ impl HostEnv for HostEnvImpl {
         namespace: &str,
         collection: DocumentCollection,
         term: &str,
+        facet: Option<&DocumentFacet>,
     ) -> MiniResult<Option<Vec<String>>> {
         let store = &self.state.store;
         let search = match collection {
-            DocumentCollection::Notes => store.docs_candidates(namespace, &[term])?,
+            DocumentCollection::Notes => store.docs_candidates_within(namespace, &[term], facet)?,
             DocumentCollection::Conversations => store.docs_agent_candidates(namespace, &[term])?,
         };
         Ok(self.document_answer(namespace, collection, search))
@@ -109,8 +110,9 @@ impl HostEnv for HostEnvImpl {
         namespace: &str,
         order: DocumentOrder,
         limit: usize,
+        facet: Option<&DocumentFacet>,
     ) -> MiniResult<Option<DocumentList>> {
-        let search = self.state.store.docs_list(namespace, order, limit)?;
+        let search = self.state.store.docs_list(namespace, order, limit, facet)?;
         Ok(self.document_answer(namespace, DocumentCollection::Notes, search))
     }
 

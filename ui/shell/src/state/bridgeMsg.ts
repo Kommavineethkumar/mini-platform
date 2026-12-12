@@ -48,7 +48,9 @@ export type AppMessage =
   | ({ type: "ui/tabDrag"; end?: { x: number; y: number; unhandled: boolean } } & TabDragState)
   | { type: "setTitle"; title: string; subtitle?: string }
   | { type: "island"; state: string; text: string; progress?: unknown }
-  | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string }
+  | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true }
+  /** The app asks to close its own view (the frame that sent it); the shell decides (AppFrame). */
+  | { type: "closeView" }
   | { type: "toast"; text: string; action?: string; tone?: "error" }
   | { type: "focus" }
   // One of the shell's reserved global shortcuts, pressed in the frame (@mini/types/shellKeys); the name only, never the key event.
@@ -111,6 +113,8 @@ export type AppMessage =
   | { type: "kin.open"; tabId: string; ref: string }
   /** Stain (labs): a press on a mark in a Notes or Editor Preview, the value and site the shell told that frame (frame/stainNotes.ts). */
   | { type: "stain.show"; value: string; origin: string }
+  /** Kin (labs): the person renamed a file or folder in Files' own Rename dialog, its workspace paths only (frame/kinMoves.ts). */
+  | { type: "files.moved"; from: string; to: string }
   /** The bar knows the pane: whether the app drew the dry run the shell asked for (`@mini/types/barPreview`, CONTRACT § 5). */
   | BarPreviewShownMessage
   | BarFillShownMessage
@@ -214,6 +218,13 @@ const kinToken = (v: unknown): v is string => typeof v === "string" && v.length 
 const stainValue = kinToken;
 /** A site in `stain.show`: a lower-case host, as the shell tells it. */
 const stainOrigin = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9.-]{1,253}$/.test(v);
+/**
+ * A path in `files.moved`: workspace-relative, 1 to 4096 characters, no control character, and no empty, `.` or `..` part
+ * (as Files' `requireSafePath` keeps them).
+ */
+const movedPath = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= 4096
+  && ![...v].some((ch) => { const c = ch.charCodeAt(0); return c < 0x20 || c === 0x7f; })
+  && v.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 
 export interface RawEvent { data: unknown; source: unknown; origin: string }
 
@@ -380,6 +391,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return kinToken(d.tabId) && kinToken(d.ref) ? { type: "kin.open", tabId: d.tabId, ref: d.ref } : null;
     case "stain.show": // Stain (labs): read only from Notes or the Editor, with the lab on, for a value the shell told that frame (frame/stainNotes.ts)
       return stainValue(d.value) && stainOrigin(d.origin) ? { type: "stain.show", value: d.value, origin: d.origin } : null;
+    case "files.moved": // Kin (labs): read only from Files, with the lab on, and passed to the Editor only (frame/kinMoves.ts)
+      return movedPath(d.from) && movedPath(d.to) && d.from !== d.to ? { type: "files.moved", from: d.from, to: d.to } : null;
     case GRAVITY_FRONT: // Gravity (labs): the note open in a Notes pane, read only from Notes with the lab on (frame/gravityBrowser.ts)
       return parseGravityFront(d);
     case GRAVITY_SOON: // Gravity (labs): the events on now or soon in Schedule, read only from Schedule with the lab on (frame/gravityBrowser.ts)
@@ -456,14 +469,18 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       if (d.instance !== undefined && (typeof d.instance !== "string" || !d.instance.trim() || d.instance.length > 128 || /[\p{Cc}\p{Cf}]/u.test(d.instance))) return null;
       if (d.newInstance !== undefined && typeof d.newInstance !== "boolean") return null;
       if (d.popout !== undefined && typeof d.popout !== "boolean") return null;
+      // "Only if open": hand the params to the view where it is open, never open it or move the focus (store.ts `retargetOpenView`).
+      if (d.ifOpen !== undefined && typeof d.ifOpen !== "boolean") return null;
       // AGT-11: the name the shell's "Opened … in a pane · Undo" toast gives what opened: trimmed, 1..200 characters, no
       // control characters. One that is not is left out and the view still opens (it only words a toast).
       const named = typeof d.undoName === "string" ? d.undoName.trim() : "";
       const undoName = named && named.length <= LIMITS.title && !/[\p{Cc}\p{Cf}]/u.test(named) ? named : undefined;
       const context = parseOpenContext(d.context);
       if (context === null) return null;
-      return { type: "openView", app, view, slot: d.popout === true ? "window" : d.slot as Slot | undefined, ...(d.instance !== undefined ? { instance: d.instance as string } : {}), ...(d.newInstance !== undefined ? { newInstance: d.newInstance as boolean } : {}), params: d.params, ...(context ? { context } : {}), ...(undoName ? { undoName } : {}) };
+      return { type: "openView", app, view, slot: d.popout === true ? "window" : d.slot as Slot | undefined, ...(d.instance !== undefined ? { instance: d.instance as string } : {}), ...(d.newInstance !== undefined ? { newInstance: d.newInstance as boolean } : {}), params: d.params, ...(context ? { context } : {}), ...(undoName ? { undoName } : {}), ...(d.ifOpen === true ? { ifOpen: true as const } : {}) };
     }
+    case "closeView":
+      return { type: "closeView" };
     case "toast": {
       const text = str(d.text, LIMITS.text);
       const action = optStr(d.action, 60);

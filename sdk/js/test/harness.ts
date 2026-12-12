@@ -35,12 +35,12 @@ export function makeShell(opts: { autoInit?: boolean; init?: Record<string, unkn
 }
 
 export type Call = { method: string; url: string; headers: Record<string, string>; body: any };
-export function makeFetch(handler: (c: Call) => Response | Promise<Response> | { status?: number; json?: unknown }) {
+export function makeFetch(handler: (c: Call, init: RequestInit) => Response | Promise<Response> | { status?: number; json?: unknown }) {
   const calls: Call[] = [];
   const fetch = async (url: string, init: RequestInit = {}) => {
     const call: Call = { method: String(init.method ?? "GET"), url, headers: (init.headers ?? {}) as Record<string, string>, body: init.body ? JSON.parse(String(init.body)) : undefined };
     calls.push(call);
-    const r = await handler(call);
+    const r = await handler(call, init);
     if (r instanceof Response) return r;
     return new Response(r.json === undefined ? null : JSON.stringify(r.json), { status: r.status ?? 200, headers: { "content-type": "application/json" } });
   };

@@ -2,15 +2,24 @@ type DocumentCaller = {
   cap<T = unknown>(capability: string, op: string, args?: unknown): Promise<T>;
 };
 
+/** A filter on the one string field a collection's index keeps as its facet (Notes: the note's `kind`).
+ * `is` selects documents whose facet is exactly that string; `not` selects those whose facet is none of the
+ * strings, including documents without one (the field is absent or not a string). At most 16 strings of 1–64 bytes.
+ */
+export type DocumentFacet = { is: string } | { not: readonly string[] };
+
 /** Select candidate keys from a declared document collection. Re-read the values and check the full query.
  * `undefined` means the host has no usable index for these terms and the caller should search its storage directly.
  * The host returns keys in storage order. An empty array is a complete answer.
+ * With `facet`, a host that knows facets leaves out keys it knows to be outside it; an older host ignores it and
+ * answers for every document. Either way the keys are a superset: check the facet on the values too.
  */
 export async function indexedSearchKeys(
   caller: DocumentCaller,
   collection: string,
   terms: readonly string[],
   expectedWorkspace?: string,
+  facet?: DocumentFacet,
 ): Promise<string[] | undefined> {
   let term = "";
   for (const word of terms) {
@@ -19,7 +28,7 @@ export async function indexedSearchKeys(
   if (!term) return undefined;
 
   try {
-    const args = expectedWorkspace === undefined ? { collection, term } : { collection, term, expectedWorkspace };
+    const args = { collection, term, ...(expectedWorkspace === undefined ? {} : { expectedWorkspace }), ...(facet === undefined ? {} : { facet }) };
     const result = await caller.cap<{ keys?: string[] | null }>("storage.docs", "search", args);
     const keys = result?.keys;
     return Array.isArray(keys) && keys.every((key) => typeof key === "string") ? keys : undefined;
@@ -35,18 +44,22 @@ type DocumentListRow = { key: string; pinned: boolean; updatedAt: number };
 
 /** Notes in index order, including cutoff ties, and the total for the filter.
  * Check each row's rank when fetching its value. `undefined` requests a storage scan.
+ * With `facet`, the rows and the total cover only the notes inside it; check the facet on the values too. A host
+ * that predates facets ignores the argument and answers for every note, which its reply shows by not saying
+ * `facet: true`: that is `undefined` here.
  */
 export async function indexedDocumentList(
   caller: DocumentCaller,
   order: DocumentOrder,
   limit: number,
+  facet?: DocumentFacet,
 ): Promise<{ rows: DocumentListRow[]; total: number } | undefined> {
   try {
-    const result = await caller.cap<{ rows?: DocumentListRow[] | null; total?: number | null }>(
-      "storage.docs", "list", { collection: "notes", order, limit },
+    const result = await caller.cap<{ rows?: DocumentListRow[] | null; total?: number | null; facet?: boolean }>(
+      "storage.docs", "list", { collection: "notes", order, limit, ...(facet === undefined ? {} : { facet }) },
     );
     const { rows, total } = result ?? {};
-    if (!Array.isArray(rows) || rows.length > 500 || typeof total !== "number" || !Number.isSafeInteger(total)
+    if ((facet !== undefined && result?.facet !== true) || !Array.isArray(rows) || rows.length > 500 || typeof total !== "number" || !Number.isSafeInteger(total)
         || total < rows.length || rows.length < Math.min(limit, total)
         || !rows.every((row) => row && typeof row.key === "string" && row.key.startsWith("note:")
           && typeof row.pinned === "boolean" && Number.isFinite(row.updatedAt)

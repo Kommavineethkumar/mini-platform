@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Kin across apps (ROOMS-SPEC.md 3.8): a Browser tab opened from a link in another app's row (a Terminal session, a pinned
 // PDF) publishes `opened` with that app; the model names that row, walks the thread through it, and calls it honestly once
-// it is gone: "something now closed", never "a closed tab", since it was no tab.
+// it is gone: "a Terminal session that ended" (another app's row "something now closed"), never "a closed tab", since it was no tab.
 import { describe, expect, it } from "vitest";
 import { closedName, kinEntries, kinGraph, kinMarkLabel } from "./rooms";
 import { keyOf, type SbEntry } from "./sidebarModel";
@@ -28,10 +28,11 @@ describe("a tab opened from a link in another app", () => {
     expect(kinMarkLabel(g.of(K("t3")))).toBe("Opened from q3.pdf");
   });
 
-  it("once the session has ended, says something now closed; a closed opener tab is still a closed tab", () => {
-    expect(kinMarkLabel(kinGraph([t1], []).of(K("t1")))).toBe("Opened from something now closed");
+  it("once the session has ended, says a Terminal session that ended; a closed opener tab is still a closed tab", () => {
+    expect(kinMarkLabel(kinGraph([t1], []).of(K("t1")))).toBe("Opened from a Terminal session that ended");
     expect(kinMarkLabel(kinGraph([t2], []).of(K("t2")))).toBe("Opened from a closed tab");
-    expect(closedName({ key: K("s1", T), acrossApps: true })).toBe("something now closed");
+    expect(closedName({ key: K("s1", T), acrossApps: true })).toBe("a Terminal session that ended");
+    expect(closedName({ key: K("docs/q3.pdf", R), acrossApps: true })).toBe("something now closed"); // a PDF no longer pinned
     expect(closedName({ key: K("t9"), acrossApps: true })).toBe("a closed tab"); // a Browser row is a tab, whoever links it
     expect(closedName({ key: K("x", "browser") })).toBe("a closed tab");
   });

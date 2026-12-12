@@ -33,6 +33,11 @@ export interface Services {
   loadSample(): Promise<void>;
   /** Actions of all installed Mini apps, for search. */
   listActions(): Promise<{ id: string; title: string; app?: string }[]>;
+  /**
+   * "Keep in Notes": hands a page's markdown to Notes as a notebook note (the `create.note` intent, the person's press).
+   * True once Notes has it; false when it was cancelled or there is no Notes. Absent where there is no Mini to hand it to.
+   */
+  keepInNotes?(markdown: string): Promise<boolean>;
 }
 
 /** Moldable's Labs switches (its own manifest settings), followed live. */

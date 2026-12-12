@@ -212,16 +212,29 @@ describe("runLasso", () => {
     expect(d.toast).toHaveBeenCalled();
     expect(lassoSelection.value).not.toBeNull();
   });
-  it("intent: delivers as the app the selection came from, with text, title and url", async () => {
+  const jot: LassoAction = { id: "jot", label: "Jot", icon: "note", enabled: true, on: "text", run: { kind: "intent", intent: "create.note" } };
+  it("Save to Notes opens Notes' sheet as the app the selection came from, citing the page and the app", async () => {
     const d = deps();
     await runLasso(act("save-note"), d);
+    expect(d.sendIntent).toHaveBeenCalledWith("dev.mini.notes", "share.text", { text: "Hello brave world", title: "A page", sourceTitle: "A page", url: "https://example.com/a", app: "Notes" }, "dev.mini.notes/view:capture");
+    expect(lassoSelection.value).toBeNull();
+  });
+  it("Save to Notes never makes a title up from the text", async () => {
+    setLassoSelection(sel({ url: undefined, title: undefined }));
+    const d = deps();
+    await runLasso(act("save-note"), d);
+    expect(d.sendIntent).toHaveBeenCalledWith("dev.mini.notes", "share.text", { text: "Hello brave world", app: "Notes" }, "dev.mini.notes/view:capture");
+  });
+  it("intent: create.note (a shortcut of the person's own) delivers with text, title and url, as before", async () => {
+    const d = deps();
+    await runLasso(jot, d);
     expect(d.sendIntent).toHaveBeenCalledWith("dev.mini.notes", "create.note", { text: "Hello brave world", title: "A page", url: "https://example.com/a" }, undefined);
     expect(lassoSelection.value).toBeNull();
   });
   it("intent: a page-less selection gets a title from its text and no url", async () => {
     setLassoSelection(sel({ url: undefined, title: undefined }));
     const d = deps();
-    await runLasso(act("save-note"), d);
+    await runLasso(jot, d);
     expect(d.sendIntent).toHaveBeenCalledWith("dev.mini.notes", "create.note", { text: "Hello brave world", title: "Hello brave world" }, undefined);
   });
   it("intent: passes a named handler through", async () => {

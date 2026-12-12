@@ -11,6 +11,7 @@ import { checkEntryKin } from "@mini/types";
 import { keyOf, pilesOf, timeOf, type Pile, type SbEntry } from "./sidebarModel";
 import { parseLanes, type RoomLanes } from "./lanes";
 import { parseFork, type ForkInfo } from "./forkMoment";
+import { TERMINAL_APP } from "./labs";
 
 // ---------------------------------------------------------------- types
 
@@ -860,11 +861,14 @@ export function besideOrder<T>(row: T, rel: { entry: T | null; dir: KinDir }): [
 }
 
 /**
- * What a relative is called when nothing names it (closed, never kept by a room): a Browser tab is "a closed tab", a row of
- * another app (a Terminal session that ended, a file or PDF no longer pinned) "something now closed", since it was no tab.
+ * What a relative is called when nothing names it (closed, never kept by a room): a Browser tab is "a closed tab", a
+ * Terminal session "a Terminal session that ended" (its process is gone, so nothing offers to reopen it), and a row of
+ * another app (a file or PDF no longer pinned) "something now closed", since it was no tab.
  */
 export const closedName = (r: Pick<KinRelative, "key" | "acrossApps">): string =>
-  !r.acrossApps || r.key.startsWith(`dev.mini.browser\u001f`) ? "a closed tab" : "something now closed";
+  !r.acrossApps || r.key.startsWith(`dev.mini.browser\u001f`)
+    ? "a closed tab"
+    : appOfKey(r.key) === TERMINAL_APP ? "a Terminal session that ended" : "something now closed";
 
 /**
  * The kin mark's words: "Opened from Ring buffers" when the opener is known; else, for a copy Passing paper's Copy made,

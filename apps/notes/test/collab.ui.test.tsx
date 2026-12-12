@@ -37,6 +37,12 @@ import { BRIEF_ROOM, validSection, type BriefArrangement, type Section } from ".
 import { NOTE_ENTRY_BYTES, type NotesArrangement, type NotesRoom } from "../src/collab";
 import type { Note } from "../src/core";
 
+/** The value, or the test fails here saying it was missing. */
+function must<T>(v: T | null | undefined): T {
+  if (v === null || v === undefined) throw new Error("expected a value");
+  return v;
+}
+
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 
@@ -69,7 +75,7 @@ function relay() {
           const numbered = ops.map((op) => ({ ...copy(op), seq: ++head }) as WireOp);
           log.push(...numbered);
           others({ k: "ops", head, session: ctx.session, ops: numbered, origin: "remote" });
-          return { head, applied: numbered.map((op, i) => ({ i, seq: op.seq! })), rejected: [] };
+          return { head, applied: numbered.map((op, i) => ({ i, seq: must(op.seq) })), rejected: [] };
         },
         presence(p: WirePresence) { others({ k: "presence", peer: p }); },
         listen(cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },
@@ -143,7 +149,7 @@ const note = (id: string, text: string, pinned = false, at = 1): Note => ({ id, 
 const byLabel = (label: string, root: ParentNode = host) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 const byText = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text) as HTMLButtonElement | undefined;
 const titles = () => [...host.querySelectorAll(".item .title")].map((e) => e.textContent);
-const textarea = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note text"]')!;
+const textarea = () => must(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note text"]'));
 const type = async (text: string) => {
   const ta = textarea();
   await act(async () => { ta.dispatchEvent(new Event("focus")); ta.value = text; ta.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -356,7 +362,7 @@ describe("Notes in a team workspace", () => {
       ta.dispatchEvent(new Event("blur"));
       preview.click();
     });
-    expect(textarea()).toBeNull();
+    expect(host.querySelector('textarea[aria-label="Note text"]')).toBeNull();
     await vi.waitFor(() => expect(asha.get("n_a")?.value.text).toBe("確認しました。"));
   });
 
@@ -381,14 +387,14 @@ describe("Notes in a team workspace", () => {
 
     // pinning is shared: the note's flag and the shared order of pinned notes
     await click(byLabel("Pin note"));
-    expect(asha.get(mine!.id)?.value.pinned).toBe(true);
-    expect(asha.arrangement().pinned).toEqual([mine!.id]);
-    await asha.batch([{ op: "set", id: "n_a", value: { ...note("n_a", "Asha's plan"), pinned: true } }, { op: "arr", key: "pinned", value: ["n_a", mine!.id] }]);
+    expect(asha.get(must(mine).id)?.value.pinned).toBe(true);
+    expect(asha.arrangement().pinned).toEqual([must(mine).id]);
+    await asha.batch([{ op: "set", id: "n_a", value: { ...note("n_a", "Asha's plan"), pinned: true } }, { op: "arr", key: "pinned", value: ["n_a", must(mine).id] }]);
     await tick();
     expect(titles().slice(0, 2)).toEqual(["Asha's plan", "Mine"]);
 
     // a teammate's edit to the note I have open replaces the text while I have nothing unsaved
-    await asha.update(mine!.id, { ...asha.get(mine!.id)!.value, text: "Mine\nedited by Asha" });
+    await asha.update(must(mine).id, { ...must(asha.get(must(mine).id)).value, text: "Mine\nedited by Asha" });
     await tick();
     expect(textarea().value).toBe("Mine\nedited by Asha");
   });
@@ -417,6 +423,83 @@ describe("Notes in a team workspace", () => {
   });
 });
 
+describe("A note's kind in a team workspace", () => {
+  const kindButton = () => [...host.querySelectorAll<HTMLButtonElement>(".editor .bar button")].find((b) => /Change kind/.test(b.getAttribute("aria-label") ?? ""));
+  const menuItem = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Change kind"] [role="menuitem"]')].find((m) => m.textContent === name);
+  const pick = async (name: string) => { await click(kindButton()); await click(menuItem(name)); };
+
+  it("changes a shared note's kind for everyone, and a plain note keeps no `kind` key", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", { ...note("n_a", "Article"), kind: "clip" });
+    await asha.update("n_b", note("n_b", "Plain", false, 2));
+    await mount(teamScope("member"));
+    await click([...host.querySelectorAll(".item")].find((r) => r.querySelector(".title")?.textContent === "Article"));
+    expect(must(kindButton()).textContent).toBe("Clip");
+    expect(must(kindButton()).disabled).toBe(false);
+
+    await pick("Bookmark");
+    expect(asha.get("n_a")?.value.kind).toBe("bookmark");
+    expect(asha.get("n_a")?.value.text).toBe("Article");
+    expect(must(kindButton()).textContent).toBe("Bookmark");
+
+    await pick("Note");
+    expect("kind" in must(asha.get("n_a")).value).toBe(false);
+    expect(must(kindButton()).getAttribute("aria-label")).toBe("Change kind");
+
+    // a plain note can be given a kind here too
+    await click([...host.querySelectorAll(".item")].find((r) => r.querySelector(".title")?.textContent === "Plain"));
+    expect(must(kindButton()).disabled).toBe(false);
+    await pick("Recipe");
+    expect(asha.get("n_b")?.value.kind).toBe("recipe");
+    expect(mocks.api.update).not.toHaveBeenCalled();
+  });
+
+  it("a teammate's change of kind shows on the open note, and is no conflict with my unsaved text", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await act(() => {
+      const ta = textarea();
+      ta.value = "Base note\nmy edit";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await asha.update("n_a", { ...must(asha.get("n_a")).value, kind: "transcript" });
+    await tick();
+    expect(byText("Keep mine")).toBeUndefined();
+    expect(textarea().value).toBe("Base note\nmy edit");
+    expect(must(kindButton()).textContent).toBe("Transcript");
+
+    // my save is made on their version: my text, their kind
+    await act(async () => { textarea().dispatchEvent(new Event("blur")); });
+    await vi.waitFor(() => expect(asha.get("n_a")?.value.text).toBe("Base note\nmy edit"));
+    expect(asha.get("n_a")?.value.kind).toBe("transcript");
+    expect(byText("Keep mine")).toBeUndefined();
+    expect(must(kindButton()).textContent).toBe("Transcript");
+  });
+
+  it("a viewer sees the kind but cannot change it; in their personal copy they can, and the team's stays", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", { ...note("n_a", "Article"), kind: "clip" });
+    await mount(teamScope("viewer"));
+    await click(host.querySelector(".item"));
+    expect(must(kindButton()).textContent).toBe("Clip");
+    expect(must(kindButton()).disabled).toBe(true);
+
+    const sent = net.log.length;
+    await click(host.querySelector(".collab-pill"));
+    await click(byText("Switch to my personal copy"));
+    await click(host.querySelector(".item"));
+    // the copy starts with the team's kinds
+    expect(must(kindButton()).textContent).toBe("Clip");
+    expect(must(kindButton()).disabled).toBe(false);
+    await pick("Notebook");
+    expect(must(kindButton()).textContent).toBe("Notebook");
+    expect(net.log.length).toBe(sent);
+    expect(asha.get("n_a")?.value.kind).toBe("clip");
+  });
+});
+
 describe("Notes for a view-only role", () => {
   for (const role of ["viewer", "guest"] as const) {
     it(`${role}: shows the note, marks the editor read-only and sends nothing`, async () => {
@@ -426,13 +509,13 @@ describe("Notes for a view-only role", () => {
       const c = await mount(teamScope(role));
       expect(host.querySelector(".collab-pill")?.textContent).toContain("View only");
       expect(host.querySelector('[role="note"]')?.textContent).toContain("View only. You can still arrange your own view.");
-      expect(byLabel("New note")!.disabled).toBe(true);
+      expect(must(byLabel("New note")).disabled).toBe(true);
 
       await click(host.querySelector(".item"));
       expect(textarea().getAttribute("aria-readonly")).toBe("true");
       expect(textarea().readOnly).toBe(true);
       expect(byLabel("Delete note")).toBeNull();
-      expect(byLabel("Pin note")!.disabled).toBe(true);
+      expect(must(byLabel("Pin note")).disabled).toBe(true);
       await type("Beta\nI should not be able to write this");
       expect(net.log.length).toBe(sent);
       expect(asha.get("n_a")?.value.text).toBe("Beta");
@@ -617,9 +700,9 @@ it("closes a project brief and its open editor when Notes changes project", asyn
   await vi.waitFor(() => expect(byLabel("Edit Original project plan")).toBeTruthy());
   await click(byLabel("Edit Original project plan"));
   const draft = "Private unsent text from the original project.";
-  const area = host.querySelector<HTMLTextAreaElement>(".brief-editor textarea")!;
+  const area = must(host.querySelector<HTMLTextAreaElement>(".brief-editor textarea"));
   await act(() => { area.value = draft; area.dispatchEvent(new Event("input", { bubbles:true })); });
-  const ids = { account: initial.account, orgId: initial.orgId!, workspaceId: initial.workspaceId!, projectId: "other-project" };
+  const ids = { account: initial.account, orgId: must(initial.orgId), workspaceId: must(initial.workspaceId), projectId: "other-project" };
   const changed = { ...initial, ...ids, kind:"project" as const, key: collabScopeKey("project", ids), label:{ workspace: "Design", project:"Other project" } };
   await act(() => { c.setScope(changed); });
   await tick();

@@ -12,6 +12,8 @@
 // The matching is Notes' (apps/notes/src/stainMarks.ts), kept as a small copy: the two apps share no package for text
 // helpers, and both must read a value as the Agent's `holdsValue` does. A change to one belongs in the other.
 
+import { amountSpans } from "./stainAmount";
+
 /** The command the shell sends (the same name as `STAIN_COMMAND` in ui/shell/src/frame/stainNotes.ts). */
 export const STAIN_COMMAND = "labs.stain";
 /** At most this many values are kept from the shell's word. */
@@ -78,8 +80,20 @@ export function watchStain(m: { on(ev: "command", fn: (cmd: { name: string; args
 const WORD = /[\p{L}\p{N}]/u;
 const ADDRESS_PART = /[\p{L}\p{N}._%+-]/u;
 
-/** Where `value` stands in `text` as a whole word (an address case-blind), as the Agent's `holdsValue` reads it. Pure. */
+/**
+ * Where `value` stands in `text` as a whole word (an address case-blind, an amount however it is written: "22 €" for the
+ * Agent's "€22", round eighty-five), as the Agent's `holdsValue` reads it. Pure.
+ */
 function spansOf(text: string, value: string): [number, number][] {
+  const money = amountSpans(text, value);
+  if (!money.length) return textSpansOf(text, value);
+  const out = [...money];
+  for (const [f, t] of textSpansOf(text, value)) if (!out.some(([a, b]) => a === f && b === t)) out.push([f, t]);
+  return out.sort((x, y) => x[0] - y[0]);
+}
+
+/** Where `value` stands in `text` as written: a whole word, an address case-blind. */
+function textSpansOf(text: string, value: string): [number, number][] {
   const blind = value.includes("@");
   let hay = blind ? text.toLowerCase() : text;
   let want = blind ? value.toLowerCase() : value;

@@ -9,6 +9,7 @@ import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
 import { makeHandlers } from "./handlers";
 import { isPdfPath, openTarget } from "./policy";
+import { documentCapture, keptAboutView, shareText } from "./notesHandoff";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
@@ -682,17 +683,18 @@ export function App() {
     if (!model || notesPending.current === s.generation || !currentMenuPage()) return;
     const sel = selectionText().trim();
     const c = citation(s.title, model, s.page, sel || undefined);
-    const body = sel ? `${c.text}` : `${c.text}\n\n${(model.pages[s.page - 1]?.text ?? "").slice(0, 1500)}`;
+    // Notes' capture sheet opens with the selection (or the page's text) and where it came from; nothing is saved until the
+    // person presses Save there (notesHandoff.ts).
+    const handoff = shareText({ title: s.title, path: s.path, page: s.page }, sel, model.pages[s.page - 1]?.text ?? "", c.text);
     notesPending.current = s.generation;
     paintHandoffs(n => n + 1);
     setPopover("");
     setNotice("");
     const unconfirmed = "Could not confirm the save. Check Notes before trying again.";
     try {
-      const r = await mini.intents.send({ intent: "create.note", data: { title: `Reader: ${s.title}`, text: body } });
-      if (s.generation !== session.state.generation) return;
-      if (r.ok) mini.ui.toast("Saved to Notes");
-      else if (r.status === "pending") setNotice("Saving to Notes is waiting for approval in Requests.");
+      const r = await mini.intents.send(handoff);
+      if (s.generation !== session.state.generation || r.ok) return;
+      if (r.status === "pending") setNotice("Saving to Notes is waiting for approval in Requests.");
       else if (r.status === "none") setNotice("No Notes app is installed to save this to.");
       else if (r.status !== "cancelled") setNotice(unconfirmed);
     } catch {
@@ -703,6 +705,13 @@ export function App() {
         if (s.generation === session.state.generation) paintHandoffs(n => n + 1);
       }
     }
+  };
+  // "Save PDF to Notes" and "Kept about this PDF": Notes' own views, for a workspace PDF (a picked file has no path to name).
+  const openInNotes = (target: { app: string; view: string; slot: "pane" | "sidebar-panel"; params: Record<string, unknown> } | null) => {
+    if (!target || !currentMenuPage()) return;
+    setPopover("");
+    setNotice("");
+    try { mini.ui.openView(target); } catch { setNotice("Notes could not be opened. Check that Notes is installed."); }
   };
   const citationRequest = useRef(0);
   const copyCitation = async () => {
@@ -910,6 +919,8 @@ export function App() {
           <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
           <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
           <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
+          {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(documentCapture({ title: s.title, path: s.path, page: s.page }))}><Icon name="bookmark" size={14} />Save PDF to Notes</button>}
+          {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(keptAboutView({ title: s.title, path: s.path, page: s.page }))}><Icon name="note" size={14} />Kept about this PDF</button>}
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
           {places.canPin && <button type="button" role="menuitem" onClick={() => { setPopover(""); void places.togglePin(); }}><Icon name="pin" size={14} />{places.pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</button>}
           {places.canPin && places.pinned && <button type="button" role="menuitem" onClick={() => { setPopover(""); void places.rememberSpot(); }}><Icon name="bookmark" size={14} />Remember this spot</button>}

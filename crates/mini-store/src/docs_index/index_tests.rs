@@ -2090,3 +2090,127 @@ mod agent_chats {
         }
     }
 }
+
+#[test]
+fn a_facet_is_kept_exactly_or_the_row_is_not_trusted() {
+    use mini_contract::{DocumentFacet, DocumentOrder};
+    let row = |key: &str, kind: &str| {
+        let kind = if kind.is_empty() {
+            String::new()
+        } else {
+            format!(r#","kind":{kind}"#)
+        };
+        Ok::<_, Infallible>((
+            key.to_string(),
+            format!(r#"{{"text":"shared words","pinned":false,"updatedAt":1{kind}}}"#),
+        ))
+    };
+    let long = format!("\"{}\"", "k".repeat(65));
+    let plain = [
+        row("note:absent", ""),
+        row("note:clip", r#""clip""#),
+        row("note:empty", r#""""#),
+        row("note:long", &long),
+        row("note:null", "null"),
+        row("note:number", "7"),
+        row("note:object", r#"{"is":"clip"}"#),
+        row("note:unicode", r#""café""#),
+    ];
+    let index = DocsIndex::build_rows(plain, &NOTES_FIELDS, DocsLimits::default());
+    let is = |kind: &str| DocumentFacet::Is(kind.into());
+    let listed = |index: &DocsIndex, facet: &DocumentFacet| {
+        let page = index.list(DocumentOrder::Updated, 20, Some(facet)).unwrap();
+        assert_eq!(page.total, page.rows.len());
+        let keys: Vec<_> = page.rows.into_iter().map(|row| row.key).collect();
+        keys.join(" ")
+    };
+    assert_eq!(listed(&index, &is("clip")), "note:clip");
+    assert_eq!(listed(&index, &is("café")), "note:unicode");
+    assert_eq!(listed(&index, &is("is")), "");
+    // Everything that is not a string a filter could name counts as having no facet, as `kindOf` reads it.
+    assert_eq!(
+        listed(
+            &index,
+            &DocumentFacet::Not(vec!["clip".into(), "café".into()])
+        ),
+        "note:absent note:empty note:long note:null note:number note:object"
+    );
+    assert_eq!(
+        index.candidates_within(&["shared"], Some(&is("clip"))),
+        DocsAnswer::Keys(vec!["note:clip".into()])
+    );
+
+    // An escaped or duplicated facet could decode differently in JS: the row is always a candidate and the list,
+    // which cannot rank it, falls back.
+    for kind in [
+        r#""cl\u0069p""#,
+        r#""clip\u0000""#,
+        r#""a\ud800""#,
+        r#""clip","kind":"recipe""#,
+    ] {
+        let rows = [
+            row("note:clip", r#""clip""#),
+            row("note:odd", kind),
+            row("note:plain", ""),
+        ];
+        let index = DocsIndex::build_rows(rows, &NOTES_FIELDS, DocsLimits::default());
+        assert_eq!(
+            index.list(DocumentOrder::Updated, 20, Some(&is("clip"))),
+            Err(Fallback::MetadataUnusable),
+            "{kind}"
+        );
+        for (facet, keys) in [
+            (is("clip"), vec!["note:clip", "note:odd"]),
+            (is("recipe"), vec!["note:odd"]),
+            (
+                DocumentFacet::Not(vec!["clip".into()]),
+                vec!["note:odd", "note:plain"],
+            ),
+        ] {
+            let keys = keys.into_iter().map(String::from).collect();
+            assert_eq!(
+                index.candidates_within(&["shared"], Some(&facet)),
+                DocsAnswer::Keys(keys),
+                "{kind}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_repair_replaces_and_clears_a_rows_facet() {
+    use mini_contract::{DocumentFacet, DocumentOrder};
+    let note =
+        |kind: &str| format!(r#"{{"text":"shared words","pinned":false,"updatedAt":1{kind}}}"#);
+    let rows = [Ok::<_, Infallible>((
+        "note:a".to_string(),
+        note(r#","kind":"clip""#),
+    ))];
+    let mut index = DocsIndex::build_rows(rows, &NOTES_FIELDS, DocsLimits::default());
+    let clips = |index: &DocsIndex| {
+        index
+            .list(
+                DocumentOrder::Updated,
+                5,
+                Some(&DocumentFacet::Is("clip".into())),
+            )
+            .unwrap()
+            .total
+    };
+    assert_eq!(clips(&index), 1);
+    let put = |json: String| {
+        [Ok::<_, Infallible>(DocChange::Put {
+            key: "note:a".into(),
+            json,
+        })]
+    };
+    index.apply_changes(put(note(""))).unwrap();
+    assert_eq!(clips(&index), 0);
+    index.apply_changes(put(note(r#","kind":"clip""#))).unwrap();
+    assert_eq!(clips(&index), 1);
+    index.apply_changes(put("not json".into())).unwrap();
+    assert_eq!(
+        index.candidates_within(&["shared"], Some(&DocumentFacet::Is("recipe".into()))),
+        DocsAnswer::Keys(vec!["note:a".into()])
+    );
+}

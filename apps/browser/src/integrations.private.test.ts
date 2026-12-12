@@ -52,6 +52,20 @@ describe("a public tab's hand-off", () => {
     for (const marker of Object.values(OWN)) expect(everythingSent()).not.toContain(String(marker));
   });
 
+  it.each([["notePage", ["app", "prefer", "text", "title", "url"]], ["noteSelection", ["app", "prefer", "selection", "title", "url"]]] as const)(
+    "to Notes' capture sheet carries exactly the page's address, title and the text read, none of the tab's own state: %s", async (action, keys) => {
+      await sharePageAction("pub", action, "a chosen passage");
+      expect(send).not.toHaveBeenCalled();
+      expect(call).not.toHaveBeenCalled();
+      expect(openView).toHaveBeenCalledTimes(1);
+      const opened = openView.mock.calls[0][0];
+      expect(opened).toMatchObject({ app: "dev.mini.notes", view: "capture", slot: "pane" });
+      expect(Object.keys(opened.params).sort()).toEqual(["capture", "kinFrom", "kinPage"]);
+      expect(Object.keys(opened.params.capture).sort()).toEqual(keys);
+      expect(opened.params.kinFrom).toBe("pub");
+      for (const marker of Object.values(OWN)) expect(everythingSent()).not.toContain(String(marker));
+    });
+
   it("to the Editor carries exactly the draft's text, title and source URL", async () => {
     await sharePageAction("pub", "editor", "const x = 1;");
     expect(openView).toHaveBeenCalledWith({ app: "dev.mini.editor", view: "main", slot: "pane", params: { draft: { text: "const x = 1;", title: "Public post", sourceUrl: "https://public.example/post" } } });

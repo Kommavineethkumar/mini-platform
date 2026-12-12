@@ -6,7 +6,7 @@
 import type { CollabOp, CollabRoom } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import type { api } from "./api";
-import { MAX_TEXT, newId, requireText, searchNotes, sortNotes, view, type Note } from "./core";
+import { MAX_TEXT, kindOf, newId, optionalKind, requireText, searchNotes, sortNotes, view, withKind, type Note } from "./core";
 
 /** `pinned`: shared order of the pinned notes. `sort`: how the rest is sorted (each person's own, through `room.personal`). */
 export type NotesArrangement = string[] | "recent" | "title";
@@ -54,10 +54,13 @@ export function roomStore(room: NotesRoom, ifSeqOf?: (id: string) => number | un
   };
   return {
     list: async () => all().map(view),
-    search: async (query) => searchNotes(all(), query, 100),
-    async create(text, pinned = false) {
+    // The kind narrows the notes before the best 100 are taken, as the worker's search does.
+    search: async (query, kind) => searchNotes(kind ? all().filter((n) => kindOf(n) === kind) : all(), query, 100),
+    async create(text, pinned = false, _expectedWorkspace, forkOf) {
       const now = Date.now(), id = newId(now);
-      const note: Note = { id, text: requireText(text), pinned, createdAt: now, updatedAt: now };
+      // A copy is what its original in this room is, as in the worker; anything else starts as a plain note, with no `kind` key.
+      const original = forkOf ? room.get(forkOf)?.value : undefined;
+      const note = withKind<Note>({ id, text: requireText(text), pinned, createdAt: now, updatedAt: now }, kindOf(original));
       await room.batch([{ op: "set", id, value: note }, ...(pinned ? pinOp(id, true) : [])]);
       return { id, note: view(note) };
     },
@@ -66,8 +69,13 @@ export function roomStore(room: NotesRoom, ifSeqOf?: (id: string) => number | un
       if (!cur) throw new Error("That note no longer exists.");
       const text = patch.text === undefined ? cur.text : requireText(patch.text);
       const pinned = patch.pinned ?? cur.pinned;
-      if (text === cur.text && pinned === cur.pinned) return view(cur);
-      const next: Note = { ...cur, text, pinned, updatedAt: text !== cur.text ? Date.now() : cur.updatedAt };
+      // Reclassifying, as in the worker: only when the kind asked for is not what the note already is. A plain note keeps
+      // no `kind` key, and a kind this version does not know is left as stored by a text edit or a pin.
+      const kind = optionalKind(patch.kind);
+      const rekind = kind !== undefined && kind !== kindOf(cur);
+      if (text === cur.text && pinned === cur.pinned && !rekind) return view(cur);
+      const edited: Note = { ...cur, text, pinned, updatedAt: text !== cur.text || rekind ? Date.now() : cur.updatedAt };
+      const next = rekind ? withKind(edited, kind) : edited;
       const ifSeq = ifSeqOf?.(id);
       await room.batch([{ op: "set", id, value: next, ...(ifSeq !== undefined ? { ifSeq } : {}) }, ...(pinned !== cur.pinned ? pinOp(id, pinned) : [])]);
       return view(next);

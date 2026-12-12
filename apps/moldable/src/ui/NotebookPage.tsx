@@ -44,6 +44,12 @@ export function NotebookPage({ page, pages, services, inspect, onChange, onOpenT
     requestAnimationFrame(() => list.current?.querySelectorAll<HTMLElement>(".sf-snip")[Math.min(i, page.snippets.length - 2)]?.focus());
   };
   const exportMarkdown = async () => setNote((await copy(toMarkdown(page))) ? "Copied the page as markdown." : "Could not copy to the clipboard.");
+  // A copy the person makes, as a notebook note in Notes; the page here stays as it is.
+  const keepInNotes = async () => {
+    if (!services.keepInNotes) return;
+    try { setNote((await services.keepInNotes(toMarkdown(page))) ? "Kept a copy in Notes as a notebook note. Run it from there." : "Not kept in Notes."); }
+    catch { setNote("Could not hand the page to Notes."); }
+  };
 
   return (
     <article class="sf-page" aria-label={page.title || "Untitled"}>
@@ -59,6 +65,7 @@ export function NotebookPage({ page, pages, services, inspect, onChange, onOpenT
           {(close) => (
             <>
               <MenuItem icon="copy" onClick={() => { close(); void exportMarkdown(); }}>Export markdown</MenuItem>
+              {services.keepInNotes && <MenuItem icon="note" onClick={() => { close(); void keepInNotes(); }}>Keep in Notes</MenuItem>}
               <MenuItem icon="download" onClick={() => { close(); setDialog("import"); }}>Import markdown</MenuItem>
               <MenuItem icon="trash" danger onClick={() => { close(); setDialog("delete"); }}>Delete page</MenuItem>
             </>

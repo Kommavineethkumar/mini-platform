@@ -11,6 +11,7 @@ import {
 import { isAdminRole } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
+import { safeEntryPath } from "../kept";
 
 const FAULT_TEXT = "This folder's access file could not be read. Only organisation owners can open it.";
 const NOT_CONNECTED = "Your organisation has not connected a knowledge repository yet.";
@@ -31,7 +32,9 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
   const manage = isAdminRole(s.role) || s.isOperator;
   const now = useNow();
   const [path, setPath] = useState("");
-  const [entryPath, setEntryPath] = useState<string | null>(null);
+  // An entry named by the nav (a row from Notes: `{ section: "knowledge", entry }`) opens on arrival and on each new open.
+  const navEntry = () => (s.nav?.section === "knowledge" ? safeEntryPath(s.nav.params?.entry) : null);
+  const [entryPath, setEntryPath] = useState<string | null>(navEntry);
   const [q, setQ] = useState("");
   const [tick, setTick] = useState(0);
   const [labels, setLabels] = useState<Record<string, string>>({});
@@ -63,6 +66,12 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
   }, [tree.data, tree.loading, tree.error]);
 
   useEffect(() => { if (tree.data) setLabels((l) => mergeLabels(l, tree.data?.folders ?? [])); }, [tree.data]);
+  const firstNav = useRef(s.nav);
+  useEffect(() => {
+    if (s.nav === firstNav.current) return;
+    const e = navEntry();
+    if (e) { setQ(""); setEntryPath(e); }
+  }, [s.nav]);
 
   const [visible, setVisible] = useState(document.visibilityState !== "hidden");
   const visibleRef = useRef(visible);

@@ -498,6 +498,28 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const canConfigure = !!data && (can.columns || !!can.levels?.org || !!can.levels?.workspace || !!can.levels?.project);
   const open = openId ? tasks.find((t) => t.id === openId) ?? null : null;
 
+  const openMention = async (id: string, active: () => boolean): Promise<boolean | "routed"> => {
+    if (!active() || liveBoardApi.current !== api) return false;
+    if (tasks.some(task => task.id === id)) { setOpenId(id); return true; }
+    const ticket = ++openEpoch.current;
+    const { task } = await api.task(id);
+    if (!active() || liveBoardApi.current !== api || openEpoch.current !== ticket) return false;
+    const org = bare(ctx.org);
+    const taskOrg = (task as Task & { orgId?: string } | undefined)?.orgId;
+    if (!ctx.account || !org || task?.id !== id || taskOrg !== org || !task.workspaceId) {
+      throw new Error("Mini could not verify the board for this mention.");
+    }
+    const workspace = bare(task.workspaceId), project = bare(task.projectId);
+    if (!workspace) throw new Error("Mini could not verify the board for this mention.");
+    if (workspace === bare(ctx.workspace) && project === bare(ctx.project)) {
+      throw new Error("Refresh this board before opening the mentioned task.");
+    }
+    mini.ui.openView({ view: "main", params: { task: id }, context: {
+      account: ctx.account, org, workspace: `${ctx.account}/${workspace}`, ...(project ? { project } : {}),
+    } });
+    return "routed";
+  };
+
   const reloadMilestones = () => { api.milestones().then(setMilestones).catch(() => {}); };
   /** A timeline bar dragged to another day: the task's due date moves there. */
   const reschedule = async (t: Task, due: string) => {
@@ -946,7 +968,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         ) : (
           <PageHead icon="kanban" title="Board" count={data ? tasks.length : undefined} sub={headSub} right={headRight} />
         )}
-        {!personal && <><BoardCollaboration room={presenceRoom} onOpen={setOpenId} /><BoardMentions account={ctx.account??""} org={bare(ctx.org)} onOpen={setOpenId}/></>}
+        {!personal && <><BoardCollaboration room={presenceRoom} onOpen={setOpenId} /><BoardMentions account={ctx.account??""} org={bare(ctx.org)} onOpen={openMention}/></>}
         {!!pendingChecks.length && data && (
           <section aria-label="Pending completion checks" class="gate">
             <div class="cap">Pending completion checks</div>

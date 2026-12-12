@@ -229,6 +229,8 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
     const views = a.manifest.views.filter(v => !isTeamFrameReader(a.id, v.id));
     for (const v of views) {
       if (v.title === a.manifest.name && views.length === 1) continue;
+      // A view that only makes sense opened by an app with params (`unlisted`, CONTRACT § 5) is not a command of its own.
+      if (v.unlisted === true) continue;
       out.push({ id: `view:${a.id}/${v.id}`, kind: "view", title: `${a.manifest.name} · ${v.title}`, sub: `${a.id}/${v.id}`, data: { appId: a.id, viewId: v.id } });
     }
   }

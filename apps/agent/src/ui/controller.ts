@@ -42,6 +42,7 @@ import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Q
 import { playbookRunOptions } from "../core/playbook-run";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { MAX_PREFILL, hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
+import { keptMemoryParam, notesMemoryView } from "../core/kept";
 import { claimCrossing } from "../core/customs-arrival";
 import { CABLE_SOURCE, cableText } from "../core/cable";
 import { SEAM_SOURCE_DRAFT } from "../core/seam-box";
@@ -1512,6 +1513,9 @@ export class Controller {
         // Living seams (labs): the seam ledger's "Go to where it came from" names a message; only the view moves to it.
         const back = seamItemOf(args.params);
         if (back) { void this.seamGoBack(back.convId, back.item); return; }
+        // A memory row on Notes' shelf (`kept.items`): only the Memory sheet opens, at that note; nothing else is taken from it.
+        const kept = keptMemoryParam(args.params);
+        if (kept) { void this.openMemory(kept); return; }
         const id = (args.params as { conversationId?: unknown } | undefined)?.conversationId;
         // Stream's Manage: that bot's Bot Studio, over its chat
         const studio = (args.params as { studio?: unknown } | undefined)?.studio === true;
@@ -3534,14 +3538,27 @@ export class Controller {
     return { workspace: cx?.workspace, org: cx?.org, project: chat?.projectId ?? cx?.project, chatId: chat?.id, workspaceName: this.state.workspaceName, projectName: chat?.project };
   }
 
-  async openMemory() {
-    this.set({ memory: { ...this.state.memory, open: true, loading: true, error: undefined, notice: undefined } });
+  /**
+   * Open the Memory sheet. `focus`: a note to show (a row from Notes' shelf, view param `memory`): the sheet opens on the tab
+   * that lists it and brings it into view. Only a note id of the engine's shape is taken.
+   */
+  async openMemory(focus?: string) {
+    const id = keptMemoryParam({ memory: focus });
+    this.set({ memory: { ...this.state.memory, open: true, loading: true, error: undefined, notice: undefined, focus: id } });
     await this.loadMemory();
+  }
+
+  /**
+   * Memory in Notes: Notes' main view on Agent › Memory, the one place to look at kept things, with `focus` (a note id)
+   * open there when given. The sheet stays the place where memory is changed; Notes only shows it and keeps no copy.
+   */
+  openMemoryInNotes(focus?: string) {
+    try { this.mini.ui.openView(notesMemoryView(focus) as never); } catch { this.mini.ui.toast?.("Notes is not available here."); }
   }
 
   closeMemory() {
     this.memoryRead = undefined;
-    this.set({ memory: { ...this.state.memory, open: false } });
+    this.set({ memory: { ...this.state.memory, open: false, focus: undefined } });
   }
 
   async loadMemory() {

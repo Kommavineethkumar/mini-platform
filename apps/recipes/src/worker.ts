@@ -71,7 +71,6 @@ import {
   renderDeep,
   resolveInputs,
   runFailed,
-  scheduleArgs,
   defaultCatchUp,
   eventContextBlock,
   lessTrusted,
@@ -79,10 +78,13 @@ import {
   type EventContext,
   scheduleFromArgs,
   summarizeRun,
+  slimOutput,
   type RoutineCreateInput,
   validateRecipe,
 } from "./core";
 import { type RunningMark, isLive, recipeEntries } from "./sidebar";
+import { NOTE_TURN_ON, checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRoutineOf, noteScheduleView, recipeFromNote, runKeyOf, scheduleOfNote } from "./noteRuns";
+import { definitionDigest } from "@mini/sdk/runs";
 
 const kv = {
   async get<T>(ctx: WorkerCtx, key: string): Promise<T | null> {
@@ -350,6 +352,37 @@ async function deferFiring(ctx: WorkerCtx, routine: Routine, started: number, sl
   return { id: newId("run"), recipeId: routine.recipeId, routineId: routine.id, at: started, durationMs: Date.now() - started, via: "schedule", status: "skipped", summary: DEFERRED_NOTE, note: DEFERRED_NOTE, steps: [], ...(pending ? { retryAt } : {}) };
 }
 
+// ---------------------------------------------------------------- note routines
+
+/**
+ * The recipe a note routine runs: the copy of the note's text taken when the person scheduled it, read and checked as a
+ * recipe note is on every run. A plain-words reason when there is none or it no longer reads as a recipe.
+ */
+async function noteRecipeFor(ctx: WorkerCtx, routine: Routine): Promise<Recipe | string> {
+  const text = await kv.get<string>(ctx, KEY.noteDef + routine.id);
+  if (typeof text !== "string" || !routine.note) return "The note's copy for this schedule is missing. Schedule it again from the note.";
+  try { return recipeFromNote(text, routine.note.noteId); } catch (e) { return `The note's copy cannot run: ${errText(e)}`; }
+}
+
+/** A note's schedule as Notes shows it, with the host's next run. */
+async function noteSchedule(ctx: WorkerCtx, noteId: string) {
+  const routine = noteRoutineOf(await listRoutinesOnly(ctx), noteId);
+  if (!routine) return null;
+  const host = routine.enabled ? (await hostEntries(ctx)).get(routine.id) : undefined;
+  const next = host?.nextAt ?? nextRuns(routine.schedule, routine.tzOffsetMinutes, Date.now(), 1)[0];
+  return noteScheduleView(routine, next);
+}
+
+/**
+ * Take a note routine away: its host schedule, the routine, its copy and its own history (the note keeps its runs). Asked
+ * from Notes, the host refuses to touch Recipes' schedule; the entry it keeps then fires into a routine that is gone, and
+ * that firing (as Recipes) removes it. Nothing runs either way.
+ */
+async function removeNoteRoutine(ctx: WorkerCtx, r: Routine) {
+  await ctx.cap("schedule", "remove", { id: r.id }).catch((e) => { if (errCode(e) !== "not_found" && errCode(e) !== "forbidden") throw e; });
+  await Promise.all([kv.del(ctx, KEY.routine + r.id), kv.del(ctx, KEY.history + r.id), kv.del(ctx, KEY.manual + r.id), kv.del(ctx, KEY.noteDef + r.id), clearDeferral(ctx, r.id)]);
+}
+
 // ---------------------------------------------------------------- firing
 
 /** The scheduled instant a firing belongs to (unix ms): the same for a retry or a double wake of one slot, different for the next. */
@@ -464,9 +497,10 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
     rec = hb.rec;
     selfPaused = !!hb.paused;
   } else {
-    const recipe = await findRecipe(ctx, routine.recipeId);
+    const found = routine.note ? await noteRecipeFor(ctx, routine) : await findRecipe(ctx, routine.recipeId);
+    const recipe = typeof found === "string" ? undefined : found;
     if (!recipe) {
-      const why = `The recipe "${routine.recipeId}" was deleted.`;
+      const why = typeof found === "string" ? found : `The recipe "${routine.recipeId}" was deleted.`;
       await pauseWithReason(ctx, routine, why);
       selfPaused = true;
       rec = { ...skip(`${why} The routine is paused.`), status: "error", error: why };
@@ -493,6 +527,8 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
     : undefined;
   if (comparison) out = { ...out, summary: comparison.baseline ? "Page baseline saved." : comparison.changed ? "Page changed." : "Page unchanged." };
   await remember(ctx, KEY.history + id, out);
+  // A note routine's runs show in the note's Recent runs too, beside the ones the person ran from the note.
+  if (routine.note) await remember(ctx, KEY.noteRuns + routine.note.noteId, out).catch((e: unknown) => ctx.log("note run not kept", errText(e)));
   if (!isHeartbeat(routine)) await publishSidebar(ctx);
   if (!held && (!comparison || comparison.changed)) await notify(ctx, routine.notify, out, routine.label);
   if (!manual) selfPaused = (await afterScheduledFire(ctx, id, out, { reregister: !deferredRetry, held, slot })) || selfPaused;
@@ -601,7 +637,8 @@ async function keepDeleted(ctx: WorkerCtx, r: Routine, by: string): Promise<numb
   const now = Date.now();
   try {
     const history = (await kv.get<RunRecord[]>(ctx, KEY.history + r.id)) ?? [];
-    await kv.set(ctx, KEY.kept + r.id, { routine: r, history, keptAt: now, deletedBy: by } satisfies KeptRoutine<Routine, RunRecord>);
+    const definition = r.note ? await kv.get<string>(ctx, KEY.noteDef + r.id) : null;
+    await kv.set(ctx, KEY.kept + r.id, { routine: r, history, keptAt: now, deletedBy: by, ...(typeof definition === "string" ? { definition } : {}) } satisfies KeptRoutine<Routine, RunRecord>);
   } catch {
     return undefined;
   }
@@ -696,7 +733,18 @@ interface ExecOpts {
   untrusted?: boolean;
   /** The steps that ask first which the person said yes to for this run. Absent (a routine, an agent): every such step is skipped. */
   confirmed?: ReadonlySet<number>;
+  /** A recipe note's run: the person's Stop (`recipes.note.stop.v1`) is read before each step. */
+  stopKey?: string;
 }
+
+/** The person's Stop, written by `recipes.note.stop.v1`: read before each step of the run it names. A read that fails goes on. */
+async function stopAsked(ctx: WorkerCtx, key: string | undefined): Promise<boolean> {
+  if (!key) return false;
+  try { return (await kv.get<number>(ctx, KEY.noteStop + key)) !== null; } catch { return false; }
+}
+
+/** Why a step did not run after the person pressed Stop. */
+const STOPPED = "you stopped the run";
 
 /**
  * Run a recipe, marked as running in Mini's sidebar while its steps go (flow TAB-30): the mark is kept under
@@ -742,9 +790,16 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   const done = vars.steps as { output?: unknown; error?: string }[];
   const steps: StepResult[] = [];
   let sides: Map<string, SideEffect> | null = null;
+  let stopped = false;
   for (const [index, step] of recipe.steps.entries()) {
     const t0 = Date.now();
     const base = { action: step.action, ...(step.label ? { label: step.label } : {}) };
+    if (stopped || await stopAsked(ctx, o.stopKey)) {
+      stopped = true;
+      steps.push({ ...base, status: "skipped", error: STOPPED, ms: 0 });
+      done.push({ error: "skipped" });
+      continue;
+    }
     if (!allowed(recipe.actions, step.action) || (o.allow.length && !allowed(o.allow, step.action))) {
       steps.push({ ...base, status: "skipped", error: "it is not on this routine's list of allowed actions", ms: 0 });
       done.push({ error: "skipped" });
@@ -795,7 +850,9 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   let status: RunRecord["status"] = failed ? (steps.some((s) => s.status === "ok") ? "partial" : "error") : skipped ? "partial" : "ok";
   const out: RunOutput = { id: runId, recipeId: recipe.id, ...(o.routineId ? { routineId: o.routineId } : {}), at: started, durationMs: 0, via: o.via, status, summary: "", steps };
 
-  if (recipe.prompt.trim() && !failed) {
+  if (!stopped && recipe.prompt.trim() && await stopAsked(ctx, o.stopKey)) stopped = true;
+  if (stopped) out.stopped = true;
+  if (recipe.prompt.trim() && !failed && !stopped) {
     const notes = steps.filter((s) => s.status === "ok").map((s) => `- ${s.label ?? s.action}: ${typeof s.output === "string" ? s.output : JSON.stringify(s.output)}`.slice(0, 4000));
     const prompt = composePrompt(recipe, render(recipe.prompt, vars), notes);
     out.prompt = prompt;
@@ -819,19 +876,16 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   status = out.status;
   out.durationMs = Date.now() - started;
   out.summary = out.error && status !== "ok" ? out.error : summarizeRun(status, steps, recipe);
+  if (stopped) out.summary = `Stopped. ${out.summary}`;
   return out;
 }
 
 /** Keep a run record: last MAX_HISTORY per key. Step outputs are trimmed so kv stays small. */
 async function remember(ctx: WorkerCtx, key: string, rec: RunRecord) {
   const { handoff: _h, ...plain } = rec as RunOutput;
-  const slim: RunRecord = { ...plain, steps: rec.steps.map((s) => (s.output === undefined ? s : { ...s, output: trim(s.output) })) };
+  const slim: RunRecord = { ...plain, steps: rec.steps.map((s) => (s.output === undefined ? s : { ...s, output: slimOutput(s.output) })) };
   const list = (await kv.get<RunRecord[]>(ctx, key)) ?? [];
   await kv.set(ctx, key, [slim, ...list].slice(0, MAX_HISTORY));
-}
-function trim(v: unknown): unknown {
-  const s = JSON.stringify(v) ?? "";
-  return s.length <= 2000 ? v : s.slice(0, 2000) + "…";
 }
 
 async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, label: string) {
@@ -962,6 +1016,118 @@ export default defineWorker<RecipesActions>({
     }
   },
 
+  /**
+   * A recipe note's text, run as the recipe it defines (noteRuns.ts): the same steps, mode, asks-first steps and agent
+   * part as a recipe kept here, and only for the person (from Notes' view or this app's own), never for an agent run. Its
+   * runs are kept under the note, so Notes can show the last ones without keeping anything itself.
+   */
+  async "recipes.note.run.v1"(input, ctx) {
+    checkNoteCaller(ctx.actor, ctx.task);
+    const noteId = noteIdOf(input?.noteId);
+    const runKey = runKeyOf(input?.runKey);
+    const recipe = recipeFromNote(input?.text, noteId);
+    const values = resolveInputs(recipe, input?.inputs ?? {});
+    const confirmed = Array.isArray(input?.confirmed) ? new Set(input.confirmed.filter((n): n is number => Number.isInteger(n))) : undefined;
+    if (runKey) await kv.set(ctx, KEY.noteRunning + runKey, Date.now()).catch(() => undefined);
+    try {
+      const out = await runSteps(ctx, recipe, values, { headless: input?.headless === true, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: "manual", ...(confirmed ? { confirmed } : {}), ...(runKey ? { stopKey: runKey } : {}) });
+      await remember(ctx, KEY.noteRuns + noteId, out);
+      return out;
+    } finally {
+      if (runKey) {
+        await kv.del(ctx, KEY.noteRunning + runKey).catch(() => undefined);
+        await kv.del(ctx, KEY.noteStop + runKey).catch(() => undefined);
+      }
+    }
+  },
+
+  /** The person's Stop for a recipe note's run: the steps after the one running now do not run. */
+  async "recipes.note.stop.v1"(input, ctx) {
+    checkNoteCaller(ctx.actor, ctx.task);
+    const runKey = runKeyOf(input?.runKey);
+    if (!runKey) throw Object.assign(new Error('"runKey" is required.'), { code: "invalid_input" });
+    // Only a run that is going: a Stop that comes after it ended leaves nothing behind.
+    if ((await kv.get<number>(ctx, KEY.noteRunning + runKey)) === null) return { stopping: false };
+    await kv.set(ctx, KEY.noteStop + runKey, Date.now());
+    return { stopping: true };
+  },
+
+  /** A recipe note's last runs, newest first (what Notes shows as its last run and recent runs). */
+  async "recipes.note.runs.v1"(input, ctx) {
+    checkNoteCaller(ctx.actor, ctx.task);
+    const noteId = noteIdOf(input?.noteId);
+    const [runs, schedule] = await Promise.all([kv.get<RunRecord[]>(ctx, KEY.noteRuns + noteId), noteSchedule(ctx, noteId).catch(() => null)]);
+    return { runs: runs ?? [], schedule };
+  },
+
+  /**
+   * Run a recipe note on a schedule (one per note), change it, or stop it. What runs is a copy of the note's text as the
+   * person had it when they pressed Schedule (or Update schedule): an edit to the note, the person's or someone else's in a
+   * shared space, never runs unattended until the person schedules it again. Only the person, from Notes' view or Recipes'
+   * own; never an agent run. The routine is the person's own (`createdBy: "you"`): it runs under the copy's mode, headless,
+   * and a step that asks first is skipped, as with every routine.
+   */
+  async "recipes.note.schedule.v1"(input, ctx) {
+    checkNoteCaller(ctx.actor, ctx.task);
+    const noteId = noteIdOf(input?.noteId);
+    const existing = noteRoutineOf(await listRoutinesOnly(ctx), noteId);
+    if (input?.stop === true) {
+      if (existing) await removeNoteRoutine(ctx, existing);
+      return { schedule: null };
+    }
+    const form = scheduleOfNote(input?.schedule);
+    const text = typeof input?.text === "string" ? input.text : "";
+    const recipe = recipeFromNote(text, noteId);
+    const values = resolveInputs(recipe, input?.inputs ?? {});
+    const now = Date.now();
+    const zone = await tzFor(ctx, input?.tzOffsetMinutes);
+    const calendar = form.kind === "daily" || form.kind === "weekdays" || form.kind === "days";
+    if (calendar && validZone(input?.timeZone)) form.timeZone = input.timeZone;
+    const tz = form.timeZone ? zoneOffsetAt(form.timeZone, now) : zone.tz;
+    const base: Routine = existing ?? {
+      id: newId("rt", now), kind: "note", recipeId: noteRecipeId(noteId), createdBy: "you", label: "", inputs: {}, schedule: form, tzOffsetMinutes: tz,
+      notify: (ctx.settings?.notify as Routine["notify"]) || "toast", allow: [], enabled: true, createdAt: now, updatedAt: now,
+    };
+    const routine: Routine = {
+      ...base, kind: "note", recipeId: noteRecipeId(noteId), createdBy: "you", label: recipe.title.slice(0, 80), inputs: values, schedule: form, tzOffsetMinutes: tz,
+      catchUp: defaultCatchUp(form), enabled: true, updatedAt: now,
+      note: { noteId, digest: definitionDigest(text), savedAt: now, mode: recipe.mode },
+    };
+    delete routine.pausedReason;
+    delete routine.failures;
+    delete routine.nextSlot;
+    const before = existing ? await kv.get<string>(ctx, KEY.noteDef + routine.id) : null;
+    await kv.set(ctx, KEY.noteDef + routine.id, text);
+    await saveRoutine(ctx, routine);
+    let next: number | null | undefined;
+    try {
+      next = (await hostSet(ctx, routine)).nextAt;
+    } catch (e) {
+      // Asked from Notes, the host keeps Recipes' schedule to Recipes itself: keep the routine and its copy, off until the
+      // person turns it on in Recipes. An entry the host already holds for it fires into "paused": nothing unseen runs.
+      if (errCode(e) === "forbidden" && ctx.actor.kind === "app" && ctx.actor.appId !== RECIPES_ID) {
+        const waiting: Routine = { ...routine, enabled: false, pausedReason: NOTE_TURN_ON };
+        await saveRoutine(ctx, waiting);
+        return { schedule: noteScheduleView(waiting, nextRuns(waiting.schedule, waiting.tzOffsetMinutes, Date.now(), 1)[0]) };
+      }
+      // Nothing half scheduled: a new one goes again, a changed one goes back to what it was.
+      if (existing) {
+        await saveRoutine(ctx, existing);
+        if (before !== null) await kv.set(ctx, KEY.noteDef + routine.id, before);
+        await hostSet(ctx, existing).catch(() => undefined);
+      } else {
+        await Promise.all([kv.del(ctx, KEY.routine + routine.id), kv.del(ctx, KEY.noteDef + routine.id)]);
+      }
+      throw errCode(e) === "not_found" ? Object.assign(new Error("This version of Mini cannot run routines."), { code: "not_found" }) : e;
+    }
+    return { schedule: noteScheduleView((await kv.get<Routine>(ctx, KEY.routine + routine.id)) ?? routine, next) };
+  },
+
+  /** kept.items v1: the recipes Recipes keeps, as rows for Notes' shelf (noteRuns.ts `keptList`). Read-only. */
+  async "recipes.kept.list.v1"(input, ctx) {
+    return keptList(await allRecipes(ctx), input);
+  },
+
   async "recipes.trigger.event.v1"(input, ctx) {
     const event = typeof input?.event === "string" ? input.event.trim() : "";
     if (!event) throw new Error("An event is required.");
@@ -1003,6 +1169,10 @@ export default defineWorker<RecipesActions>({
       if (routine?.enabled && isZoned(routine.schedule)) await hostSet(ctx, routine);
       return { id: newId("run"), recipeId: routine?.recipeId ?? "", routineId: id, at: Date.now(), durationMs: 0,
         via: "schedule", status: "skipped", summary: "Calendar schedule refreshed.", steps: [] };
+    }
+    // a schedule whose routine is gone (stopped from Notes, which may not touch the host's entry): take the entry away
+    if (host && window !== undefined && (await kv.get<Routine>(ctx, KEY.routine + String(input?.routineId ?? ""))) === null) {
+      await ctx.cap("schedule", "remove", { id: String(input?.routineId ?? "") }).catch(() => undefined);
     }
     return fireRoutine(ctx, String(input?.routineId ?? ""), input?.manual === true, undefined, host && input?.deferred === true, window, callerOf(ctx));
   },
@@ -1141,6 +1311,7 @@ export default defineWorker<RecipesActions>({
       kv.del(ctx, KEY.routine + r.id),
       kv.del(ctx, KEY.history + r.id),
       kv.del(ctx, KEY.manual + r.id),
+      kv.del(ctx, KEY.noteDef + r.id),
       clearDeferral(ctx, r.id),
     ]);
     if (!isHeartbeat(r)) await publishSidebar(ctx); // its runs go with it
@@ -1158,15 +1329,20 @@ export default defineWorker<RecipesActions>({
     const existsNow = (await kv.get<Routine>(ctx, KEY.routine + id)) !== null;
     const problem = restoreProblem(kept, input?.keptAt, callerOf(ctx), existsNow, Date.now());
     if (problem || !kept) throw Object.assign(new Error(problem?.message ?? "That routine is no longer kept."), { code: problem?.code ?? "not_found", detail: { routine: id } });
+    // One schedule per note: a note scheduled again since keeps its new schedule.
+    if (kept.routine.note && noteRoutineOf(await listRoutinesOnly(ctx), kept.routine.note.noteId)) {
+      throw Object.assign(new Error("That note has another schedule now, so nothing was put back."), { code: "conflict", detail: { routine: id } });
+    }
     const routine: Routine = { ...kept.routine, id, updatedAt: Date.now() };
     delete routine.nextSlot;
     await saveRoutine(ctx, routine);
     if (kept.history.length) await kv.set(ctx, KEY.history + id, kept.history);
+    if (typeof kept.definition === "string") await kv.set(ctx, KEY.noteDef + id, kept.definition);
     try {
       await hostSet(ctx, routine);
     } catch (e) {
       // Nothing half put back: the routine goes again and stays kept, so the way back can be tried later.
-      await Promise.all([kv.del(ctx, KEY.routine + id), kv.del(ctx, KEY.history + id)]);
+      await Promise.all([kv.del(ctx, KEY.routine + id), kv.del(ctx, KEY.history + id), kv.del(ctx, KEY.noteDef + id)]);
       throw e;
     }
     await kv.del(ctx, KEY.kept + id);

@@ -11,10 +11,21 @@ const get = (id: string): LassoAction => {
 const ids = (p: LassoPrefs) => p.actions.map((a) => a.id);
 
 describe("built-ins", () => {
+  it("a saved built-in Save to Notes still sending create.note opens the sheet now; one the person changed stays theirs", () => {
+    const stored = (run: unknown) => parsePrefs({ known: ["save-note"], actions: [{ id: "save-note", label: "Save to Notes", icon: "note", enabled: true, builtin: true, on: "text", run }] }).actions.find((a) => a.id === "save-note")?.run;
+    expect(stored({ kind: "intent", intent: "create.note" })).toEqual({ kind: "intent", intent: "share.text", handler: "dev.mini.notes/view:capture" });
+    expect(stored({ kind: "intent", intent: "create.note", handler: "dev.mini.notes/notes.create.v1" })).toEqual({ kind: "intent", intent: "create.note", handler: "dev.mini.notes/notes.create.v1" });
+    expect(stored({ kind: "intent", intent: "share.url" })).toEqual({ kind: "intent", intent: "share.url" });
+    // A shortcut of the person's own that sends create.note is an automation of theirs: left as it is.
+    const mine = parsePrefs({ actions: [{ id: "custom-1", label: "Jot", icon: "note", on: "text", run: { kind: "intent", intent: "create.note" } }] }).actions.find((a) => a.id === "custom-1");
+    expect(mine?.run).toEqual({ kind: "intent", intent: "create.note" });
+  });
+
   it("has the seven shortcuts with the real intent and the Browser's default search engine", () => {
     expect(LASSO_KEY).toBe("lasso");
     expect(BUILTIN_ACTIONS.map((a) => a.label)).toEqual(["Summarize", "Translate", "Explain", "Copy", "Search the web", "Save to Notes", "Ask the Agent"]);
-    expect(get("save-note").run).toEqual({ kind: "intent", intent: "create.note" });
+    // "Save to Notes" opens Notes' sheet; nothing is saved until the person presses Save there.
+    expect(get("save-note").run).toEqual({ kind: "intent", intent: "share.text", handler: "dev.mini.notes/view:capture" });
     expect(get("search").run).toEqual({ kind: "url", template: "https://duckduckgo.com/?q={text}" });
     expect(get("copy").run).toEqual({ kind: "copy" });
     expect(get("ask-agent")).toMatchObject({ on: "any", run: { kind: "prompt", template: "{text}", answer: "agent" } });

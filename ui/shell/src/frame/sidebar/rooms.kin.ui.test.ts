@@ -509,3 +509,22 @@ describe("Kin in Rooms: a page saved to Notes", () => {
     expect(JSON.stringify(roomsState.value)).not.toContain("\"from\"");
   });
 });
+
+describe("Kin in Rooms: a tab opened from a Terminal session that has ended", () => {
+  beforeEach(() => { labKin.value = true; });
+
+  it("names the ended session in the thread and the mark, with no Reopen or Open beside it", () => {
+    sidebarEntries.value = [...THREAD, tab("t5", { title: "Backpressure", from: [{ rel: "opened", id: "z9", appId: "dev.mini.terminal" }], lastActiveAt: 1 })];
+    draw();
+    expect(rowOf("t5").querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("Opened from a Terminal session that ended");
+    press(btnOf("t5"), "k");
+    const panel = root.querySelector<HTMLElement>("section.rm-kin");
+    if (!panel) throw new Error("no thread panel");
+    const items = [...panel.querySelectorAll<HTMLButtonElement>(".rm-kin-item")];
+    expect(items.map((b) => b.querySelector(".t")?.textContent)).toEqual(["A Terminal session that ended"]);
+    expect(items[0]?.getAttribute("aria-label")).toContain("A Terminal session that ended");
+    expect(panel.textContent).not.toContain("Something now closed");
+    expect(panel.querySelector(".rm-kin-reopen, .rm-kin-open, .rm-kin-beside")).toBeNull();
+    expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
+  });
+});

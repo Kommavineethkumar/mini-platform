@@ -261,6 +261,19 @@ describe("mini.ready and the shell messages", () => {
     expect(opens[1]).not.toHaveProperty("context");
   });
 
+  it("ui.openView says ifOpen only when asked, and ui.close() asks the shell to close this view", async () => {
+    const { mini, s } = await ready();
+    await mini.ready();
+    mini.ui.openView({ app: "dev.mini.notes", view: "about", slot: "sidebar-panel", params: { url: "https://a.example/" }, ifOpen: true });
+    mini.ui.openView({ app: "dev.mini.notes", view: "about", ifOpen: false });
+    mini.ui.close();
+    await tick();
+    const opens = s.fromApp.filter((m) => m.type === "openView");
+    expect(opens[0]).toMatchObject({ app: "dev.mini.notes", view: "about", slot: "sidebar-panel", ifOpen: true });
+    expect(opens[1]).not.toHaveProperty("ifOpen");
+    expect(s.fromApp.filter((m) => m.type === "closeView")).toEqual([expect.objectContaining({ mini: 1, type: "closeView" })]);
+  });
+
   it("ui.rect() and ui.contextMenu() round-trip", async () => {
     const { mini, s } = await ready();
     await mini.ready();

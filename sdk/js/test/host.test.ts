@@ -118,13 +118,45 @@ describe("invoke", () => {
       if (c.url.includes("/requests/req_7/wait")) return { json: { status: ++waits === 1 ? "pending" : "allowed", detail: { context } } };
       return { status: 500, json: {} };
     });
-    const r = await mini.invokeOrWait("notes.delete.v1", { id: "n1" });
+    const told: string[] = [];
+    const r = await mini.invokeOrWait("notes.delete.v1", { id: "n1" }, { onPending: (q) => told.push(`pending ${q}`), onAllowed: () => told.push("allowed") });
     expect(r).toMatchObject({ status: "ok", output: { done: true } });
     expect(waits).toBe(2);
+    // told once that it waits (not per long-poll), then that it goes ahead
+    expect(told).toEqual(["pending req_7", "allowed"]);
     const [initial, retry] = calls.filter((c) => c.url.endsWith("/actions/invoke"));
     expect(initial?.body).not.toHaveProperty("context");
     expect(retry?.body).toMatchObject({ context });
     expect(calls.some((c) => c.method === "GET" && c.url.includes("/api/v1/requests/req_7/wait?timeoutMs="))).toBe(true);
+  });
+
+  it("invokeOrWait: a Stop (the signal) ends a long-poll at once, not when the host's wait times out; onPending says it waits", async () => {
+    const pending: string[] = [];
+    const { mini, calls } = await readyMini((c, init) => {
+      if (c.url.endsWith("/actions/invoke")) return { status: 202, json: { status: "pending", request: "req_9", expiresAt: 9, invocation: "i" } };
+      // The host's wait answers only when its 25 s are up: here never, unless the caller's signal ends the request.
+      return new Promise<Response>((_, reject) => {
+        init.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+      });
+    });
+    const abort = new AbortController();
+    const p = mini.invokeOrWait("recipes.note.run.v1", {}, { signal: abort.signal, onPending: (r) => pending.push(r) }).catch((e: unknown) => e);
+    await tick(20);
+    expect(pending).toEqual(["req_9"]);
+    expect(calls.filter((c) => c.url.includes("/requests/req_9/wait"))).toHaveLength(1);
+    const started = Date.now();
+    abort.abort();
+    const e = await p;
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(e).toBeInstanceOf(MiniApiError);
+    expect(e).toMatchObject({ code: "timeout", message: "Cancelled while waiting for a decision." });
+  });
+
+  it("invokeOrWait without a signal still long-polls, and a failed wait that was not a Stop is the host's error", async () => {
+    const { mini } = await readyMini((c) => c.url.endsWith("/actions/invoke")
+      ? { status: 202, json: { status: "pending", request: "req_10", expiresAt: 9, invocation: "i" } }
+      : { status: 404, json: { error: { code: "not_found", message: "no such request" } } });
+    await expect(mini.invokeOrWait("a.b.v1")).rejects.toMatchObject({ code: "not_found" });
   });
 
   it("invokeOrWait reports denied/expired requests, and call() throws on them", async () => {

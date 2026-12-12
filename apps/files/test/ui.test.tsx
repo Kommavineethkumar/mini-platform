@@ -714,6 +714,20 @@ describe("Checkpoints rewind", () => {
     expect(sdkMocks.toast).toHaveBeenCalledWith("Renamed to renamed.md. Some saved bookmarks, Recent entries, or checkpoints may still use the old name.");
   });
 
+  it("tells Mini's window the person's rename, paths only, for the Editor's makers and Copy links (Kin)", async () => {
+    const posted = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+    try {
+      await mount();
+      await click(host.querySelector('[aria-label="Rename file"]'));
+      const field = host.querySelector<HTMLInputElement>('input[aria-label="Name"]');
+      if (!field) throw new Error("missing filename field");
+      await type(field, "renamed.md");
+      await click(byText("Rename"));
+      await vi.waitFor(() => expect(host.querySelector(".preview-path")?.textContent).toBe("renamed.md"));
+      expect(posted.mock.calls.filter(([m]) => (m as { type?: string }).type === "files.moved")).toEqual([[{ mini: 1, type: "files.moved", from: "README.md", to: "renamed.md" }, "*"]]);
+    } finally { posted.mockRestore(); }
+  });
+
   it("does not rename a same-named file from a preview left open in another workspace", async () => {
     apiMocks.rename.mockClear();
     await mount();

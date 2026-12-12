@@ -27,3 +27,19 @@ export function replayMessage(r: { spoken?: boolean; reason?: string } | undefin
     default: return "The answer could not be replayed.";
   }
 }
+
+// ---------------------------------------------------------------- Keep this (Notes)
+// Voice keeps nothing of what was said. "Keep this" on a history row is the person's own choice to keep one transcription:
+// Notes' "Save to Notes" sheet opens with it as a transcript, and nothing is saved until they press Save there. Only the words
+// heard go along: no recording, no answer, no session or device.
+
+export const KEEP_LABEL = "Keep this";
+/** The most of a transcription the sheet keeps as text (apps/notes/src/capture/capture.ts MAX_PAGE_TEXT). */
+const KEEP_MAX = 100_000;
+
+/** The sheet to open for what was heard, or null when there is nothing to keep. Pure. */
+export function keepView(heard: string) {
+  const text = heard.trim().slice(0, KEEP_MAX);
+  if (!text) return null;
+  return { app: "dev.mini.notes", view: "capture", slot: "pane", params: { capture: { title: "Said to Voice", text, app: "Voice", kind: "transcript", prefer: "page" } } } as const;
+}

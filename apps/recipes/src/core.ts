@@ -4,6 +4,8 @@
 // and an optional prompt for Mini's agent. A routine is a recipe with saved inputs on a schedule; the host's
 // `schedule` capability fires `recipes.routine.fire.v1`, which runs the steps headless and keeps a history.
 import { type BotLookInfo, botLookOf } from "@mini/types";
+import type { KeptList, KeptListInput } from "@mini/sdk/kept";
+import type { NoteScheduleForm, NoteScheduleView } from "@mini/sdk/runs";
 import type { ExpectedRoutine, RecipesUndo } from "./undo";
 
 export type InputType = "text" | "url" | "choice" | "path";
@@ -68,7 +70,22 @@ export interface Recipe {
   updatedAt?: number;
 }
 
-export type RoutineKind = "recipe" | "heartbeat";
+export type RoutineKind = "recipe" | "heartbeat" | "note";
+
+/**
+ * The recipe note a note routine runs (kind `note`): which note, and the copy of its text taken when the person pressed
+ * Schedule in Notes (kept apart, under `KEY.noteDef` + the routine's id, so listings never carry the note's text). The
+ * copy is what runs: an edit to the note runs only after the person presses Update schedule.
+ */
+export interface NoteRef {
+  noteId: string;
+  /** `definitionDigest` of the copy. */
+  digest: string;
+  /** When the copy was taken. */
+  savedAt: number;
+  /** The copy's mode (its Settings), shown with the schedule. */
+  mode: Mode;
+}
 
 /**
  * A Bot to trigger through `agent.bot.trigger.v1`. As a recipe step this is the step's `input` (the step's action is that
@@ -94,9 +111,11 @@ export interface Routine {
   id: string;
   /** Absent on routines made before heartbeats: a recipe routine. */
   kind?: RoutineKind;
-  /** The recipe a recipe routine runs; empty for a heartbeat. */
+  /** The recipe a recipe routine runs; empty for a heartbeat; `note-…` (noteRuns.ts `noteRecipeId`) for a note routine. */
   recipeId: string;
   heartbeat?: Heartbeat;
+  /** A note routine's note (kind `note`). */
+  note?: NoteRef;
   /** The most the agent may do in a heartbeat run (the person's agent mode still decides). Defaults to Ask. */
   mode?: Mode;
   /**
@@ -158,6 +177,8 @@ export interface RunRecord {
   note?: string;
   /** When a deferred run will be tried again (unix ms). */
   retryAt?: number;
+  /** The person stopped it (a recipe note's Stop): the steps after the one running did not run. */
+  stopped?: boolean;
 }
 
 export const APP_ID = "dev.mini.recipes";
@@ -172,7 +193,7 @@ export const DEFERRED_NOTE = "Deferred during Focus";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", running: "running:", kept: "kept-routine:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -950,7 +971,8 @@ export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] 
         subtitle: [describeSchedule(r.schedule), failed ? "last run failed" : last?.note ? last.note.toLowerCase() : ""].filter(Boolean).join(" · "),
         ...(next !== undefined ? { badge: formatWhen(next, r.tzOffsetMinutes, now, r.schedule.timeZone), time: next } : { badge: "Custom" }),
         ...(failed ? { tint: "danger" as const } : {}),
-        icon: "clock", open: open({ routineId: r.id }),
+        icon: r.note ? "note" : "clock",
+        open: r.note ? { app: "dev.mini.notes", view: "main", params: { noteId: r.note.noteId } } : open({ routineId: r.id }),
       };
     }),
     footer: { text: paused ? `${on.length} on · ${paused} paused` : `${on.length} routine${on.length === 1 ? "" : "s"}`, open: open({}) },
@@ -1002,7 +1024,38 @@ export type RecipesActions = {
   "recipes.routine.restore.v1": { input: { id: string; keptAt: number }; output: { routine: Routine; undo?: RecipesUndo } };
   "recipes.activity.v1": { input: { day?: "today" | "yesterday"; tzOffsetMinutes?: number }; output: { text: string; count: number; apps: string[] } };
   "recipes.widget.next.v1": { input: { limit?: number } | undefined; output: RoutinesWidget };
+  "recipes.note.run.v1": { input: NoteRunInput; output: RunOutput };
+  "recipes.note.stop.v1": { input: { runKey: string }; output: { stopping: boolean } };
+  "recipes.note.runs.v1": { input: { noteId: string }; output: { runs: RunRecord[]; schedule: NoteScheduleView | null } };
+  "recipes.note.schedule.v1": { input: NoteScheduleInput; output: { schedule: NoteScheduleView | null } };
+  "recipes.kept.list.v1": { input: KeptListInput; output: KeptList };
 };
+
+/** `recipes.note.run.v1`: a recipe note's text, run as the recipe it defines (noteRuns.ts). */
+export interface NoteRunInput {
+  text: string;
+  noteId: string;
+  /** Made by the caller, so it can stop the run before it answers (`recipes.note.stop.v1`). */
+  runKey?: string;
+  inputs?: Record<string, string>;
+  headless?: boolean;
+  tzOffsetMinutes?: number;
+  /** The steps that ask first which the person said yes to for this run. */
+  confirmed?: number[];
+}
+
+/** `recipes.note.schedule.v1`: schedule a recipe note (a copy of `text`), change its schedule, or stop it (`stop: true`). */
+export interface NoteScheduleInput {
+  noteId: string;
+  /** The note's text now: the copy that runs. */
+  text?: string;
+  schedule?: NoteScheduleForm;
+  inputs?: Record<string, string>;
+  tzOffsetMinutes?: number;
+  /** IANA zone for a daily, weekday or days schedule. */
+  timeZone?: string;
+  stop?: boolean;
+}
 
 /** Hand-off params for the Agent's panel (apps/agent/src/core/launch.ts). */
 export function handoffFor(prompt: string, recipe: Recipe, steps: StepResult[]): { app: string; view: string; params: Record<string, unknown> } {
@@ -1237,3 +1290,37 @@ export function eventGroups(events: readonly string[], q = ""): { app: string; a
   }
   return [...groups.values()].sort((a, b) => a.app.localeCompare(b.app));
 }
+
+/**
+ * A step's output small enough to keep with a run (`max` characters of JSON). A list, or an object around one list, keeps
+ * as many whole items as fit, so a kept run still reads as records (Notes' run block draws them); anything else that is
+ * too long is kept as cut text.
+ */
+export function slimOutput(v: unknown, max = 2000): unknown {
+  let s: string;
+  try { s = JSON.stringify(v) ?? ""; } catch { return undefined; }
+  if (s.length <= max) return v;
+  const longestPrefix = (list: unknown[], wrap: (l: unknown[]) => unknown): unknown => {
+    let lo = 0;
+    let hi = list.length;
+    // the longest prefix whose JSON fits
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if ((JSON.stringify(wrap(list.slice(0, mid))) ?? "").length <= max) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo > 0 ? wrap(list.slice(0, lo)) : undefined;
+  };
+  if (Array.isArray(v)) return longestPrefix(v, (l) => l) ?? `${s.slice(0, max)}…`;
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    const lists = Object.keys(o).filter((k) => Array.isArray(o[k]));
+    const k = lists.length === 1 ? lists[0] : undefined;
+    if (k !== undefined) {
+      const kept = longestPrefix(o[k] as unknown[], (l) => ({ ...o, [k]: l }));
+      if (kept !== undefined) return kept;
+    }
+  }
+  return `${s.slice(0, max)}…`;
+}
+

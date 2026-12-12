@@ -1,20 +1,15 @@
 // AGT-74 · Research mode's cited report: under a finished Research run's answer, its sources as a numbered list (title and
-// site, each opening the page), with Copy report (the answer and its sources, to the clipboard) and Save to Notes (a new note
-// through Notes' own `notes.create.v1`, as Stream saves one). Shown in place of the source chips for such a run only.
+// site, each opening the page), with Copy report (the answer and its sources, to the clipboard) and Save to Notes (Notes'
+// "Save to Notes" sheet with the report and its sources, citing this chat: notesFromChat.ts). Shown in place of the source
+// chips for such a run only.
 import { Button, Icon, Pill } from "@mini/kit";
-import { useRef, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import type { Run } from "../core/types";
 import type { Controller } from "./controller";
 import { toastError } from "./common";
 import { copyText } from "./copy";
+import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn } from "./notesFromChat";
 import { citedSources, reportText } from "./researchCite";
-import { invokeAction } from "./stream/notes";
-
-const SAVE_WORDS = {
-  missing: "Notes is not installed here, so the report was not saved.",
-  denied: "Mini did not let the Agent add the report to Notes.",
-  failed: "The report could not be saved to Notes just now.",
-} as const;
 
 type ReportProps = { run: Run; reply: string; c: Controller };
 
@@ -25,24 +20,13 @@ export function ResearchReport(props: ReportProps) {
 function ReportView({ run, reply, c }: ReportProps) {
   const sources = citedSources(run.sources);
   const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState<"idle" | "saving" | "waiting" | "saved">("idle");
-  const saveClaimed = useRef(false);
   const text = reportText(reply, sources);
   const shown = open ? sources : sources.slice(0, 5);
-  const save = async () => {
-    if (saveClaimed.current) return;
-    saveClaimed.current = true;
-    setSaving("saving");
-    const workspace = c.mini.context?.workspace;
-    const r = await invokeAction(c.mini, "notes.create.v1", { text, app: "Agent", ...(workspace ? { expectedWorkspace: workspace } : {}) }, { onWaiting: () => setSaving("waiting") });
-    if (r.kind === "ok") {
-      setSaving("saved");
-      try { c.mini.ui.toast("Saved the report to Notes"); } catch { /* outside the shell */ }
-    } else {
-      saveClaimed.current = false;
-      setSaving("idle");
-      toastError(c, SAVE_WORDS[r.kind]);
-    }
+  // The sheet keeps the whole report, or the part of the answer the person selected before pressing; the chat is cited.
+  const save = (e: MouseEvent) => {
+    const chat = c.state.convs.find((cv) => cv.id === run.conversationId);
+    const picked = selectionIn((e.currentTarget as HTMLElement | null)?.closest("[data-item]"));
+    if (!openSaveToNotes(c, { id: run.conversationId, title: chat?.title ?? run.title }, text, picked)) toastError(c, "Notes could not be opened from here.");
   };
   const copy = async () => {
     if (await copyText(text)) {
@@ -68,9 +52,7 @@ function ReportView({ run, reply, c }: ReportProps) {
       <div class="research-report-acts">
         {sources.length > 5 && <Button size="sm" kind="ghost" expanded={open} onClick={() => setOpen(!open)}>{open ? "Show fewer sources" : `Open all ${sources.length} sources`}</Button>}
         <Button size="sm" kind="ghost" icon="copy" onClick={() => void copy()}>Copy report</Button>
-        <Button size="sm" kind="ghost" icon="note" disabled={saving !== "idle"} onClick={() => void save()}>
-          {saving === "saving" ? "Saving…" : saving === "waiting" ? "Waiting for Mini…" : saving === "saved" ? "Saved to Notes" : "Save to Notes"}
-        </Button>
+        <Button size="sm" kind="ghost" icon="note" onClick={save}>{SAVE_TO_NOTES_LABEL}</Button>
       </div>
       <p class="muted research-report-note">Numbered in the order the run read them. The sources are the pages this run opened; the answer's own words are the model's.</p>
     </section>

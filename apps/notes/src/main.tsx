@@ -10,6 +10,8 @@ import { watchKin } from "./kinLinks";
 import { watchStain } from "./stainMarks";
 import { watchGravity } from "./gravityFront";
 import { watchPremended } from "./premended";
+import { CaptureView } from "./capture/CaptureView";
+import { ABOUT_VIEW, AboutPanel } from "./about/AboutPanel";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
@@ -24,6 +26,12 @@ watchGravity();
 // Pre-mended (labs): the shell's word on the switch, for a failed save's three-part card (premended.ts).
 watchPremended(mini);
 mini.ready().then(
-  () => { render(<App />, root); watchSeams(); watchPointParts(); },
+  () => {
+    // "Save to Notes": the capture sheet is its own small view (manifest view `capture`), with none of the Notes workspace around it.
+    if (mini.view?.id === "capture") { render(<CaptureView />, root); return; }
+    // "Kept about this" (view `about`): the panel beside another app, not the notes workspace.
+    if (mini.view?.id === ABOUT_VIEW) { render(<AboutPanel />, root); return; }
+    render(<App />, root); watchSeams(); watchPointParts();
+  },
   (e) => { root.innerHTML = ""; const p = document.createElement("p"); p.className = "boot-error"; p.textContent = explain(e); root.append(p); },
 );

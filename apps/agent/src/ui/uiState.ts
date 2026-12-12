@@ -175,6 +175,8 @@ export interface MemorySheetState {
   commits: Commit[];
   /** A tidy pass asked for from the sheet is running. */
   tidying?: boolean;
+  /** The note the sheet was opened at (a row from Notes' shelf): shown on its tab and brought into view. */
+  focus?: string;
 }
 
 /** The open bot's responsibilities: Recipes routines that send it a message on a schedule. */
