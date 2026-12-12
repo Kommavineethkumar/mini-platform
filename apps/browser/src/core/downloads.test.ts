@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { applyDownload, canOpenInReader, downloadOpenData, statusLine, type Download } from "./downloads";
+import { applyDownload, MAX_DOWNLOADS, canOpenInReader, downloadOpenData, statusLine, type Download } from "./downloads";
 
 it("updates one Chromium download through progress and completion with its PDF filename", () => {
   let list: Download[] = [];
@@ -36,4 +36,65 @@ it("names the tab a PDF was downloaded in when opening it in Reader (Kin), never
   expect(downloadOpenData(d)).toEqual({ path: "/w/paper.pdf", mime: "application/pdf", kinFrom: "t7" });
   expect(downloadOpenData({ ...d, private: true })).toEqual({ path: "/w/paper.pdf", mime: "application/pdf" });
   expect(downloadOpenData({ ...d, tabId: undefined })).toEqual({ path: "/w/paper.pdf", mime: "application/pdf" });
+});
+
+it("does not associate a WebKit completion at a different known path with a pending copy of the same URL", () => {
+  let id = 0;
+  const ctx = { now: 1, id: () => `fixture-${++id}`, wvId: "webkit" };
+  const url = "https://files.example/report.pdf";
+  const running = applyDownload([], { state: "started", url, path: "/Downloads/report.pdf" }, ctx);
+  const rows = applyDownload(running, { state: "completed", url, path: "/Downloads/report-copy.pdf" }, ctx);
+  expect(rows.map(d => [d.id, d.path, d.state])).toEqual([
+    ["fixture-2", "/Downloads/report-copy.pdf", "completed"],
+    ["fixture-1", "/Downloads/report.pdf", "started"],
+  ]);
+});
+
+it("keeps an older active download visible and controllable when newer downloads fill the list", () => {
+  const active = { downloadId: "still-running", suggestedFilename: "large.bin" };
+  const ctx = { now: 1, id: () => "active-row", wvId: "fixture-page" };
+  let list = applyDownload([], { ...active, state: "started" }, ctx);
+  for (let i = 0; i < MAX_DOWNLOADS; i++) {
+    const downloadId = `finished-${i}`;
+    list = applyDownload(list, { downloadId, state: "completed" }, { ...ctx, id: () => downloadId });
+  }
+  expect(list).toHaveLength(MAX_DOWNLOADS);
+  expect(list.at(-1)).toMatchObject({ id: "active-row", state: "started" });
+  expect(list.some(row => row.id === "finished-0")).toBe(false);
+  list = applyDownload(list, { ...active, state: "progress", receivedBytes: 500 }, ctx);
+  expect(list.filter(row => row.downloadId === active.downloadId)).toEqual([
+    expect.objectContaining({ id: "active-row", state: "started", receivedBytes: 500 }),
+  ]);
+});
+
+it("still returns a newly reported completion first when the bounded list only had running rows", () => {
+  const list: Download[] = Array.from({ length: MAX_DOWNLOADS }, (_, i) => ({
+    id: `active-${i}`, name: `active-${i}`, url: "", startedAt: 1, state: "started",
+  }));
+  const next = applyDownload(list, { downloadId: "new-completion", state: "completed" }, { now: 2, id: () => "new-row" });
+  expect(next).toHaveLength(MAX_DOWNLOADS);
+  expect(next[0]).toMatchObject({ id: "new-row", state: "completed" });
+});
+
+it("matches a WebKit completion to its page when two pages chose the same destination", () => {
+  const first = { now: 1, id: () => "first", wvId: "older-page", tabId: "older-tab" };
+  const second = { now: 2, id: () => "second", wvId: "newer-page", tabId: "newer-tab" };
+  const path = "/Downloads/report.pdf";
+  const start = { state: "started" as const, path };
+  let rows = applyDownload([], { ...start, url: "https://files.example/older.pdf" }, first);
+  rows = applyDownload(rows, { ...start, url: "https://files.example/newer.pdf" }, second);
+  rows = applyDownload(rows, { state: "completed", path }, { ...first, now: 3 });
+  expect(rows.map(d => [d.id, d.state, d.wvId, d.tabId])).toEqual([
+    ["second", "started", "newer-page", "newer-tab"],
+    ["first", "completed", "older-page", "older-tab"],
+  ]);
+});
+
+it("keeps exact-path correlation when a shared WebKit store reports the completion on another page", () => {
+  const first = { now: 1, id: () => "first", wvId: "page-at-start" };
+  const path = "/Downloads/report.pdf";
+  const rows = applyDownload([], { state: "started", path }, first);
+  const next = applyDownload(rows, { state: "completed", path }, { ...first, now: 2, wvId: "page-at-finish" });
+  expect(next).toHaveLength(1);
+  expect(next[0]).toMatchObject({ id: "first", state: "completed" });
 });

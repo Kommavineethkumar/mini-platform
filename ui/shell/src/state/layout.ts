@@ -6,6 +6,7 @@
 // slots, so a pane's iframe is never remounted by a move.
 import type { Layout, Slot } from "@mini/types";
 import type { ViewTransfer } from "./runtime";
+import { isTeamFrameReader } from "./teamFrameRoute";
 
 export type ItemSlot = "pane" | "dock" | "sidebar-panel";
 export type Mode = 1 | 2 | 3;
@@ -90,6 +91,7 @@ const same = (a: ViewItem, b: { appId: string; viewId: string }) => a.appId === 
 
 /** Open a view. Re-focuses an existing instance in the same slot unless `newInstance` is set. */
 export function openView(l: ShellLayout, spec: OpenSpec, opts: OpenOpts = {}): Change {
+  if (isTeamFrameReader(spec.appId, spec.viewId)) return { layout: l, id: null, closed: [] };
   const slot = spec.slot ?? "pane";
   if (slot === "window" || slot === "topbar-island") return { layout: l, id: null, closed: [] }; // handled by the caller
   const target: ItemSlot = slot === "dock" ? "dock" : slot === "sidebar-panel" ? "sidebar-panel" : "pane";
@@ -335,15 +337,15 @@ export function fromLayout(raw: Partial<Layout> | null | undefined): ShellLayout
   const uid = (id?: string) => { const x = id && !seen.has(id) ? id : newId(); seen.add(x); return x; };
   const items: ViewItem[] = [];
   for (const p of Array.isArray(raw.panes) ? raw.panes : []) {
-    if (!p || typeof p.appId !== "string" || typeof p.viewId !== "string") continue;
+    if (!p || typeof p.appId !== "string" || typeof p.viewId !== "string" || isTeamFrameReader(p.appId, p.viewId)) continue;
     if (items.filter((i) => i.slot === "pane").length >= 3) break;
     const rawCol = (p as { col?: unknown }).col;
     items.push({ id: uid(p.id), appId: p.appId, viewId: p.viewId, slot: "pane", ...(isCol(rawCol) && rawCol < mode ? { col: rawCol } : {}), size: typeof p.size === "number" ? p.size : undefined, params: p.params });
   }
   const d = raw.dock as (Layout["dock"] & { params?: unknown; span?: unknown }) | null | undefined;
-  if (d && typeof d.appId === "string" && typeof d.viewId === "string") items.push({ id: uid(), appId: d.appId, viewId: d.viewId, slot: "dock", size: typeof d.size === "number" ? d.size : DEFAULT_DOCK, params: d.params });
+  if (d && typeof d.appId === "string" && typeof d.viewId === "string" && !isTeamFrameReader(d.appId, d.viewId)) items.push({ id: uid(), appId: d.appId, viewId: d.viewId, slot: "dock", size: typeof d.size === "number" ? d.size : DEFAULT_DOCK, params: d.params });
   const s = raw.sidebarPanel as (Layout["sidebarPanel"] & { params?: unknown }) | null | undefined;
-  if (s && typeof s.appId === "string" && typeof s.viewId === "string") items.push({ id: uid(), appId: s.appId, viewId: s.viewId, slot: "sidebar-panel", params: s.params });
+  if (s && typeof s.appId === "string" && typeof s.viewId === "string" && !isTeamFrameReader(s.appId, s.viewId)) items.push({ id: uid(), appId: s.appId, viewId: s.viewId, slot: "sidebar-panel", params: s.params });
   const cols = items.filter((i) => i.slot === "pane").length;
   // `dock.span` is not in @mini/types yet (it needs a change request): it rides along as an extra field old hosts keep or drop.
   const span = d && d.span === "all" && items.some((i) => i.slot === "dock") ? { dockSpan: "all" as const } : {};
@@ -508,7 +510,7 @@ export function absorb(l: ShellLayout, views: readonly ViewTransfer[], edge: "le
   let left = 0;
   const accepted: number[] = [], ids: string[] = [];
   views.forEach((v, k) => {
-    if (!v || typeof v.appId !== "string" || typeof v.viewId !== "string") return;
+    if (!v || typeof v.appId !== "string" || typeof v.viewId !== "string" || isTeamFrameReader(v.appId, v.viewId)) return;
     // Docking in the sidebar panel is a request for that place: the same view in a column does not count as "already here".
     const open = [...cols, ...rest].find((i) => (edge !== "side" || i.slot === "sidebar-panel") && i.appId === v.appId && i.viewId === v.viewId && paramsKey(i.params) === paramsKey(v.params));
     if (open) { accepted.push(k); ids.push(open.id); return; }

@@ -2,7 +2,7 @@
 // AGT-48: the chips Needs you / Idle / Scheduled filter the list, and a "Next run" column says when each bot runs next;
 // each row keeps its detailed state (Circuit open, Needs attention, Recovering, Paused, On demand, Healthy).
 import { Button, Checkbox, Chip, ChipGroup, EmptyPanel, Icon, Spinner } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { BOT_ARCHETYPES } from "../../core/bot-pack";
 import type { BotPackV2 } from "../../core/types";
 import { type BotTone, TILE_WORDS, botHealth, failedRunsWait, failuresInARow, runtimeStanding, scopeLabel, whenText } from "../bot";
@@ -79,19 +79,41 @@ export function fleetNextRun(next: number | undefined, now = Date.now()): string
 /** Bots out as a pack: copy it, or save it as a file. */
 export function PackExport({ c, ids, label = "Export pack" }: { c: Controller; ids: readonly string[]; label?: string }) {
   const [pack, setPack] = useState<BotPackV2 | undefined>();
-  const [tests, setTests] = useState(true);
-  const [state, setState] = useState(false);
+  const [{ includeTests, includeState }, setOptions] = useState({ includeTests: true, includeState: false });
+  const exportOptions = useRef({ includeTests, includeState });
+  const generation = useRef(0);
+  const exporting = useRef(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>();
   const [busy, setBusy] = useState(false);
+  const idKey = JSON.stringify(ids);
+  useLayoutEffect(() => {
+    setPack(undefined);
+    setNote(undefined);
+    return () => { generation.current++; };
+  }, [c, idKey]);
+  const change = (key: keyof typeof exportOptions.current, value: boolean) => {
+    generation.current++;
+    exportOptions.current = { ...exportOptions.current, [key]: value };
+    setOptions(exportOptions.current);
+    setPack(undefined);
+    setNote(undefined);
+  };
   const make = async () => {
+    if (exporting.current || !ids.length) return;
+    exporting.current = true;
+    const started = generation.current;
     setBusy(true);
     setNote(undefined);
     try {
-      setPack(await exportBots(c, ids, { includeTests: tests, includeState: state }));
+      const next = await exportBots(c, ids, exportOptions.current);
+      if (generation.current === started) setPack(next);
     } catch (e) {
-      setPack(undefined);
-      setNote({ ok: false, text: errText(e) });
+      if (generation.current === started) {
+        setPack(undefined);
+        setNote({ ok: false, text: errText(e) });
+      }
     } finally {
+      exporting.current = false;
       setBusy(false);
     }
   };
@@ -99,8 +121,8 @@ export function PackExport({ c, ids, label = "Export pack" }: { c: Controller; i
   return (
     <div class="bsx-pack-export">
       <div class="bs-row">
-        <Checkbox checked={tests} onChange={(v) => { setTests(v); setPack(undefined); }} label="Include test cases" />
-        <Checkbox checked={state} onChange={(v) => { setState(v); setPack(undefined); }} label="Include working memory as starter state" />
+        <Checkbox checked={includeTests} onChange={(v) => change("includeTests", v)} label="Include test cases" />
+        <Checkbox checked={includeState} onChange={(v) => change("includeState", v)} label="Include working memory as starter state" />
       </div>
       <div class="bs-row">
         <Button size="sm" icon="upload" disabled={busy || !ids.length} onClick={() => void make()}>{label}</Button>

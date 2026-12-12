@@ -31,6 +31,24 @@ returns an error that tells the person to use `mini serve`.
 `run_with(builder, opts, on_ready)` is the same with a callback (it gets a `Ready` with the capability, the
 `HostEnv`, the runtime handle, the host URL and shell token); the smoke example and tests use it.
 
+## Desktop capabilities
+
+Use `ready.capabilities.snapshot()` in Rust or `await mini.desktopCapabilities()` in an app view.
+The host holds a weak reference to the desktop registry. Each snapshot reads in-memory tray and notification
+reports and the latest global shortcut status. A pending Wayland portal check gives `None` for
+`global_shortcuts`. GTK reports its actual display, so an XWayland window can report X11 while
+shortcuts still use the Wayland portal.
+
+The browser flags cover Mini's built-in webview. Page capture works independently of whole-screen
+capture, which Mini does not provide through this interface. These facts grant no permissions.
+See the [host API](../../docs/HOST_API.md#desktop-session-support) for the fields and headless behavior.
+
+On Linux, run `crates/mini-desktop/scripts/display-linux.sh` from the repository root with
+Xvfb, xauth and Weston installed. It opens a GTK window on X11 and then on a Wayland compositor
+running inside Xvfb. Each backend runs in its own process because GTK selects a display at startup.
+Add `--smoke` to run the WebKitGTK example under both backends with private session buses. It checks the
+host report against the actual window, verifies the cookie round trip and tests app isolation and shell IPC.
+
 ## The window
 
 * Size is remembered in `<profile>/window.json` (logical pixels, position only if still on a screen). Minimum 960 x 600.
@@ -484,6 +502,11 @@ names and counts are printed.
 | file | what |
 | --- | --- |
 | `src/app.rs` | `run`, `run_with`, the event loop, shutdown |
+| `src/capabilities.rs` | live session reports and built-in browser feature flags |
+| `src/platform.rs`, `src/platform/` | shared desktop operations and the Linux, Windows and macOS backends |
+| `src/native/shell.rs`, `appearance.rs`, `auxiliary.rs`, `overlays.rs` | shell construction, window effects, floating windows and page visibility |
+| `src/native/pages.rs`, `stores.rs`, `inspector.rs` | child page commands, browser data and developer tools |
+| `src/native/browser.rs` | browser profiles, page automation, capture, inspection and policy |
 | `src/native.rs` | main-thread window and webview code: all windows (main and pop-outs), their pages, occlusion and viewport (macOS `build_as_child`, Linux `GtkOverlay`) |
 | `src/cap.rs` | the `host.webview` capability, routing, janitor |
 | `src/ops.rs` | op parsing and validation, bounds, URL policy |

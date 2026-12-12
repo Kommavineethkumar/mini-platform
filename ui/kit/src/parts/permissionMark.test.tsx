@@ -37,7 +37,7 @@ describe("PermissionMark words and glyphs", () => {
     for (const s of STATES) expect(ICONS[PERMISSION_GLYPH[s]]).toBeTruthy();
   });
   it("keeps the glyphs apart as drawn: no dots that the stroke fills into a bar, at most one plain bar", () => {
-    const shapes = STATES.map((s) => outline(s, 2));
+    const shapes = STATES.map((s) => outline(s, 3)); // stroke 2 in the old 16 space is 3 units on the 24 grid
     for (const [i, parts] of shapes.entries()) expect(parts, STATES[i]).not.toContain("dot");
     expect(shapes.filter((parts) => parts.length === 1 && parts[0] === "hbar").length).toBeLessThanOrEqual(1);
     expect(new Set(shapes.map((parts) => parts.join("|"))).size).toBe(STATES.length);

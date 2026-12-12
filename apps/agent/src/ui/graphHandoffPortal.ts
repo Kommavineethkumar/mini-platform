@@ -1,4 +1,4 @@
-import { closeHandoffOffer, dispatchHandoffOffer, reserveHandoffOffer, type HandoffScope, type TaskGraph } from "../core/task-graph";
+import { closeHandoffOffer, dispatchHandoffOffer, K_GRAPH, reserveHandoffOffer, type HandoffScope, type TaskGraph } from "../core/task-graph";
 import type { KvStore } from "../core/types";
 import { activeHandoffScope } from "./handoffScope";
 
@@ -53,11 +53,9 @@ export async function sendGraphHandoff(mini: Portal, store: KvStore, graph: Task
   const reserved = await reserveHandoffOffer(store, graph.id, draft.id, to, attempt);
   onSaved(reserved);
   let posted = false;
-  let phase: "prepared" | "dispatching" = "prepared";
   try {
     requireCurrent(mini, scope);
     const dispatched = await dispatchHandoffOffer(store, graph.id, draft.id, attempt);
-    phase = "dispatching";
     onSaved(dispatched);
     requireCurrent(mini, scope);
     posted = true;
@@ -68,11 +66,22 @@ export async function sendGraphHandoff(mini: Portal, store: KvStore, graph: Task
     if (!matches(r?.handoff, scope, attempt, to) || r.handoff.status !== "offered") throw new Error("Portal did not confirm this offer.");
     return r.handoff;
   } catch (e) {
+    if (!posted) {
+      // The dispatch fence can be durable even when its acknowledgment was lost.
+      // This caller did not send anything; release only its exact recorded attempt.
+      requireCurrent(mini, scope);
+      const pending = (await store.get<TaskGraph>(K_GRAPH(graph.id)))?.handoffDraft;
+      requireCurrent(mini, scope);
+      if (pending?.id === draft.id && pending.offering?.attempt === attempt) {
+        onSaved(await closeHandoffOffer(store, graph.id, draft.id, attempt, pending.offering.state, false));
+      }
+      throw e;
+    }
     const status = (e as { status?: number } | null)?.status;
     // Restore preparation only for a known refusal (never a duplicate, timeout, or an uncertain response).
-    if (!posted || status === 400 || status === 401 || status === 403 || status === 404) {
+    if (status === 400 || status === 401 || status === 403 || status === 404) {
       requireCurrent(mini, scope);
-      onSaved(await closeHandoffOffer(store, graph.id, draft.id, attempt, phase, false));
+      onSaved(await closeHandoffOffer(store, graph.id, draft.id, attempt, "dispatching", false));
       throw e;
     }
     throw new Error("Mini could not confirm that send. Check Portal before doing anything else; it was not sent again.");

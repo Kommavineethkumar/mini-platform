@@ -65,6 +65,7 @@ export interface VirtualSpecOptions {
   review?: boolean;
   /** Offer `handoff_to_bot`. */
   handoff?: boolean;
+  requestedBotId?: string | null;
   /** Offer `todo_update` (once a checklist exists). */
   todoUpdate?: boolean;
   /** Offer `delegate_parallel` (with `delegate`, when there is more than one source to read). */
@@ -136,7 +137,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
   if (o.goal) {
     specs.push(
       { name: GOAL_GET, description: "Read the persistent thread goal, criteria, evidence and limits.", inputSchema: { type: "object", properties: {} } },
-      { name: GOAL_UPDATE, description: "Refine the objective or criteria, mark a criterion met, or mark the goal blocked with a reason. Add criteria without ids; update or remove them by id. To mark a criterion met, set action to the name of the tool you ran whose result shows it (it must have run successfully in this run). Set answer: true only on a criterion that a written reply alone can show, and give evidence.", inputSchema: { type: "object", properties: {
+      { name: GOAL_UPDATE, description: "Update a goal or block it with a reason. Add criteria without ids. Update or remove existing criteria by id. For each met criterion include evidence summarizing the observed result and action naming the exact successful tool used in this run. Only when the written reply itself is the deliverable may answer=true replace action.", inputSchema: { type: "object", properties: {
         objective: { type: "string" },
         criteria: { type: "array", maxItems: 30, items: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, met: { type: "boolean" }, action: { type: "string" }, answer: { type: "boolean" }, evidence: { type: "string" }, remove: { type: "boolean" } } } },
         status: { type: "string", enum: ["blocked"] }, blockedReason: { type: "string" },
@@ -356,13 +357,13 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
   if (o.handoff) {
     specs.push({
       name: HANDOFF_TOOL,
-      description: "Hand a task to one of the person's bots and get its answer. The bot works with its own instructions and never with more permission than you have. Give it the context it needs: it does not see this conversation.",
+      description: "Hand a task to one of the person's bots and get its answer. The bot works with its own instructions and never with more permission than you have. It cannot see this chat. Share only the details needed for the task and respect the person's sharing limits in both fields.",
       inputSchema: {
         type: "object",
         properties: {
-          botId: { type: "string", minLength: 1 },
+          botId: o.requestedBotId ? { type: "string", enum: [o.requestedBotId] } : { type: "string", minLength: 1 },
           task: { type: "string", minLength: 1, maxLength: 8000 },
-          contextSummary: { type: "string", maxLength: 4000, description: "What the bot needs to know from this conversation." },
+          contextSummary: { type: "string", maxLength: 4000, description: "Optional background required to complete the task. Omit if the task is self-contained or the person limited what to share." },
         },
         required: ["botId", "task"],
       },

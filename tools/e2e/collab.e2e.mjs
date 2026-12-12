@@ -5,6 +5,9 @@
 //
 //   node tools/e2e/collab.e2e.mjs [--binary target/debug/mini] [--out DIR] [--only latency,converge-props]
 //                                 [--app dev.mini.notes] [--room e2e] [--latency-writes 200] [--converge-ms 90000]
+// Opt-in load matrix: --only portal-load --load-rows 20,500,2000 --load-writers 2,10,25,50 --load-writes 10
+// Each writer is a sequential request stream. They share two accounts. --load-writes counts requests per stream.
+// Add --measure-recovery to --only rollout-rehearsal for cold restore phase durations in metrics.json.
 // Optional upgrade evidence: --only rollout-rehearsal --provider-discovery-disabled
 //                             --upgrade-from OLD_MINI --upgrade-from-sha256 DIGEST. Stops after the upgrade checks.
 // Add --reopen-writer-after-upgrade to quit and reopen the same writer profile with an offline edit queued.
@@ -28,6 +31,7 @@
 // Artifacts in --out: metrics.json, checks.json, summary.txt, portal-*.log, host-*.log, *.file.log (scrubbed). Credentials (setup code,
 // passwords, invite, shell, app and portal tokens) are never printed or written: redact() scrubs every value the harness saw,
 // and a last check greps --out for each one.
+import { measurePortalLoad, portalLoadPlan } from "./collab-load.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign as cryptoSign } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -37,6 +41,9 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { chromePath } from "../chrome-path.mjs";
+
+const CHROME = chromePath();
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -44,6 +51,11 @@ const val = (name, fallback) => { const i = process.argv.indexOf(name); return i
 const binary = resolve(val("--binary", process.env.MINI_E2E_BINARY ?? join(root, "target/debug/mini")));
 const out = resolve(val("--out", join(tmpdir(), `mini-collab-e2e/run-${new Date().toISOString().replace(/[:.]/g, "-")}`)));
 const only = new Set((val("--only", "") || "").split(",").map((s) => s.trim()).filter(Boolean));
+const loadPlan = portalLoadPlan(process.argv.slice(2), only);
+const measureRecovery = process.argv.includes("--measure-recovery");
+if (measureRecovery && (!only.has("rollout-rehearsal") || process.argv.includes("--upgrade-from"))) {
+  throw new Error("--measure-recovery requires --only rollout-rehearsal without --upgrade-from.");
+}
 const restoreProof = process.argv.includes("--verify-restore-proof");
 const restoreUi = process.argv.includes("--verify-restore-ui");
 const upgradeFrom = val("--upgrade-from", "");
@@ -64,6 +76,9 @@ const APP = val("--app", "dev.mini.notes");
 const ROOM = val("--room", "e2e");
 const LATENCY_WRITES = Number(val("--latency-writes", 200));
 const CONVERGE_MS = Number(val("--converge-ms", 90000));
+if ((loadPlan || measureRecovery) && (!Number.isFinite(CONVERGE_MS) || CONVERGE_MS <= 0)) {
+  throw new Error("--converge-ms must be a positive finite duration.");
+}
 const REPLAY_BUFFER = 1024; // crates/mini-portal/src/events.rs: replay events kept per org
 const HOST_POLL_MS = 5000; // crates/mini-host/src/portal.rs DEFAULT_POLL_MS (the JSON fallback when SSE is refused)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -304,7 +319,7 @@ async function sdkRoom(h, room, { bareWorkspaceId = false, count, trace, options
     records.sort((a, b) => (a.id < b.id ? -1 : a.id === b.id ? 0 : 1));
     return [...(Array.isArray(legacy) ? legacy : []), ...records.map((record) => record.op)];
   };
-  return { room: r, scope, statuses, queue, close: () => { r.close(); events.close(); } };
+  return { room: r, scope, statuses, queue, events, close: () => { r.close(); events.close(); } };
 }
 /**
  * `mini.messages` as the app on host `h` has it: the real SDK (makeMessages) with the app token, the app's kv (where its
@@ -398,6 +413,51 @@ async function latency() {
   must(head === sent.at(-1).seq && sent.at(-1).seq - sent[0].seq === LATENCY_WRITES - 1, `portal head ${head} does not match ${LATENCY_WRITES} consecutive writes`);
   m.portalHeadAfter = head;
   return { p50: m.postStartToVisibleOnB.p50, p95: m.postStartToVisibleOnB.p95, max: m.postStartToVisibleOnB.max, writesPerSec: m.writesPerSec };
+}
+
+// The first host writes even streams and the second writes odd streams. Measure the opposite host's
+// app feed, so a sender echo cannot count as delivery. Preload and verification are outside throughput.
+async function portalLoad() {
+  const m = { accounts: 2, cells: [] };
+  metrics.scenarios["portal-load"] = m;
+  const hosts = [A, B];
+  for (const cell of loadPlan) {
+    const room = roomName(`load-${cell.rows}-${cell.writers}`);
+    must(room.endsWith(`-${run}`), "--room is too long to give each load cell a distinct room.");
+    const cursor = hosts.map((h) => h.rec.frames.length);
+    const result = await measurePortalLoad(cell, {
+      post: (writer, ops) => {
+        const h = hosts[writer % 2];
+        return h.app("POST", roomPath(h, room, "/ops"), { session: `load_${writer}`, ops }, { allow: ["*"] });
+      },
+      snapshots: () => Promise.all(hosts.map((h) => getRoom(h, room))),
+      async receive(receipts) {
+        const waiting = new Map(receipts.map((r) => [r.seq, 1 - r.value.writer % 2]));
+        const seen = new Map(), deadline = now() + CONVERGE_MS;
+        while (waiting.size) {
+          for (const [reader, h] of hosts.entries()) {
+            const frames = h.rec.frames;
+            while (cursor[reader] < frames.length) {
+              const frame = frames[cursor[reader]++];
+              for (const op of roomOps(frame.ev, room)) {
+                if (waiting.get(op.seq) !== reader) continue;
+                seen.set(op.seq, { op, at: frame.at });
+                waiting.delete(op.seq);
+              }
+            }
+          }
+          if (!waiting.size || now() >= deadline) break;
+          await sleep(25);
+        }
+        return seen;
+      },
+    });
+    m.cells.push(result);
+    say(`portal-load ${cell.rows} rows, ${cell.writers} streams, ${result.acknowledged} acknowledgements, ${result.rejected} failures`);
+  }
+  const failed = m.cells.filter((c) => !c.ok);
+  must(!failed.length, `${failed.length} load cells failed. See statuses, sequences, peer deliveries and final state in metrics.json.`);
+  return { cells: m.cells.length };
 }
 
 async function convergeProps() {
@@ -513,6 +573,54 @@ async function sdkLivePeerWrite() {
     must(false, `A's open room never showed B's write (A's app socket carried it after ${m.shellScope.appSocketMs} ms); ${cause}`, m);
   }
   return m;
+}
+
+async function sdkRoomReplacement() {
+  const room = roomName("replacement");
+  const m = {};
+  metrics.scenarios["sdk-room-replacement"] = m;
+  const reader = await sdkRoom(B, room);
+  try {
+    await postOps(A, room, [{ op: "set", id: "before", value: { v: 1 } }]);
+    await until("B to see the original write", () => reader.room.get("before")?.seq === 1, 5000, 10);
+    const start = now();
+    const result = await pcall("DELETE", `/orgs/${ORG}/collab/workspace/${WS}/${APP}/${room}`, opToken);
+    must(result.deleted, "Portal did not delete the room");
+    await B.rec.wait("B's app socket to carry the deletion", (ev) =>
+      ev.type === "portal.collab.ops" && ev.target?.id === `${APP}/${room}` && ev.data?.deleted === true, 5000, start);
+    await until("B to clear the deleted room", () => !reader.room.get("before"), 5000, 10);
+    m.clearMs = r1(now() - start);
+    await postOps(A, room, [{ op: "set", id: "after", value: { v: 2 } }]);
+    await until("B to see the replacement at the reused sequence", () => reader.room.get("after")?.seq === 1, 5000, 10);
+    must(!reader.room.get("before") && reader.room.get("after").value.v === 2, "B mixed the two rooms");
+    const disconnected = await sdkRoom(B, room);
+    try {
+      must(disconnected.room.get("after")?.seq === 1, "B could not reopen the replacement");
+      // Finish the initial socket handshake before interrupting it. Otherwise its
+      // in-flight hello read can fetch the replacement during the simulated gap.
+      await postOps(A, room, [{ op: "set", id: "after", value: { v: 2 } }]);
+      await until("B's second socket to catch up", () => disconnected.room.get("after")?.seq === 2, 5000, 10);
+      disconnected.events.close();
+      await pcall("DELETE", `/orgs/${ORG}/collab/workspace/${WS}/${APP}/${room}`, opToken);
+      await postOps(A, room, [{ op: "set", id: "fresh", value: {} }, { op: "set", id: "after", value: { v: 3 } }]);
+      await until("live reader to see the second replacement", () => reader.room.get("after")?.value.v === 3, 5000, 10);
+      must(disconnected.room.get("after")?.value.v === 2, "the disconnected reader received a live change");
+      const rejoin = now();
+      disconnected.events.reconnect();
+      await until("B to detect reused row and revision after a socket gap", () => disconnected.room.get("after")?.value.v === 3, 5000, 10);
+      m.rejoinMs = r1(now() - rejoin);
+      disconnected.events.close();
+      await pcall("DELETE", `/orgs/${ORG}/collab/workspace/${WS}/${APP}/${room}`, opToken);
+      await postOps(A, room, [{ op: "set", id: "fresh", value: {} }, { op: "set", id: "after", value: { v: 4 } }]);
+      const refused = await disconnected.room.update("after", { v: "stale draft" }).then(() => false, () => true);
+      must(refused, "a stale writer overwrote a new room at the same sequence");
+      must(disconnected.room.unsent().some((w) => w.id === "after" && w.code === "room_replaced" && w.value?.v === "stale draft"),
+        "B lost the rejected edit instead of retaining it locally");
+      const current = await getRoom(A, room);
+      must(current.head === 2 && current.entries.after.value.v === 4, "the stale edit changed Portal state");
+    } finally { disconnected.close(); }
+    return m;
+  } finally { reader.close(); }
 }
 
 async function portalRestart() {
@@ -820,25 +928,44 @@ async function rolloutRehearsal() {
       m.restoreProof = { rehearsalBackup: identity.backupId, pointInTimeBeforeReconnect: true };
     }
     const epochBefore = await portalEpoch();
+    // Keep observed recovery milestones separate from the harness's own verification and stability waits.
+    const timing = measureRecovery ? { phasesMs: {} } : null;
+    if (timing) m.recovery = timing;
+    const restoreStart = now();
+    let phaseStart = restoreStart;
+    const finish = (name) => {
+      if (!timing) return;
+      const t = now();
+      timing.phasesMs[name] = r1(t - phaseStart);
+      phaseStart = t;
+    };
     mark("restore: portal stopped");
     await stop(portal.p);
+    finish("stop");
     rmSync(portal.data, { recursive: true, force: true });
     cpSync(backup, portal.data, { recursive: true });
     if (identity) writeFileSync(join(portal.data, "backup-report.json"), JSON.stringify(identity));
+    finish("replaceDataFromBackup");
     await startPortal();
+    finish("startPortal");
     mark("restore: portal started");
     m.epochChangedOnRestore = (await portalEpoch()) !== epochBefore;
+    finish("readEpoch");
     await bothOnline([A, RITA, SAM]);
+    finish("reconnectHosts");
     m.restored = await verify("after restore", title, auditBefore);
     m.queuedOpsAfterRestore = await queuedOps();
     must(m.queuedOpsAfterRestore.length === 1, `the queued write is in the restored portal ${m.queuedOpsAfterRestore.length}×: ${JSON.stringify(m.queuedOpsAfterRestore)}`);
     // The backup predates Sam's post-backup room write: his host saw the epoch change and re-sends it (docs/PORTAL_API.md,
     // "Restore and resend"). It must land once: a second landing would renumber its row, and the writes the backup
     // already held must not be sent again at all.
+    finish("verifyRestoredData");
     const resent = async () => { const e = (await getRoom(A, room)).entries?.afterBackup; return e?.value?.v === "post-backup" ? e.seq : null; };
     let backAt;
     try {
       backAt = await until("Sam's post-backup write to be re-sent into the restored portal", resent, CONVERGE_MS, 200);
+      finish("waitForReplay");
+      if (timing) timing.stopToObservedReplayMs = r1(phaseStart - restoreStart);
     } catch (e) {
       // What a user would see: is the write still on Sam's side, and does it come back by itself or on his next edit?
       mark("re-send missing at the deadline");
@@ -865,6 +992,7 @@ async function rolloutRehearsal() {
     must(rows.afterBackup?.seq === backAt, `the post-backup write landed again after its re-send (seq ${backAt} → ${rows.afterBackup?.seq})`);
     must(JSON.stringify(await queuedOps()) === JSON.stringify(m.queuedOpsAfterRestore), `a write the backup held was re-sent: ${JSON.stringify(await queuedOps())} vs ${JSON.stringify(m.queuedOpsAfterRestore)}`);
     must(rows.before?.value?.v === "online" && rows.before.seq <= head0, `a write the backup held was re-sent: before is ${JSON.stringify(rows.before)}`);
+    finish("stabilityWaitAndChecks");
     // both teammates see it once: Sam's own room, and a fresh room on A's host
     const aRoom = await sdkRoom(A, room);
     try {
@@ -873,9 +1001,12 @@ async function rolloutRehearsal() {
       await until("A's room to show the re-sent write", async () => once(aRoom.room) === 1, CONVERGE_MS, 100);
       m.afterBackupSeenBy = { sam: once(ss.room), a: once(aRoom.room) };
     } finally { aRoom.close(); }
+    finish("verifyBothSdkViews");
     // and the team can keep working: a new write from Sam reaches A
     const fresh = await until("a post-restore write to be numbered", async () => { const r = await ss.room.update("afterRestore", { v: "works" }); return r.pending ? null : r; }, 30000, 500);
     await until("A to see the post-restore write", async () => (await getRoom(A, room)).entries?.afterRestore?.seq === fresh.seq, CONVERGE_MS, 100);
+    finish("writeAndConfirm");
+    if (timing) timing.stopToVerifiedNewWriteMs = r1(phaseStart - restoreStart);
     // the audience after the restore: the guest still reads but may not write (docs/PORTAL_API.md: 403 for guests), Sam still writes
     m.guestCommentStatus = (await RITA.call("POST", `/api/v1/portal/${RITA.acct}/tasks/${enc(task.id)}/comments`, { body: "Reopened." }, { allow: ["*"] })).status;
     must(m.guestCommentStatus === 403, `the guest's comment after the restore answered ${m.guestCommentStatus}, not 403`);
@@ -922,7 +1053,6 @@ async function rolloutRehearsal() {
  */
 async function notesUiLive() {
   if (APP !== "dev.mini.notes") throw new Inconclusive(`skipped: drives the Notes UI, and --app is ${APP}`);
-  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
   const { chromium } = await import("playwright-core");
   const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
@@ -969,7 +1099,6 @@ async function notesUiLive() {
  */
 async function notesBrief() {
   if (APP !== "dev.mini.notes") throw new Inconclusive(`skipped: drives the Notes UI, and --app is ${APP}`);
-  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
   const { chromium } = await import("playwright-core");
   const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
@@ -1088,7 +1217,6 @@ async function notesBrief() {
 /** Chrome driven by playwright-core, for the checks that drive the Canvas UI. Inconclusive without Chrome or with another --app. */
 async function canvasBrowser() {
   if (APP !== "dev.mini.canvas") throw new Inconclusive(`skipped: drives the Canvas UI, and --app is ${APP}`);
-  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
   const { chromium } = await import("playwright-core");
   return chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
@@ -1603,7 +1731,6 @@ const PORTAL = "dev.mini.portal";
  * composer and B's history has it. Screenshots: full width, 560 px dark, 320 px.
  */
 async function portalMessagesUi() {
-  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
   const pkg = resolve(root, "packages", `${PORTAL}.minipkg`);
   if (!existsSync(pkg)) throw new Inconclusive(`packages/${PORTAL}.minipkg is missing: pack Portal (node tools/pack-apps.mjs --apps portal)`);
@@ -1752,7 +1879,6 @@ async function startMockModel() {
  * reply stored once in the thread.
  */
 async function messagesOwnBots() {
-  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=): the MailWatcher runs only in an open Agent view`);
   const pkg = resolve(root, "packages", `${AGENT}.minipkg`);
   if (!existsSync(pkg)) throw new Inconclusive(`packages/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
@@ -2776,7 +2902,6 @@ async function fedLockout() {
 
 /** Mail from another portal to a bot: the Agent's MailWatcher holds it for the owner, and no run starts. */
 async function fedBotRemote() {
-  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=): the MailWatcher runs only in an open Agent view`);
   const pkg = resolve(root, "packages", `${AGENT}.minipkg`);
   if (!existsSync(pkg)) throw new Inconclusive(`packages/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
@@ -3010,7 +3135,6 @@ async function browserWalkthrough() {
   if (!process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM) throw new Inconclusive("skipped: set MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM to a Chromium binary so the hosts can open real tabs");
   const enginePkg = resolve(root, "packages", `${ENGINE}.minipkg`);
   if (!existsSync(enginePkg)) throw new Inconclusive(`skipped: packages/${ENGINE}.minipkg is missing (node tools/pack-apps.mjs browser-chromium)`);
-  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
   const m = (metrics.scenarios["browser-walkthrough"] = { claims: {} });
   const claim = (k, v) => { m.claims[k] = v; say(`browser-walkthrough: ${k}: ${JSON.stringify(v)}`); };
@@ -3075,6 +3199,7 @@ async function browserWalkthrough() {
     const quiet = async (path, after, ms = 5000) => { await sleep(ms); return bob(path, after).length === 0; };
 
     const va = await openBrowser(A), vb = await openBrowser(B);
+    vb.page.on("crash", () => say("browser-walkthrough: follower renderer crashed"));
     // Alice signs in to the test site in her own Browser; Bob never does
     await openTab(A, "/signin");
     await until("Alice's signed-in guide page", () => alice("/guide").length > 0, 30000, 200);
@@ -3219,9 +3344,9 @@ async function browserWalkthrough() {
     await until("Alice's later page", () => alice("/later").length > 0, 30000, 200);
     await sharePage();
     const revokedQuiet = await quiet("/later", t0, 5000);
-    // the room is readable by every workspace member: revocation is enforced by Bob's Browser, not by the room
-    const laterInRoom = (await getRoom(B, room)).entries?.step?.value?.url ?? null;
-    claim("revocation", { followedAfterRemoval: !revokedQuiet, bobBar: await barText(vb), stepReadableByBobsHost: laterInRoom });
+    const readable = !!(await getRoom(B, room)).entries?.step?.value;
+    claim("revocation", { followedAfterRemoval: !revokedQuiet, bobBar: await barText(vb), stepReadableByBobsHost: readable });
+    must(!readable, "Bob's host could still read a shared page after he was removed");
     must(revokedQuiet, "Bob's Browser followed a step after he was removed");
 
     // ---- Alice invites him again, then leaves: Bob sees the presenter is away
@@ -3230,7 +3355,16 @@ async function browserWalkthrough() {
     await until("Bob following again", () => bob("/later", t0).length > 0, 20000, 200);
     const leftAt = Date.now();
     await va.page.close();
-    await until("Bob's 'presenter is away' banner", async () => /away/.test(await barText(vb)), 60000, 500);
+    try {
+      await until("Bob's 'presenter is away' banner", async () => {
+        if (vb.page.isClosed()) throw new Error("Follower closed with the presenter");
+        return /away/.test(await vb.f().locator('.prompt-t[role="status"]').first().textContent({ timeout: 3000 }));
+      }, 60000, 500);
+    } catch (error) {
+      await shot(vb, "B-missing-away");
+      claim("missingAway", { closed: vb.page.isClosed(), connected: browser.isConnected(), error: error.message.slice(0, 200) });
+      throw error;
+    }
     claim("presenterLeaving", { awayShownAfterMs: Date.now() - leftAt, bobBar: await barText(vb) });
     await shot(vb, "B-presenter-away");
 
@@ -3246,7 +3380,6 @@ async function browserWalkthrough() {
 
 /** Two real host profiles, the packaged Team board, and one Portal review rule. */
 async function boardReviewRun({ workerOnly = false, settingsOnly = false } = {}) {
-  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
   if (!workerOnly && !existsSync(CHROME)) throw new Inconclusive("Chrome is required for the Team board review UI");
   const { chromium } = await import("playwright-core");
   const key = "dev.mini.teamboard";
@@ -3370,9 +3503,11 @@ const SCENARIOS = [
   { name: "board-review-settings", run: () => boardReviewWorkflow({ settingsOnly: true }) },
   // latency first: it must not run on a portal that was just restarted (cold caches, reconnecting hosts)
   { name: "latency", run: latency },
+  ...(loadPlan ? [{ name: "portal-load", run: portalLoad }] : []),
   { name: "converge-props", run: convergeProps },
   { name: "delete-vs-late-write", run: deleteVsLateWrite },
   { name: "sdk-live-peer-write", run: sdkLivePeerWrite },
+  { name: "sdk-room-replacement", run: sdkRoomReplacement },
   { name: "notes-ui-live", run: notesUiLive },
   { name: "notes-brief", run: notesBrief },
   { name: "canvas-ui-live", run: canvasUiLive },
@@ -3508,6 +3643,11 @@ const L = metrics.scenarios.latency;
 const lines = [`binary ${binary}  app ${APP}  (${new Date().toISOString()})`, ""];
 for (const c of checks) lines.push(`${c.status === "ok" ? "ok  " : c.status === "fail" ? "FAIL" : "INCONCLUSIVE"} ${c.name}${c.status === "ok" ? "" : ` — ${c.message ?? c.error}`}`);
 if (metrics.meta.feedLiveAfterJoinMs != null) lines.push(`(after joining, a host's first look at the org feed is a baseline that emits nothing; both feeds carried each other's writes after ${metrics.meta.feedLiveAfterJoinMs} ms)`);
+for (const c of metrics.scenarios["portal-load"]?.cells ?? []) {
+  lines.push(`portal-load ${c.rows} rows, ${c.writers} streams on two hosts, ${c.writesPerSecond} writes/s, HTTP p95 ${c.writerRoundTripMs.p95} ms, peer p95 ${c.postToPeerEventMs.p95} ms, ${c.rejected} failed, ${c.missingOrMismatchedEvents} missing or wrong peer events, ${c.ok ? "verified" : "failed"}`);
+}
+const recovery = metrics.scenarios["rollout-rehearsal"]?.recovery;
+if (recovery) lines.push(`Cold restore from stop to observed replay ${recovery.stopToObservedReplayMs ?? "incomplete"} ms, verified new write ${recovery.stopToVerifiedNewWriteMs ?? "incomplete"} ms including rehearsal checks and the two-second stability wait.`);
 if (L?.postStartToVisibleOnB) {
   const s = L.postStartToVisibleOnB, k = L.ackToVisibleOnB, w = L.writerRoundTrip, rb = L.replayBuffer;
   lines.push("", `latency (${L.writes} writes, ${L.writer}, ${L.build} build, ${L.transport}):`,

@@ -33,7 +33,12 @@ export function progressSendJournal(
   };
   const clear = async (key: string, attempt: Attempt) => {
     ensure();
-    if (await store.compareExchange?.(key, attempt, undefined) !== true)
+    let removed = false;
+    try { removed = await store.compareExchange?.(key, attempt, undefined) === true; }
+    catch { /* The local deletion may have landed before its reply was lost. */ }
+    // The Portal outcome is already verified. If the same scoped journal is empty, cleanup is done without a retry.
+    // An existing (including replacement) record or an unreadable journal is not proof of cleanup.
+    if (!removed && await read(key) !== undefined)
       throw new Error("The saved check changed. No status was sent again.");
     ensure();
   };

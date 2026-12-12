@@ -138,9 +138,9 @@ pub struct QuickJsExecutor {
 struct Inner {
     limits: Limits,
     pool: OnceLock<Vec<PoolThread>>,
-    cache: Mutex<HashMap<(String, String), CacheEntry>>,
-    /// Verified canonical worker paths keyed by `(app.dir, rel_worker)` to avoid 2× `canonicalize()` per call.
-    path_cache: Mutex<HashMap<(PathBuf, String), PathBuf>>,
+    cache: std::sync::RwLock<HashMap<String, CacheEntry>>,
+    /// Verified canonical worker paths keyed by `"dir\0rel"` to avoid 2× `canonicalize()` per call.
+    path_cache: std::sync::RwLock<HashMap<(PathBuf, String), PathBuf>>,
     /// Calls in flight: `(call id, app id, cancel token)`, so `stop(app)` can cancel them immediately.
     running: Mutex<Vec<(u64, String, Arc<CancelToken>)>>,
     next_call: AtomicUsize,
@@ -274,7 +274,21 @@ struct CacheKey {
 struct CacheEntry {
     key: CacheKey,
     bytecode: Arc<Vec<u8>>,
-    last_used: Instant,
+    last_used_ms: std::sync::atomic::AtomicU64,
+}
+
+#[inline]
+fn cache_map_key(app_id: &str, rel_worker: &str) -> String {
+    let mut k = String::with_capacity(app_id.len() + 1 + rel_worker.len());
+    k.push_str(app_id);
+    k.push('\0');
+    k.push_str(rel_worker);
+    k
+}
+
+#[inline]
+fn now_u64() -> u64 {
+    now_ms().max(0) as u64
 }
 
 enum Code {
@@ -334,8 +348,8 @@ impl QuickJsExecutor {
             inner: Arc::new(Inner {
                 limits,
                 pool: OnceLock::new(),
-                cache: Mutex::new(HashMap::new()),
-                path_cache: Mutex::new(HashMap::new()),
+                cache: std::sync::RwLock::new(HashMap::new()),
+                path_cache: std::sync::RwLock::new(HashMap::new()),
                 running: Mutex::new(Vec::new()),
                 next_call: AtomicUsize::new(1),
                 admission: Mutex::new(Admission::default()),
@@ -380,13 +394,22 @@ impl QuickJsExecutor {
     /// Number of apps with cached bytecode (after evicting idle entries).
     pub fn cached_apps(&self) -> usize {
         self.inner.evict_idle();
-        lock(&self.inner.cache).len()
+        self.inner.cache.read().unwrap_or_else(|e| e.into_inner()).len()
     }
 
     /// Drop cached bytecode for an app (e.g. on uninstall or update). Versions are also checked on every call.
     pub fn invalidate(&self, app_id: &str) {
-        lock(&self.inner.cache).retain(|(id, _), _| id != app_id);
-        lock(&self.inner.path_cache).clear();
+        let prefix = format!("{app_id}\0");
+        self.inner
+            .cache
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|k, _| !k.starts_with(&prefix));
+        self.inner
+            .path_cache
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
     }
 }
 
@@ -446,21 +469,33 @@ impl Inner {
         let pool = self.pool();
         // A thread's fair share of the calls the executor accepts at once.
         let cap = self.limits.max_outstanding.div_ceil(pool.len()).max(1) * LOAD_RUNNING;
-        let mut order: Vec<_> = pool
-            .iter()
-            .filter_map(|t| {
-                t.revive(self);
-                let tx = t.sender()?;
-                let load = t.load.load(Ordering::SeqCst);
-                Some((
-                    (load >= cap, t.in_js.load(Ordering::SeqCst) > 0, load),
-                    t,
-                    tx,
-                ))
-            })
-            .collect();
-        order.sort_by_key(|(rank, t, _)| (*rank, t.index));
-        for (_, t, tx) in order {
+        // Fast path: pick the single best thread without heap allocation or sorting.
+        type Candidate<'a> = ((bool, bool, usize, usize), &'a PoolThread, mpsc::UnboundedSender<Job>);
+        let mut best: Option<Candidate<'_>> = None;
+        for t in pool {
+            t.revive(self);
+            let Some(tx) = t.sender() else { continue };
+            let load = t.load.load(Ordering::Acquire);
+            let rank = (load >= cap, t.in_js.load(Ordering::Acquire) > 0, load, t.index);
+            if best.as_ref().is_none_or(|(br, _, _)| rank < *br) {
+                best = Some((rank, t, tx));
+            }
+        }
+        if let Some((_, t, tx)) = best {
+            t.load.fetch_add(LOAD_RUNNING, Ordering::SeqCst);
+            match tx.send(job) {
+                Ok(()) => return Ok(()),
+                Err(mpsc::error::SendError(back)) => {
+                    t.load.fetch_sub(LOAD_RUNNING, Ordering::SeqCst);
+                    job = back;
+                    t.sender();
+                }
+            }
+        }
+        // Rare fallback if the winning thread closed between sender() and send(): try any remaining live thread.
+        for t in pool {
+            t.revive(self);
+            let Some(tx) = t.sender() else { continue };
             t.load.fetch_add(LOAD_RUNNING, Ordering::SeqCst);
             match tx.send(job) {
                 Ok(()) => return Ok(()),
@@ -475,8 +510,17 @@ impl Inner {
     }
 
     fn evict_idle(&self) {
-        let idle = Duration::from_millis(self.limits.idle_ms);
-        lock(&self.cache).retain(|_, e| e.last_used.elapsed() < idle);
+        let now = now_u64();
+        let idle_ms = self.limits.idle_ms;
+        let any_expired = {
+            let c = self.cache.read().unwrap_or_else(|e| e.into_inner());
+            c.values()
+                .any(|e| now.saturating_sub(e.last_used_ms.load(Ordering::Relaxed)) >= idle_ms)
+        };
+        if any_expired {
+            let mut c = self.cache.write().unwrap_or_else(|e| e.into_inner());
+            c.retain(|_, e| now.saturating_sub(e.last_used_ms.load(Ordering::Relaxed)) < idle_ms);
+        }
     }
 
     /// Zero-stat lookup for immutable installed packages (`source != "dev"` and non-empty `sha256`).
@@ -487,16 +531,17 @@ impl Inner {
         version: &str,
         sha256: &str,
     ) -> Option<Arc<Vec<u8>>> {
-        let idle = Duration::from_millis(self.limits.idle_ms);
-        let mut c = lock(&self.cache);
-        let key = (app_id.to_string(), rel_worker.to_string());
-        match c.get_mut(&key) {
+        let now = now_u64();
+        let idle_ms = self.limits.idle_ms;
+        let key = cache_map_key(app_id, rel_worker);
+        let c = self.cache.read().unwrap_or_else(|e| e.into_inner());
+        match c.get(&key) {
             Some(e)
-                if e.last_used.elapsed() < idle
+                if now.saturating_sub(e.last_used_ms.load(Ordering::Relaxed)) < idle_ms
                     && e.key.version == version
                     && e.key.sha256 == sha256 =>
             {
-                e.last_used = Instant::now();
+                e.last_used_ms.store(now, Ordering::Relaxed);
                 Some(e.bytecode.clone())
             }
             _ => None,
@@ -504,34 +549,44 @@ impl Inner {
     }
 
     fn lookup(&self, app_id: &str, rel_worker: &str, key: &CacheKey) -> Option<Arc<Vec<u8>>> {
-        let idle = Duration::from_millis(self.limits.idle_ms);
-        let mut c = lock(&self.cache);
-        let map_key = (app_id.to_string(), rel_worker.to_string());
-        match c.get_mut(&map_key) {
-            Some(e) if &e.key == key && e.last_used.elapsed() < idle => {
-                e.last_used = Instant::now();
-                Some(e.bytecode.clone())
+        let now = now_u64();
+        let idle_ms = self.limits.idle_ms;
+        let map_key = cache_map_key(app_id, rel_worker);
+        let stale = {
+            let c = self.cache.read().unwrap_or_else(|e| e.into_inner());
+            match c.get(&map_key) {
+                Some(e)
+                    if &e.key == key
+                        && now.saturating_sub(e.last_used_ms.load(Ordering::Relaxed)) < idle_ms =>
+                {
+                    e.last_used_ms.store(now, Ordering::Relaxed);
+                    return Some(e.bytecode.clone());
+                }
+                Some(_) => true,
+                None => false,
             }
-            Some(_) => {
-                // Version, file, or TTL changed: invalidate.
-                c.remove(&map_key);
-                None
-            }
-            None => None,
+        };
+        if stale {
+            self.cache
+                .write()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&map_key);
         }
+        None
     }
 
     fn store_bytecode(&self, app_id: String, rel_worker: String, key: CacheKey, bc: Vec<u8>) {
-        let mut c = lock(&self.cache);
-        if c.len() >= MAX_CACHED_BYTECODE && !c.contains_key(&(app_id.clone(), rel_worker.clone()))
-        {
+        let now = now_u64();
+        let map_key = cache_map_key(&app_id, &rel_worker);
+        let mut c = self.cache.write().unwrap_or_else(|e| e.into_inner());
+        if c.len() >= MAX_CACHED_BYTECODE && !c.contains_key(&map_key) {
             // Evict expired entries first, then the single oldest entry.
-            let idle = Duration::from_millis(self.limits.idle_ms);
-            c.retain(|_, e| e.last_used.elapsed() < idle);
+            let idle_ms = self.limits.idle_ms;
+            c.retain(|_, e| now.saturating_sub(e.last_used_ms.load(Ordering::Relaxed)) < idle_ms);
             if c.len() >= MAX_CACHED_BYTECODE {
                 if let Some(oldest) = c
                     .iter()
-                    .min_by_key(|(_, e)| e.last_used)
+                    .min_by_key(|(_, e)| e.last_used_ms.load(Ordering::Relaxed))
                     .map(|(k, _)| k.clone())
                 {
                     c.remove(&oldest);
@@ -539,11 +594,11 @@ impl Inner {
             }
         }
         c.insert(
-            (app_id, rel_worker),
+            map_key,
             CacheEntry {
                 key,
                 bytecode: Arc::new(bc),
-                last_used: Instant::now(),
+                last_used_ms: std::sync::atomic::AtomicU64::new(now),
             },
         );
     }
@@ -573,7 +628,12 @@ impl Inner {
         }
         let cache_key = (app.dir.clone(), rel.to_string());
         if app.source != "dev" {
-            if let Some(p) = lock(&self.path_cache).get(&cache_key) {
+            if let Some(p) = self
+                .path_cache
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&cache_key)
+            {
                 return Ok(p.clone());
             }
         }
@@ -589,7 +649,7 @@ impl Inner {
             ));
         }
         if app.source != "dev" {
-            let mut map = lock(&self.path_cache);
+            let mut map = self.path_cache.write().unwrap_or_else(|e| e.into_inner());
             if map.len() > 256 {
                 map.clear();
             }
@@ -1058,18 +1118,24 @@ impl Bridge {
         } else {
             "(text withheld from the host log)"
         };
-        let len = text.chars().count();
         match level {
-            "error" => {
+            "error" if tracing::enabled!(target: "mini_worker", tracing::Level::ERROR) => {
+                let len = text.chars().count();
                 tracing::error!(target: "mini_worker", app = %self.app_id, chars = len, "{shown}")
             }
-            "warn" => {
+            "warn" if tracing::enabled!(target: "mini_worker", tracing::Level::WARN) => {
+                let len = text.chars().count();
                 tracing::warn!(target: "mini_worker", app = %self.app_id, chars = len, "{shown}")
             }
-            "debug" => {
+            "debug" if tracing::enabled!(target: "mini_worker", tracing::Level::DEBUG) => {
+                let len = text.chars().count();
                 tracing::debug!(target: "mini_worker", app = %self.app_id, chars = len, "{shown}")
             }
-            _ => tracing::info!(target: "mini_worker", app = %self.app_id, chars = len, "{shown}"),
+            _ if tracing::enabled!(target: "mini_worker", tracing::Level::INFO) => {
+                let len = text.chars().count();
+                tracing::info!(target: "mini_worker", app = %self.app_id, chars = len, "{shown}")
+            }
+            _ => {}
         }
         let mut logs = lock(&self.logs);
         if logs.len() < self.max_log_lines {
@@ -1212,12 +1278,10 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
     g.set(
         "__mini_random",
         Function::new(ctx.clone(), |n: usize| {
+            use rand::RngCore;
             let n = n.min(65536);
-            let mut out = Vec::with_capacity(n);
-            while out.len() < n {
-                out.extend_from_slice(uuid::Uuid::new_v4().as_bytes());
-            }
-            out.truncate(n);
+            let mut out = vec![0u8; n];
+            rand::rng().fill_bytes(&mut out);
             out
         })?,
     )?;
@@ -1627,7 +1691,7 @@ async fn run_job(job: Job, limits: Limits, rt_pool: RuntimePool, mut share: Load
         other => other,
     };
     if line_count > 0 {
-        env.log_activity(ActivityEvent {
+        let ev = ActivityEvent {
             id: mini_contract::new_id("act"),
             at: now_ms(),
             actor: actor.clone(),
@@ -1647,7 +1711,13 @@ async fn run_job(job: Job, limits: Limits, rt_pool: RuntimePool, mut share: Load
             detail: json!({ "logs": lines }),
             task: task.clone(),
             context: Some(context.clone()),
-        });
+        };
+        let env = env.clone();
+        if let Some(h) = &bridge.host {
+            let _ = h.spawn_blocking(move || env.log_activity(ev)).await;
+        } else {
+            env.log_activity(ev);
+        }
     }
     // The call's slot is given back before its answer, not after: a caller that calls again the moment it has
     // the answer is not told the app is still busy with the call it just finished.
@@ -1905,11 +1975,11 @@ fn bytecode_expires_without_another_worker_call() {
         mtime: None,
     };
     inner.store_bytecode("fixture".into(), "worker.js".into(), key, vec![0]);
-    assert_eq!(inner.cache.lock().unwrap().len(), 1);
+    assert_eq!(inner.cache.read().unwrap().len(), 1);
     inner.pool();
 
     let deadline = Instant::now() + Duration::from_secs(2);
-    while !inner.cache.lock().unwrap().is_empty() {
+    while !inner.cache.read().unwrap().is_empty() {
         assert!(Instant::now() < deadline, "idle bytecode remained resident");
         std::thread::sleep(Duration::from_millis(10));
     }

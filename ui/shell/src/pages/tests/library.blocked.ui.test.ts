@@ -69,3 +69,22 @@ describe("a blocked version in the Library detail", () => {
     expect(buttons()).toContain("Install");
   });
 });
+
+it("refreshes version history when the open listing is refreshed to a new version", async () => {
+  const portal = vi.spyOn(api, "portal")
+    .mockResolvedValueOnce([{ version: "1.2.0" }])
+    .mockResolvedValueOnce([{ version: "1.3.0", blockedAt: 5 }, { version: "1.2.0" }]);
+  const show = (version: string) => act(() => render(h(AppDetail, { entry: entry({ version }), tree: undefined,
+    onClose: () => {}, onGet: () => {}, onUpdate: () => {}, onSettings: () => {} }), root));
+  await show("1.2.0");
+  await vi.waitFor(() => expect(portal).toHaveBeenCalledTimes(1));
+  expect(buttons()).toContain("Install");
+  await show("1.3.0");
+  await vi.waitFor(() => expect(portal).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(document.body.querySelector("[role=status]")?.textContent).toContain("Version 1.3.0 was blocked"));
+  expect(buttons()).not.toContain("Install");
+  expect(portal.mock.calls).toEqual([
+    ["prt_1", "GET", "/packages/dev.acme.notes/versions"],
+    ["prt_1", "GET", "/packages/dev.acme.notes/versions"],
+  ]);
+});

@@ -178,10 +178,10 @@ export async function mount(el: HTMLElement, deps: MountDeps = {}): Promise<Remo
   }
   const m = deps.mini ?? (sdkMini as unknown as MiniHost);
   await m.ready();
+  const source = createMiniSource(m, deps.miniOptions);
   const initialLayout = layoutFor({ slot: m.view.slot, width: globalThis.innerWidth || 1024, height: globalThis.innerHeight || 768, stripPref: readStrip(), link: false });
   if (initialLayout === "deck") await Deck.preload().catch(() => {});
   else if (initialLayout === "mobile") await Mobile.preload().catch(() => {});
-  const source = createMiniSource(m, deps.miniOptions);
   render(<RemoteApp source={source} store={miniStore(m)} mini={m} slot={m.view.slot} settings={m.settings} />, el);
   // Name the Touch Bar's and the deck's parts for pointing, once they are drawn; a phone's pairing page has no shell to point from.
   watchPointParts((m as { point?: MiniPoint }).point);

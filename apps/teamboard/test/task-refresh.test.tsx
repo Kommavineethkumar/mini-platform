@@ -147,11 +147,11 @@ describe("onTaskChanges", () => {
 
 describe("task sheet comments", () => {
   const reads = (request: ReturnType<typeof vi.fn>) => request.mock.calls.filter((c) => c[0] === "GET" && String(c[1]).endsWith("/comments")).length;
-  async function show(personal = false, handle?: (method: string, path: string, body?: unknown) => Promise<unknown>) {
+  async function show(personal = false, handle?: (method: string, path: string, body?: unknown) => Promise<unknown>, onClose = () => {}) {
     const request = vi.fn(handle ?? (async (_method: string, path: string) => (path.endsWith("/comments") ? { comments: [] } : path.endsWith("/bots/members") ? { members: [] } : {})));
     const api = boardApi({ request: request as PortalClient["request"] }, { account: "acct", org: "org_1", workspace: "w1" });
     await act(async () => { render(<TaskSheet task={task} data={data(personal)} meId="p" api={api} today="2026-12-03" agents={[]}
-      onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root); });
+      onClose={onClose} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root); });
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     return request;
   }
@@ -161,6 +161,35 @@ describe("task sheet comments", () => {
     expect(reads(request)).toBe(1);
     await burst();
     expect(reads(request)).toBe(2);
+  });
+
+  it("lets a teammate keep an unsent reply when closing its task sheet", async () => {
+    const original: Comment = { id: "root", taskId: task.id, author: task.createdBy, via: null, body: "Teammate's comment", createdAt: 10 };
+    const reply = "Unsent response to the teammate";
+    const close = vi.fn();
+    const request = await show(false, async (method, path) => {
+      if (method === "GET" && path.endsWith("/comments")) return { comments: [original] };
+      if (method === "POST" && path.endsWith("/comments")) return { comment: { ...original, id: "reply", body: reply } };
+      return { members: [] };
+    }, close);
+    const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b =>
+      b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]');
+    if (!input || !button("Reply") || !button("Close")) throw new Error("Missing reply and close controls");
+    await act(() => {
+      button("Reply")?.click();
+      input.value = reply;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      button("Close")?.click();
+      button("Post comment")?.click();
+    });
+    expect(close).not.toHaveBeenCalled();
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([]);
+    await act(() => button("Keep editing")?.click());
+    expect(input.value).toBe(reply);
+    expect(root.textContent).toContain("Replying to a comment");
+    await act(() => button("Post comment")?.click());
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body: reply, via: undefined, parentId: original.id }]]);
   });
 
   it("renders the committed reply only once when refresh wins the race against the post response", async () => {
@@ -346,6 +375,67 @@ describe("task sheet comments", () => {
 });
 
 describe("board mentions", () => {
+  it("keeps a confirmed mention read when an older inbox refresh arrives after it", async () => {
+    const item = { id: "m1", kind: "task", taskId: "t1", body: "Please review", actor: { id: "p", name: "Priya" } };
+    let delayed!: (value: unknown) => void;
+    sdk.mini.portal.request.mockResolvedValueOnce({ notifications: [item] })
+      .mockImplementationOnce(() => new Promise(resolve => { delayed = resolve; }))
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ notifications: [{ ...item, readAt: 20 }] });
+    const onOpen = vi.fn();
+    await act(() => render(<BoardMentions account="acct" org="org_1" onOpen={onOpen} />, root));
+    const details = root.querySelector("details") as HTMLDetailsElement;
+    await act(() => { details.open = true; details.dispatchEvent(new Event("toggle")); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(root.textContent).toContain("Unread");
+
+    await burst();
+    expect(delayed).toBeTypeOf("function");
+    await act(() => (root.querySelector("button") as HTMLButtonElement).click());
+    expect(onOpen).toHaveBeenCalledWith("t1");
+    expect(sdk.mini.portal.request.mock.calls.map(c => c[1])).toEqual(["GET", "GET", "POST", "GET"]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(root.textContent).toContain("Please review");
+    expect(root.textContent).not.toContain("Unread");
+
+    await act(() => delayed({ notifications: [item] }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(root.textContent).toContain("Please review");
+    expect(root.textContent).not.toContain("Unread");
+  });
+
+  it("sends one read receipt for rapid repeated opens and none if the mention is already read", async () => {
+    const item = { id: "m1", kind: "task", taskId: "t1", body: "Please review", actor: { id: "p", name: "Priya" } };
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    let marked = false;
+    sdk.mini.portal.request.mockImplementation(async (_account, method) => {
+      if (method === "POST") { await gate; marked = true; return {}; }
+      return { notifications: [{ ...item, ...(marked ? { readAt: 20 } : {}) }] };
+    });
+    const onOpen = vi.fn();
+    await act(() => render(<BoardMentions account="acct" org="org_1" onOpen={onOpen} />, root));
+    const details = root.querySelector("details") as HTMLDetailsElement;
+    await act(() => { details.open = true; details.dispatchEvent(new Event("toggle")); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    const mentionButton = () => {
+      const button = root.querySelector("button");
+      if (!button) throw new Error("Missing mention button");
+      return button;
+    };
+    const trigger = mentionButton();
+    const posts = () => sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "POST");
+    try {
+      await act(() => { trigger.click(); trigger.click(); });
+      expect(posts()).toEqual([["acct", "POST", "orgs/org_1/notifications/m1/read", {}]]);
+      await act(async () => { finish(); await gate; await vi.advanceTimersByTimeAsync(0); });
+      expect(root.textContent).not.toContain("Unread");
+      await act(() => mentionButton().click());
+      expect(posts()).toHaveLength(1);
+      expect(onOpen).toHaveBeenLastCalledWith("t1");
+    } finally { finish(); }
+  });
+
   it("refetches the inbox once for a burst of 20 events while it is open", async () => {
     sdk.mini.portal.request.mockResolvedValue({ notifications: [] });
     const reads = () => sdk.mini.portal.request.mock.calls.filter((c) => c[1] === "GET").length;

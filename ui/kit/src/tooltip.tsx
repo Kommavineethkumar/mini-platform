@@ -15,6 +15,7 @@ import { formatShortcut, shortcutTitle } from "./platform";
 export type TooltipMode = "kit" | "native";
 let mode: TooltipMode = "native";
 export function setTooltipMode(next: TooltipMode): void { mode = next; }
+export function getTooltipMode(): TooltipMode { return mode; }
 
 /** The areas a tooltip must not cover (native pages drawn above the page). Asked at most twice per hover: when the pointer arrives
  *  and when the tooltip is about to show; `null` (the default) means there are none. */

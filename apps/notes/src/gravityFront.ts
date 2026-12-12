@@ -65,8 +65,13 @@ export function linkedPages(text: string): string[] {
   for (const m of text.matchAll(LINK)) {
     let url = m[0];
     // A link written in parentheses or at the end of a sentence: the closing marks are not part of it.
-    url = url.replace(/[.,;:!?*_~]+$/, "");
-    while (url.endsWith(")") && (url.match(/\(/g)?.length ?? 0) < (url.match(/\)/g)?.length ?? 0)) url = url.slice(0, -1).replace(/[.,;:!?*_~]+$/, "");
+    const proseEnd = /[.,;:!?]+$/;
+    url = url.replace(proseEnd, "");
+    while (url.endsWith(")") && (url.match(/\(/g)?.length ?? 0) < (url.match(/\)/g)?.length ?? 0)) url = url.slice(0, -1).replace(proseEnd, "");
+    // These characters are valid at the end of a URL. Drop them only when a matching delimiter precedes the link.
+    const at = m.index ?? 0;
+    const wrap = text.slice(Math.max(0, at - 2), at).match(/(?:\*{1,2}|_{1,2}|~~)$/)?.[0];
+    if (wrap && url.endsWith(wrap)) url = url.slice(0, -wrap.length);
     const p = pageOf(url);
     if (p && !out.includes(p)) out.push(p);
     if (out.length >= FRONT_MAX_PAGES) break;

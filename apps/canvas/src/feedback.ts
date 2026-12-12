@@ -81,19 +81,24 @@ export interface ThreadView {
 }
 
 /**
- * Entries as threads, oldest first, each with its replies oldest first. `isFrame` says whether an id is a frame on
+ * Entries as threads, oldest first, each with its replies in confirmed room order when available. `isFrame` says whether an id is a frame on
  * the canvas now. A reply whose thread is missing is not shown: threads are never removed, so only a malformed
  * write leaves one.
  */
-export function threads(entries: Iterable<{ id: string; value: Note; pending?: unknown }>, isFrame: (id: ShapeId) => boolean): ThreadView[] {
+export function threads(entries: Iterable<{ id: string; value: Note; pending?: unknown; seq?: number }>, isFrame: (id: ShapeId) => boolean): ThreadView[] {
   const out = new Map<ThreadId, ThreadView>();
-  const replies: { id: ReplyId; value: Reply }[] = [];
-  for (const { id, value, pending } of entries) {
+  const replies: { id: ReplyId; value: Reply; order: number }[] = [];
+  for (const { id, value, pending, seq } of entries) {
     if (value.kind === "thread") out.set(id as ThreadId, { id: id as ThreadId, value, replies: [], orphan: !isFrame(value.frame), ...(pending === true ? { pending: true } : {}) });
-    else replies.push({ id: id as ReplyId, value });
+    else replies.push({ id: id as ReplyId, value,
+      order: !pending && seq !== undefined && Number.isSafeInteger(seq) && seq > 0 ? seq : Infinity });
   }
   const byTime = <T extends { id: string; value: { created: number } }>(a: T, b: T) => a.value.created - b.value.created || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-  for (const r of replies.sort(byTime)) out.get(r.value.thread)?.replies.push(r);
+  // Reply entries are append-only, so a room sequence is more reliable than the sender's clock. Thread entries can
+  // be updated when resolved, so keep their original creation order. Unconfirmed replies follow the confirmed ones.
+  for (const { id, value } of replies.sort((a, b) => a.order === b.order ? byTime(a, b) : a.order - b.order)) {
+    out.get(value.thread)?.replies.push({ id, value });
+  }
   return [...out.values()].sort(byTime);
 }
 

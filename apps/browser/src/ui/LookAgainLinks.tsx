@@ -19,7 +19,7 @@ type LinksTab = Pick<Tab, "id" | "url" | "private" | "agent" | "profile"> | null
 /** Most rows listed; the rest are counted. */
 export const MAX_LINK_ROWS = 20;
 
-const chipOf = () => document.querySelector<HTMLElement>(".lal-chip");
+const linksChipId = (tabId: string) => `lal-tab-${tabId}`;
 
 export function LookAgainLinksChip({ tab }: { tab: LinksTab }) {
   const l = linkChangesFor(tab);
@@ -28,7 +28,7 @@ export function LookAgainLinksChip({ tab }: { tab: LinksTab }) {
   const open = linksPanel.value === tab.id;
   const text = linksChipText(n);
   return (
-    <Chip class="la-chip lal-chip" size="sm" icon="link" label={text} title={linksChipTitle(n)} expanded={open}
+    <Chip id={linksChipId(tab.id)} class="la-chip lal-chip" size="sm" icon="link" label={text} title={linksChipTitle(n)} expanded={open}
       onClick={() => (open ? closeLinks() : openLinks(tab.id))}>{text}</Chip>
   );
 }
@@ -45,7 +45,23 @@ export function LookAgainLinksPanel({ tab, onOpen, now = Date.now }: {
   useEffect(() => { if (open) ref.current?.querySelector<HTMLElement>(".lal-row")?.focus(); }, [open]);
   if (!open || !l || !tab) return null;
   const t = now();
-  const close = () => { closeLinks(); setTimeout(() => chipOf()?.focus(), 0); };
+  const close = () => {
+    if (linksPanel.peek() !== tab.id || tabs.peek().activeId !== tab.id) return;
+    const id = linksChipId(tab.id);
+    const trigger = document.getElementById(id);
+    const previous = document.activeElement;
+    const restoring = previous === document.body || ref.current?.contains(previous);
+    closeLinks();
+    if (!trigger || !restoring) return;
+    setTimeout(() => {
+      const current = tabs.peek();
+      const active = document.activeElement;
+      if (linksPanel.peek() !== null || current.activeId !== tab.id || !trigger.isConnected || trigger.id !== id ||
+          (active !== previous && active !== document.body)) return;
+      const next = linkChangesFor(current.tabs.find(candidate => candidate.id === tab.id));
+      if (next?.url === l.url && next.profile === l.profile) trigger.focus();
+    }, 0);
+  };
   const go = (r: LinkChange, how: LinkOpen) => {
     if (linksPanel.value !== tab.id || tabs.value.activeId !== tab.id ||
         !linkChangesFor(tabs.value.tabs.find(current => current.id === tab.id))?.rows.includes(r)) return;

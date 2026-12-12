@@ -3,7 +3,7 @@
 // `GET /me/access-notices`. Each lost project sits as a row in the project list; opening it shows the notice with
 // "Request access again" and "Dismiss" (put away for this person only, across reloads).
 import { Button, Card, Chip, LinkButton, ListRow, Section } from "@mini/kit";
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import * as api from "../portal";
 import { toPortalError } from "../host";
 import { Note, toast, useBusy, useResource } from "../kitx";
@@ -15,19 +15,32 @@ const KIND_WORD = { project: "Project", workspace: "Workspace" } as const;
 /** The notice opened: who removed them and when, what stays, and what they can do about it. */
 export function NoticeCard({ n, onChanged }: { n: AccessNotice; onChanged?: () => void }) {
   const [busy, wrap] = useBusy();
+  const changing = useRef(false);
+  const account = useRef(api.getAccount()).current;
+  const mounted = useRef(false);
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const current = () => mounted.current && api.getAccount() === account;
+  const change = async (work: () => Promise<unknown>, done: string) => {
+    if (!current() || changing.current) return;
+    changing.current = true;
+    try {
+      await wrap(async () => {
+        try {
+          await work();
+          if (current()) { toast(done); onChanged?.(); }
+        } catch (e) {
+          if (current()) toast(toPortalError(e).message, "error");
+        }
+      });
+    } finally { changing.current = false; }
+  };
   const asked = noticeRequested(n);
-  const ask = () => wrap(async () => {
-    try { await api.requestNoticeAccess(n); toast(`Request sent to get back into ${n.scopeName}`); onChanged?.(); }
-    catch (e) { toast(toPortalError(e).message, "error"); }
-  });
-  const withdraw = () => wrap(async () => {
-    try { await api.withdrawNoticeAccess(n, n.request!.id); toast("Request withdrawn"); onChanged?.(); }
-    catch (e) { toast(toPortalError(e).message, "error"); }
-  });
-  const dismiss = () => wrap(async () => {
-    try { await api.dismissAccessNotice(n.id); toast(`${n.scopeName} is gone from your list`); onChanged?.(); }
-    catch (e) { toast(toPortalError(e).message, "error"); }
-  });
+  const ask = () => change(() => api.requestNoticeAccess(n), `Request sent to get back into ${n.scopeName}`);
+  const withdraw = () => {
+    const request = n.request;
+    if (request) return change(() => api.withdrawNoticeAccess(n, request.id), "Request withdrawn");
+  };
+  const dismiss = () => change(() => api.dismissAccessNotice(n.id), `${n.scopeName} is gone from your list`);
   return (
     <Card>
       <div class="pt-notice">

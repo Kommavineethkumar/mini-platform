@@ -32,6 +32,7 @@ export function BookmarkDialog(props: {
   const folderMissing = folder !== NO_FOLDER && !props.folders.some((f) => f.id === folder);
   const saving = useRef(false);
   const composing = useRef(false);
+  const updateName = (next: string) => { draft.current.name = next; setName(next); };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const retired = useRef(false);
@@ -75,8 +76,9 @@ export function BookmarkDialog(props: {
   return (
     <Dialog title={props.editing ? "Edit bookmark" : "Add bookmark"} width={360} onClose={close}
       footer={<>{props.editing && <Button kind="danger" onClick={remove} disabled={busy}>Remove</Button>}<span style={{ flex: 1 }} /><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy || folderMissing}>{busy ? "Saving…" : "Save"}</Button></>}>
-      <div ref={nameBox} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}>
-        <Field label="Name" value={name} onInput={(next) => { draft.current.name = next; setName(next); }} onEnter={save} disabled={busy} />
+      <div ref={nameBox}>
+        <Field label="Name" value={name} onInput={updateName} onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={(next) => { updateName(next); composing.current = false; }} onEnter={save} disabled={busy} />
       </div>
       <Select label="Folder" value={folder} onChange={(next) => { draft.current.folder = next; setFolder(next); setError(""); }} disabled={busy}
         options={[{ value: NO_FOLDER, label: "No folder" }, ...(folderMissing ? [{ value: folder, label: "Previous folder unavailable" }] : []), ...props.folders.map((f) => ({ value: f.id, label: f.name }))]} />

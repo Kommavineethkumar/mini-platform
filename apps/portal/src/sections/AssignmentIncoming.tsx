@@ -21,6 +21,7 @@ export function AssignmentIncoming({ account, offer, outgoing = false, allowDism
     paintReview(next);
   };
   const [busy, setBusy] = useState(false);
+  const [endedAt, setEndedAt] = useState<number>();
   const [verified, setVerified] = useState<AssignmentOfferReceipt>();
   const [uncertain, setUncertain] = useState<AssignmentOfferDecision>();
   const active = () => !retired.current && getAccount() === account && mini.context?.workspace === workspace;
@@ -30,12 +31,18 @@ export function AssignmentIncoming({ account, offer, outgoing = false, allowDism
     return () => { retire(); stop?.(); };
   }, []);
   const value = offer.state === "offered" ? verified ?? offer : offer;
+  const windowEnded = value.state === "offered" && endedAt === value.expiresAt;
   const act = async (request?: typeof reviewing) => {
     const decision = request?.decision;
     const allowed = decision === "accept" && !outgoing ||
       allowDismiss && (decision === "withdraw" && outgoing || decision === "decline" && !outgoing);
     if (!active() || hidden || writing.current || (decision
       ? !allowed || review.current !== request || value.state !== "offered" || !!uncertain : !uncertain)) return;
+    if (decision && value.expiresAt <= Date.now()) {
+      setReviewing(undefined);
+      setEndedAt(value.expiresAt);
+      return;
+    }
     writing.current = true;
     const turn = ++generation.current;
     setBusy(true);
@@ -43,7 +50,7 @@ export function AssignmentIncoming({ account, offer, outgoing = false, allowDism
     try {
       const result = await checkAssignmentOffer(account, value, decision);
       if (current()) {
-        setVerified(result); setUncertain(undefined); setReviewing(undefined);
+        setVerified(result); setUncertain(result.state === "offered" ? decision ?? uncertain : undefined); setReviewing(undefined);
         if (result.state !== "offered") onSettled?.();
       }
     } catch {
@@ -57,11 +64,12 @@ export function AssignmentIncoming({ account, offer, outgoing = false, allowDism
   const title = outgoing ? "Outgoing work-order handoff" : "Incoming work-order handoff";
   return <section aria-label={title}>
     <h4>{title}</h4>
-    {value.state === "offered"
+    {windowEnded ? <p role="status">The response window ended. Refresh the timeline to see what Portal recorded.</p>
+      : value.state === "offered"
       ? <p>{outgoing ? "The offer is open. The current assignment hasn’t changed."
         : "This offer names you. Accepting would make you responsible for this order without transferring an Agent, access or approvals."}</p>
       : <p role="status">{value.state === "accepted" && !outgoing ? "Your handoff acceptance was recorded." : `This handoff offer is ${value.state}.`}</p>}
-    {value.state === "offered" && !uncertain && (!reviewing
+    {value.state === "offered" && !windowEnded && !uncertain && (!reviewing
       ? <>{!outgoing && <Button size="sm" onClick={() => setReviewing("accept")}>Review incoming handoff</Button>}
         {allowDismiss && <Button size="sm" onClick={() => setReviewing(outgoing ? "withdraw" : "decline")}>
           {outgoing ? "Review withdrawal" : "Review decline"}
@@ -70,7 +78,9 @@ export function AssignmentIncoming({ account, offer, outgoing = false, allowDism
         <Button kind="primary" size="sm" disabled={busy} onClick={() => void act(reviewing)}>Confirm handoff {LABEL[reviewing.decision]}</Button>
         <Button size="sm" disabled={busy} onClick={() => { if (!writing.current && review.current === reviewing) setReviewing(undefined); }}>Cancel review</Button></>)}
     {uncertain && <>
-      <p role="status">Mini couldn’t confirm {LABEL[uncertain]}. Check Portal for this exact offer before trying again.</p>
+      <p role="status">{verified?.state === "offered"
+        ? "The last check still showed an open offer. The original decision may still arrive."
+        : `Mini couldn’t confirm ${LABEL[uncertain]}. Check Portal for this exact offer before trying again.`}</p>
       <Button size="sm" disabled={busy} onClick={() => void act()}>Check handoff {LABEL[uncertain]}</Button>
     </>}
   </section>;

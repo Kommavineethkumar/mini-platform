@@ -8,10 +8,11 @@ import { Async, useResource } from "../kitx";
 import { fallbackFor, handOffReview, noteWhere, type ReviewNote, type ReviewRef } from "../docReview";
 
 export function DocumentReviews({ projectId }: { projectId: string }) {
-  return <ProjectReviews key={projectId} projectId={projectId} />;
+  const workspace = mini.context?.workspace;
+  return <ProjectReviews key={JSON.stringify([projectId, workspace])} projectId={projectId} workspace={workspace} />;
 }
 
-function ProjectReviews({ projectId }: { projectId: string }) {
+function ProjectReviews({ projectId, workspace }: { projectId: string; workspace?: string }) {
   const list = useResource(() => api.orMissing(api.documentReviews(projectId)), [projectId], !projectId);
   const [open, setOpen] = useState<{ id: string; version: number }>();
   const active = useRef<typeof open>();
@@ -22,10 +23,13 @@ function ProjectReviews({ projectId }: { projectId: string }) {
     active.current = next;
     setOpen(next);
   };
-  if (list.data === null || (list.data && list.data.length === 0)) return null;
+  const cachedEmpty = list.data !== undefined && !list.data?.length;
+  // A previous empty result does not mean there are still no reviews after a failed refresh.
+  if (cachedEmpty && !list.error) return null;
+  const visible = cachedEmpty ? { ...list, data: undefined } : list;
   return (
     <Section title="Document reviews">
-      <Async res={list} rows={2}>
+      <Async res={visible} rows={2}>
         {(rows) => (
           <ul class="portal-list" aria-label="Document reviews">
             {(rows ?? []).map((r) => (
@@ -35,7 +39,7 @@ function ProjectReviews({ projectId }: { projectId: string }) {
                   <span class="muted">{r.comments} note{r.comments === 1 ? "" : "s"}</span>
                   {r.onOlderRevisions > 0 && <Pill kind="warn">{r.onOlderRevisions} on an older revision</Pill>}
                 </button>
-                {open?.id === r.id && <ReviewNotes key={open.version} id={r.id} projectId={projectId} isOpen={() => active.current === open} />}
+                {open?.id === r.id && <ReviewNotes key={`${open.version}:${r.latestRevision}`} id={r.id} projectId={projectId} listedRevision={r.latestRevision} isOpen={() => active.current === open && mini.context?.workspace === workspace} />}
               </li>
             ))}
           </ul>
@@ -45,12 +49,15 @@ function ProjectReviews({ projectId }: { projectId: string }) {
   );
 }
 
-function ReviewNotes({ id, projectId, isOpen }: { id: string; projectId: string; isOpen(): boolean }) {
+function ReviewNotes({ id, projectId, listedRevision, isOpen }: { id: string; projectId: string; listedRevision: number; isOpen(): boolean }) {
   const detail = useResource(async () => {
     const result = await api.documentReview(id);
     if (result.review?.id !== id || result.review.projectId !== projectId) throw new Error("Portal returned a different document review.");
+    if (!Number.isSafeInteger(result.review.latestRevision) || result.review.latestRevision < listedRevision) {
+      throw new Error("Portal returned older document review details.");
+    }
     return result;
-  }, [id, projectId]);
+  }, [id, projectId, listedRevision]);
   const [fallback, setFallback] = useState<{ revision: number; view: ReturnType<typeof fallbackFor> } | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -81,7 +88,7 @@ function ReviewNotes({ id, projectId, isOpen }: { id: string; projectId: string;
     } catch (e) {
       if (current()) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      if (current()) { flight.current = undefined; setOpening(false); }
+      if (flight.current === request) { flight.current = undefined; setOpening(false); }
     }
   };
   const openNote = (n: ReviewNote) => {
@@ -116,7 +123,7 @@ function ReviewNotes({ id, projectId, isOpen }: { id: string; projectId: string;
             <section aria-label={`Text of revision ${fallback.revision}, page ${fallback.view.page}`} style={{ padding: "var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--fill2)" }}>
               <div class="muted">Reader is not installed, so here is the text of revision {fallback.revision}, page {fallback.view.page}.</div>
               {fallback.view.hasText
-                ? <p tabIndex={0} style={{ whiteSpace: "pre-wrap" }}>{fallback.view.before}{fallback.view.quote && <mark>{fallback.view.quote}</mark>}{fallback.view.after}</p>
+                ? <p style={{ whiteSpace: "pre-wrap" }}>{fallback.view.before}{fallback.view.quote && <mark>{fallback.view.quote}</mark>}{fallback.view.after}</p>
                 : <p>This page has no text layer (it looks like a scan). Install Reader to see the page itself.</p>}
             </section>
           )}

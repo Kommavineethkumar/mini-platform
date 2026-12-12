@@ -27,20 +27,38 @@ export function RegionLasso() {
 function Layer() {
   const st = regionLasso.value;
   useLayoutEffect(() => occlude("Lasso a region"), []);
-  const [from, setFrom] = useState<Point | null>(null);
+  const drag = useRef<{ pointer: number; from: Point }>();
   const [to, setTo] = useState<Point | null>(null);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => { root.current?.focus(); }, []);
   if (!st || st.phase === "starting") return null;
   const b = st.bounds;
+  const from = drag.current?.from;
   const drawn = st.phase === "picked" ? st.rect : from && to ? regionOf(from, to, b) : null;
   const at = (e: PointerEvent): Point => ({ x: e.clientX, y: e.clientY });
+  const resetDrag = (e: PointerEvent) => {
+    if (drag.current?.pointer !== e.pointerId) return;
+    drag.current = undefined;
+    setTo(null);
+  };
   return (
     <div ref={root} class="region-layer" role="application" aria-label="Lasso a region of the page. Drag over the part you want; Escape cancels." tabIndex={-1}
       data-phase={st.phase} style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
-      onPointerDown={(e) => { if (st.phase !== "picking" || e.button !== 0) return; (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); setFrom(at(e)); setTo(at(e)); }}
-      onPointerMove={(e) => { if (from) setTo(at(e)); }}
-      onPointerUp={(e) => { if (!from) return; const r = regionOf(from, at(e), b); setFrom(null); setTo(null); void finishRegion(r); }}>
+      onPointerDown={(e) => {
+        if (st.phase !== "picking" || e.button !== 0 || drag.current) return;
+        (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+        const point = at(e);
+        drag.current = { pointer: e.pointerId, from: point };
+        setTo(point);
+      }}
+      onPointerMove={(e) => { if (drag.current?.pointer === e.pointerId) setTo(at(e)); }}
+      onPointerCancel={resetDrag} onLostPointerCapture={resetDrag}
+      onPointerUp={(e) => {
+        const current = drag.current;
+        if (!current || current.pointer !== e.pointerId) return;
+        resetDrag(e);
+        void finishRegion(regionOf(current.from, at(e), b));
+      }}>
       <img class="region-page" src={`data:${st.page.mediaType};base64,${st.page.data}`} alt="" draggable={false} />
       {st.phase === "picking" && <span class="region-tip chip">{REGION_TIP}</span>}
       {drawn && <div class={`region-rect${st.phase === "picked" ? " picked" : ""}`} style={{ left: drawn.x - b.x, top: drawn.y - b.y, width: drawn.w, height: drawn.h }} />}

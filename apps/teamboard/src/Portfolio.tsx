@@ -16,20 +16,28 @@ const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle:
 export function Portfolio({ ctx }: { ctx: Ctx }) {
   const api = useMemo(() => portfolioApi(viewClient(ctx.account ?? ""), ctx), [ctx.account, ctx.org]);
   const [listing, setListing] = useState<PortfolioListing[] | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const listScope = useMemo(() => ({ active: false, reading: false }), [api]);
   const [id, setId] = useState<string>("");
   const [data, setData] = useState<PortfolioData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const reviewing = useRef(false);
+  const reviewing = useMemo(() => new Set<string>(), [api]);
+  const [, updateReviewStatus] = useState(0);
+  const busy = reviewing.has(id);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const readGeneration = useRef(0);
   const current = useRef({ api, id });
   current.current = { api, id };
+  const [goalFor, setGoalFor] = useState<string>();
   const selectPortfolio = (next: string) => {
+    if (current.current.id === next) return;
     current.current = { api, id: next };
+    setGoalFor(undefined);
     setId(next);
   };
-  const [goalFor, setGoalFor] = useState<string>();
+  const openGoal = () => {
+    if (current.current.api === api && current.current.id === id) setGoalFor(id);
+  };
   const [selected, setSelected] = useState<string | null>(null);
 
   const load = useCallback(async (portfolio: string) => {
@@ -41,13 +49,24 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
     } catch (e) { if (isCurrent()) setError(explain(e)); }
   }, [api]);
 
-  useEffect(() => {
-    api.list().then((l) => {
-      setListing(l);
+  const loadListing = useCallback(async () => {
+    if (!listScope.active || listScope.reading) return;
+    listScope.reading = true;
+    setListError(null);
+    try {
+      const listings = await api.list();
+      if (!listScope.active) return;
+      setListing(listings);
       const wanted = (mini.view.params as { portfolio?: string } | undefined)?.portfolio;
-      setId((cur) => cur || (l.find((p) => p.id === wanted) ?? l[0])?.id || "");
-    }).catch((e) => { setError(explain(e)); setListing([]); });
-  }, [api]);
+      setId((cur) => cur || (listings.find((p) => p.id === wanted) ?? listings[0])?.id || "");
+    } catch (e) { if (listScope.active) setListError(explain(e)); }
+    finally { listScope.reading = false; }
+  }, [api, listScope]);
+  useEffect(() => {
+    listScope.active = true;
+    void loadListing();
+    return () => { listScope.active = false; };
+  }, [loadListing, listScope]);
   useEffect(() => {
     if (!id) return;
     setData(null);
@@ -66,15 +85,15 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const markReviewed = async () => {
     const version = data?.reviewVersion;
     const stillHere = () => current.current.api === api && current.current.id === id;
-    if (!id || reviewing.current || needsRefresh || !stillHere() || data?.portfolio.id !== id || !version) return;
-    reviewing.current = true;
-    setBusy(true);
+    if (!id || reviewing.has(id) || needsRefresh || !stillHere() || data?.portfolio.id !== id || !version) return;
+    reviewing.add(id);
+    updateReviewStatus(n => n + 1);
     try {
       await api.review(id, version);
       if (stillHere()) { setNeedsRefresh(true); await load(id); }
     } catch (e) {
       if (stillHere()) { ++readGeneration.current; setNeedsRefresh(true); setError(explain(e)); }
-    } finally { reviewing.current = false; setBusy(false); }
+    } finally { reviewing.delete(id); updateReviewStatus(n => n + 1); }
   };
 
   if (listing && !listing.length && !error) {
@@ -90,7 +109,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
             </select>
           ) : <h1 class="pf-title">{data?.portfolio.name ?? <Skeleton width={160} height={16} />}</h1>}
           <span class="tb-head-sub muted">{data ? (lead ? reviewLine(data) : "Shared commitments only") : ""}</span>
-          {lead && data?.portfolio.id === id && <Button onClick={() => setGoalFor(id)}>Propose goal change</Button>}
+          {lead && data?.portfolio.id === id && <Button onClick={openGoal}>Propose goal change</Button>}
           {lead && data?.portfolio.id === id && <>
             {needsRefresh && <Button disabled={busy} onClick={() => void load(id)}>Refresh portfolio</Button>}
             <Button kind="primary" icon="check" disabled={busy || needsRefresh || !data.reviewVersion} onClick={markReviewed}>Mark reviewed</Button>
@@ -109,7 +128,8 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
           ctx={ctx} portfolio={id} owner={data.portfolio.leadUserId} onClose={() => setGoalFor(undefined)} />}
       <div class="pf-body">
         <ErrorNote error={error} />
-        {!data && !error && <Skeleton width={320} height={120} />}
+        {listError && <><ErrorNote error={listError} /><Button onClick={() => void loadListing()}>Retry portfolio list</Button></>}
+        {!data && !error && !listError && <Skeleton width={320} height={120} />}
         {data && timeline && <PortfolioTimelineView timeline={timeline} selected={selected} onSelect={setSelected} />}
         {data && <PortfolioTable data={data} rows={rows} lead={!!lead} selected={selected} onSelect={setSelected} />}
         {data && lead && data.removedSince && (data.removedSince.items.length > 0 || data.removedSince.dependencies.length > 0) && (

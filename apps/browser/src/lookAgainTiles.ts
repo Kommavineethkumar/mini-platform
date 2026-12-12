@@ -22,6 +22,7 @@ export const TILE_LOOKUPS = 60;
 
 /** What each looked-up page found, by `barKey` (address and profile): its unseen changes, or null for none. */
 const found = signal<Record<string, BarChange | null>>({});
+const pending = new Map<string, Promise<BarChange | null | undefined>>();
 let round = 0;
 
 const viewerMay = (v: TileViewer): v is NonNullable<TileViewer> => !!v && !v.private && !v.agent;
@@ -33,6 +34,7 @@ const lookups = (urls: readonly string[], v: NonNullable<TileViewer>, never: rea
 /** Start again: forget what was looked up (the list is shown afresh, in another tab or profile, or a tile was opened at its change). */
 export function resetTileChanges(): void {
   round++;
+  pending.clear();
   if (Object.keys(found.peek()).length) found.value = {};
 }
 
@@ -43,10 +45,23 @@ export async function lookUpTileChanges(urls: readonly string[], viewer: TileVie
   const have = found.peek();
   const todo = lookups(urls, viewer, neverHosts.peek()).filter((p) => !(barKey(p.url, p.profile) in have));
   if (!todo.length) return;
+  const results = await Promise.all(todo.map(async (page) => {
+    const key = barKey(page.url, page.profile);
+    let read = pending.get(key);
+    if (!read) {
+      read = readChange(page.url, page.profile).catch(() => undefined);
+      pending.set(key, read);
+    }
+    return { key, read, value: await read };
+  }));
+  if (r !== round) return;
   const got: Record<string, BarChange | null> = {};
-  await Promise.all(todo.map((p) => readChange(p.url, p.profile).then((c) => { got[barKey(p.url, p.profile)] = c; }).catch(() => {})));
-  if (r !== round || !lookAgainOn.peek()) return;
-  found.value = { ...found.peek(), ...got };
+  for (const { key, read, value } of results) {
+    if (pending.get(key) !== read) continue;
+    pending.delete(key);
+    if (value !== undefined) got[key] = value;
+  }
+  if (lookAgainOn.peek() && Object.keys(got).length) found.value = { ...found.peek(), ...got };
 }
 
 /** A tile's unseen changes, once looked up; undefined with none, while looking, or where none may be shown. */

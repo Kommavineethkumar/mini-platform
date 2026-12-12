@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, Tabs, TextArea, Tile, Who, ago } from "@mini/kit";
+import { Button, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, uploadPackage } from "../host";
 import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
@@ -26,8 +26,8 @@ export function Catalog() {
   const pending = useResource(() => api.pendingListings(org), [org]);
   const refresh = async () => { await pending.reload(); await s.refreshBadges(); };
   const tabs: { value: Tab; label: any }[] = [
-    ...(s.isAdmin ? [{ value: "listings" as Tab, label: "Listings" }] : []),
-    { value: "review", label: <>Review queue{(pending.data?.length ?? 0) > 0 && <span class="num" style={{ marginLeft: "var(--sp-15)", color: "var(--agent-ink)" }}>{pending.data!.length}</span>}</> },
+    ...(s.isAdmin ? [{ value: "listings" as Tab, label: "All apps" }] : []),
+    { value: "review", label: <>Waiting for review{(pending.data?.length ?? 0) > 0 && <span class="num" style={{ marginLeft: "var(--sp-15)", color: "var(--agent-ink)" }}>{pending.data!.length}</span>}</> },
     ...(s.isAdmin ? [{ value: "templates" as Tab, label: "Templates" }] : []),
     ...(s.isAdmin || s.role === "approver" ? [{ value: "rollouts" as Tab, label: "Staged rollouts" }] : []),
   ];
@@ -36,7 +36,8 @@ export function Catalog() {
   return (
     <Page>
       <PageHead title="Catalog" sub="What members can find, get, or must have." right={mayTry(s.role, "publish") ? <Button kind="primary" icon="upload" onClick={() => setPublishing(true)}>Publish…</Button> : undefined} />
-      <Tabs value={active} onChange={setTab} items={tabs} />
+      {/* Apps' page tabs sit above this section (nav.ts), so its own views are a Segmented control, one level down. */}
+      <div class="portal-subtabs"><Segmented label="Catalog views" value={active} onChange={setTab} items={tabs} /></div>
       {active === "listings" && <Listings onOpen={setOpen} />}
       {active === "review" && (
         <Async res={pending} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="check" title="Nothing to review" sub="Requests for project, workspace and organisation listings you can decide arrive here." />}>
@@ -72,7 +73,6 @@ function Listings({ onOpen }: { onOpen: (l: Listing) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [status, setStatus] = useState<(typeof STATUSES)[number]>("");
-  const res = useResource(() => api.orgListings(org, status), [org, status]);
   const bundle = useResource(() => api.catalogBundle(), [org]);
   const last = s.isOperator ? importSummary(bundle.data?.lastImport ?? null) : null;
   const imported = Object.keys(bundle.data?.origins ?? {}).length;
@@ -81,10 +81,17 @@ function Listings({ onOpen }: { onOpen: (l: Listing) => void }) {
       {last && <Note icon={last.ok ? "check" : "warn"}>Private catalog bundle: {last.text}</Note>}
       {!last && imported > 0 && <Note>{plural(imported, "app version")} in this catalog came from a signed bundle.</Note>}
       <Segmented label="Status" value={status} onChange={setStatus} items={STATUSES.map((v) => ({ value: v, label: v ? v.charAt(0).toUpperCase() + v.slice(1) : "All" }))} />
-      <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="box" title={status ? `No ${status} listings` : "No listings yet"} sub="Publish an app, or approve what members request, and it shows up here." />}>
-        {(rows) => <ListingTable rows={rows} onOpen={onOpen} bundle={bundle.data} />}
-      </Async>
+      <ListingResults key={JSON.stringify([org, status])} org={org} status={status} onOpen={onOpen} bundle={bundle.data} />
     </>
+  );
+}
+
+function ListingResults({ org, status, onOpen, bundle }: { org: string; status: string; onOpen: (l: Listing) => void; bundle?: BundleStatus }) {
+  const res = useResource(() => api.orgListings(org, status), [org, status]);
+  return (
+    <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="box" title={status ? `No ${status} listings` : "No listings yet"} sub="Publish an app, or approve what members request, and it shows up here." />}>
+      {(rows) => <ListingTable rows={rows} onOpen={onOpen} bundle={bundle} />}
+    </Async>
   );
 }
 
@@ -435,7 +442,8 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
     if (latestChanged.current) throw new Error("This template changed. Review the current Portal template first.");
     return apply();
   };
-  const addable = catalog.filter((c) => !items.some((i) => i.packageId === c.id));
+  const itemIds = new Set(items.map((i) => i.packageId));
+  const addable = catalog.filter((c) => !itemIds.has(c.id));
   const body = { scopeKind: target === "org" ? "org" : "workspace", scopeId: target === "org" ? org : target, name: existing?.name ?? `${targetName.replace(/ \(everyone\)$/, "")} defaults`, items: items.map((i) => ({ packageId: i.packageId, version: i.version, required: i.required })) };
 
   const creationScope = (operation: string): api.TemplateCreationScope => ({

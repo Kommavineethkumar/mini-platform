@@ -239,3 +239,41 @@ describe("Notes history", () => {
     expect(host.querySelector(".mk-rewind")).toBeNull();
   });
 });
+
+it("keeps the newer title in the note list when an earlier restore reply arrives after another save", async () => {
+  const restored = { ...NOTE, title: "Old title", text: "Old title\nFirst draft", updatedAt: 5_000 };
+  const newer = { ...NOTE, title: "Newer title", text: "Newer title\nLatest edit", updatedAt: 6_000 };
+  let finish = () => {};
+  const held = new Promise<typeof NOTE>(resolve => { finish = () => resolve(restored); });
+  apiMocks.list.mockResolvedValue([NOTE]);
+  apiMocks.revisions.mockResolvedValue(REVS);
+  apiMocks.restoreRevision.mockClear().mockReturnValueOnce(held);
+  apiMocks.update.mockClear().mockResolvedValueOnce(newer);
+  const rowTitle = () => host.querySelector(".item .title")?.textContent;
+  try {
+    await act(() => render(<App />, host));
+    await tick();
+    await act(() => button(/^History$/)?.click());
+    await tick();
+    const slider = host.querySelector('.mk-rewind [role="slider"]');
+    if (!slider) throw new Error("Missing history scrubber");
+    await act(() => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); });
+    await act(() => button(/^Restore$/)?.click());
+    await vi.waitFor(() => expect(apiMocks.restoreRevision).toHaveBeenCalledOnce());
+    await act(() => button(/^History$/)?.click());
+    const current = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note text"]');
+    if (!current) throw new Error("Missing current note");
+    await act(() => {
+      current.focus();
+      current.value = newer.text;
+      current.dispatchEvent(new Event("input", { bubbles: true }));
+      current.blur();
+    });
+    await vi.waitFor(() => expect(rowTitle()).toBe(newer.title));
+    await act(async () => { finish(); await held; });
+    await tick();
+    expect(current.value).toBe(newer.text);
+    expect(rowTitle()).toBe(newer.title);
+    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(NOTE.id, { text: newer.text }, "local:ws_1");
+  } finally { finish(); }
+});

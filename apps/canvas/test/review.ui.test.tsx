@@ -27,7 +27,16 @@ afterEach(() => { if (host) { render(null, host); host.remove(); host = null; } 
 
 function mount(o: Partial<ReviewPanelProps> = {}) {
   const writes: DocOp[][] = [];
-  const room = { update: vi.fn(async () => ({ pending: false })) } as unknown as FeedbackRoom;
+  const listeners = new Map<string, Set<(event: unknown) => void>>();
+  const room = {
+    update: vi.fn(async () => ({ pending: false })),
+    get: vi.fn(),
+    subscribe(type: string, fn: (event: unknown) => void) {
+      const set = listeners.get(type) ?? new Set();
+      listeners.set(type, set); set.add(fn);
+      return () => { set.delete(fn); };
+    },
+  } as unknown as FeedbackRoom;
   const props: ReviewPanelProps = {
     doc, selection: [R], readOnly: false, onWrite: (ops) => { writes.push(ops); return ops.length > 0; },
     frame: F, frameName: () => "Frame 1", threads: [], comments: { room, readOnly: false, full: false }, me: ME,
@@ -37,7 +46,8 @@ function mount(o: Partial<ReviewPanelProps> = {}) {
   host = el;
   document.body.append(el);
   act(() => { render(<ReviewPanel {...props} />, el); });
-  return { el, writes, room, props };
+  const emit = (type: string, event: unknown) => { for (const cb of listeners.get(type) ?? []) cb(event); };
+  return { el, writes, room, props, emit };
 }
 
 it("does not post an old shape comment after closing Inspect", async () => {
@@ -305,6 +315,43 @@ describe("comments pinned in Inspect", () => {
     await act(async () => { comment.click(); });
     expect(update).toHaveBeenCalledTimes(2);
     expect(box.value).toBe("");
+  });
+
+  it.each(["confirmed", "refused"] as const)("keeps queued text until its own comment is %s", async (outcome) => {
+    const { el, props, room, emit } = mount();
+    const update = vi.mocked(room.update);
+    update.mockImplementationOnce(async (id, value) => ({ id, value, seq: 1.5, by: ME.id, at: 1, pending: true }));
+    const pick = (shape: ShapeId) => act(() => render(<ReviewPanel {...props} selection={[shape]} />, el));
+    const first = input(el, "Comment on this rectangle");
+    await typeIn(first, "Keep my review note");
+    await key(first, "Enter");
+    expect(first.value).toBe("Keep my review note");
+    expect(first.disabled).toBe(true);
+    expect(el.textContent).toContain("Waiting for confirmation");
+    await key(first, "Enter");
+    expect(update).toHaveBeenCalledTimes(1);
+    const [id, value] = must(update.mock.calls[0]);
+    const entry = { id, value, seq: 2, by: ME.id, at: 1 };
+    await act(() => emit("change", { entries: [{ ...entry, id: "t:other" }, { ...entry, value: { ...value, text: "Another note" } }], removed: [] }));
+    expect(first.value).toBe("Keep my review note");
+    await pick(T);
+    await act(() => {
+      if (outcome === "confirmed") emit("change", { entries: [entry], removed: [] });
+      else emit("conflict", { id, mine: value, theirs: { seq: 0 } });
+    });
+    expect(input(el, "Comment on this text").value).toBe("");
+    await pick(R);
+    const back = input(el, "Comment on this rectangle");
+    expect(back.disabled).toBe(false);
+    if (outcome === "confirmed") expect(back.value).toBe("");
+    else {
+      expect(back.value).toBe("Keep my review note");
+      expect(el.textContent).toContain("Your draft was kept");
+      expect(update).toHaveBeenCalledTimes(1);
+      await key(back, "Enter");
+      expect(update).toHaveBeenCalledTimes(2);
+      expect(back.value).toBe("");
+    }
   });
 
   it("keeps Inspect drafts and pending replies tied to the selected shape", async () => {

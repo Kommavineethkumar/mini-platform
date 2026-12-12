@@ -111,6 +111,19 @@ describe("selectionSpot", () => {
     expect(selectionSpot(null, sel)).toBeNull();
     root.remove(); outside.remove();
   });
+  it("points a backward selection to the start of the copied passage", () => {
+    const root = document.createElement("div");
+    root.innerHTML = '<section class="rpage" data-page="7"><p data-block-id="first">First paragraph.</p></section>'
+      + '<section class="rpage" data-page="8"><p data-block-id="last">Last paragraph.</p></section>';
+    const [first, last] = [...root.querySelectorAll("p")].map((p) => p.firstChild);
+    if (!first || !last) throw new Error("Missing selection endpoints");
+    const range = document.createRange();
+    range.setStart(first, 0);
+    range.setEnd(last, 4);
+    // A backward selection anchors at the end, but getRangeAt() uses document order.
+    const selection = { rangeCount: 1, isCollapsed: false, anchorNode: last, focusNode: first, getRangeAt: () => range } as unknown as Selection;
+    expect(selectionSpot(root, selection)).toEqual({ page: 7, blockId: "first" });
+  });
 });
 
 describe("paragraphs by ordinal", () => {

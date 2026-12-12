@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { Main } from "./Main";
 import { mini, ready as init } from "../mini";
 import { activeTab, boot, dispatch, settings } from "../state";
-import { fetchArticle, pages } from "../pages";
+import { ensurePage, fetchArticle, pages } from "../pages";
 import { resetRewritesForTest, rewrites } from "../rewrite";
 import { toasts } from "../live";
 
@@ -31,7 +31,9 @@ const press = (b: HTMLButtonElement | null | undefined) => act(async () => { if 
 async function openTab(isPrivate: boolean) {
   tabId = `rewrite-test-${++sequence}`;
   await act(async () => { await dispatch({ type: "open", id: tabId, url: A, private: isPrivate, agent: false, activate: true, now: Date.now() }); });
-  expect(activeTab.value?.id).toBe(tabId);
+  const tab = activeTab.peek();
+  if (tab?.id !== tabId) throw new Error("Expected the new Reader tab to be active");
+  await act(async () => { await ensurePage(tab); });
   await act(async () => { pages.value = { ...pages.peek(), [tabId]: { ...pages.peek()[tabId], loading: false, loadStart: 10 } }; });
   vi.mocked(fetchArticle).mockResolvedValueOnce(article());
   await press(button("Reader mode"));

@@ -25,7 +25,7 @@ import { SideChat } from "./SideChat";
 import { imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
-import { TURN_RAIL_PANE_MIN, TurnRail } from "./TurnRail";
+import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail } from "./TurnRail";
 import { pinChat, useThreadPlace } from "./chatPlace";
 import { CheckpointPicker, CheckpointsControl } from "./Checkpoints";
 import { ReplayButton, ReplayUndoToast } from "./Replay";
@@ -207,14 +207,36 @@ function useStickToBottom(dep: unknown) {
     el.current = node;
     if (!node) return;
     pinned.current = true;
+    let raf = 0;
+    const pinNow = () => {
+      raf = 0;
+      if (pinned.current) node.scrollTop = node.scrollHeight;
+    };
+    const schedulePin = () => {
+      if (!pinned.current || raf) return;
+      if (typeof requestAnimationFrame === "function") raf = requestAnimationFrame(pinNow);
+      else pinNow();
+    };
     const on = () => (pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80);
     node.addEventListener("scroll", on, { passive: true });
-    // The streaming reply grows frame by frame between `dep` changes (see `useFlowedText`), so follow the thread's own growth too.
-    const follow = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(() => { if (pinned.current) node.scrollTop = node.scrollHeight; });
-    follow?.observe(node, { childList: true, subtree: true, characterData: true });
+    // Follow thread growth once per frame via ResizeObserver on direct children (avoids synchronous reflow on every DOM charData mutation).
+    const ro = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedulePin);
+    const observed = new Set<Element>();
+    const syncObserved = () => {
+      if (!ro) return;
+      const kids = new Set<Element>(Array.from(node.children));
+      for (const prev of observed) if (!kids.has(prev)) { ro.unobserve(prev); observed.delete(prev); }
+      for (const c of kids) if (!observed.has(c)) { ro.observe(c); observed.add(c); }
+    };
+    syncObserved();
+    // Without resize notifications, text inside an existing reply can still grow the thread.
+    const mo = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(() => { syncObserved(); schedulePin(); });
+    mo?.observe(node, { childList: true, subtree: !ro, characterData: !ro });
     detach.current = () => {
+      if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
       node.removeEventListener("scroll", on);
-      follow?.disconnect();
+      ro?.disconnect();
+      mo?.disconnect();
     };
   }, []);
   useEffect(() => {
@@ -514,13 +536,13 @@ function heroStarters(s: UiState): HeroStarter[] {
   const ids = [...new Set(s.actions.map((a) => a.id.replace(/\.v\d+$/, "")))];
   const has = (re: RegExp) => ids.some((id) => re.test(id));
   const out: HeroStarter[] = [];
-  if (has(/^notes\.(list|search)$/)) out.push({ slug: "summarize-notes", prompt: "Summarize what's in my notes" });
-  if (has(/^notes\.create$/)) out.push({ slug: "quick-note", prompt: "Make a note: " });
-  if (has(/^browser\./)) out.push({ slug: "summarize-page", prompt: "Summarize the page I'm viewing in Browser" });
-  if (has(/^terminal\./)) out.push({ slug: "explain-error", prompt: "Explain the last terminal error and suggest a fix" });
-  if (has(/(^|\.)tasks?\./)) out.push({ slug: "triage-tasks", prompt: "Review open tasks and suggest priorities" });
-  out.push({ slug: "workspace-brief", prompt: "Give me a brief of this workspace and open apps" });
-  out.push({ slug: "draft-plan", prompt: "Draft a step-by-step plan for " });
+  if (has(/^notes\.(list|search)$/)) out.push({ slug: "summarize-notes", label: "Sum up my notes", prompt: "Summarize what's in my notes" });
+  if (has(/^notes\.create$/)) out.push({ slug: "quick-note", label: "Make a note", prompt: "Make a note: " });
+  if (has(/^browser\./)) out.push({ slug: "summarize-page", label: "Sum up this web page", prompt: "Summarize the page I'm viewing in Browser" });
+  if (has(/^terminal\./)) out.push({ slug: "explain-error", label: "Explain the last error", prompt: "Explain the last terminal error and suggest a fix" });
+  if (has(/(^|\.)tasks?\./)) out.push({ slug: "triage-tasks", label: "Sort my tasks", prompt: "Review open tasks and suggest priorities" });
+  out.push({ slug: "workspace-brief", label: "What's going on here?", prompt: "Give me a brief of this workspace and open apps" });
+  out.push({ slug: "draft-plan", label: "Make a plan", prompt: "Draft a step-by-step plan for " });
   return out;
 }
 
@@ -654,7 +676,8 @@ export function Chat({ c }: { c: Controller }) {
   useEffect(() => {
     const el = scroll.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const measure = () => setPaneRoom(el.clientWidth === 0 || el.clientWidth >= TURN_RAIL_PANE_MIN);
+    // Keep the 14px targets inside the thread when a recovery banner or composer grows.
+    const measure = () => setPaneRoom(el.clientWidth === 0 || (el.clientWidth >= TURN_RAIL_PANE_MIN && el.clientHeight >= TURN_RAIL_MAX * 14));
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -797,6 +820,7 @@ export function Chat({ c }: { c: Controller }) {
         {s.session.error && <FailureCard class="ag-session-error" title="The run stopped" happened={s.session.error}
           safe={s.session.text ? <>Your message is kept: “{s.session.text}”</> : "Nothing more runs until you send again."}
           todo="Check the run before resending." attrs={{ "data-mini-region": "session-error", "data-mini-region-label": "Run error" }} />}
+        <div class="ag-thread-pane">
         {conv && page === "chat" && railRoom && paneRoom && <TurnRail key={conv.id} items={conv.items} />}
         <div class="ag-scroll mini-scroll-fade-top" ref={attachScroll} data-mini-region="thread" data-mini-region-label="Conversation">
           {!s.ready ? (
@@ -825,8 +849,8 @@ export function Chat({ c }: { c: Controller }) {
                     {actor && (i === start || conv.items[i - 1]?.kind !== "run") && <BotTurn s={s} conv={conv} onProfile={() => c.openBotProfile(conv.id)} />}
                     <LiveRunBody runId={it.runId} c={c} by={actor} shareAnswer={!conv.bot && !conv.mailOf && !replay && !scrubbing}
                     {...(v2 && it.runId === conv.lastRunId && !s.session.running ? {
-                      onApprovePlan: (_r, mode) => void c.approvePlan(mode).catch(fail),
-                      onRevisePlan: (_r, feedback) => void c.revisePlan(feedback).catch(fail),
+                      onApprovePlan: (r, mode) => r.plan ? c.approvePlan(conv.id, r.plan, mode).catch(e => { fail(e); return false; }) : false,
+                      onRevisePlan: (r, feedback) => r.plan ? c.revisePlan(conv.id, r.plan, feedback).catch(e => { fail(e); return false; }) : false,
                       onApplyFix: (_r, prompt) => void c.applyReviewFix(prompt).catch(fail),
                     } : {})}
                     {...(v2 ? { menu: (_r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" notes={{ id: conv.id, title: conv.title }} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} /> } : {})} />
@@ -844,6 +868,7 @@ export function Chat({ c }: { c: Controller }) {
             </div>
             </ZoomRegion>
           )}
+        </div>
         </div>
         {conv?.bot && <LazyQuietChecks conv={conv} />}
         {s.customsLab && page === "chat" && carryingRun && <CustomsCarryingLine run={carryingRun} onOpen={() => openRun(c, carryingRun.id)} />}

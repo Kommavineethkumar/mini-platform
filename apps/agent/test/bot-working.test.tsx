@@ -108,6 +108,20 @@ describe("the strip of work a bot started elsewhere", () => {
     expect(one(".bot-working-item .mini-bot")).not.toBeNull(); // Relay's avatar
   });
 
+  it("keeps known handoff work on a failed refresh and clears it on a confirmed empty read", async () => {
+    const { c, scout, relay } = await setup();
+    await c.store.saveRun(handed("run_h", relay, scout, { status: "running", title: "Recorded handoff" }));
+    await strip(c);
+    expect(text(".bot-working-item .bot-working-title")).toEqual(["Recorded handoff"]);
+    const read = vi.spyOn(c.store, "listRuns").mockRejectedValueOnce(new Error("Storage temporarily unavailable"));
+    await act(async () => { await c.loadBotStarted(); });
+    expect(read).toHaveBeenCalled();
+    expect(text(".bot-working-item .bot-working-title")).toEqual(["Recorded handoff"]);
+    read.mockResolvedValueOnce([]);
+    await act(async () => { await c.loadBotStarted(); });
+    expect(one(".bot-working")).toBeNull();
+  });
+
   it("opens the piece's run when it is chosen", async () => {
     const { c, scout, relay, opened } = await setup();
     await c.store.saveRun(handed("run_h", relay, scout, { status: "running" }));

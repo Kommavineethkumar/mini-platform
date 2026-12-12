@@ -7,7 +7,7 @@
 // runs in its own mode with its own triggers, limits and approvals: nothing here lets it do more than it already could.
 // Everything but the engine's I/O (passed in as `BoardBotsDeps`) is pure.
 import { botAddress } from "@mini/types";
-import { MAX_COMMENT, MAX_NAME, newReply, noteId, type Author, type Note, type ThreadId } from "./feedback";
+import { MAX_COMMENT, MAX_NAME, newReply, noteId, type Author, type Note, type Reply, type ThreadId } from "./feedback";
 import { kindName } from "./kinds";
 import { FILLS, isConnector, textOf, type BoxKind, type Fill, type OpaqueKind, type Rect, type Shape, type ShapeId, type Tree } from "./model";
 
@@ -287,10 +287,11 @@ export function replyText(text: string): string | null {
 export type TagStatus =
   | { key: string; kind: "answering"; bot: string }
   | { key: string; kind: "waiting"; bot: string }
+  | { key: string; kind: "sharing"; bot: string }
   | { key: string; kind: "answered"; bot: string }
   | { key: string; kind: "failed"; bot: string; why: string };
 type StatusOf<K extends TagStatus["kind"]> = Omit<Extract<TagStatus, { kind: K }>, "key">;
-type NewStatus = StatusOf<"answering"> | StatusOf<"waiting"> | StatusOf<"answered"> | StatusOf<"failed">;
+type NewStatus = StatusOf<"answering"> | StatusOf<"waiting"> | StatusOf<"sharing"> | StatusOf<"answered"> | StatusOf<"failed">;
 
 /** What `agent.bot.trigger.v1` answered, read into what to do next. */
 export type TriggerOutcome =
@@ -347,12 +348,13 @@ export function readRun(raw: unknown): { kind: "answer"; text: string } | { kind
 // ---- the engine
 
 export interface NoteEntry { id: string; value: Note; pending?: unknown }
+interface ReplyReceipt extends NoteEntry { seq: number }
 
 export interface BoardBotsDeps {
   /** `mini.call`: another app's action, waiting for any approval it needs. */
   call(action: string, input: unknown): Promise<unknown>;
-  /** Write a new note to the comments room (create only). */
-  write(id: string, note: Note): Promise<void>;
+  /** Write a new reply to the comments room (create only); an offline receipt can still be pending. */
+  write(id: string, note: Reply): Promise<ReplyReceipt>;
   /** A note as the room has it now. */
   get(id: string): Note | undefined;
   kv?: { get<T = unknown>(key: string): Promise<T | null | undefined>; set(key: string, value: unknown): Promise<unknown> } | undefined;
@@ -369,6 +371,7 @@ export class BoardBotsEngine {
   /** Per thread, one line per tagged bot, in the order they were tagged. */
   readonly status = new Map<ThreadId, TagStatus[]>();
   private fired = new Set<string>();
+  private replyWrites = new Map<string, { note: Reply; label: string; at: (s: NewStatus) => void }>();
   private loaded = false;
   private listeners = new Set<() => void>();
   private closed = false;
@@ -377,7 +380,7 @@ export class BoardBotsEngine {
 
   onChange(fn: () => void): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   private changed(): void { for (const fn of this.listeners) fn(); }
-  close(): void { this.closed = true; this.listeners.clear(); }
+  close(): void { this.closed = true; this.replyWrites.clear(); this.listeners.clear(); }
 
   async load(): Promise<void> {
     const kv = this.deps.kv;
@@ -422,17 +425,44 @@ export class BoardBotsEngine {
     }
   }
 
+  /** A queued bot reply is not shared until the comments room confirms that exact entry. */
+  repliesChanged(entries: readonly ReplyReceipt[], removed: readonly string[]): void {
+    for (const entry of entries) if (!entry.pending) this.finishReply(entry.id, entry);
+    for (const id of removed) this.finishReply(id);
+  }
+
+  repliesReplaced(): void {
+    for (const id of this.replyWrites.keys()) this.finishReply(id);
+  }
+
+  private finishReply(id: string, receipt?: ReplyReceipt): void {
+    const write = this.replyWrites.get(id);
+    if (!write) return;
+    this.replyWrites.delete(id);
+    const { label, at, note } = write;
+    const got = receipt?.value;
+    if (receipt?.id === id && !receipt.pending && Number.isSafeInteger(receipt.seq) && receipt.seq > 0 &&
+        got?.kind === "reply" && got.thread === note.thread && got.text === note.text && got.created === note.created &&
+        got.author.id === note.author.id && got.author.name === note.author.name) {
+      at({ kind: "answered", bot: label });
+    } else {
+      at({ kind: "failed", bot: label, why: "answered, but Canvas could not confirm its reply. Look for the answer in the Agent" });
+    }
+  }
+
   private async saveFired(): Promise<void> {
     await this.deps.kv?.set(this.keys.fired, [...this.fired].slice(-MAX_FIRED)).catch(() => {});
   }
 
-  private set(thread: ThreadId, key: string, s: NewStatus | null): void {
+  private set(thread: ThreadId, key: string, s: NewStatus | null): TagStatus | undefined {
     if (this.closed) return;
     const list = (this.status.get(thread) ?? []).filter((x) => x.key !== key);
     const at = (this.status.get(thread) ?? []).findIndex((x) => x.key === key);
-    if (s) list.splice(at < 0 ? list.length : at, 0, { ...s, key } as TagStatus);
+    const row = s ? { ...s, key } : undefined;
+    if (row) list.splice(at < 0 ? list.length : at, 0, row);
     if (list.length) this.status.set(thread, list); else this.status.delete(thread);
     this.changed();
+    return row;
   }
 
   private async fire(
@@ -441,7 +471,11 @@ export class BoardBotsEngine {
   ): Promise<void> {
     const { bot, thread } = d;
     const label = botLabel(bot);
-    const at = (s: NewStatus | null) => this.set(thread, bot.key, s);
+    let row: TagStatus | undefined;
+    const at = (s: NewStatus | null) => {
+      // A newer tag of the same bot owns its status line, even if an earlier reply confirms later.
+      if (!row || this.status.get(thread)?.includes(row)) row = this.set(thread, bot.key, s);
+    };
     const head = entries.find((e) => e.id === thread)?.value;
     if (head?.kind !== "thread") return;
     const notes = [head, ...entries.filter((e) => e.value.kind === "reply" && e.value.thread === thread).map((e) => e.value)]
@@ -470,25 +504,43 @@ export class BoardBotsEngine {
   /** A run that needs the person's OK or more time: looked at every few seconds until it ends or `FOLLOW_MS` passes. */
   private async follow(runId: string, at: (s: NewStatus) => void, label: string): Promise<string | null> {
     const until = this.deps.now() + FOLLOW_MS;
+    let readUnavailable = false;
     while (!this.closed && this.deps.now() < until) {
       await this.deps.sleep(FOLLOW_EVERY_MS);
-      const r = readRun(await this.deps.call(RUN_GET, { task: runId }).catch(() => null));
+      if (this.closed || this.deps.now() >= until) break;
+      const raw = await this.deps.call(RUN_GET, { task: runId }).catch(() => undefined);
+      if (this.closed) return null;
+      // A failed read is not an outcome. Keep following this run, never trigger the bot again.
+      readUnavailable = raw === undefined;
+      if (readUnavailable) continue;
+      const r = readRun(raw);
       if (r.kind === "answer") return r.text;
       if (r.kind === "failed") { at({ kind: "failed", bot: label, why: r.why }); return null; }
       at(r.paused ? { kind: "waiting", bot: label } : { kind: "answering", bot: label });
     }
-    if (!this.closed) at({ kind: "failed", bot: label, why: "is still working. Its answer will be in the Agent" });
+    if (!this.closed) at({ kind: "failed", bot: label, why: readUnavailable
+      ? "could not be checked. Look for its answer in the Agent"
+      : "is still working. Its answer will be in the Agent" });
     return null;
   }
 
   private async post(thread: ThreadId, bot: BoardBot, label: string, answer: string, at: (s: NewStatus) => void): Promise<void> {
+    if (this.closed) return;
     const text = replyText(answer);
     if (!text) { at({ kind: "failed", bot: label, why: "answered with nothing" }); return; }
     const head = this.deps.get(thread);
     if (head?.kind !== "thread") { at({ kind: "failed", bot: label, why: "answered, but the thread is gone. The answer is in the Agent" }); return; }
     if (head.resolved) { at({ kind: "failed", bot: label, why: "answered after the thread was resolved. The answer is in the Agent" }); return; }
-    await this.deps.write(noteId("r"), newReply(thread, botAuthor(this.me, bot), text, this.deps.now()));
-    at({ kind: "answered", bot: label });
+    const id = noteId("r");
+    const note = newReply(thread, botAuthor(this.me, bot), text, this.deps.now());
+    this.replyWrites.set(id, { note, label, at });
+    at({ kind: "sharing", bot: label });
+    try {
+      const saved = await this.deps.write(id, note);
+      if (!saved.pending || saved.id !== id) this.finishReply(id, saved);
+    } catch {
+      this.finishReply(id);
+    }
   }
 }
 
@@ -497,6 +549,7 @@ export function statusLine(s: TagStatus | NewStatus): string {
   switch (s.kind) {
     case "answering": return `${s.bot} is reading the thread…`;
     case "waiting": return `${s.bot} is waiting for your OK in the Agent.`;
+    case "sharing": return `${s.bot}'s reply is waiting for the board to confirm it.`;
     case "answered": return `${s.bot} answered.`;
     case "failed": return `${s.bot} ${s.why}.`;
   }

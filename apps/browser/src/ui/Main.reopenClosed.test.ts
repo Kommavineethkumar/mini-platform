@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { Main } from "./Main";
 import { ready as init } from "../mini";
 import { boot, dispatch, tabs } from "../state";
-import { closedCount } from "../tabActions";
+import { closeTab, closedCount, reopenClosedTab } from "../tabActions";
 
 const wait = (ms = 80) => new Promise((r) => setTimeout(r, ms));
 const key = (init: KeyboardEventInit) => act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", init)); await wait(); });
@@ -71,4 +71,20 @@ it("a private tab closed with Cmd+W is not what Shift+Cmd+T brings back", async 
     expect(tabs.value.tabs.some((t) => t.id === "t_ui_priv" || t.url === "https://priv.example/")).toBe(false);
     expect(tabs.value.activeId).toBe("t_ui_kept");
   } finally { render(null, root); root.remove(); }
+});
+
+it("restores the original pin and remembered spot after closing a pinned tab while away", async () => {
+  await init(); await boot({ wipePrivate: false });
+  const now = Date.now();
+  const id = "t_pin_away";
+  const spot = { x: 0, y: 280, sel: "Fixture saved passage", at: now };
+  const original = "https://fixture.example/original";
+  const away = "https://fixture.example/away";
+  await dispatch({ type: "open", id, url: original, title: "Original", pinned: true, now });
+  await dispatch({ type: "placeSpot", id, spot });
+  await dispatch({ type: "update", id, patch: { url: away, title: "Away" } });
+  expect(tabs.value.tabs.find(t => t.id === id)?.home).toMatchObject({ url: original, spot });
+  expect(await closeTab(id)).toBe(true);
+  await reopenClosedTab();
+  expect(tabs.value.tabs.find(t => t.id === id)).toMatchObject({ url: away, pinned: true, home: { url: original, spot } });
 });

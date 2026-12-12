@@ -42,6 +42,7 @@ import { MiniApiError, createCollabRoom, makeMessages, type CollabHost, type Min
 import type { Message, MiniEvent } from "@mini/types";
 import { App } from "../src/App";
 import { openCanvasChannel } from "../src/chat";
+import * as canvasRules from "../src/collab";
 import type { CanvasRoom } from "../src/collab";
 import type { BoxShape as Shape } from "../src/model";
 import { FEEDBACK_ROOM, newReply, newThread, noteId, resolution, validNote, type Note, type ThreadId } from "../src/feedback";
@@ -121,6 +122,19 @@ const rectsDrawn = () => drawn.filter((d) => d[0] === "rect").map((d) => d.slice
 const peerOf = (room: CanvasRoom, id: string) => room.presence().find((p) => p.id === id);
 
 describe("Canvas in a team workspace", () => {
+  it("discards the old selection and undo stack when an identical canvas replaces this one", async () => {
+    await mount(teamScope("member"));
+    await click(tab("Rectangle"));
+    await drag([10, 20], [130, 100]);
+    await waitFor(() => expect(button("Undo")?.disabled).toBe(false));
+    expect(canvas().getAttribute("aria-label")).toContain("1 selected");
+    const count = net.log.length;
+    net.replace();
+    await waitFor(() => expect(button("Undo")?.disabled).toBe(true));
+    expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape");
+    expect(net.log.length).toBe(count);
+  });
+
   it("a drawn rectangle reaches a teammate, and theirs shows up here", async () => {
     const asha = await teammate();
     await asha.batch([{ op: "set", id: "asha1:1", value: rect({ x: 300, y: 0 }), ifSeq: 0 }]);
@@ -449,6 +463,106 @@ describe("Canvas in a team workspace", () => {
     await drag([110, 195], [300, 220]);
     await tick(150);
     expect(at("asha1:2").parent.id).toBe("asha1:1");
+  });
+
+  it("a stale delete keeps a teammate's newer edit and creates no undo step", async () => {
+    const asha = await teammate();
+    await asha.update("asha1:1", rect());
+    await mount(teamScope("member"));
+    await pointer("pointerdown", 20, 20);
+    await pointer("pointerup", 20, 20);
+    net.hold("usr_me");
+    await asha.update("asha1:1", rect({ x: 300 }));
+    await key("Delete");
+    net.release("usr_me");
+    await tick();
+    expect(asha.get("asha1:1")?.value).toMatchObject({ x: 300 });
+    expect(button("Undo")?.disabled).toBe(true);
+    expect(host.querySelector(".toast-wrap")?.textContent).toContain("Their change was kept");
+  });
+
+  it("undo of a delete cannot overwrite a new version already restored by someone else", async () => {
+    const asha = await teammate();
+    await asha.update("asha1:1", rect());
+    await mount(teamScope("member"));
+    await pointer("pointerdown", 20, 20);
+    await pointer("pointerup", 20, 20);
+    await key("Delete");
+    net.hold("usr_me");
+    await asha.update("asha1:1", rect({ x: 300 }), { ifSeq: 0 });
+    await key("z", { metaKey: true });
+    net.release("usr_me");
+    await tick();
+    expect(asha.get("asha1:1")?.value).toMatchObject({ x: 300 });
+    expect(button("Redo")?.disabled).toBe(true);
+  });
+
+  it("undo preserves another field and redo refuses a later edit to the same field", async () => {
+    const asha = await teammate();
+    await asha.update("asha1:1", rect());
+    await mount(teamScope("member"));
+    await pointer("pointerdown", 20, 20);
+    await pointer("pointerup", 20, 20);
+    await key("ArrowRight", { shiftKey: true });
+    await asha.update("asha1:1", rect({ x: 10, w: 202 }));
+    await click(button("Undo"));
+    expect(asha.get("asha1:1")?.value).toMatchObject({ x: 0, w: 202 });
+    await asha.update("asha1:1", rect({ x: 44, w: 202 }));
+    await click(button("Redo"));
+    expect(asha.get("asha1:1")?.value).toMatchObject({ x: 44, w: 202 });
+    expect(host.querySelector(".toast-wrap")?.textContent).toContain("The newer change was kept");
+  });
+
+  it.each([49, 50, 51, 300])("shows a partial frame deletion and undoes only confirmed changes (%i shapes)", async (count) => {
+    // The capacity tests use a nine-shape limit. Allow this entire board to be restored.
+    vi.spyOn(canvasRules, "ROOM_MAX", "get").mockReturnValue(count);
+    const asha = await teammate();
+    await asha.batch([
+      { op: "arr", key: "coords", value: { relativeAfter: 0 } },
+      { op: "set", id: "asha1:1", value: rect({ kind: "frame", w: 500, h: 500 }), ifSeq: 0 },
+      ...Array.from({ length: count - 1 }, (_, i) => ({
+        op: "set" as const, id: `asha1:${i + 2}`,
+        value: rect({ x: 100, y: 100, parent: { id: "asha1:1", pos: "V" } }), ifSeq: 0,
+      })),
+    ]);
+    await mount(teamScope("member"));
+    await pointer("pointerdown", 300, 300);
+    await pointer("pointerup", 300, 300);
+    net.refuseAfter(1);
+    await key("Delete");
+    const confirmed = Math.min(50, count - 1);
+    expect(asha.entries()).toHaveLength(count - confirmed);
+    expect(asha.get("asha1:1")?.value.kind).toBe("frame");
+    const report = host.querySelector('[data-mini-region="save-note"]');
+    expect(report?.textContent).toContain(`Confirmed ${confirmed} of ${count}`);
+    expect(report?.querySelector("details")?.textContent).toContain("asha1:1");
+    net.refuseAfter(Infinity);
+    const sent = net.log.length;
+    await click(button("Undo"));
+    expect(net.log.length - sent).toBe(confirmed);
+    expect(asha.entries()).toHaveLength(count);
+    expect(asha.entries().filter((e) => e.value.parent.id === "asha1:1")).toHaveLength(count - 1);
+  });
+
+  it("a missing parent after a partial delete never restores children at the root", async () => {
+    const asha = await teammate();
+    await frameWithTwo(asha);
+    await mount(teamScope("member"));
+    await pointer("pointerdown", 300, 250);
+    await pointer("pointerup", 300, 250);
+    net.refuseAfter(1);
+    await key("Delete");
+    expect(asha.entries()).toHaveLength(1);
+    net.refuseAfter(Infinity);
+    const frame = must(asha.get("asha1:1")).value;
+    await asha.remove("asha1:1");
+    await click(button("Undo"));
+    expect(asha.entries()).toHaveLength(0);
+    expect(host.querySelector(".toast-wrap")?.textContent).toContain("The original frame is missing");
+    await asha.update("asha1:1", frame, { ifSeq: 0 });
+    await click(button("Undo"));
+    expect(asha.entries()).toHaveLength(3);
+    expect(asha.get("asha1:2")?.value.parent.id).toBe("asha1:1");
   });
 
   it("deletes with the keyboard, and undo brings the shape back with its props", async () => {

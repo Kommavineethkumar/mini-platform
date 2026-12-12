@@ -49,6 +49,7 @@ export function heartbeat(o: Owners, held: string[], instance: string, now: numb
     if (now - e.at < OWNER_TTL) next[id] = e;
   }
   for (const id of held) {
+    if (existing && !existing.has(id)) continue; // local page teardown can outlast its tab
     // someone else claimed it since: leave their claim, the caller sees `lost`
     const other = next[id];
     if (!other) next[id] = { ...o[id], instance, at: now };

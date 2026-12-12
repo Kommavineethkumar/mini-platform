@@ -175,7 +175,7 @@ export async function reopenClosed(ids?: readonly string[]): Promise<{ id: strin
   const used = new Set<string>();
   const now = Date.now();
   const opening = (entry: ClosedTab, id: string, group: string | null, kin: boolean): TabAction => ({
-    type: "open", id, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, activate: true, now,
+    type: "open", id, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, home: entry.home, activate: true, now,
     ...(entry.profile ? { profile: entry.profile } : {}),
     ...(kin && entry.parentId ? { parentId: entry.parentId } : {}), ...(kin && entry.openedBy ? { openedBy: entry.openedBy } : {}),
   });
@@ -209,8 +209,17 @@ export async function reopenClosed(ids?: readonly string[]): Promise<{ id: strin
   return opened.reverse().map(({ id, entry }) => ({ id, entry }));
 }
 
+// Sidebar closes refresh shared tabs before closeTab can reserve a history slot.
+const sidebarCloses = new Set<Promise<unknown>>();
+export async function trackSidebarClose<T>(command: Promise<T>): Promise<T> {
+  sidebarCloses.add(command);
+  try { return await command; }
+  finally { sidebarCloses.delete(command); }
+}
+
 /** Shift+Cmd+T: open the tab that was closed last (see `reopenClosed`). Null when there is none. */
 export async function reopenClosedTab(): Promise<ClosedTab | null> {
+  if (sidebarCloses.size) await Promise.allSettled(sidebarCloses);
   return (await reopenClosed())[0]?.entry ?? null;
 }
 
@@ -239,7 +248,7 @@ export async function reopenKinTab(tabId: string): Promise<{ ids: string[]; undo
     : null;
   const now = Date.now();
   await dispatch({
-    type: "open", id: tabId, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, activate: false, now,
+    type: "open", id: tabId, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, home: entry.home, activate: false, now,
     ...(entry.parentId ? { parentId: entry.parentId } : {}), ...(entry.openedBy ? { openedBy: entry.openedBy } : {}),
     ...(entry.profile ? { profile: entry.profile } : {}),
   });

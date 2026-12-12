@@ -79,7 +79,22 @@ export function createWordsFollow(onChanged: (token: string) => void, cap = WORD
     for (const it of all()) {
       if (it.board !== board || it.id !== id || it.words === now) continue;
       const e = wordsEdit(it.words, now);
-      if (e) { const r = mapWords(it, e); it.start = r.start; it.end = r.end; }
+      if (e) {
+        const mapped = mapWords(it, e);
+        // A single received snapshot can contain edits on both sides of unchanged text. Keep that exact passage
+        // when it has one unambiguous match inside the replacement, rather than treating the surrounding edits as part of it.
+        const passage = it.words.slice(it.start, it.end);
+        if (passage.trim() && e.at < it.start && e.at + e.removed > it.end &&
+            it.words.indexOf(passage) === it.start && it.words.lastIndexOf(passage) === it.start) {
+          const match = now.indexOf(passage);
+          if (match >= e.at && match + passage.length <= e.at + e.inserted && now.lastIndexOf(passage) === match) {
+            mapped.start = match;
+            mapped.end = match + passage.length;
+          }
+        }
+        it.start = mapped.start;
+        it.end = mapped.end;
+      }
       it.start = Math.max(0, Math.min(it.start, now.length)); it.end = Math.max(it.start, Math.min(it.end, now.length));
       it.words = now;
     }

@@ -48,6 +48,7 @@ import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installRevi
 import { BROWSER_APP_ID, startTarget } from "./startPage";
 import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
 import { layoutMode } from "./layoutModeModel";
+import { isTeamFrameReader } from "./teamFrameRoute";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { frameIdentities, frameIdentity, setFrameReuseCheck } from "./frameLru";
 import { hydrateSidebarPrefs, seedSidebar } from "./sidebar";
@@ -336,7 +337,7 @@ export const appById = computed(() => new Map(apps.value.map((a) => [a.id, a])))
 const APP_ORDER = ["browser", "agent", "terminal", "editor", "voice", "notes", "portal"];
 export const launchable = computed(() =>
   apps.value
-    .filter((a) => a.enabled && a.manifest.views?.length && a.manifest.entry?.ui)
+    .filter((a) => a.enabled && a.manifest.views?.some(v => !isTeamFrameReader(a.id, v.id)) && a.manifest.entry?.ui)
     .sort((a, b) => {
       const ia = APP_ORDER.indexOf(a.id.split(".").pop()!), ib = APP_ORDER.indexOf(b.id.split(".").pop()!);
       return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.manifest.name.localeCompare(b.manifest.name);
@@ -834,7 +835,7 @@ export function retargetOpenView(appId: string, viewId: string, params: unknown)
 
 /** Open a view of an installed app or a core page (appId "core"). Returns the item id, or null. */
 export function openView(req: OpenRequest): string | null {
-  if (windowClosing) return null;
+  if (windowClosing || isTeamFrameReader(req.appId, req.viewId)) return null;
   if (quietOpens.length && req.appId !== CORE && !req.context) {
     const now = Date.now();
     quietOpens = quietOpens.filter((q) => q.until > now);
@@ -858,7 +859,7 @@ export function openView(req: OpenRequest): string | null {
   if (req.appId !== CORE) {
     const app = appById.value.get(req.appId);
     if (!app || !app.enabled) { toast("That app is not available in this workspace.", { icon: "warn" }); return null; }
-    const view = app.manifest.views.find((v) => v.id === viewId) ?? app.manifest.views[0];
+    const view = app.manifest.views.find((v) => v.id === viewId) ?? app.manifest.views.find(v => !isTeamFrameReader(app.id, v.id));
     if (!view) { toast(`${app.manifest.name} has nothing to show.`, { icon: "warn" }); return null; }
     viewId = view.id;
     // `window` (a pop-out) is always allowed when the view exists (CONTRACT § 2 slots).
@@ -1196,9 +1197,11 @@ export const layoutIsDefault = (): boolean => sameLayout(restoreDefaultLayout(la
  * any closed view (recents, frame keep-alive), and `focus` takes the focus.
  */
 export function replaceLayout(next: ShellLayout, closed: readonly ViewItem[] = [], focus?: string | null) {
+  const clean = prune(next, i => !isTeamFrameReader(i.appId, i.viewId));
+  const dropped = closed.filter(i => !isTeamFrameReader(i.appId, i.viewId));
   recordLayout();
-  if (closed.length) hooks.framesClosed([...closed]);
-  commit(next, [...closed], focus);
+  if (dropped.length) hooks.framesClosed(dropped);
+  commit(clean, dropped, clean !== next && focus && !findItem(clean, focus) ? undefined : focus);
 }
 /** A new view id for this window (a runtime window's ids name the window). */
 export function newItemId(): string { return isRuntimeWindow ? runtimeItemId() : newId(); }
@@ -1463,6 +1466,7 @@ export function tearOff(ids: readonly string[]): boolean {
  * once the window is up, so the view lives in one place. With `keep` (an app asked for slot `window`) nothing moves.
  */
 export function popOut(v: { appId: string; viewId: string; params?: unknown; newInstance?: boolean; instance?: string }, o: { keep?: boolean; onMissing?: () => void } = {}) {
+  if (isTeamFrameReader(v.appId, v.viewId)) return;
   const from = o.keep ? undefined : itemToMove(v);
   if (from) { tearOff([from.id]); return; }
   if (!paramsFit(v.params)) { toast("This view has too much open in it to move into a new window.", { icon: "warn" }); return; }
@@ -1484,7 +1488,7 @@ export function popOut(v: { appId: string; viewId: string; params?: unknown; new
 
 /** A runtime window opens another workspace's view through the host (the main window handles `view.open`). */
 function forwardOpen(req: OpenRequest) {
-  const viewId = req.viewId ?? (req.appId === CORE ? "settings" : appById.value.get(req.appId)?.manifest.views[0]?.id);
+  const viewId = req.viewId ?? (req.appId === CORE ? "settings" : appById.value.get(req.appId)?.manifest.views.find(v => !isTeamFrameReader(req.appId, v.id))?.id);
   if (!viewId) return;
   api.openViewAs(shellToken(), { appId: req.appId, viewId, slot: req.slot, instance: req.instance, newInstance: req.newInstance, params: req.params, ...(req.context ? { context: req.context } : {}) }).catch((e) => failToast(e));
 }
@@ -1575,6 +1579,7 @@ let loadSeq = 0;
 let appsSeq = 0;
 let contextLoad: ReturnType<typeof loadActiveContext> | undefined;
 const available = (i: ViewItem) => {
+  if (isTeamFrameReader(i.appId, i.viewId)) return false;
   if (i.appId === CORE) return true;
   const app = appById.value.get(i.appId);
   return !!app && (app.enabled || !!blockedHostNotice(app));
@@ -1726,7 +1731,7 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
       // The first thing a new person sees is the Agent with its message box focused (it says itself when no model is set up yet);
       // the numbered choice stays for a host without the Agent, and for `?firstrun=1`.
       const first = agent ?? launchable.value[0];
-      const v = first?.manifest.views[0];
+      const v = first?.manifest.views.find(v => !isTeamFrameReader(first.id, v.id));
       // The panes block below records the first run as seen once this pane is in the layout.
       if (agent) {
         firstRunFocusAgent.value = true;
@@ -1939,7 +1944,7 @@ export function handleEvent(ev: MiniEvent) {
     case "view.open.here":
     case "view.open": {
       const appId = s(ev.appId);
-      if (!appId) break;
+      if (!appId || isTeamFrameReader(appId, s(ev.viewId) ?? (ev.type === "view.open" ? s(ev.view) : undefined))) break;
       const evRelay = s(ev.relaySession) ?? null;
       const myRelay = relaySessionId.value;
       if (myRelay === null) {
@@ -2168,7 +2173,19 @@ export async function init() {
     },
   });
 
-  window.addEventListener("resize", () => { winW.value = window.innerWidth; winH.value = window.innerHeight; });
+  let resizeRaf = 0;
+  window.addEventListener("resize", () => {
+    if (resizeRaf) return;
+    const applyResize = () => {
+      resizeRaf = 0;
+      batch(() => {
+        winW.value = window.innerWidth;
+        winH.value = window.innerHeight;
+      });
+    };
+    if (typeof requestAnimationFrame === "function") resizeRaf = requestAnimationFrame(applyResize);
+    else applyResize();
+  });
   window.addEventListener("pagehide", flushSave);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSave(); });
   // Not paused while the window is hidden: remote devices (remoteSync.ts) and the notch island (glanceBoot.ts) show these
@@ -2179,10 +2196,17 @@ export async function init() {
 /** Drop finished islands past their time (island.ts `sweepIsland`); nothing to do, and no write, while there are none. */
 export function sweepIslands(now = Date.now()): void {
   const cur = islands.peek();
-  if (!Object.keys(cur).length) return;
-  tick.value = now;
+  const vals = Object.values(cur);
+  if (!vals.length) return;
   const next = sweepIsland(cur, now);
-  if (next !== cur) islands.value = next;
+  if (next !== cur) {
+    batch(() => {
+      tick.value = now;
+      islands.value = next;
+    });
+  } else if (vals.some((e) => e.kind === "done")) {
+    tick.value = now;
+  }
 }
 
 // ------------------------------------------------------------------ effects

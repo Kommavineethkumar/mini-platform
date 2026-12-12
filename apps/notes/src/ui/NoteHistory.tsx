@@ -13,7 +13,7 @@ export function useNoteHistory(
     sel: Sel; selId: string | null; current: NoteView | undefined; draft: string; save: SaveState;
     /** Baton (labs): the texts of the Agent's writes still held, so a version that is one says so. */
     heldNamed: Parameters<typeof revisionTimeline>[2];
-    flush: () => Promise<boolean>; upsert: (n: NoteView) => void; batonSaved: (id: string, text: string) => void;
+    flush: () => Promise<boolean>; upsert: (n: NoteView, keepNewer?: boolean) => void; batonSaved: (id: string, text: string) => void;
     setDraft: (text: string) => void; setSave: (s: SaveState) => void; setSaveErr: (e: string | null) => void; setError: (e: string | null) => void;
   },
 ) {
@@ -75,7 +75,7 @@ export function useNoteHistory(
       if (!sameNote() || !await flush() || !sameNote() || !currentOffer()) return;
       const note = await api.restoreRevision(id, revisionId, ws);
       if (!sameWorkspace()) return;
-      upsert(note);
+      upsert(note, true); // a more recent save may have finished while the restore reply was pending
       if (!sameNote()) return;
       batonSaved(id, note.text);
       if (pending.current === null) {
@@ -87,7 +87,11 @@ export function useNoteHistory(
     } catch (e) { if (sameNote()) setError(explain(e)); }
     finally { restoringRevision.current = false; setRestoring(false); }
   };
-  const timeline = useMemo(() => revisionTimeline(revisions ?? [], { text: draft, updatedAt: current?.updatedAt ?? Date.now() }, heldNamed), [revisions, draft, current?.updatedAt, heldNamed]);
+  // Worked out only while History is open: the list is not drawn otherwise.
+  const timeline = useMemo(
+    () => (historyOpen ? revisionTimeline(revisions ?? [], { text: draft, updatedAt: current?.updatedAt ?? Date.now() }, heldNamed) : []),
+    [historyOpen, revisions, draft, current?.updatedAt, heldNamed],
+  );
   const previewing = historyOpen ? revisions?.find((r) => r.id === revSel) : undefined;
   return { historyOpen, historyView, historyRequest, revisions, historyError, revSel, setRevSel, restoring, loadRevisions, toggleHistory, restoreRevision, timeline, previewing };
 }

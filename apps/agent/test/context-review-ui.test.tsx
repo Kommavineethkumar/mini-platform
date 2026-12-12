@@ -92,6 +92,27 @@ describe("context review panel (Prompt 35)", () => {
     expect(button("Remove").disabled).toBe(false);
   });
 
+  it("shows an unconfirmed launch and does not allow the same review to launch again", async () => {
+    const c = controller();
+    const first = review();
+    const launched = vi.fn();
+    c.launchReview.mockRejectedValueOnce(new Error("Fixture launch reply was interrupted"));
+    const draw = (contextReview: ContextReviewState) => render(
+      <ContextReviewPanel c={c as never} s={{ contextReview } as never} onLaunched={launched} />, root);
+    const launch = () => need([...root.querySelectorAll("button")].find(b => b.textContent === "Launch"), "Launch");
+    await act(() => draw(first));
+    await act(async () => launch().click());
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("check the chat before trying again");
+    expect(launch().disabled).toBe(true);
+    await act(async () => launch().click());
+    expect(c.launchReview).toHaveBeenCalledTimes(1);
+    expect(launched).not.toHaveBeenCalled();
+
+    await act(() => draw(review({ text: "Fresh review" })));
+    await act(async () => launch().click());
+    expect(launched).toHaveBeenCalledExactlyOnceWith("Fresh review");
+  });
+
   it("lets a reviewer identify captures with the same title and URL without leaking them to consumption history", async () => {
     const c = controller();
     const prefix = "A shared introductory paragraph that is longer than the attachment chip preview. ";
@@ -527,6 +548,20 @@ describe("controller review steps (Prompt 35)", () => {
     h.set({ contextReview: undefined });
     await reviews.restoreReview(h, conv.id);
     expect(h.state.contextReview?.text).toBe("New context request");
+    expect(sent).toEqual([]);
+  });
+
+  it("reviews the blocked turn's own message even when a newer message has the same timestamp", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const blocked = { id: "blocked-run", conversationId: conv.id, startedAt: 10, prompt: "Stored original" } as Run;
+    const withTurns: Conversation = { ...conv, items: [
+      { kind: "user", id: "original", at: 10, text: "Review this original message" },
+      { kind: "run", id: "blocked-row", at: 10, runId: blocked.id },
+      { kind: "user", id: "later", at: 10, text: "Different newer message" },
+    ] };
+    const { h, sent } = fakeHost(p, withTurns);
+    await reviews.reviewRunAgain(h, blocked);
+    expect(h.state.contextReview?.text).toBe("Review this original message");
     expect(sent).toEqual([]);
   });
 

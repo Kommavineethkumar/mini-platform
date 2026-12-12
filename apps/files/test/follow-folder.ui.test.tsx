@@ -7,7 +7,7 @@ import { WORKSPACE } from "../src/policy";
 
 const api = vi.hoisted(() => ({
   list: vi.fn(async (path: string) => ({ path, entries: [{ path: "a.txt", name: "a.txt", kind: "file", size: 1 }] })),
-  read: vi.fn(async () => ({ preview: { kind: "text", text: "a" }, revision: "r" })),
+  read: vi.fn(async () => ({ preview: { kind: "text", content: "a" }, revision: "r" })),
   recent: vi.fn(async () => ({ items: [] })),
   bookmarks: vi.fn(async () => ({ bookmarks: [] })),
 }));
@@ -53,6 +53,43 @@ it("re-reads quietly: an error already on screen stays when something else chang
     expect(root.querySelector(".error-note")).not.toBeNull();
   } finally {
     act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("refreshes a changed folder once the draft is clean, without needing another host event", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+  try {
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(button("Edit")).toBeDefined());
+    await act(() => button("Edit")?.click());
+    const area = root.querySelector<HTMLTextAreaElement>("textarea");
+    if (!area) throw new Error("missing Files editor");
+    await act(() => {
+      area.value = "draft";
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const before = api.list.mock.calls.length;
+    api.list.mockImplementationOnce(async (path: string) => ({ path, entries: [{ path: "new.txt", name: "new.txt", kind: "file", size: 3 }] }));
+
+    vi.useFakeTimers();
+    await act(async () => {
+      fs.cb?.([{ name: "new.txt", kind: "created" }]);
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    expect(api.list.mock.calls).toHaveLength(before);
+    expect(area.value).toBe("draft");
+    await act(async () => {
+      area.value = "a";
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(api.list.mock.calls).toHaveLength(before + 1);
+    vi.useRealTimers();
+    await vi.waitFor(() => expect(root.textContent).toContain("new.txt"));
+  } finally {
+    act(() => render(null, root));
+    vi.useRealTimers();
     root.remove();
   }
 });

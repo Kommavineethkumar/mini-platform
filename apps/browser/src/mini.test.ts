@@ -29,6 +29,16 @@ describe("standalone preview on the SDK", () => {
     expect(await M.mini.kv.get("browser.tabs")).toBeUndefined();
   });
 
+  it("reads the Browser startup keys in one batch and refuses a different workspace", async () => {
+    await M.ready();
+    const kv = M.mini.kv;
+    await kv.set("saved", { count: 2 });
+    const keys = ["saved", "absent"];
+    expect(await Promise.all(keys.map(key => kv.get(key)))).toEqual([{ count: 2 }, undefined]);
+    expect(await kv.getMany?.(keys, "local:standalone")).toEqual({ saved: { count: 2 } });
+    await expect(kv.getMany?.(keys, "other")).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
   it("host.webview is unsupported_role, which is what switches the Browser to its iframe mode", async () => {
     await M.ready();
     await expect(wv.create({ url: "https://a.example/", bounds: { x: 0, y: 0, w: 10, h: 10 } })).rejects.toMatchObject({ code: "unsupported_role" });

@@ -14,6 +14,10 @@
 // Memory is one more way in and out (round thirty-five): a value the agent saves to memory, or that a finished run's
 // episode keeps in its last words, is kept as gone into Memory, and it is marked again when memory brings it back into a
 // later run's prompt or a recall, in any workspace, since a note kept for the person is recalled in every one.
+//
+// The clipboard is another (round seventy-seven, ./stain-clipboard.ts): a copy out of the Agent that holds marked values
+// carries them, with their sites, in a private clipboard flavour; a paste of it into the Agent's own composer keeps them as
+// gone into the Clipboard, and a run marks them again where the person's own messages hold them.
 import { updateKv } from "./store";
 import { MAX_HISTORY_CHARS, MIN_ADDRESS, normalizeStain, sendsOut, toolResultTexts, type StainTable } from "./stain";
 import { amountOf, amountsIn, sameAmount } from "./stain-amount";
@@ -27,14 +31,22 @@ export const MAX_CARRIED = 300;
 export const CARRY_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 /** The longest value kept (the table's values are at most 80 characters on a flag). */
 const MAX_VALUE = 200;
+/** The most apps kept beside an entry's `via`, the newest first. */
+export const MAX_EARLIER = 7;
 
 export interface CarriedStain {
   /** The value as the agent wrote it, normalised. */
   value: string;
   /** The site of the page it came from. */
   origin: string;
-  /** The app it went into ("Notes"). */
+  /** The app it last went into ("Notes"): the card's words name this one. */
   via: string;
+  /**
+   * The other apps it went into before `via` (round seventy-nine), newest first, at most `MAX_EARLIER`; absent when there
+   * are none. A value the Agent wrote into Notes and then into the Editor is still one entry, gone into both, so a mark in
+   * the note does not leave it. An entry kept before this field existed went only into its `via`.
+   */
+  earlier?: string[];
   /** The workspace the write ran in: a value comes back marked only in its own workspace. */
   workspace: string;
   /** When the agent last wrote it into Mini. */
@@ -52,11 +64,17 @@ const VIA = /^[A-Za-z][A-Za-z0-9 -]{0,39}$/;
  */
 export const MEMORY_VIA = "Memory";
 const MEMORY_ACTION = "agent.memory.";
+/**
+ * The `via` of a value the person pasted into the Agent's own composer from a copy out of the Agent that carried the private
+ * clipboard flavour (./stain-clipboard.ts, round seventy-seven). It is read back only from the person's own messages (the
+ * prompt of a run and the earlier ones of its chat), never from a tool's output, so it is its own entry too.
+ */
+export const CLIPBOARD_VIA = "Clipboard";
 const keyOf = (e: Pick<CarriedStain, "workspace" | "value" | "origin"> & { via?: string }) =>
-  `${e.workspace}\n${e.value.includes("@") ? e.value.toLowerCase() : e.value}\n${e.origin}${e.via === MEMORY_VIA ? "\nmemory" : ""}`;
+  `${e.workspace}\n${e.value.includes("@") ? e.value.toLowerCase() : e.value}\n${e.origin}${e.via === MEMORY_VIA ? "\nmemory" : e.via === CLIPBOARD_VIA ? "\nclipboard" : ""}`;
 
 /** A value worth carrying: not cut short on a card, long enough to mean something, or an amount. */
-function carryable(raw: unknown): string | undefined {
+export function carryable(raw: unknown): string | undefined {
   // A value cut short on a card ends in "…" (which NFKC would turn into "...").
   if (typeof raw !== "string" || raw.trimEnd().endsWith("…")) return undefined;
   const v = normalizeStain(raw);
@@ -64,7 +82,31 @@ function carryable(raw: unknown): string | undefined {
   return v.length >= MIN_ADDRESS || amountOf(v)?.cur ? v : undefined;
 }
 
-/** Keep only well-formed, unexpired entries, one per value, origin and workspace (the newest), newest last, capped. */
+/** Whether a kept value went into the app `via` (its last app, or one before it). */
+export const wentInto = (e: Pick<CarriedStain, "via" | "earlier">, via: string): boolean => e.via === via || !!e.earlier?.includes(via);
+
+/** The well-formed apps an entry went into before `via`, once each, never Memory or the Clipboard (their own entries). */
+function earlierOf(raw: unknown, via: string): string[] {
+  const out: string[] = [];
+  for (const v of Array.isArray(raw) ? raw.slice(0, 50) : []) {
+    if (out.length >= MAX_EARLIER) break;
+    if (typeof v === "string" && VIA.test(v) && v !== via && v !== MEMORY_VIA && v !== CLIPBOARD_VIA && !out.includes(v)) out.push(v);
+  }
+  return out;
+}
+
+/** Two entries of one value and site: the newer one's app and time, with every app either went into. */
+function mergeCarried(older: CarriedStain, newer: CarriedStain): CarriedStain {
+  const earlier = earlierOf([...(newer.earlier ?? []), older.via, ...(older.earlier ?? [])], newer.via);
+  const merged: CarriedStain = { value: newer.value, origin: newer.origin, via: newer.via, workspace: newer.workspace, at: newer.at };
+  if (earlier.length) merged.earlier = earlier;
+  return merged;
+}
+
+/**
+ * Keep only well-formed, unexpired entries, one per value, origin and workspace (the newest app and time, with the apps it
+ * went into before), newest last, capped. An entry kept before round seventy-nine, with a single `via`, reads as is.
+ */
 export function cleanCarried(raw: unknown, now: number): CarriedStain[] {
   const by = new Map<string, CarriedStain>();
   for (const e of Array.isArray(raw) ? raw : []) {
@@ -77,9 +119,11 @@ export function cleanCarried(raw: unknown, now: number): CarriedStain[] {
     if (!value || !ORIGIN.test(origin) || !VIA.test(via) || workspace.length > 200) continue;
     // Ended, or dated in the future (an edited entry must not last longer than a write could make it).
     if (!(at <= now + 60_000) || now - at > CARRY_KEEP_MS) continue;
-    const entry = { value, origin, via, workspace, at };
+    // Memory and the Clipboard are their own entries (`keyOf`): nothing else is kept beside them.
+    const earlier = via === MEMORY_VIA || via === CLIPBOARD_VIA ? [] : earlierOf(e.earlier, via);
+    const entry: CarriedStain = earlier.length ? { value, origin, via, workspace, at, earlier } : { value, origin, via, workspace, at };
     const had = by.get(keyOf(entry));
-    if (!had || had.at <= at) by.set(keyOf(entry), entry);
+    by.set(keyOf(entry), !had ? entry : had.at <= at ? mergeCarried(had, entry) : mergeCarried(entry, had));
   }
   return [...by.values()].sort((a, b) => a.at - b.at).slice(-MAX_CARRIED);
 }
@@ -114,7 +158,8 @@ function markedIn(table: StainTable, input: unknown): { value: string; origin: s
 
 /**
  * Add the values a write carried into Mini (`via`, the app). Returns the new list, or undefined when nothing changed (a value
- * already kept is written again only when its entry is more than a day old, so a run's every write does not touch storage).
+ * already kept is written again only when it last went into another app, or its entry is more than a day old, so a run's
+ * every write does not touch storage). A value written into a second app keeps the first beside it (`earlier`).
  */
 export function rememberCarried(list: readonly CarriedStain[], items: readonly { value: string; origin: string }[], via: string, workspace: string, now: number): CarriedStain[] | undefined {
   if (!items.length || !VIA.test(via)) return undefined;
@@ -179,6 +224,36 @@ export function carriedIn(list: readonly CarriedStain[], workspace: string, cont
   return mine.filter((e) => filled.some((t) => holdsValue(t, e.value)));
 }
 
+/** What the model can still read of a chat's tool results, newest first up to the history bound. */
+export function recentToolTexts(history: readonly ModelMessage[]): string[] {
+  const texts = toolResultTexts(history);
+  const picked: string[] = [];
+  let chars = 0;
+  for (let i = texts.length - 1; i >= 0 && chars < MAX_HISTORY_CHARS; i--) {
+    const t = texts[i];
+    if (t === undefined) continue;
+    picked.push(t);
+    chars += t.length;
+  }
+  return picked;
+}
+
+/** The person's own messages in a chat's history (their text, never a tool's result), newest first up to the history bound. */
+export function personTexts(history: readonly ModelMessage[]): string[] {
+  const picked: string[] = [];
+  let chars = 0;
+  for (let i = (history?.length ?? 0) - 1; i >= 0 && chars < MAX_HISTORY_CHARS; i--) {
+    const msg = history[i];
+    if (msg?.role !== "user") continue;
+    const parts = typeof msg.content === "string" ? [msg.content] : Array.isArray(msg.content) ? msg.content.flatMap((b) => (b?.type === "text" && typeof b.text === "string" ? [b.text] : [])) : [];
+    for (const t of parts) {
+      picked.push(t);
+      chars += t.length;
+    }
+  }
+  return picked;
+}
+
 /**
  * One task's view of the carried values: read once when the task starts, written through when the task writes a stained
  * value into Mini. Shared by a task's sub-agents (they share its stain table). Storage trouble keeps what this task learned
@@ -211,10 +286,11 @@ export class CarryBook {
 
   /**
    * Mark again, in the task's table, every carried value a tool's output holds (`fromMemory`: the output is what the agent's
-   * memory brought back, see `carriedIn`). Returns how many it found.
+   * memory brought back, see `carriedIn`). Returns how many it found. A value kept from a paste is not read back here: it
+   * marks only the person's own messages (`markPrompt`).
    */
   markIn(content: unknown, fromMemory = false): number {
-    const found = carriedIn(this.list, this.workspace, content, fromMemory);
+    const found = carriedIn(this.list.filter((e) => e.via !== CLIPBOARD_VIA), this.workspace, content, fromMemory);
     for (const e of found) this.table.recordCarried(e.origin, e.value, e.via);
     return found.length;
   }
@@ -224,16 +300,21 @@ export class CarryBook {
    * history bound), so a value an earlier turn read back from a note is marked in this turn too.
    */
   markHistory(history: readonly ModelMessage[]): number {
-    const texts = toolResultTexts(history);
-    const picked: string[] = [];
-    let chars = 0;
-    for (let i = texts.length - 1; i >= 0 && chars < MAX_HISTORY_CHARS; i--) {
-      const t = texts[i];
-      if (t === undefined) continue;
-      picked.push(t);
-      chars += t.length;
-    }
+    const picked = recentToolTexts(history);
     return picked.length ? this.markIn(picked) : 0;
+  }
+
+  /**
+   * Mark again the values the person pasted into the composer with the private clipboard flavour (round seventy-seven) that
+   * the person's own messages hold: this run's prompt and the earlier messages of its chat (`personTexts`). Only those
+   * values, only in this workspace, and only marks more. Returns how many it found.
+   */
+  markPrompt(texts: readonly string[]): number {
+    const filled = texts.filter((t) => t.trim());
+    if (!filled.length) return 0;
+    const found = carriedIn(this.list.filter((e) => e.via === CLIPBOARD_VIA), this.workspace, filled);
+    for (const e of found) this.table.recordCarried(e.origin, e.value, e.via);
+    return found.length;
   }
 
   /**

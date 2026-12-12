@@ -58,6 +58,13 @@ describe("revealDelta and edgeLabel", () => {
     expect(revealDelta(view, { left: -400, right: -210 }, 32)).toBe(-532);
     expect(revealDelta(view, { left: 200, right: 390 }, 32)).toBe(0);
   });
+  it("scrolls toward the clipped edge, not away from it to make room for padding", () => {
+    const narrow = { left: 100, right: 300 };
+    expect(outSide(narrow, { left: 120, right: 310 })).toBe("right");
+    expect(revealDelta(narrow, { left: 120, right: 310 }, 32)).toBe(20);
+    expect(revealDelta(narrow, { left: 90, right: 280 }, 32)).toBe(-20);
+  });
+
   it("says what it points at in sentence case, with no site of its own", () => {
     expect(edgeLabel("right", ["Asking to use your camera"])).toBe("Show the asking tab to the right: Asking to use your camera");
     expect(edgeLabel("left", ["a", "b", "c"])).toBe("Show the nearest of 3 asking tabs to the left");

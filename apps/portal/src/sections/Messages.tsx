@@ -136,6 +136,8 @@ export function Messages() {
     const todo = convs.filter((c) => c.kind !== "mail" && c.head > 0 && fetched.current.get(c.id) !== c.head).slice(0, PREVIEWS);
     void (async () => {
       for (let i = 0; i < todo.length && live; i += 4) {
+        const batch: Record<string, ChatMessage> = {};
+        let found = false;
         await Promise.all(todo.slice(i, i + 4).map(async (c) => {
           // A refresh of the list may leave this conversation's head unchanged. Keep one read for that exact head.
           const key = JSON.stringify([c.id, c.head]);
@@ -154,10 +156,12 @@ export function Messages() {
             const message = await read;
             if (live && message) {
               fetched.current.set(c.id, c.head);
-              setPreviews((before) => ({ ...before, [c.id]: message }));
+              batch[c.id] = message;
+              found = true;
             }
           } catch { /* A later list refresh may retry; an old request must not clear the current preview. */ }
         }));
+        if (live && found) setPreviews((before) => ({ ...before, ...batch }));
       }
     })();
     return () => { live = false; };
@@ -171,6 +175,8 @@ export function Messages() {
   }, [s.nav.params.conversation, s.nav.params.message]);
   const openIdRef = useRef(openId);
   openIdRef.current = openId;
+  const convsRef = useRef(convs);
+  convsRef.current = convs;
 
   // Live: a message anywhere in the org moves its conversation up and recounts what is unread.
   useEffect(() => {
@@ -195,20 +201,32 @@ export function Messages() {
         observedHeads.set(id, seq);
         const value = d.message as Message | undefined;
         const m = value?.conversation === id && value.seq === seq && typeof value.body === "string" ? value : undefined;
+        const known = convsRef.current.some((c) => c.id === id);
+        // Any live change invalidates an older list snapshot still in flight.
+        listRead.current++;
         setConvs((list) => {
           const at = list.findIndex((c) => c.id === id);
           if (at < 0) return list;
           const c = list[at]!;
-          const next = { ...c, head: Math.max(c.head, seq), lastAt: Math.max(c.lastAt ?? 0, m?.at ?? Date.now()), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };
+          const head = Math.max(c.head, seq);
+          const mine = m
+            ? c.mine.map((x) => {
+              if (x.address !== me) return x;
+              const readSeq = m.from === me || openIdRef.current === id ? Math.max(x.readSeq, head) : x.readSeq;
+              return { ...x, readSeq, unread: Math.max(0, head - readSeq) };
+            })
+            : c.mine;
+          const next = { ...c, head, mine, lastAt: Math.max(c.lastAt ?? 0, m?.at ?? Date.now()), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };
           return [next, ...list.filter((_, i) => i !== at)].sort(byRecent);
         });
         if (m) { fetched.current.set(id, seq); setPreviews((p) => ({ ...p, [id]: m })); }
-        soon();
+        // Known conversations with inline messages are already up-to-date; only refetch when new or missing inline payload.
+        if (!known || !m) soon();
       }));
       offs.push(mini.on("portal.resync", (e: any) => { if (ours(e)) soon(); }));
     } catch { /* no host events: the list refreshes when it is opened again */ }
     return () => { if (timer) clearTimeout(timer); offs.forEach((f) => f()); };
-  }, [s.account, org, load, observedHeads]);
+  }, [s.account, org, load, observedHeads, me]);
 
   const markedRead = useCallback((id: string, seq: number) => {
     if (activeReadScope.current !== confirmedReads) return;
@@ -223,7 +241,7 @@ export function Messages() {
   const [creating, setCreating] = useState<ConversationKind | null>(() => (s.nav.params.to ? "dm" : null));
   // A follow-up from My requests (PTL-18) opens a new direct message to that person; the person still checks and sends it.
   const [startTo, setStartTo] = useState(s.nav.params.to ?? "");
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (s.nav.params.to) { setStartTo(s.nav.params.to); setCreating("dm"); }
   }, [s.nav]);
   const [rootRef, width] = useWidth<HTMLDivElement>();
@@ -672,7 +690,8 @@ function useRecipients(people: Person[], o: { outside: boolean; remote: boolean;
     setChips(next); setText(""); setError("");
     return next;
   };
-  return { chips, text, error, setText: (t: string) => { setText(t); setError(""); }, add, commit, remove: (a: Address) => setChips((x) => x.filter((y) => y.address !== a)), people, o };
+  const reset = (next = "") => { setChips([]); setText(next); setError(""); };
+  return { chips, text, error, reset, setText: (t: string) => { setText(t); setError(""); }, add, commit, remove: (a: Address) => setChips((x) => x.filter((y) => y.address !== a)), people, o };
 }
 type Recipients = ReturnType<typeof useRecipients>;
 
@@ -808,6 +827,32 @@ function NewConversation({ initial, initialTo = "", msgs, me, directory, outside
   const submitting = useRef(false), live = useRef(false);
   const destinationRevision = useRef(0);
   const reviewedDestination = destinationRevision.current;
+  const seenLink = useRef(initialTo);
+  const editedDmRecipient = useRef(false);
+  const [target, paintTarget] = useState("");
+  const pendingTarget = useRef("");
+  const setTarget = (recipient: string) => { pendingTarget.current = recipient; paintTarget(recipient); };
+  const switchTo = (recipient: string, discard = false) => {
+    destinationRevision.current++;
+    if (discard) {
+      mailTo.reset(); channelMembers.reset();
+      setSubject(""); setBody(""); setTitle("");
+    }
+    editedDmRecipient.current = false;
+    dmTo.reset(recipient);
+    setKind("dm"); setError(""); setTarget("");
+  };
+  useLayoutEffect(() => {
+    if (seenLink.current === initialTo) return;
+    seenLink.current = initialTo;
+    if (!initialTo) return;
+    const hasDraft = editedDmRecipient.current || [body, subject, title, mailTo.text, channelMembers.text].some(value => value.trim()) ||
+      mailTo.chips.length > 0 || channelMembers.chips.length > 0;
+    if (hasDraft || submitting.current) {
+      destinationRevision.current++;
+      setTarget(initialTo);
+    } else switchTo(initialTo);
+  }, [initialTo]);
   const changeDestination = <T,>(set: (value: T) => void, value: T) => {
     if (submitting.current) return;
     destinationRevision.current++;
@@ -818,11 +863,15 @@ function NewConversation({ initial, initialTo = "", msgs, me, directory, outside
     live.current = true;
     return () => { live.current = false; };
   }, []);
-  const close = () => { if (!submitting.current) onClose(); };
+  const close = () => {
+    if (submitting.current) return;
+    if (pendingTarget.current) setTarget("");
+    else onClose();
+  };
   const outsideHint = outside ? "Someone on another portal: user:<id>@host or bot:<owner>/<bot>@host." : `${s.org.name} does not exchange mail with other organisations, so only people here can be reached.`;
 
   const submit = async () => {
-    if (submitting.current || !live.current || reviewedDestination !== destinationRevision.current) return;
+    if (submitting.current || !live.current || pendingTarget.current || reviewedDestination !== destinationRevision.current) return;
     submitting.current = true;
     setBusy(true);
     setError("");
@@ -858,10 +907,15 @@ function NewConversation({ initial, initialTo = "", msgs, me, directory, outside
   const verb = kind === "dm" ? "Message" : kind === "channel" ? "Create channel" : "Send mail";
   return (
     <Dialog title="New conversation" width={520} onClose={close}
-      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
-      <fieldset disabled={busy} style={{ display: "contents" }}>
+      footer={<><Button onClick={close} disabled={busy || !!target}>Cancel</Button><Button kind="primary" disabled={busy || !!target} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
+      {target && <div role="status">
+        <p>A link to message {target} arrived. Your draft still has its original recipients.</p>
+        <Button disabled={busy} onClick={() => { if (pendingTarget.current === target) setTarget(""); }}>Keep editing draft</Button>
+        <Button disabled={busy} onClick={() => { if (pendingTarget.current === target) switchTo(target, true); }}>Discard draft and open direct message</Button>
+      </div>}
+      <fieldset disabled={busy || !!target} style={{ display: "contents" }}>
       <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => changeDestination(setKind, k)} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
-      {kind === "dm" && <RecipientPicker r={dmTo} id="msg-new-dm" onEdit={() => { destinationRevision.current++; }} label="To" hint={outsideHint} />}
+      {kind === "dm" && <RecipientPicker r={dmTo} id="msg-new-dm" onEdit={() => { editedDmRecipient.current = true; destinationRevision.current++; }} label="To" hint={outsideHint} />}
       {kind === "dm" && <OutsideRoute hosts={outsideHosts(dmTo.chips.map((c) => c.address))} />}
       {kind === "channel" && (
         <>

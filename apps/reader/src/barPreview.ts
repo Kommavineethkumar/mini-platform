@@ -4,7 +4,7 @@
 // command bar is open over the Reader and the person arrows onto going to a page, opening a PDF, searching it, switching the
 // view, forgetting a recent PDF or saving reading preferences, the shell asks the Reader to draw what it would do. None of
 // these asks first: the bar runs them on Return, so the dry run is the look before that press. It matters most where the
-// result is not what the words suggest: a page past the end stops at the last one, opening another PDF puts this one away,
+// result is not what the words suggest: an out-of-range page is refused, opening another PDF puts this one away,
 // forgetting the PDF that is open lasts only until you turn a page, and saved preferences do not change this pane.
 //
 // Pure: worked out only from what the view already holds (the open document and its reading model, the outline, the recent
@@ -83,8 +83,6 @@ const n = (v: number) => v.toLocaleString("en-US");
 const plural = (v: number, one: string, many: string) => `${n(v)} ${v === 1 ? one : many}`;
 const quoted = (s: string) => `“${short(s)}”`;
 
-/** A whole number the way the Reader's handlers read one (`intOr`): only a finite number counts. */
-const intIn = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? Math.floor(v) : null);
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 type Out = { run: ReaderDryRun; label: string };
@@ -94,8 +92,6 @@ const make = (kind: ReaderDryKind, caption: string, detail: string[], label: str
 });
 const refuse = (kind: ReaderDryKind, caption: string, detail: string[], label: string): Out => make(kind, caption, detail, label, { refused: true });
 
-/** The page the Reader would show for `want`, as `session.goto` clamps it. */
-const clampPage = (want: number, pages: number) => Math.min(Math.max(1, want || 1), Math.max(1, pages));
 /** "page 12" or "page 12 (xii)" when the PDF labels it otherwise. */
 function pageWords(ctx: ReaderDryContext, page: number): string {
   const label = ctx.model?.pages[page - 1]?.label;
@@ -133,7 +129,10 @@ function otherDocLines(ctx: ReaderDryContext, path: string): string[] {
 function gotoRun(ask: DryAsk, ctx: ReaderDryContext, kind: "goto" | "open"): Out {
   const p = pathOf(ask.input.path);
   if (p && "problem" in p) return refuse(kind, "The Reader would refuse this", [p.problem], "The Reader would refuse this path");
-  const wantPage = intIn(ask.input.page);
+  const rawPage = ask.input.page;
+  const wantPage = typeof rawPage === "number" && Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : null;
+  const badPage = (detail: string) => refuse(kind, "The Reader would refuse this page", [detail], "The Reader would refuse this page");
+  if (rawPage !== undefined && wantPage === null) return badPage("Give a whole page number starting at 1.");
   if (kind === "goto") {
     const blockId = str(ask.input.blockId);
     if (!blockId && !wantPage) return refuse(kind, "Nothing to go to yet", ["Give a page number, or a passage id from a search."], "Give a page or a passage to go to");
@@ -150,6 +149,10 @@ function gotoRun(ask: DryAsk, ctx: ReaderDryContext, kind: "goto" | "open"): Out
   if (ctx.status !== "ready") {
     return refuse(kind, kind === "open" ? "No PDF to open" : "No PDF is open", [kind === "open" ? "Give the path of a PDF in this workspace." : "Open a PDF first, or give its path."], kind === "open" ? "Give the path of a PDF to open" : "No PDF is open, so there is nowhere to go");
   }
+  // The action checks any explicit page before resolving a passage, even when both are given.
+  if (wantPage !== null && wantPage > ctx.pages) {
+    return badPage(`This PDF has ${plural(ctx.pages, "page", "pages")}. Give a page from 1 to ${n(ctx.pages)}.`);
+  }
   let page = wantPage;
   const blockId = kind === "goto" ? str(ask.input.blockId) : "";
   if (blockId) {
@@ -164,13 +167,12 @@ function gotoRun(ask: DryAsk, ctx: ReaderDryContext, kind: "goto" | "open"): Out
   if (kind === "open" && !page) {
     return make(kind, `${quoted(ctx.title || ctx.name)} is already open`, [`It would stay on ${pageWords(ctx, ctx.page)} of ${n(ctx.pages)}.`], `This PDF is already open, on page ${n(ctx.page)}`, { refused: true });
   }
-  const to = clampPage(page ?? 1, ctx.pages);
-  const past = (page ?? 1) > ctx.pages ? `This PDF has ${plural(ctx.pages, "page", "pages")}, so it would stop at the last one.` : "";
+  const to = page ?? 1;
   if (to === ctx.page) {
-    return make(kind, `You are already on ${pageWords(ctx, to)}`, [past, ...(blockId ? ["It would scroll to the passage on it."] : []), ...placeLines(ctx, to)], `You are already on page ${n(to)} of ${n(ctx.pages)}`, { page: to });
+    return make(kind, `You are already on ${pageWords(ctx, to)}`, [...(blockId ? ["It would scroll to the passage on it."] : []), ...placeLines(ctx, to)], `You are already on page ${n(to)} of ${n(ctx.pages)}`, { page: to });
   }
-  const label = past ? `Would stop at the last page, ${n(to)}` : `Would go to page ${n(to)} of ${n(ctx.pages)}, from page ${n(ctx.page)}`;
-  return make(kind, `Would go to ${pageWords(ctx, to)} of ${n(ctx.pages)}`, [past || `From ${pageWords(ctx, ctx.page)}. Your place moves with it.`, ...placeLines(ctx, to)], label, { page: to });
+  const label = `Would go to page ${n(to)} of ${n(ctx.pages)}, from page ${n(ctx.page)}`;
+  return make(kind, `Would go to ${pageWords(ctx, to)} of ${n(ctx.pages)}`, [`From ${pageWords(ctx, ctx.page)}. Your place moves with it.`, ...placeLines(ctx, to)], label, { page: to });
 }
 
 /** A search's count, kept for the last model and words asked, so arrowing back and forth does not search the book again. */

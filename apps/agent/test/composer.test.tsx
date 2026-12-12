@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { Composer } from "../src/ui/parts";
 
 const root = document.createElement("div");
@@ -157,12 +157,32 @@ describe("hero starters go through the composer's own submission", () => {
   const show = async ({ c, s }: { c: unknown; s: unknown }) => {
     await act(async () => { render(<Composer c={c as never} s={s as never} hero={{ tagline: "test", starters }} />, root); });
   };
-  const chip = (slug: string) => [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].find((b) => b.textContent === `/${slug}`)!;
+  const chip = (slug: string) => {
+    const starter = [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].find((b) => b.dataset.slug === slug);
+    assert(starter, `Missing starter chip for ${slug}`);
+    return starter;
+  };
   const type = async (value: string) => {
     const input = root.querySelector("textarea")!;
     await act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
   };
   const click = async (slug: string) => { await act(async () => { chip(slug).click(); await Promise.resolve(); }); };
+
+  it("keeps focus, selection and the first prompt when startup reveals the welcome screen", async () => {
+    const t = setup();
+    await act(async () => { render(<Composer c={t.c as never} s={t.s as never} />, root); });
+    const input = root.querySelector("textarea");
+    assert(input, "Missing startup textarea");
+    input.focus();
+    await type("hello from startup");
+    input.setSelectionRange(6, 10);
+    await show(t);
+    expect(root.querySelector("textarea") === input).toBe(true);
+    expect(document.activeElement === input).toBe(true);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([6, 10]);
+    await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(t.sent.map(({ text }) => text)).toEqual(["hello from startup"]);
+  });
 
   it("asks a new person \"What should Mini do?\" on the hero, the ordinary prompt off it, and the model notice before either", async () => {
     const t = setup();
@@ -183,11 +203,13 @@ describe("hero starters go through the composer's own submission", () => {
     Object.assign(fixture.c,{ loadModels:retry });
     try {
       await show(fixture);
-      const box = root.querySelector("textarea") as HTMLTextAreaElement;
+      const box = root.querySelector("textarea");
+      assert(box, "Missing draft textarea");
       expect(box.disabled).toBe(false);
       expect(root.textContent).not.toContain("Internal fixture diagnostic");
       await type("This draft stays here");
-      const check = [...root.querySelectorAll("button")].find(b=>b.textContent?.trim()==="Retry model check") as HTMLButtonElement;
+      const check = [...root.querySelectorAll("button")].find(b=>b.textContent?.trim()==="Retry model check");
+      assert(check, "Missing model retry button");
       await act(() => { check.click(); check.click(); });
       expect(retry).toHaveBeenCalledTimes(1);
       expect(fixture.sent).toEqual([]);
@@ -321,19 +343,24 @@ describe("hero starters go through the composer's own submission", () => {
   });
 
   it("puts a starter to finish in front of an unsent draft, not over it", async () => {
-    const t = setup();
+    const t = setup({ skills: [{ id: "profile:recap", name: "recap", description: "Recap a thread", source: "profile", shadowed: false }] });
     await show(t);
     await click("draft-reply");
     expect(root.querySelector("textarea")!.value).toBe("Draft a reply to ");
+    const draft = () => {
+      const input = root.querySelector("textarea");
+      assert(input, "Missing draft textarea after choosing a starter");
+      return input.value;
+    };
     // Another chip's untouched words are not a draft: the next chip replaces them.
-    await click("compact");
-    expect(root.querySelector("textarea")!.value).toBe("/compact ");
+    await click("recap");
+    expect(draft()).toBe("/recap ");
     await type("the vendor about pricing");
-    await click("compact");
-    expect(root.querySelector("textarea")!.value).toBe("/compact the vendor about pricing");
-    expect(t.drafts.get(undefined)).toBe("/compact the vendor about pricing");
-    await click("compact");
-    expect(root.querySelector("textarea")!.value).toBe("/compact the vendor about pricing");
+    await click("recap");
+    expect(draft()).toBe("/recap the vendor about pricing");
+    expect(t.drafts.get(undefined)).toBe("/recap the vendor about pricing");
+    await click("recap");
+    expect(draft()).toBe("/recap the vendor about pricing");
     expect(t.c.send).not.toHaveBeenCalled();
   });
 });
@@ -354,7 +381,11 @@ describe("an unsent message whose outcome is unknown", () => {
 
   it("does not confuse a same-name replacement or unreadable catalog with the original queued route", async () => {
     const rec = { ...base, kind:"failed", dispatch:undefined, reviewedModelRoute:"first::same" };
-    const text = () => (root.querySelector('[aria-label="Unsent messages"]') as HTMLElement).textContent;
+    const text = () => {
+      const messages = root.querySelector('[aria-label="Unsent messages"]');
+      assert(messages, "Missing unsent messages");
+      return messages.textContent;
+    };
     await show(rec, { models: [{ id:"same", provider:"second" }], modelsLoaded:true });
     expect(text()).toContain("Originally queued with first::same. That model is unavailable.");
     await show(rec, { models: [{ id:"same", provider:"first" }], modelProviders:[{ id:"first", available:false }], modelsLoaded:true });
@@ -382,11 +413,12 @@ describe("an unsent message whose outcome is unknown", () => {
       recoveredDraftModel: review };
     await act(async () => { render(<Composer c={c as never} s={s as never} />, root); });
     const pick = root.querySelector<HTMLButtonElement>('button[aria-label^="Model: first::old"]');
-    expect(pick?.textContent).toContain("unavailable");
-    await act(() => (pick as HTMLButtonElement).click());
+    assert(pick, "Missing recovered model picker");
+    expect(pick.textContent).toContain("unavailable");
+    await act(() => pick.click());
     const replacement = [...root.querySelectorAll("button")].find(b => b.textContent?.includes("Replacement"));
-    expect(replacement).toBeTruthy();
-    await act(() => (replacement as HTMLButtonElement).click());
+    assert(replacement, "Missing replacement model");
+    await act(() => replacement.click());
     expect(c.chooseRecoveredDraftModel).toHaveBeenCalledWith("second::new",review);
     expect(c.setModel).not.toHaveBeenCalled();
     expect(c.send).not.toHaveBeenCalled();

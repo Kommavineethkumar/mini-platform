@@ -143,6 +143,21 @@ it("does not create an invitation from a dismissed Portal composer", async () =>
   expect(fx.saved.size).toBe(0);
 });
 
+it("uses the latest invitation expiry when Create is clicked before repaint", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) =>
+    method === "POST" ? { invite: invite("fixture", "one@acme.test") } : fallback(route));
+  await act(() => render(el(), root));
+  await fill("one@acme.test");
+  const expiry = need([...root.querySelectorAll("select")].find(s => s.value === "7"), "invitation expiry");
+  await act(() => {
+    expiry.value = "1";
+    expiry.dispatchEvent(new Event("change", { bubbles: true }));
+    need(button("Create invite"), "Create invite").click();
+  });
+  await vi.waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.[3]).toMatchObject({ email: "one@acme.test", expiresInDays: 1 });
+});
+
 it("uses the current Portal invitation role if Create is clicked before repaint", async () => {
   fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) =>
     method === "POST" ? { invite: { ...invite("fixture", "one@acme.test"), role: body?.role } } : fallback(route));
@@ -442,6 +457,7 @@ it("does not fall back to a different organisation when opening invitation check
 });
 
 it("finds the exact live replacement when a saved batch is reopened, never resending or showing a code", async () => {
+  let missingRoute = true;
   let children = new Map<string, ReturnType<typeof invite>>();
   const recipient = "one@acme.test";
   const original = invite("original", recipient);
@@ -450,7 +466,7 @@ it("finds the exact live replacement when a saved batch is reopened, never resen
     if (route.includes("/operations/")) return { recovered: true, invite: { ...original, status: "revoked" } };
     if (route.endsWith("/replacement")) {
       const child = children.get(need(route.split("/").at(-2), "route id"));
-      if (!child) throw { code: "not_found", status: 404, message: "Not found" };
+      if (!child) throw { code: "not_found", status: 404, message: missingRoute ? "No such endpoint." : "Invitation replacement not found." };
       return { recovered: true, invite: child, token: "never-display-this" };
     }
     return fallback(route);
@@ -466,6 +482,12 @@ it("finds the exact live replacement when a saved batch is reopened, never resen
   await text("Recipient 1: Creation confirmed");
   expect(codes()).toEqual([]);
   expect(fx.request.mock.calls.filter(c => String(c[2]).endsWith("/replacement"))).toHaveLength(0);
+  await click("Check recipient 1");
+  await text("Current status not confirmed.");
+  expect(root.textContent).not.toContain("one@acme.test: revoked.");
+  expect(posts()).toHaveLength(1);
+
+  missingRoute = false;
   await click("Check recipient 1");
   await text("one@acme.test: revoked.");
 
@@ -724,4 +746,33 @@ it("creates an invitation only with the finished welcome message", async () => {
   });
   await vi.waitFor(() => expect(posts()).toHaveLength(1));
   expect(posts()[0]).toEqual([fx.account, "POST", path(), expect.objectContaining({ email: "one@acme.test", message: "ようこそ" })]);
+});
+
+it("does not create invitations from an unfinished recipient address", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) =>
+    method === "POST" ? { invite: invite("recipient", "finished@acme.test"), token: "fixture-only" } : fallback(route));
+  await act(() => render(el(), root));
+  await fill("first@acme.test");
+  const input = need(root.querySelector<HTMLInputElement>("#invite-emails"), "recipient");
+  const create = need(button("Create invite"), "Create invite");
+  const before = fx.request.mock.calls.length;
+  const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing: true });
+  await act(async () => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = "unfinished@acme.test";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(enter);
+    create.click();
+  });
+  expect(fx.request.mock.calls).toHaveLength(before);
+  expect(posts()).toHaveLength(0);
+  expect(enter.defaultPrevented).toBe(false);
+  expect(fx.saved.size).toBe(0);
+  await act(() => {
+    input.value = "finished@acme.test";
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    create.click();
+  });
+  await vi.waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.[3]).toMatchObject({ email: "finished@acme.test" });
 });

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Run desk (PTL-19, PTL-20): what each run needs, Open run on the Team board, the Blocked state on a work order with an
+// Agent runs (PTL-19, PTL-20): what each run needs, Open run on the Team board, the Blocked state on a work order with an
 // overdue decision, its escalation in the order's panel, and a pointer to Approvals for blocked jobs listed elsewhere.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -95,7 +95,7 @@ const mount = async () => {
   await vi.waitFor(() => expect(root.textContent).toContain("Blocked"));
 };
 
-describe("Run desk", () => {
+describe("Agent runs", () => {
   it("marks a work order with an overdue decision Blocked and points to Approvals for the others", async () => {
     await mount();
     expect(root.textContent).toContain("1 blocked job is not on this list");

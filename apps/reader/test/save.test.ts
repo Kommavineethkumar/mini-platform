@@ -32,6 +32,21 @@ describe("copyName", () => {
     expect(copyName("﻿​⁧")).toBe("document.pdf");
   });
 
+  it.each([
+    ["CON.pdf", "_CON.pdf"],
+    ["notes/nul.tar.PDF", "_nul.tar.PDF"],
+    ["COM¹.pdf", "_COM¹.pdf"],
+    ["LPT9", "_LPT9.pdf"],
+  ])("offers a portable copy name for %s", (input, expected) => {
+    expect(copyName(input)).toBe(expected);
+  });
+
+  it("does not alter ordinary names that merely contain a reserved stem", () => {
+    expect(copyName("company.pdf")).toBe("company.pdf");
+    expect(copyName("minutes.NUL.pdf")).toBe("minutes.NUL.pdf");
+    expect(copyName("LPT10.pdf")).toBe("LPT10.pdf");
+  });
+
   it("trims again after the cut, so the name never ends in a space or a dot before .pdf", () => {
     for (const mark of [" ", "."]) {
       const name = "x".repeat(195) + mark + "y".repeat(104); // the 196th unit is the mark

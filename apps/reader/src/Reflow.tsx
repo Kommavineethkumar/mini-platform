@@ -55,8 +55,8 @@ function BlockView({ block, query }: { block: Block; query: string }): JSX.Eleme
     case "paragraph": return <p {...common}><Spans spans={block.spans} query={query} /></p>;
     case "small": return <p class="small" {...common} style={{ fontSize: `${block.scale}em` }}><Spans spans={block.spans} query={query} /></p>;
     case "quote": return <blockquote {...common}><Spans spans={block.spans} query={query} /></blockquote>;
-    case "equation": return <div class="eq" role="math" aria-label={block.text} {...common}>{block.text}</div>;
-    case "code": return <pre tabIndex={0} aria-label="Code" {...common}><code>{block.code}</code></pre>;
+    case "equation": return <div class="eq" role="math" aria-label={block.text} {...common}><Spans spans={[{ t: block.text }]} query={query} /></div>;
+    case "code": return <pre tabIndex={0} aria-label="Code" {...common}><code><Spans spans={[{ t: block.code }]} query={query} /></code></pre>;
     case "list": {
       const Tag = block.ordered ? "ol" : "ul";
       return <Tag {...common}>{block.items.map((it, i) => <li key={i}><Spans spans={it} query={query} /></li>)}</Tag>;
@@ -72,18 +72,19 @@ export interface ReflowProps {
   query: string;
   fontPx: number;
   lineHeight: number;
+  incomplete?: boolean;
 }
 
-const ReflowPage = memo(function ReflowPage({ page, query, isLast }: { page: ReadingModel["pages"][number]; query: string; isLast: boolean }) {
+const ReflowPage = memo(function ReflowPage({ page, query, isLast, incomplete }: { page: ReadingModel["pages"][number]; query: string; isLast: boolean; incomplete?: boolean }) {
   return (
     <section class="rpage" data-page={page.pageNumber} aria-label={`Page ${page.label}`} style={isLast ? LAST_PAGE : undefined}>
       <div class="pagemark" aria-hidden="true">Page {page.label}</div>
-      {page.pending ? <p class="small pending">Reading this page…</p> : page.blocks.map((b) => <BlockView key={b.id} block={b} query={query} />)}
+      {page.pending ? <p class="small pending">{incomplete ? "Text couldn't be prepared for this page." : "Reading this page…"}</p> : page.blocks.map((b) => <BlockView key={b.id} block={b} query={query} />)}
     </section>
   );
 });
 
-export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHeight }: ReflowProps) {
+export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHeight, incomplete }: ReflowProps) {
   const first = model.pages[0]?.blocks[0];
   const titleBlock = first?.type === "heading" && normalizeText(title) !== "" && normalizeText(first.text) === normalizeText(title) ? first : null;
   const lastIdx = model.pages.length - 1;
@@ -91,7 +92,7 @@ export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHe
     <article class="reflow" aria-label={`${title}, reading view`} style={{ fontSize: `${fontPx}px`, lineHeight }}>
       <h1 class={titleBlock ? "sr" : "rtitle"}>{title}</h1>
       {model.pages.map((page, i) => (
-        <ReflowPage key={page.pageNumber} page={page} query={query} isLast={i === lastIdx} />
+        <ReflowPage key={page.pageNumber} page={page} query={query} isLast={i === lastIdx} incomplete={incomplete} />
       ))}
     </article>
   );
@@ -190,7 +191,13 @@ export function useReflowScroll(scroller: { current: HTMLElement | null }, enabl
     const go = () => { const t = find(); if (held && t) scrollWithin(el, t); };
     const observer = new ResizeObserver(() => { quiet = 0; go(); });
     const tick = () => { if (++quiet >= QUIET_FRAMES || ++age >= HOLD_MAX_FRAMES) release(); else raf = requestAnimationFrame(tick); };
-    const onKey = (e: KeyboardEvent) => { if (SCROLL_KEYS.has(e.key)) release(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229 || !SCROLL_KEYS.has(e.key)) return;
+      const target = e.target;
+      // A key editing Find or another input is not an instruction to move the reading pane.
+      if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      release();
+    };
     // Focus moving into the article (Tab, a screen reader) scrolls the pane to it. Focus on the pane itself does not.
     const onFocus = (e: FocusEvent) => { if (e.target instanceof Element && e.target !== el && e.target.closest(".reflow")) release(); };
     const inputs = ["wheel", "touchstart", "pointerdown"] as const;

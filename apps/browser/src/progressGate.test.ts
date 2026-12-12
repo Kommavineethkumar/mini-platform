@@ -55,6 +55,20 @@ describe("createProgressGate", () => {
     expect(h.writes.slice(2)).toEqual([["a", 0.4], ["b", 0.6]]);
   });
 
+  it("does not replace queued completion with an older progress tick from the same load", () => {
+    const h = harness();
+    h.offer("a", 0.6);
+    h.offer("a", 1);
+    h.offer("a", 0.8);
+    h.frame();
+    h.offer("a", 0.5);
+    h.frame();
+    expect(h.writes).toEqual([["a", 0.6], ["a", 1]]);
+    h.gate.cancel("a");
+    h.gate.offer("a", 0.05, undefined); // A new load has reset its visible progress.
+    expect(h.writes.at(-1)).toEqual(["a", 0.05]);
+  });
+
   it("cancel drops a pending tick so it cannot land after a load ended", () => {
     const h = harness();
     h.offer("a", 0.1);

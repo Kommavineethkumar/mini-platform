@@ -128,7 +128,28 @@ const USAGE: &str = "Usage:
 
 Options: --profile DIR (default $MINI_HOME or the platform data dir)";
 
+fn register_assets() {
+    mini_host::register_bundled_assets(mini_host::BundledAssets {
+        shell_len: || mini_assets::SHELL.len(),
+        shell_get: |idx| {
+            mini_assets::SHELL.get(idx).map(|f| mini_host::ShellFileRef {
+                path: f.path,
+                etag: f.etag,
+                len: f.len,
+                gzip: f.gzip,
+                stored: f.stored,
+                plain: &f.plain,
+            })
+        },
+        shell_build_id: mini_assets::SHELL_BUILD_ID,
+        local_packages: &mini_assets::LOCAL_PACKAGES,
+        local_catalog: mini_assets::LOCAL_CATALOG,
+        third_party_licenses_gz: mini_assets::THIRD_PARTY_LICENSES_GZ,
+    });
+}
+
 fn main() {
+    register_assets();
     if let Err(e) = run() {
         eprintln!("mini: {e:#}");
         std::process::exit(1);
@@ -504,7 +525,7 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
     }
     // The apps bundled with this binary seed the demo catalog, so a fresh portal has real packages.
     let seed_packages: Vec<Vec<u8>> = if seed_demo {
-        mini_host::apps::LOCAL_PACKAGES
+        mini_assets::LOCAL_PACKAGES
             .files()
             .filter(|f| f.path().extension().is_some_and(|e| e == "minipkg"))
             .map(|f| f.contents().to_vec())

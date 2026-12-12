@@ -57,11 +57,12 @@ export type SectionId =
   | "overview" | "members" | "offboarding" | "groups" | "adminws" | "policies" | "appsettings" | "gateway" | "catalog" | "approvals" | "devices" | "audit" | "organisation"
   | "server";
 
+/** One page of the Portal. `label` is its window title and its tab under a nav item (`nav.ts`), which owns the side nav. */
 export interface SectionDef { id: SectionId; label: string; icon: string; group: "org" | "admin" | "operator" }
 
 /**
  * Release readiness (P60) is hidden for the public beta: its UI is unproven (docs/release/EVIDENCE.md AH-54).
- * Off, it is left out of SECTIONS, so the nav (`sectionsFor`) never lists it and its route (`isSectionId`,
+ * Off, it is left out of SECTIONS, so the nav (`sectionsFor`, and `navFor` built on it) never lists it and its route (`isSectionId`,
  * `canOpenSection`, used by deep links, `portal.open.v1` and the shell) refuses it. Set true to bring it back.
  * The section's code and the server's release decision routes are unchanged.
  */
@@ -71,7 +72,7 @@ const ALL_SECTIONS: SectionDef[] = [
   { id: "home", label: "Home", icon: "org", group: "org" },
   { id: "messages", label: "Messages", icon: "mail", group: "org" },
   { id: "projects", label: "Projects", icon: "kanban", group: "org" },
-  { id: "shared", label: "Shared and skills", icon: "book", group: "org" },
+  { id: "shared", label: "Shared", icon: "book", group: "org" },
   { id: "knowledge", label: "Knowledge", icon: "book", group: "org" },
   { id: "releases", label: "Release readiness", icon: "flag", group: "org" },
   { id: "rollouts", label: "App rollouts", icon: "box", group: "org" },
@@ -79,32 +80,32 @@ const ALL_SECTIONS: SectionDef[] = [
   { id: "workspaces", label: "Workspaces", icon: "layers", group: "org" },
   { id: "teambots", label: "Team bots", icon: "zap", group: "org" },
   { id: "compute", label: "Shared compute", icon: "cpu", group: "org" },
-  { id: "requests", label: "My requests", icon: "flag", group: "org" },
-  { id: "controlroom", label: "Run desk", icon: "zap", group: "org" },
-  { id: "jointruns", label: "Joint runs", icon: "layers", group: "org" },
+  { id: "requests", label: "Requests", icon: "flag", group: "org" },
+  { id: "controlroom", label: "Agent runs", icon: "zap", group: "org" },
+  { id: "jointruns", label: "Runs with partners", icon: "layers", group: "org" },
   { id: "overview", label: "Overview", icon: "grid", group: "admin" },
   { id: "members", label: "Members", icon: "user", group: "admin" },
   { id: "offboarding", label: "Offboarding", icon: "logout", group: "admin" },
   { id: "groups", label: "Groups and roles", icon: "layers", group: "admin" },
-  { id: "adminws", label: "Workspaces & projects", icon: "folder", group: "admin" },
+  { id: "adminws", label: "Workspaces", icon: "folder", group: "admin" },
   { id: "policies", label: "Policies", icon: "shield", group: "admin" },
   { id: "appsettings", label: "App settings", icon: "puzzle", group: "admin" },
-  { id: "gateway", label: "AI Gateway", icon: "cpu", group: "admin" },
+  { id: "gateway", label: "AI budgets", icon: "cpu", group: "admin" },
   { id: "catalog", label: "Catalog", icon: "box", group: "admin" },
   { id: "approvals", label: "Approvals", icon: "hand", group: "admin" },
   { id: "devices", label: "Devices", icon: "laptop", group: "admin" },
-  { id: "audit", label: "Audit log", icon: "history", group: "admin" },
+  { id: "audit", label: "Activity", icon: "history", group: "admin" },
   { id: "organisation", label: "Organisation", icon: "gear", group: "admin" },
   { id: "server", label: "Server", icon: "server", group: "operator" },
 ];
 
-/** Every section a user can reach, in nav order. Hidden sections are not in it, so nothing can route to them. */
+/** Every section a user can reach. Hidden sections are not in it, so nothing can route to them. The side nav groups them (`nav.ts`). */
 export const SECTIONS: SectionDef[] = ALL_SECTIONS.filter((s) => s.id !== "releases" || RELEASE_READINESS_ENABLED);
 
 /** Admin sections an approver may open: they decide requests and read the audit log, nothing else. */
 const APPROVER_SECTIONS: SectionId[] = ["overview", "catalog", "approvals", "audit"];
 
-/** The sections a person sees, in nav order. */
+/** The sections a person may open. The side nav shows them grouped under nav items (`navFor` in `nav.ts`). */
 export function sectionsFor(role: string | undefined, isOperator = false): SectionDef[] {
   return SECTIONS.filter((s) => {
     if (s.group === "org") return true;
@@ -149,12 +150,12 @@ export const PERMISSIONS: Permission[] = [
   { id: "listing.public", group: "Catalog", label: "Approve a public listing", who: row("no", "no", "no", "no", "no", "no"), note: "Only the portal operator." },
   { id: "publish", group: "Catalog", label: "Publish (submit) an app", who: row("yes", "yes", "yes", "yes", "policy", "no"), note: "Everyone except guests; policy can restrict it to developers and above." },
   { id: "templates.edit", group: "Catalog", label: "Edit templates", who: row("yes", "yes", "no", "no", "no", "no") },
-  { id: "gateway.manage", group: "Agent and policy", label: "Configure the AI Gateway and its budgets", who: row("yes", "yes", "no", "no", "no", "no"), note: "Every member can see the budget and their own spend." },
+  { id: "gateway.manage", group: "Agent and policy", label: "Set up AI providers and budgets", who: row("yes", "yes", "no", "no", "no", "no"), note: "Every member can see the budget and their own spend." },
   { id: "compute.manage", group: "Agent and policy", label: "Run a shared compute pool and give teams shares of it", who: row("yes", "yes", "no", "no", "no", "no"), note: "Every non-guest member can submit and cancel their own team's jobs; nobody sees another team's inputs or results." },
   { id: "bots.publish", group: "Agent and policy", label: "Publish and edit team bots", who: row("yes", "yes", "no", "yes", "no", "no"), note: "Developers can change the bots they published; admins can change any." },
   { id: "policies.edit", group: "Agent and policy", label: "Edit and publish policies", who: row("yes", "yes", "no", "no", "no", "no") },
   { id: "agent.decide", group: "Agent and policy", label: "Decide high-risk agent requests", who: row("yes", "yes", "yes", "no", "no", "no"), note: "Requests routed to approvers; admin-routed ones need an admin." },
-  { id: "audit.read", group: "Audit", label: "Read the audit log", who: row("yes", "yes", "yes", "no", "no", "no") },
+  { id: "audit.read", group: "Activity", label: "Read the activity log", who: row("yes", "yes", "yes", "no", "no", "no") },
   { id: "projects.read", group: "Collaboration", label: "View projects, roadmaps, milestones and check-ins", who: row("yes", "yes", "yes", "yes", "yes", "yes"), note: "Guests see only the workspaces and projects they are added to, read-only." },
   { id: "projects.manage", group: "Collaboration", label: "Edit project status, milestones and post check-ins", who: row("yes", "yes", "scoped", "scoped", "scoped", "no"), note: "Project managers and workspace admins edit milestones and status; non-guest members post check-ins." },
   { id: "skills.read", group: "Collaboration", label: "Read team skills and shared snapshots", who: row("yes", "yes", "yes", "yes", "yes", "yes"), note: "Snapshots shared to a workspace or project are for its members." },

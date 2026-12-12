@@ -18,6 +18,22 @@ function jobs(depth = 0, root = Math.random().toString()) {
   return { p, run, save, jobs: new ChildJobs(p, run, root, depth, save) };
 }
 
+/** The child wrote and emitted its terminal trace; a later lookup of just that record is unavailable. */
+function hideTerminalChildTrace(p: FakePlatform, status: "done" | "stopped") {
+  let trace: string | undefined;
+  const emit = p.emit.bind(p);
+  p.emit = ev => {
+    if (ev.type === "run" && ev.run.parentRunId && ev.run.status === status) trace = `run:${ev.run.id}`;
+    emit(ev);
+  };
+  const read = p.store.get.bind(p.store);
+  p.store.get = async <T,>(key: string): Promise<T | undefined> => {
+    if (key === trace) throw new Error("Fixture terminal trace unavailable");
+    return read<T>(key);
+  };
+  return () => trace;
+}
+
 describe("linked child controls", () => {
   it("stops one sibling independently and propagates parent abort", async () => {
     const store = new MemoryKv(); const ac = new AbortController();
@@ -56,6 +72,32 @@ describe("async mailbox", () => {
     await h.jobs.acknowledge(notices.map((content) => ({ role: "user", content })));
     expect(await h.jobs.notices()).toEqual([]); expect(h.run.childJobs?.[0].delivered).toBe(true);
   });
+  it.each(["temporary", "persistent"] as const)("keeps sibling work visible when one saved report has a %s read failure", async outage => {
+    const h = jobs();
+    const first = h.jobs.start(async () => report("Original completed child report"));
+    const sibling = h.jobs.start(async () => report("Sibling completed child report"));
+    await h.jobs.wait();
+    const read = h.p.store.get.bind(h.p.store);
+    let firstReads = 0;
+    h.p.store.get = async <T,>(key: string): Promise<T | undefined> => {
+      if (key === `child-result:${first}` && (++firstReads === 1 || outage === "persistent")) throw new Error("Fixture report storage unavailable");
+      return read<T>(key);
+    };
+    const notices = await h.jobs.notices();
+    expect(notices).toHaveLength(2);
+    expect(firstReads).toBe(2);
+    expect(notices[0]).toContain(`[async-child:${first}]`);
+    expect(notices[0]).toContain(outage === "temporary" ? "Original completed child report"
+      : "Its saved report could not be read. Check the child’s run before repeating its work.");
+    expect(notices[0]).not.toContain("It ended without a report");
+    expect(notices[1]).toContain(`[async-child:${sibling}]`);
+    expect(notices[1]).toContain("Sibling completed child report");
+    expect(h.jobs.list().map(job => job.state)).toEqual(["done", "done"]);
+    expect(await read(`child-result:${first}`)).toContain("Original completed child report");
+    await h.jobs.acknowledge(notices.map(content => ({ role: "user", content })));
+    expect(await h.jobs.notices()).toEqual([]);
+    expect(firstReads).toBe(2);
+  });
   it("enforces four concurrent jobs across one root and releases slots", async () => {
     const root = Math.random().toString(); const a = jobs(0, root); const b = jobs(1, root); const gate = deferred<ContentBlock>();
     for (let i = 0; i < 4; i++) a.jobs.start(async () => gate.promise);
@@ -75,11 +117,90 @@ describe("async mailbox", () => {
     expect(await h.p.store.get("ctl:a")).toMatchObject({ text: "do this next" });
     gate.resolve(report()); await h.jobs.wait();
   });
+  it("cancels during admission without starting work after a late save or stopping a sibling", async () => {
+    vi.useFakeTimers();
+    const h = jobs(), admission = deferred<void>();
+    try {
+      h.save.mockImplementationOnce(() => admission.promise);
+      const start = vi.fn(async () => report());
+      const id = h.jobs.start(start);
+      const other = h.jobs.start(async (bind) => { bind("sibling"); return report("sibling ok"); });
+      const cancel = h.jobs.cancel(id);
+      await vi.advanceTimersByTimeAsync(30_001);
+      await cancel;
+      admission.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(start).not.toHaveBeenCalled();
+      expect(h.jobs.list([id])[0]).toMatchObject({ state: "stopped", runId: "" });
+      expect(h.jobs.list([other])[0].state).toBe("done");
+      expect(await h.p.store.get("stop:sibling")).toBeUndefined();
+    } finally { admission.resolve(); vi.useRealTimers(); }
+  });
+
+  it("wakes pending waiters on cancellation before binding and ignores a late report", async () => {
+    vi.useFakeTimers();
+    const h = jobs(), blocked = deferred<void>();
+    try {
+      const abort = vi.fn();
+      const id = h.jobs.start(async (bind, lifetime) => {
+        lifetime.signal.addEventListener("abort", abort);
+        await blocked.promise;
+        bind("too-late");
+        return report("late result");
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      const wake = vi.fn();
+      const wait = h.jobs.wait([id]).then(wake);
+      const cancel = h.jobs.cancel(id);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(abort).toHaveBeenCalledTimes(1);
+      expect(wake).toHaveBeenCalledTimes(1);
+      await Promise.all([cancel, wait]);
+      blocked.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.jobs.list([id])[0]).toMatchObject({ state: "stopped", runId: "" });
+      expect(await h.p.store.get(`child-result:${id}`)).toBeUndefined();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { blocked.resolve(); vi.useRealTimers(); }
+  });
+
+  it("stops pending admissions as one batch even if a child cleanup fails", async () => {
+    const h = jobs(), blocked = deferred<ContentBlock>();
+    const cleanup = vi.fn();
+    try {
+      for (let i = 0; i < 4; i++) h.jobs.start(async (_bind, lifetime) => {
+        lifetime.own(() => { throw new Error("lost worker"); });
+        lifetime.own(cleanup);
+        return blocked.promise;
+      });
+      await Promise.resolve();
+      h.save.mockClear();
+      await h.jobs.settle(true);
+      expect(h.save).toHaveBeenCalledTimes(1);
+      expect(cleanup).toHaveBeenCalledTimes(4);
+      expect(h.jobs.list().every(job => job.state === "stopped" && job.endedAt !== undefined)).toBe(true);
+      for (let i = 0; i < 4; i++) h.jobs.start(async () => report());
+      await h.jobs.wait();
+    } finally { blocked.resolve(report()); }
+  });
+
   it("settles every child before allowing completion", async () => {
     const h = jobs(); const gate = deferred<ContentBlock>(); h.jobs.start(async () => gate.promise);
     let finished = false; const wait = h.jobs.settle(false).then(() => { finished = true; });
     await Promise.resolve(); expect(finished).toBe(false); gate.resolve(report()); await wait;
     expect(h.jobs.list().every((j) => j.state !== "running")).toBe(true);
+  });
+  it.each(["agent_wait", "agent_status"])("%s only returns the requested children for either selector", async (name) => {
+    const h = jobs(), gate = deferred<ContentBlock>();
+    const id = h.jobs.start(async () => report("ready"));
+    h.jobs.start(async () => gate.promise);
+    try {
+      await h.jobs.wait([id]);
+      for (const input of [{ id }, { ids: [id] }]) {
+        const reply = await h.jobs.execute({ id: "query", name, input: { ...input, timeoutMs: 0 } });
+        expect(reply).toMatchObject({ type: "tool_result", content: JSON.stringify(h.jobs.list([id])) });
+      }
+    } finally { gate.resolve(report()); await h.jobs.wait(); }
   });
   it("registers all mailbox tools as virtual tools", () => {
     for (const name of ["agent_status", "agent_cancel", "agent_send", "agent_wait"]) expect(VIRTUAL_TOOLS.has(name)).toBe(true);
@@ -112,10 +233,17 @@ describe("worktree children", () => {
   });
 });
 
-it("parent progresses during an async child and processes its report before done", async () => {
+it.each(["normal", "one unavailable read", "terminal trace unavailable"] as const)("parent progresses during an async child and processes its report before done: %s", async outage => {
   const childGate = deferred<import("../src/core/types").ModelChunk[]>();
   const parentProgress = deferred<void>();
   const p = Object.assign(new FakePlatform(), { asyncChildren: true });
+  let reportReads = 0;
+  const read = p.store.get.bind(p.store);
+  p.store.get = async <T,>(key: string): Promise<T | undefined> => {
+    if (key.startsWith("child-result:") && ++reportReads === 1 && outage === "one unavailable read") throw new Error("Fixture cannot read the child result yet");
+    return read<T>(key);
+  };
+  const unavailableTrace = outage === "terminal trace unavailable" ? hideTerminalChildTrace(p, "done") : undefined;
   let parentCalls = 0;
   p.complete = async function* (req) {
     this.requests.push(req);
@@ -134,6 +262,8 @@ it("parent progresses during an async child and processes its report before done
   childGate.resolve([text("child report"), done()]); const result = await running;
   expect(result.run.status).toBe("done"); expect(result.run.childJobs).toHaveLength(1); expect(result.run.childJobs?.[0]).toMatchObject({ state: "done", delivered: true });
   expect(result.text).toContain("parent progress");
+  expect(reportReads).toBe(outage === "one unavailable read" ? 2 : 1);
+  if (unavailableTrace) expect(unavailableTrace()).toBe(`run:${result.run.childJobs?.[0]?.runId}`);
 });
 
 it("does not offer delegation past depth two", async () => {
@@ -158,8 +288,9 @@ it("rejects async mode explicitly in the worker runtime", async () => {
   expect(p.requests).toHaveLength(2);
 });
 
-it("cancels a live async child and records its stopped state before parent done", async () => {
+it.each(["normal", "terminal trace unavailable"] as const)("cancels a live async child and records its stopped state before parent done: %s", async outage => {
   const p = Object.assign(new FakePlatform(), { asyncChildren: true });
+  const unavailableTrace = outage === "terminal trace unavailable" ? hideTerminalChildTrace(p, "stopped") : undefined;
   let parentCalls = 0;
   p.complete = async function* (req, signal?: AbortSignal) {
     this.requests.push(req);
@@ -177,6 +308,7 @@ it("cancels a live async child and records its stopped state before parent done"
   const result = await runTurn(p, { text: "parent task", options: opts() });
   expect(result.run.status).toBe("done"); expect(result.run.childJobs?.[0].state).toBe("stopped");
   expect(result.run.childJobs?.[0].delivered).toBe(true);
+  if (unavailableTrace) expect(unavailableTrace()).toBe(`run:${result.run.childJobs?.[0]?.runId}`);
 });
 
 it("cancels outstanding children when the run's limit expires", async () => {
@@ -240,6 +372,8 @@ describe("ChildJobs.settle (integration review)", () => {
       const p = { asyncChildren: true, store: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, v); } } } as never;
       const jobs = new ChildJobs(p, { id: "parent" } as never, "root-stop", 0, async () => {});
       jobs.start(async (bind) => { bind("stuck-run"); await new Promise(() => {}); return { type: "tool_result", toolUseId: "t", content: "" }; });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(jobs.list()[0].runId).toBe("stuck-run");
       const settled = jobs.settle(true);
       await vi.advanceTimersByTimeAsync(31_000);
       await settled;

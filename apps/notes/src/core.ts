@@ -73,7 +73,7 @@ export type NotesActions = {
   "notes.search.v1": { input: { query: string; kind?: NoteKind; limit?: number }; output: { notes: SearchHit[] } };
   "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; undo?: UndoHint } };
   "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number; expectedUpdatedAt?: number }; output: { deleted: boolean; undo?: UndoHint } };
-  "notes.restore.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
+  "notes.restore.v1": { input: { id: string; expectedWorkspace?: string; expectedTrashedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.trash.list.v1": { input: { kind?: NoteKind; limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.recent.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
@@ -85,7 +85,7 @@ export type NotesActions = {
 /**
  * How a change can be taken back (CONTRACT "Undo from the bar"): one of Notes' own actions with its input, and what it
  * does in a line. Mini's bar offers it for ten minutes after the person ran the change there, and runs it only on their
- * press. Each undo carries `expectedUpdatedAt`, so it never touches a note that changed since.
+ * press. An undo carries the edit or Trash timestamp it was made for.
  */
 export interface UndoHint { action: string; input: Record<string, unknown>; title: string }
 
@@ -94,8 +94,8 @@ export const undoCreate = (n: Pick<Note, "id" | "text" | "updatedAt">): UndoHint
   ({ action: "notes.delete.v1", input: { id: n.id, expectedUpdatedAt: n.updatedAt }, title: `Move “${titleOf(n.text)}” to Trash` });
 
 /** The undo of a move to Trash: take the note out again. */
-export const undoTrash = (n: Pick<Note, "id" | "text">): UndoHint =>
-  ({ action: "notes.restore.v1", input: { id: n.id }, title: `Take “${titleOf(n.text)}” out of Trash` });
+export const undoTrash = (n: Pick<Note, "id" | "text">, trashedAt: number): UndoHint =>
+  ({ action: "notes.restore.v1", input: { id: n.id, expectedTrashedAt: trashedAt }, title: `Take “${titleOf(n.text)}” out of Trash` });
 
 /** The undo of taking a note out of Trash: move it back, while it is as it came out. */
 export const undoRestore = (n: Pick<Note, "id" | "text" | "updatedAt">): UndoHint =>

@@ -77,6 +77,12 @@ describe("Live board: what the strip says", () => {
     expect(boardControls(run(board({ on: false, closed: true, frame: "f1", link: LINK })))).toEqual({ open: true, draw: true, close: false, continueFrom: false });
     expect(boardControls(run(board({ frame: "f1", link: LINK }), { status: "done" }))).toEqual({ open: true, draw: false, close: false, continueFrom: true });
     expect(boardControls(run(undefined, { status: "done" })).continueFrom).toBe(false);
+    const unavailable = board({ lastApply: { at: 1, applied: false, reason: "unavailable" } });
+    const ended = run(unavailable, { status: "done" });
+    expect(boardControls(ended).open).toBe(false);
+    expect(boardLine(ended)).toContain("The task ended before its last drawing was confirmed.");
+    expect(boardControls(run({ ...unavailable, closed: true })).open).toBe(false);
+    expect(boardControls(run(board({ lastApply: { at: 1, applied: false, reason: "denied" } }))).open).toBe(false);
   });
 });
 
@@ -260,6 +266,27 @@ describe("Live board: the Agent's view", () => {
     await c.session.idle();
   });
 
+  it("lets a running task open its intended board when no frame link has arrived", async () => {
+    const { c, views, canvas, hold } = await boot({ labsLiveBoard: true, liveBoard: "always" });
+    const answer = canvas.answer;
+    canvas.answer = (action, input) => action === APPLY_ACTION ? { applied: false } : answer(action, input);
+    c.setBoardChoice({ board: { ws: "test", prj: "launch" } });
+    const release = hold();
+    try {
+      await c.send("Plan the launch");
+      await until(() => boardPhase(stripRun(c.state)) === "missing");
+      expect(lastRun(c).liveBoard?.link).toBeUndefined();
+      const el = await show(c);
+      expect(el.textContent).toContain("Canvas pane is closed");
+      expect(views).toEqual([]); // A missing frame does not open anything by itself.
+      await act(async () => { button(el, "Open board").click(); });
+      expect(views).toEqual([{ app: "dev.mini.canvas", view: "main", slot: "pane", params: { ws: "test", prj: "launch" } }]);
+    } finally {
+      release();
+      await c.session.idle();
+    }
+  });
+
   it("Close board and Draw this on a board ask the running task, at its next step", async () => {
     const { c, data, hold } = await boot({ labsLiveBoard: true, liveBoard: "always" });
     const release = hold();
@@ -302,7 +329,13 @@ describe("Live board: the Agent's view", () => {
     expect(first.liveBoard?.frame).toBe("f1");
     const el = await show(c);
     expect(el.textContent).toContain("Edits there no longer steer it.");
-    await act(async () => { button(el, "Continue from this board").click(); });
+    const follow = vi.spyOn(c, "continueFromBoard");
+    await act(async () => {
+      const proceed = button(el, "Continue from this board");
+      proceed.click();
+      proceed.click();
+    });
+    expect(follow).toHaveBeenCalledExactlyOnceWith(first.id);
     await until(() => calls.some((x) => x.action === READ_ACTION));
     await c.session.idle();
     expect(calls.find((x) => x.action === READ_ACTION)?.input).toMatchObject({ task: first.id });

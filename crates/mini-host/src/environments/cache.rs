@@ -199,12 +199,12 @@ impl Cache {
         let entry = entry.filter(|_| fetched.status == 200 && storable(&fetched.headers));
         if let Some(entry) = entry.filter(|_| current()) {
             let headers = kept(&fetched.headers);
-            let (rel, body) = (rel.to_owned(), body.clone());
-            let written =
-                tokio::task::spawn_blocking(move || write(&entry, &rel, &headers, &body)).await;
-            if let Ok(Err(error)) = written {
-                tracing::warn!(%error, path, "could not cache a remote environment's file");
-            }
+            let (rel, body, path_owned) = (rel.to_owned(), body.clone(), path.to_owned());
+            tokio::task::spawn_blocking(move || {
+                if let Err(error) = write(&entry, &rel, &headers, &body) {
+                    tracing::warn!(%error, path = %path_owned, "could not cache a remote environment's file");
+                }
+            });
         }
         Some(response(fetched.status, &fetched.headers, body))
     }

@@ -1,9 +1,10 @@
 // Review round's next version, wired to the engine: the board's versions room, the one draft this device is waiting on,
 // and placing a draft. Placing is the only step that writes, and it writes three things in order: the new frame and its
 // shapes (one undoable canvas change), the round's record in the versions room, then a receipt in each answered thread.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { CollabRoom, MiniCollab } from "@mini/sdk";
 import type { CanvasRoom } from "./collab";
+import type { EditConfirmation } from "./edits";
 import { newReply, noteId, type Author, type Note, type ThreadId } from "./feedback";
 import { isBox, type Doc, type DocOp, type ShapeId, type Tree } from "./model";
 import {
@@ -64,8 +65,11 @@ export async function askForVersion(call: (action: string, input: unknown) => Pr
 /** Local draft and placement state belong to one opening of a board, not to a frame ID. */
 export function useNextVersion(call: (action: string, input: unknown) => Promise<unknown>, board?: object | null) {
   const session = useMemo(() => ({ draft: null as Draft | null, ask: null as object | null, placing: false }), [board]);
-  const active = useRef(session);
+  const active = useRef<typeof session | null>(session);
   active.current = session;
+  useLayoutEffect(() => () => {
+    if (active.current === session) active.current = null;
+  }, [session]);
   const [, redraw] = useState(0);
   const paint = () => redraw(n => n + 1);
   const start = (brief: Brief, read: () => Doc) => {
@@ -95,6 +99,7 @@ export function useNextVersion(call: (action: string, input: unknown) => Promise
       const result = await run();
       if (active.current !== session || session.draft !== review) return;
       if ("frame" in result) discard();
+      else if (result.unconfirmed) session.draft = { frame: review.frame, status: "problem", problem: result.problem };
       return result;
     } finally {
       session.placing = false;
@@ -109,8 +114,8 @@ export interface PlaceDeps {
   /** The round the frame being answered is (1 for a frame no round made). */
   round: number;
   nextId(): ShapeId;
-  /** Writes canvas ops as one undoable change; false when nothing was written. */
-  commit(ops: DocOp[]): boolean;
+  /** Writes canvas ops as one undoable change and waits for all its confirmations. */
+  commit(ops: DocOp[]): Promise<EditConfirmation>;
   /** How many shapes the board holds now. */
   count: number;
   versions: Pick<VersionsRoom, "update" | "readOnly"> | null;
@@ -120,13 +125,16 @@ export interface PlaceDeps {
 }
 
 /** Place a draft: the frame beside the original, its record, then the receipts. Returns the new frame or why it could not. */
-export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; receipts: number; problem?: string } | { problem: string }> {
+export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; receipts: number; problem?: string } | { problem: string; unconfirmed?: true }> {
   const old = d.doc.get(d.proposal.frame);
   if (!isBox(old) || old.kind !== "frame") return { problem: "The frame this version answers was removed." };
   if (!roomFits(d.count, d.proposal.shapes.length + 1)) return { problem: "This canvas is too full to hold another version. Delete some shapes first." };
   const label = versionLabel(frameLabel(old), d.round + 1);
   const made = versionOps(d.doc, d.tree, d.proposal, label, d.nextId);
-  if (!made || !d.commit(made.ops)) return { problem: "The next version could not be placed: your access to this canvas may be view only." };
+  const placement = made && await d.commit(made.ops);
+  if (!made || placement === "not-started") return { problem: "The next version could not be placed: your access to this canvas may be view only." };
+  if (placement !== "confirmed") return { unconfirmed: true,
+    problem: "Mini could not confirm the whole next version, so its history record and comment receipts were not shared. Check the board before placing another version." };
   const late: string[] = [];
   const pending: string[] = [];
   const history = "its place in version history";

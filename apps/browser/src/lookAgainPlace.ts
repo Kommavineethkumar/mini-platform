@@ -13,13 +13,14 @@ import { mayKeep, normalisePageUrl } from "./core/lookAgain";
 import { baselineSince, quietState, type ReturnState } from "./core/lookAgainPlace";
 import { changeNotes, lookAgainOn, neverHosts, nextRead, noteFor, placeReturn, snapshots } from "./lookAgain";
 import { tabs } from "./state";
+import { mini } from "./mini";
 
 let seq = 0;
 const tabOf = (tabId: string) => tabs.peek().tabs.find((t) => t.id === tabId);
 
 /**
  * Go back to a place in a tab: `go` loads the place's page (the Browser's own navigation), and once the page has been read the
- * return says whether it changed since the person was there. `went` settles with `go` (and rejects as it would); `said` answers
+ * return says whether it changed since the person was there. `went` settles with `go` unless the source changed before it could begin. `said` answers
  * what the return said, or null when it says nothing (switch off, no earlier reading, the page could not be read, or the person
  * went elsewhere first). `said` never rejects.
  */
@@ -31,22 +32,28 @@ export function returnToPlace(tabId: string, placeUrl: string, go: () => Promise
   }
   const s = ++seq;
   const profile = tab.profile;
-  // `go` runs exactly once, whatever happens before it.
+  const { account, workspace, project } = mini.context ?? {};
+  const sameContext = () => mini.context?.account === account && mini.context?.workspace === workspace && mini.context?.project === project;
+  const sourceUnchanged = () => {
+    const current = tabOf(tabId);
+    return sameContext() && current?.url === tab.url && current.profile === profile
+      && !!current.private === !!tab.private && !!current.agent === !!tab.agent;
+  };
   let going: Promise<unknown> | null = null;
   let settleWent: (p: Promise<unknown>) => void = () => {};
   const went = new Promise<unknown>((resolve, reject) => { settleWent = (p) => { p.then(resolve, reject); }; });
   const start = (): Promise<unknown> => {
     if (!going) {
-      try { going = Promise.resolve(go()); } catch (e) { going = Promise.reject(e); }
+      try { going = Promise.resolve(sourceUnchanged() ? go() : undefined); } catch (e) { going = Promise.reject(e); }
       settleWent(going);
     }
     return going;
   };
-  const still = () => seq === s && lookAgainOn.peek() && normalisePageUrl(tabOf(tabId)?.url ?? "") === url;
+  const still = () => seq === s && sameContext() && lookAgainOn.peek() && normalisePageUrl(tabOf(tabId)?.url ?? "") === url;
   const said = (async (): Promise<ReturnState | null> => {
     // The earlier reading is looked up before the page loads, so the reading of this visit can't stand in for it.
     const before = await snapshots().read(url, profile).catch(() => undefined);
-    if (!before) { void start().catch(() => {}); return null; }
+    if (!before || !sourceUnchanged()) { void start().catch(() => {}); return null; }
     const read = nextRead(tabId);
     try { await start(); } catch { return null; }
     const r = await read;

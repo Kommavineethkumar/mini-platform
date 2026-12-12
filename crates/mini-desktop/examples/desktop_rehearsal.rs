@@ -116,7 +116,9 @@ fn main() -> anyhow::Result<()> {
             "PASS: the exact packaged Agent initialized and sent its title to the shell in a hidden window"
         );
     } else {
-        println!("PASS: packaged shell and three native page occlusion cycles in a hidden window");
+        println!(
+            "PASS: packaged shell, three single-page and three resized split-page palette cycles in a hidden window"
+        );
     }
     Ok(())
 }
@@ -215,7 +217,7 @@ async fn palette_over_native_page(ready: &mini_desktop::Ready) -> anyhow::Result
         ready,
         "eval",
         json!({
-            "id": id, "script": "(document.body.textContent = 'native rehearsal page')",
+            "id": id, "script": "(document.body.style.background = '#d5f2dc', document.body.textContent = 'native rehearsal page')",
         }),
     )
     .await?;
@@ -234,16 +236,80 @@ async fn palette_over_native_page(ready: &mini_desktop::Ready) -> anyhow::Result
         "The native page did not start visible with a nonempty frame: {before}"
     );
     let dialog = r#"!!document.querySelector('[role="dialog"][aria-label="Command palette"]')"#;
-    for _ in 0..3 {
+    let mut right = None;
+    for divider in [None, None, None, Some(600), Some(520), Some(680)] {
+        if let Some(x) = divider {
+            let right_bounds = json!({"x": x + 4, "y": 100, "w": 896 - x, "h": 240});
+            if right.is_none() {
+                let page = native_page(
+                    ready,
+                    "create",
+                    json!({
+                        "url": "about:blank", "bounds": right_bounds, "private": true,
+                        "viewInstance": "rehearsal-browser-right",
+                    }),
+                )
+                .await?;
+                let second = page["id"]
+                    .as_str()
+                    .context("Missing right page")?
+                    .to_owned();
+                wait_for("right document", || async {
+                    native_page(ready, "eval", json!({
+                        "id": second, "script": "document.body && (document.body.style.background = '#dde5ff', document.body.textContent = 'right pane')",
+                    })).await.is_ok_and(|v| v["result"] == "right pane")
+                }).await?;
+                right = Some(second);
+            }
+            for (target, bounds) in [
+                (id, json!({"x": 300, "y": 100, "w": x - 300, "h": 240})),
+                (
+                    right.as_deref().context("Missing split page")?,
+                    right_bounds,
+                ),
+            ] {
+                native_page(ready, "setBounds", json!({"id":target, "bounds":bounds})).await?;
+                wait_for("native split frame and WebKit viewport", || async {
+                    page_frame(ready, target).await.is_some_and(|f| {
+                        f["visible"] == true
+                            && f["x"].as_f64() == bounds["x"].as_f64()
+                            && f["w"].as_f64() == bounds["w"].as_f64()
+                    }) && native_page(
+                        ready,
+                        "eval",
+                        json!({"id":target,"script":"window.innerWidth"}),
+                    )
+                    .await
+                    .is_ok_and(|v| v["result"].as_f64() == bounds["w"].as_f64())
+                })
+                .await?;
+                // The native frame and DOM can agree while WebKit still paints the previous size.
+                let image = native_page(ready, "capture", json!({"id":target})).await?;
+                let width = image["width"].as_u64().context("Missing capture width")?;
+                let height = image["height"].as_u64().context("Missing capture height")?;
+                let pane_width = bounds["w"].as_u64().context("Missing pane width")?;
+                ensure!(
+                    height > 0 && width * 240 == height * pane_width,
+                    "Unexpected split capture size {width} by {height} for {bounds}"
+                );
+            }
+        }
+        let frames = ready.frames().await.context("Missing page geometry")?["frames"].clone();
+        ensure!(
+            frames
+                .as_array()
+                .is_some_and(|f| f.len() == if divider.is_some() { 2 } else { 1 }),
+            "Unexpected page count"
+        );
         ensure!(
             shell_true(ready, "window.__MINI_SHELL__.command('openPalette')").await,
             "The shell did not accept the palette command"
         );
-        wait_for("open palette and hidden native page", || async {
+        wait_for("palette mask above the live native page", || async {
             shell_true(ready, dialog).await
-                && page_frame(ready, id)
-                    .await
-                    .is_some_and(|f| f["visible"] == false)
+                && ready.frames().await.is_some_and(|probe| {
+                    probe["overlayAbovePage"] == true && probe["frames"] == frames
+                })
         })
         .await?;
         ensure!(
@@ -252,10 +318,31 @@ async fn palette_over_native_page(ready: &mini_desktop::Ready) -> anyhow::Result
         );
         wait_for("closed palette and restored native frame", || async {
             !shell_true(ready, dialog).await
-                && page_frame(ready, id).await.as_ref() == Some(&before)
+                && ready.frames().await.is_some_and(|probe| {
+                    probe["overlayAbovePage"] == false
+                        && probe["occlusion"]["active"] == false
+                        && probe["frames"] == frames
+                })
         })
         .await?;
     }
+    let second = right.context("Missing split page")?;
+    let content = native_page(
+        ready,
+        "eval",
+        json!({"id":second,"script":"document.body.textContent"}),
+    )
+    .await?;
+    ensure!(
+        content["result"] == "right pane",
+        "The right document was replaced"
+    );
+    native_page(ready, "close", json!({"id":second})).await?;
+    native_page(ready, "setBounds", json!({"id":id,"bounds":before["want"]})).await?;
+    wait_for("restored single page", || async {
+        page_frame(ready, id).await.as_ref() == Some(&before)
+    })
+    .await?;
     let after = native_page(
         ready,
         "eval",

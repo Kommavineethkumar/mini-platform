@@ -1,15 +1,34 @@
 /* The Browser's bar in the top band (frame/BrowserBand.tsx). The band is 48 px and the island sits in its middle, so the left group
    (navigation + address pill) and the right group (page items, tabs, more) each get what is free beside the island (useBandRooms). */
+/* Inks come from the card (the page's own colour sets --card-ink / --card-ink-muted); without a card they are the shell's. */
+.bb-left, .bb-right { --bb-ink: var(--card-ink, var(--ink)); --bb-ink-muted: var(--card-ink-muted, var(--muted)); }
+/* Chrome icons: 18 px glyphs in 28 px hit areas. Every chrome icon rests in muted ink and goes to full ink on hover or when it is the active one;
+   disabled controls use the shared opacity. */
+.bb-left .ib, .bb-right .ib { width: 28px; height: 28px; color: var(--bb-ink-muted); }
+.bb-left .ib:disabled, .bb-right .ib:disabled { opacity: var(--op-disabled); color: var(--bb-ink); cursor: default; }
+.bb-left .ib:hover:not(:disabled), .bb-right .ib:hover:not(:disabled) { color: var(--bb-ink); }
 .bb-left, .bb-right { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; -webkit-app-region: no-drag; }
 .bb-left { flex: 0 1 auto; margin-left: var(--sp-05); }
 .bb-right { flex: none; }
 
+/* The page loading line (BrowserBand.tsx LoadLine): 2 px on the bottom edge of the strip, out of flow so it takes no room, no track and no wash,
+   only the moving line in --progress. Only transform and opacity change. It eases forward once toward ~88% and holds (the state has no percent),
+   then runs to the end and fades. Under reduced motion it is a still full-width line while loading, and gone at the end. */
+.bb-load { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; overflow: hidden; pointer-events: none; }
+.bb-load-line { display: block; height: 100%; background: var(--progress); transform-origin: left; opacity: 1; }
+@media (forced-colors: active) { .bb-load-line { background: Highlight; } }
+.bb-load-line[data-phase="go"] { transform: scaleX(.88); transition: transform 8s cubic-bezier(.1, .65, .25, 1); } /* style-ok: a slow ease toward a finish WebKit reports late */
+@starting-style { .bb-load-line[data-phase="go"] { transform: scaleX(.06); } }
+.bb-load-line[data-phase="done"] { transform: scaleX(1); opacity: 0; transition: transform var(--dur-layout) var(--ease), opacity var(--dur-slow) var(--ease); }
+:root[data-motion="reduced"] .bb-load-line { transform: none; transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bb-load-line { transform: none; transition: none; } }
+
 /* The domain pill: what the page is, never the whole address. Pressing it (or ⌘L) opens the address field. */
-.bb-pill { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; height: 28px; margin-left: var(--sp-1); border-radius: var(--c-field-r, var(--r-md)); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink2);
+.bb-pill { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; height: 28px; margin-left: var(--sp-1); border-radius: var(--c-field-r, var(--r-md)); background: transparent; box-shadow: none; color: var(--bb-ink);
   transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.bb-pill:hover, .bb-pill.open { background: var(--fill2, var(--fill)); box-shadow: inset 0 0 0 1px var(--hair2, var(--hair)); color: var(--ink); }
-.bb-pill.private { background: var(--private-wash, var(--fill)); box-shadow: inset 0 0 0 1px var(--private, var(--hair)); }
-.bb-pill.agent { box-shadow: inset 0 0 0 1px var(--agent-line, var(--hair)); }
+/* Flat at rest: the field is text on the strip. No fill at rest or on hover: the pointer becomes a text cursor and the title goes to full ink. A fill appears only while it is open. Keyboard focus keeps its outline. */
+.bb-pill.open { background: color-mix(in srgb, var(--bb-ink) 8%, transparent); }
+.bb-pill:hover .bb-title { color: var(--bb-ink); }
 /* Engine as a lens (the Browser's Labs switch): the pill wears the ring its address field wears while the band carries the bar.
    Peer hues, so each reads in light, dark and high contrast: green built-in, blue WebKit, orange Chromium. The private and agent
    outlines stay inside the ring, so the ring never hides who holds the tab. */
@@ -17,8 +36,6 @@
 .bb-pill.lens-webkit { --bb-lens: var(--peer-1); }
 .bb-pill.lens-chromium { --bb-lens: var(--peer-0); }
 .bb-pill.lens, .bb-pill.lens:hover, .bb-pill.lens.open { box-shadow: 0 0 0 var(--bw-strong, 2px) var(--bb-lens); }
-.bb-pill.lens.private { box-shadow: 0 0 0 var(--bw-strong, 2px) var(--bb-lens), inset 0 0 0 1px var(--private, var(--hair)); }
-.bb-pill.lens.agent { box-shadow: 0 0 0 var(--bw-strong, 2px) var(--bb-lens), inset 0 0 0 1px var(--agent-line, var(--hair)); }
 /* The ring is drawn outside the pill, so it never covers the address or the mark: the pill's left margin already leaves it room,
    and on the right it takes its own (the change chip sits only a 2 px gap away). Forced colours drop shadows, so there the ring
    is an outline in the system's text colour; the engine's name on the mark still says which. */
@@ -26,12 +43,15 @@
 @media (forced-colors: active) { .bb-pill.lens { outline: var(--bw-strong, 2px) solid CanvasText; } }
 .bb-pill button { border: 0; background: transparent; color: inherit; font: inherit; cursor: text; }
 .bb-lock { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 24px; height: 24px; margin-left: var(--sp-05); padding: 0 var(--sp-1); border-radius: var(--r-sm); cursor: default !important; color: var(--muted); }
-.bb-lock:hover { background: var(--hover); color: var(--ink); }
+.bb-lock:hover { background: var(--hover); }
 .bb-lock.sec-insecure { color: var(--warn-ink); }
 .bb-text { display: flex; align-items: center; gap: var(--sp-15); flex: 1 1 auto; min-width: 0; height: 100%; padding: 0 9px 0 7px; font-size: var(--fs-sm); text-align: left; }
-.bb-pill .bb-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bb-pill .bb-t.ph { color: var(--faint, var(--muted)); }
-.bb-ic { display: inline-flex; flex: none; color: var(--muted); }
+.bb-pill .bb-t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bb-pill .bb-t.ph { flex: 1 1 auto; color: var(--bb-ink-muted); }
+/* Host, then a 1 px rule, then the page's title in muted ink; the title gives way first. */
+.bb-rule { flex: none; width: 1px; height: 14px; background: color-mix(in srgb, var(--bb-ink) 22%, transparent); }
+.bb-title { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bb-ink-muted); }
+.bb-ic { display: inline-flex; flex: none; color: var(--bb-ink-muted); }
 .bb-tag { flex: none; }
 /* The pill wears the address button's ring, for the keyboard only (a press with the mouse opens the address field instead); the lock
    inside it rings on its own, so the two can be told apart. */
@@ -50,7 +70,11 @@
 .bb-tab-scope { border: 0; border-radius: var(--r-md); background: var(--fill); color: var(--ink2); font-size: var(--fs-sm); padding: var(--sp-1) var(--sp-2); }
 .bb-tab-scope:hover { background: var(--hover); }
 .bb-tab-scope[aria-pressed="true"] { background: var(--ink); color: var(--ground); }
-.bb-addr { position: fixed; z-index: 61; }
+/* The address dropdown's click shield (BrowserBand.tsx): transparent, over the page and under the panel, never over the band. Its box is set from
+   the panes stage in script. It counts as a modal backdrop (OVERLAY_MODAL_SELECTOR), so the desktop keeps the page live under the dropdown.
+   Before .bb-start-cover in the markup, so the cover stays above it at the same level. */
+.bb-shield { position: fixed; z-index: 60; background: transparent; } /* style-ok: with .bb-start-cover, one below .bb-addr, over native pages */
+.bb-addr { position: fixed; z-index: 61; } /* style-ok: one above .bb-start-cover, over native pages */
 .bb-addr.centered {
   --bb-top: max(44px, calc(.30 * var(--vvh)));
   left: 50%; transform: translateX(-50%); top: var(--bb-top);
@@ -74,7 +98,7 @@
   border-radius: 0; box-shadow: none; max-height: min(420px, calc(var(--vvh) - var(--bb-top) - 64px));
 }
 .bb-sug .bb-note { flex: none; margin-left: var(--sp-1); }
-.bb-foot { display: flex; flex-wrap: wrap; gap: var(--sp-35); padding: var(--sp-15) var(--sp-25) var(--sp-1); color: var(--muted); font-size: calc(11px * var(--text-scale)); border-top: 1px solid var(--hair); margin-top: var(--sp-1); }
+.bb-foot { display: flex; flex-wrap: wrap; gap: var(--sp-35); padding: var(--sp-15) var(--sp-25) var(--sp-1); color: var(--muted); font-size: var(--fs-meta); border-top: 1px solid var(--hair); margin-top: var(--sp-1); }
 
 /* Page items. A chip (zoom, reader) shows its text; a dot says something is in progress or unseen. */
 .bb-it { position: relative; display: inline-flex; }
@@ -92,7 +116,16 @@
 @media (forced-colors: active) { .bb-btn.hollow { border-color: ButtonText; } }
 .bb-btn.chip::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: max(100%, 24px); transform: translateY(-50%); }
 .bb-dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1.5px var(--ground); pointer-events: none; }
-.bb-reload-as { position: relative; }
+/* Reload and Stop are one button in one box (BrowserBand.tsx ReloadButton): the two glyphs sit on top of each other and cross-fade on opacity
+   alone, so a load starting or ending moves nothing and keyboard focus stays put. Under reduced motion they swap with no fade. */
+.bb-reload { position: relative; }
+.bb-left .bb-reload { display: inline-grid; place-items: center; }
+.bb-reload > .bb-rg { grid-area: 1 / 1; display: inline-flex; transition: opacity var(--dur-fast) var(--ease); }
+.bb-reload > .bb-rg.stop { opacity: 0; }
+.bb-reload.stopping > .bb-rg.go { opacity: 0; }
+.bb-reload.stopping > .bb-rg.stop { opacity: 1; }
+:root[data-motion="reduced"] .bb-reload > .bb-rg { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bb-reload > .bb-rg { transition: none; } }
 .bb-dot.reload { background: var(--accent); }
 .bb-dot.busy { animation: bb-pulse 1.2s ease-in-out infinite; }
 @keyframes bb-pulse { 50% { opacity: .35; } }

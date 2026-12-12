@@ -10,8 +10,8 @@ import { WS_CHANGED, type NotesRefs, type PurgeChoice, type Ref, type SaveState,
 
 export function useTrashActions(
   { selRef, workspace, navigation, pending }: NotesRefs,
-  { roomRef, trashRequest, lastTrashed, purgeReview, trash, trashError, loadTrash, flush, upsert, setViewScope, setTag, setSel, setDraft, setSave, setSaveErr, setError, setTrash, setTrashError, setConfirmPurge }: {
-    roomRef: Ref<NotesRoom | null>; trashRequest: Ref<number>;
+  { roomRef, connectGen, connecting, trashRequest, lastTrashed, purgeReview, trash, trashError, loadTrash, flush, upsert, setViewScope, setTag, setSel, setDraft, setSave, setSaveErr, setError, setTrash, setTrashError, setConfirmPurge }: {
+    roomRef: Ref<NotesRoom | null>; connectGen: Ref<number>; connecting: Ref<boolean>; trashRequest: Ref<number>;
     /** The note the "Undo" in the last delete toast brings back. */
     lastTrashed: Ref<{ id: string; ws: string | undefined } | null>;
     purgeReview: Ref<PurgeChoice | null>; trash: NoteView[] | null; trashError: string | null;
@@ -39,14 +39,19 @@ export function useTrashActions(
   };
   const restoreNote = async (id: string) => {
     const ws = workspace.current;
+    const account = mini.context?.account;
+    const generation = connectGen.current;
+    const stillPersonal = () => generation === connectGen.current && !connecting.current && !roomRef.current
+      && ws === workspace.current && ws === mini.context?.workspace && account === mini.context?.account;
     if (ws !== mini.context?.workspace) { setError(WS_CHANGED); return; }
-    const key = JSON.stringify([ws, id]);
+    if (!stillPersonal()) return;
+    const key = JSON.stringify([account, ws, id]);
     if (restoringTrash.current.has(key)) return;
     restoringTrash.current.add(key);
     const nav = navigation.current;
     try {
       const note = await api.restore(id, ws);
-      if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+      if (!stillPersonal()) return;
       upsert(note);
       trashRequest.current++;
       setTrash((c) => (c ? c.filter((n) => n.id !== id) : c));
@@ -60,7 +65,7 @@ export function useTrashActions(
       }
       mini.ui.toast("Note restored");
     } catch (e) {
-      if (ws === workspace.current && ws === mini.context?.workspace) setError(explain(e));
+      if (stillPersonal()) setError(explain(e));
     } finally { restoringTrash.current.delete(key); }
   };
   const undoDelete = async () => {

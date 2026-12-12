@@ -5,17 +5,22 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const world = vi.hoisted(() => ({ sent: [] as unknown[], reader: true, reply: null as Promise<{ ok: boolean; status: string }> | null, fallbackReads: 0, notePage: null as number | null, detail: { id: "drv_1", projectId: "p1" }, fallback: { id: "drv_1", projectId: "p1", page: 1 } }));
+const world = vi.hoisted(() => ({ sent: [] as unknown[], list: "reviews" as "reviews" | "empty" | "unsupported" | "failed", listReads: 0, context: { workspace: "review-workspace" }, reader: true, reply: null as Promise<{ ok: boolean; status: string }> | null, fallbackReads: 0, latestListed: 2, latestDetail: 2, notePage: null as number | null, detail: { id: "drv_1", projectId: "p1" }, fallback: { id: "drv_1", projectId: "p1", page: 1 } }));
 
 vi.mock("@mini/sdk", async (orig) => ({
   ...(await orig<typeof import("@mini/sdk")>()),
-  mini: { intents: { send: async (req: unknown) => { world.sent.push(req); if (world.reply) return world.reply; if (!world.reader) return { ok: false, status: "none" }; return { ok: true }; } } },
+  mini: { context: world.context, intents: { send: async (req: unknown) => { world.sent.push(req); if (world.reply) return world.reply; if (!world.reader) return { ok: false, status: "none" }; return { ok: true }; } } },
 }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   orMissing: async (p: Promise<unknown>) => p,
-  documentReviews: async () => [{ id: "drv_1", title: "Vendor plan", latestRevision: 2, comments: 0, onOlderRevisions: 0 }],
-  documentReview: async () => ({ review: { ...world.detail, title: "Vendor plan", latestRevision: 2 }, comments: world.notePage === null ? [] : [{
+  documentReviews: async () => {
+    world.listReads++;
+    if (world.list === "failed") throw new Error("Fixture review directory unavailable");
+    if (world.list === "unsupported") return null;
+    return world.list === "empty" ? [] : [{ id: "drv_1", title: "Vendor plan", latestRevision: world.latestListed, comments: 0, onOlderRevisions: 0 }];
+  },
+  documentReview: async () => ({ review: { ...world.detail, title: "Vendor plan", latestRevision: world.latestDetail }, comments: world.notePage === null ? [] : [{
     id: "note_1", revision: 2, body: "Fixture review note", author: { name: "Reviewer" }, outdated: false,
     anchor: { kind: "page", page: 1, quote: null }, onLatest: { revision: 2, state: "current", pages: [1] },
     cites: { text: "rev 2, p. 1" }, reference: { reviewId: "drv_1", revision: 2, page: world.notePage, commentId: "note_1" }, replies: [],
@@ -27,7 +32,7 @@ vi.mock("./portal", async (orig) => ({
 }));
 
 const root = document.createElement("div");
-afterEach(() => { render(null, root); world.sent.length = 0; world.reader = true; world.reply = null; world.fallbackReads = 0; world.notePage = null; world.detail = { id: "drv_1", projectId: "p1" }; world.fallback = { id: "drv_1", projectId: "p1", page: 1 }; });
+afterEach(() => { render(null, root); world.list = "reviews"; world.listReads = 0; world.context.workspace = "review-workspace"; world.sent.length = 0; world.reader = true; world.reply = null; world.fallbackReads = 0; world.latestListed = 2; world.latestDetail = 2; world.notePage = null; world.detail = { id: "drv_1", projectId: "p1" }; world.fallback = { id: "drv_1", projectId: "p1", page: 1 }; });
 
 async function open() {
   const { DocumentReviews } = await import("./sections/DocumentReviews");
@@ -82,6 +87,24 @@ it.each([{ id: "different", projectId: "p1" }, { id: "drv_1", projectId: "differ
   expect(root.textContent).not.toContain("No notes yet.");
   expect(root.textContent).not.toContain("Open in Reader");
   expect(world.sent).toEqual([]);
+});
+
+it("does not open an older revision when Portal listed a newer document review", async () => {
+  world.latestListed = 3;
+  const { DocumentReviews } = await import("./sections/DocumentReviews");
+  await act(async () => { render(h(DocumentReviews, { projectId: "p1" }), root); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Vendor plan · rev 3"));
+  await act(() => root.querySelector<HTMLButtonElement>("button.portal-rowbtn")?.click());
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal returned older document review details."));
+  expect(root.textContent).not.toContain("Open in Reader");
+  expect(world.sent).toEqual([]);
+
+  world.latestDetail = 4;
+  const find = (label: string) => [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === label);
+  await act(() => find("Try again")?.click());
+  await vi.waitFor(() => expect(find("Open in Reader")).toBeDefined());
+  await act(() => find("Open in Reader")?.click());
+  expect(world.sent).toEqual([{ intent: "open.review", data: { review: { reviewId: "drv_1", revision: 4, page: 1 } } }]);
 });
 
 it("does not open a Reader link that points away from the note’s displayed page", async () => {
@@ -139,4 +162,49 @@ it("does not read fallback text after the document review is closed", async () =
     await act(async () => { finish({ ok: false, status: "none" }); await new Promise(resolve => setTimeout(resolve, 0)); });
     expect(world.fallbackReads).toBe(0);
   } finally { finish({ ok: false, status: "cancelled" }); }
+});
+
+it("does not forward a stale document-review button after switching workspaces", async () => {
+  const button = await open();
+  await act(async () => { world.context.workspace = "different-workspace"; button.click(); });
+  expect(world.sent).toEqual([]);
+  expect(world.fallbackReads).toBe(0);
+  world.context.workspace = "review-workspace";
+  await act(async () => button.click());
+  expect(world.sent).toHaveLength(1);
+});
+
+it("does not load fallback text from a Reader reply arriving after switching workspaces", async () => {
+  let resolveReader: ((value: { ok: boolean; status: string }) => void) | undefined;
+  world.reply = new Promise(resolve => { resolveReader = resolve; });
+  const button = await open();
+  await act(() => button.click());
+  expect(world.sent).toHaveLength(1);
+  const finish = resolveReader;
+  if (!finish) throw new Error("Missing Reader reply");
+  await act(async () => { world.context.workspace = "different-workspace"; finish({ ok: false, status: "none" }); });
+  await vi.waitFor(() => expect(button.disabled).toBe(false));
+  expect(world.fallbackReads).toBe(0);
+  expect(root.textContent).not.toContain("Budget revised");
+});
+
+it.each(["empty", "unsupported"] as const)("offers a read-only retry after an earlier %s document-review read", async previous => {
+  const { DocumentReviews } = await import("./sections/DocumentReviews");
+  world.list = previous;
+  await act(async () => { render(h(DocumentReviews, { projectId: "p1" }), root); });
+  await vi.waitFor(() => expect(world.listReads).toBe(1));
+  await vi.waitFor(() => expect(root.textContent).not.toContain("Document reviews"));
+  world.list = "failed";
+  await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
+  await vi.waitFor(() => expect(world.listReads).toBe(2));
+  await vi.waitFor(() => expect(root.textContent).toContain("Fixture review directory unavailable"));
+  expect(root.textContent).not.toContain("Vendor plan");
+  const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Try again");
+  if (!retry) throw new Error("Missing document-review retry");
+  world.list = "reviews";
+  await act(() => retry.click());
+  await vi.waitFor(() => expect(root.textContent).toContain("Vendor plan"));
+  expect(world.listReads).toBe(3);
+  expect(world.sent).toEqual([]);
+  expect(world.fallbackReads).toBe(0);
 });

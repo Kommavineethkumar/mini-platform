@@ -75,7 +75,7 @@ export const NOTHING_SAVED = "Dry run only: the rule was not saved, published or
 /** What a team-scoped dry run against the past still needs, in the words the result shows. */
 export const MISSING: string[] = [
   "Portal's only dry-run evaluator, the Agent policy impact preview, evaluates the organisation's saved draft, not a rule handed to it, so trying this rule there would mean saving it as the draft.",
-  "It runs sample teams and made-up work orders, not the past: nothing replays a rule over the audit log yet (Dry-run the past).",
+  "It runs sample teams and made-up work orders, not the past: nothing replays a rule over the activity log yet (Dry-run the past).",
   "Its team filter narrows to those sample teams, not to your organisation's teams, so its results cannot honestly be cut down to one of them here.",
 ];
 

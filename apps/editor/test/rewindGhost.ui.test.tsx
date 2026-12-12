@@ -2,13 +2,15 @@
 // Replay's rewind drawn over the code (agent.html#replay: the world panel "can sit next to the real app and ghost the
 // changes onto it"). A rewind review from the Agent's Replay gets "Show over the code": on the press only, the Editor opens
 // the file and draws, over its real text, the lines a rewind would remove (struck through) and bring back (between the
-// lines, as text). Nothing is written; an edit, Hide, Close or a newer review takes it away; text that is not what the
-// rewind was worked out from is refused with a sentence.
+// lines, as text). Nothing is written; Hide, Close or a newer review takes it away. It follows edits: lines that moved are
+// drawn where they stand now, and an edit to the lines it changes takes it away with a sentence, as does text where none
+// of what the rewind was worked out from stands.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
+import { GHOST_REDRAW_MS } from "../src/rewindGhost";
 
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => Promise<unknown>>());
@@ -82,16 +84,47 @@ it("draws a rewind over the real code only on the press, and writes nothing", as
   expect(button("Show over the code")).toBeTruthy();
 });
 
-it("an edit takes it away and says why", async () => {
+it("follows an edit above it: the marks move with their lines and are worked out again", async () => {
+  await open(rewind());
+  await press("Show over the code");
+  expect(gone()).toEqual(["  for (const n of items) sum += n;"]);
+  await act(async () => { view().dispatch({ changes: { from: 0, insert: "// added here\n// and here\n" } }); });
+  // At once: carried along with their lines, not taken away.
+  expect(gone()).toEqual(["  for (const n of items) sum += n;"]);
+  expect(back()).toEqual(["  for (const n of items) {", "    sum += n; }"]);
+  await act(async () => { await new Promise((r) => setTimeout(r, GHOST_REDRAW_MS + 50)); });
+  await flush();
+  expect(note()).toMatch(/Lines here have moved since it was worked out, so it is drawn where they are now\.$/);
+  expect(gone()).toEqual(["  for (const n of items) sum += n;"]);
+  const struck = root.querySelector(".cm-line.cm-rewind-gone");
+  expect([...root.querySelectorAll(".cm-line")].indexOf(struck as Element)).toBe(5);
+  expect(button("Hide from the code")).toBeTruthy();
+  // Only shown: the edit is the person's, and nothing of the rewind went into the text.
+  expect(view().state.doc.toString()).toBe(`// added here\n// and here\n${NOW}`);
+  expect(mocks.write).not.toHaveBeenCalled();
+});
+
+it("an edit to the lines it changes takes it away and says why", async () => {
   await open(rewind());
   await press("Show over the code");
   expect(gone()).toHaveLength(1);
-  await act(async () => { view().dispatch({ changes: { from: 0, insert: "x" } }); });
+  const at = view().state.doc.toString().indexOf("sum = 0") + "sum = ".length;
+  await act(async () => { view().dispatch({ changes: { from: at, to: at + 1, insert: "2" } }); });
+  await act(async () => { await new Promise((r) => setTimeout(r, GHOST_REDRAW_MS + 50)); });
   await flush();
   expect(gone()).toEqual([]);
   expect(back()).toEqual([]);
-  expect(note()).toBe("Hidden because the file changed here.");
+  expect(note()).toMatch(/^Hidden because the file changed here\. Line 3 here is not the line this rewind was worked out from/);
   expect(button("Show over the code")).toBeTruthy();
+});
+
+it("draws over a file whose lines moved since Replay read it", async () => {
+  disk["util.ts"] = `// a header added since\n${NOW}`;
+  await open(rewind());
+  await press("Show over the code");
+  expect(gone()).toEqual(["  for (const n of items) sum += n;"]);
+  expect(back()).toEqual(["  for (const n of items) {", "    sum += n; }"]);
+  expect(note()).toMatch(/so it is drawn where they are now\.$/);
 });
 
 it("refuses text that is not what the rewind was worked out from", async () => {
@@ -99,7 +132,7 @@ it("refuses text that is not what the rewind was worked out from", async () => {
   await open(rewind());
   await press("Show over the code");
   expect(gone()).toEqual([]);
-  expect(note()).toMatch(/^Line 3 here is not the line this rewind was worked out from, so it can't be drawn over the code\./);
+  expect(note()).toMatch(/^Line 3 here is not the line this rewind was worked out from, and the lines it changes were not found anywhere else here, so it can't be drawn over the code\./);
 });
 
 it("Close and a newer review take it away", async () => {

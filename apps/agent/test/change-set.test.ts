@@ -275,6 +275,26 @@ describe("Agent change set kept on the run record", () => {
     expect(after?.changeSet?.record?.status).toBe("reverted");
   });
 
+  it("does not apply a dry run's write set after its chat moves to another project", async () => {
+    const h = host();
+    const runId = await dryRun(h);
+    const w = window(h);
+    const run = await w.store.getRun(runId);
+    if (!run) throw new Error("Missing dry run before project change");
+    const scope = { workspace: "fixture/workspace", project: "fixture/original" };
+    await w.store.modifyConversation(run.conversationId, c => { c.projectWorkspace = scope.workspace; c.projectId = scope.project; });
+    await w.store.saveRun({ ...run, skillsContext: scope });
+    expect((await proposeRunChangeSet(w, runId)).ok).toBe(true);
+    await w.store.modifyConversation(run.conversationId, c => { c.projectId = "fixture/replacement"; });
+    const before = h.p.invocations.length;
+    const result = await decideRunChangeSet(w, runId, "approved");
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("original project") });
+    expect(h.p.invocations.length).toBe(before);
+    expect(h.writes).toEqual([]);
+    expect((await w.store.getRun(runId))?.changeSet?.applyingSince).toBeUndefined();
+    expect((await decideRunChangeSet(w, runId, "rejected")).ok).toBe(true);
+  });
+
   it("rejecting through the run writes nothing and is kept as rejected", async () => {
     const h = host();
     const runId = await dryRun(h);

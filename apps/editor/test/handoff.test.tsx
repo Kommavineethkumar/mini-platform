@@ -14,7 +14,7 @@ vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
   view: { params: {} }, context: { workspace: "ws-handoff" }, ui: { setTitle: vi.fn(), toast: vi.fn() },
   fs: { list: vi.fn(async () => []), stat: vi.fn(), write: vi.fn() },
-  cap: vi.fn(async () => ({})), handle: () => () => {}, on: vi.fn(),
+  cap: vi.fn(async () => ({})), handle: () => () => {}, on: vi.fn(), intents: { send: vi.fn() }, call: vi.fn(),
 } }));
 const root = document.createElement("div");
 document.body.append(root);
@@ -127,4 +127,37 @@ it("retains the draft and reports a create conflict without overwriting the file
   expect(editor().state.doc.toString()).toBe("keep me");
   expect(mini.fs.write).not.toHaveBeenCalled();
   expect(root.querySelector('[role="status"]')?.textContent).toContain("Unsaved");
+});
+
+it("does not ask Agent directly about an old workspace when its hand-off fails late", async () => {
+  const refused = { ok: false, handler: null, status: "error" } as const;
+  let finish = () => {};
+  const held = new Promise<typeof refused>(resolve => { finish = () => resolve(refused); });
+  vi.mocked(mini.intents.send).mockReset().mockReturnValueOnce(held).mockResolvedValueOnce(refused);
+  vi.mocked(mini.call).mockReset().mockResolvedValue({ text: "Fixture response for the current selection" });
+  const ask = async () => {
+    await act(() => editor().dispatch({ selection: { anchor: 0, head: editor().state.doc.length } }));
+    const openMenu = root.querySelector<HTMLButtonElement>('[aria-label="Ask Agent about the selection"]');
+    if (!openMenu) throw new Error("Missing Ask Agent control");
+    await act(() => openMenu.click());
+    const explain = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.startsWith("Explain"));
+    if (!explain) throw new Error("Missing Explain action");
+    await act(() => explain.click());
+  };
+  try {
+    await open({ draft: { text: "const earlier = 1;", title: "Earlier" } });
+    await shown(1);
+    await ask();
+    expect(mini.intents.send).toHaveBeenCalledOnce();
+    await emit("context", { workspace: "ws-fresh" });
+    await act(async () => { finish(); await held; });
+    expect(mini.call).not.toHaveBeenCalled();
+    expect(root.querySelector('[role="dialog"]')).toBeNull();
+    await emit("intent", { intent: "share.text", data: { text: "const current = 2;", title: "Current" } });
+    await shown(1);
+    await ask();
+    await vi.waitFor(() => expect(mini.call).toHaveBeenCalledExactlyOnceWith("agent.ask.v1", {
+      prompt: expect.stringContaining("const current = 2;"),
+    }));
+  } finally { finish(); }
 });

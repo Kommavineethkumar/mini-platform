@@ -134,7 +134,8 @@ const grow = async (scroller: HTMLElement, text: string) => {
     const p = document.createElement("p");
     p.textContent = text;
     scroller.append(p);
-    await Promise.resolve();
+    await Promise.resolve(); // Let the mutation observer queue its frame first.
+    await new Promise(requestAnimationFrame);
   });
 };
 
@@ -145,6 +146,22 @@ describe("The thread pane in the chat", () => {
     measured(scroller, height);
     height.v = 900;
     await grow(scroller, "more of the reply");
+    expect(scroller.scrollTop).toBe(900);
+  });
+
+  it("follows nested text growth without ResizeObserver", async () => {
+    vi.stubGlobal("ResizeObserver", undefined);
+    const scroller = await threadChat();
+    const height = { v: 600 };
+    measured(scroller, height);
+    await grow(scroller, "start");
+    expect(scroller.scrollTop).toBe(600);
+    height.v = 900;
+    const reply = scroller.lastElementChild?.firstChild;
+    if (!reply) throw new Error("Expected a reply text node");
+    reply.nodeValue += " and more";
+    await Promise.resolve(); // Let the mutation observer queue its frame first.
+    await new Promise(requestAnimationFrame);
     expect(scroller.scrollTop).toBe(900);
   });
 
@@ -180,11 +197,21 @@ describe("The thread pane in the chat", () => {
     vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { measure = cb; } observe() {} disconnect() {} });
     const scroller = await threadChat();
     expect(root.querySelector(".ag-turnrail")).not.toBeNull();
+    const height = { v: 520 };
+    Object.defineProperty(scroller, "clientHeight", { get: () => height.v, configurable: true });
     const width = { v: 800 };
     Object.defineProperty(scroller, "clientWidth", { get: () => width.v, configurable: true });
     await act(async () => { measure(); });
     expect(root.querySelector(".ag-turnrail")).toBeNull();
     width.v = TURN_RAIL_PANE_MIN;
+    await act(async () => { measure(); });
+    expect(root.querySelector(".ag-turnrail")).not.toBeNull();
+    expect(root.querySelector(".ag-turnrail")?.parentElement).toBe(scroller.parentElement);
+    expect(scroller.parentElement?.classList.contains("ag-thread-pane")).toBe(true);
+    height.v = 90;
+    await act(async () => { measure(); });
+    expect(root.querySelector(".ag-turnrail")).toBeNull();
+    height.v = 520;
     await act(async () => { measure(); });
     expect(root.querySelector(".ag-turnrail")).not.toBeNull();
   });

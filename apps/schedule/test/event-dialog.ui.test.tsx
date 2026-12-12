@@ -3,7 +3,8 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { EventDialog, type EventDialogProps } from "../src/EventDialog";
-import { newDraft } from "../src/form";
+import { draftOf, newDraft } from "../src/form";
+import type { ScheduleEvent } from "../src/model";
 
 const root = document.createElement("div");
 document.body.append(root);
@@ -276,4 +277,21 @@ it.each([
   await act(() => button("Delete").click());
   await act(() => button(approve).click());
   expect(onDelete).toHaveBeenCalledExactlyOnceWith(scope);
+});
+
+it("saving only the title cannot swap attendees with the same display name", async () => {
+  const attendee = { id: "sam-invited", name: "Sam" };
+  const other = { id: "sam-other", name: "Sam" };
+  const base: ScheduleEvent = {
+    title: "Original event", start: new Date(2026, 11, 8, 10).getTime(), end: new Date(2026, 11, 8, 11).getTime(),
+    kind: "meeting", host: { id: "fixture", name: "Test host" }, attendees: [attendee],
+  };
+  const onSave = vi.fn(async () => {});
+  await show({ mode: "edit", base, initial: draftOf(base), known: [attendee, other], onSave });
+  await act(() => {
+    title().value = "Renamed event";
+    title().dispatchEvent(new Event("input", { bubbles: true }));
+    button("Save").click();
+  });
+  expect(onSave).toHaveBeenCalledExactlyOnceWith({ ...base, title: "Renamed event" }, "everyone");
 });

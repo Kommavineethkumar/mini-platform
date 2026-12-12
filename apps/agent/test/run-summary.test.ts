@@ -125,12 +125,27 @@ describe("what a run changed", () => {
   it("never says nothing changed when the record is not complete", () => {
     expect(changesLine(runChanges(run({ status: "done", steps: [step({ kind: "agent", action: "local_agent.edit", risk: "write_local" })] })))).toBe("changes not known");
     expect(changesLine(runChanges(run({ status: "done", steps: [step({ kind: "agent", action: "local_agent.read", risk: "read" })] })))).toBe("nothing changed on your Mac");
-    expect(runChanges(run({ status: "done", steps: [step({ action: "calendar.create.v1", risk: "write_external", unsettled: true })] }))).toMatchObject({ other: 1, unsure: true });
+    expect(runChanges(run({ status: "done", steps: [step({ action: "calendar.create.v1", risk: "write_external", unsettled: true })] }))).toMatchObject({ other: 0, unsure: true });
     expect(changesLine(runChanges(run({ status: "interrupted", steps: [step({ action: "mail.send.v1", risk: "send_publish", status: "running" })] })))).toBe("changes not known");
     expect(changesLine(runChanges(run({ status: "stopped", steps: [step({ action: "mail.send.v1", risk: "send_publish", status: "stopped" })] })))).toBe("changes not known");
     // A sub-task whose record is not here.
     const parent = run({ status: "done", steps: [step({ virtual: "delegate", subRunId: "sub1" }), step({ action: "browser.open.v1", risk: "write_local" })] });
     expect(changesLine(runChanges(parent))).toBe("1 tab opened, maybe more");
+  });
+
+  it("does not claim nothing changed when a local agent tool never reported its outcome", () => {
+    const unfinished = step({ kind: "agent", action: "local_agent.edit", status: "stopped" });
+    const read = step({ kind: "agent", action: "local_agent.read", status: "stopped", risk: "read" });
+    expect(changesLine(runChanges(run({ status: "stopped", steps: [unfinished, read] })))).toBe("changes not known");
+    expect(changesLine(runChanges(run({ status: "stopped", steps: [read] })))).toBe("nothing changed on your Mac");
+  });
+
+  it("does not claim an unconfirmed send or tab opening definitely happened", () => {
+    const send = step({ action: "mail.send.v1", risk: "send_publish", unsettled: true });
+    const tab = step({ action: "browser.open.v1", risk: "write_local", unsettled: true });
+    expect(runChanges(run({ status: "done", steps: [send, tab] }))).toMatchObject({ messages: 0, tabs: 0, unsure: true });
+    const confirmed = step({ action: "mail.send.v1", risk: "send_publish" });
+    expect(changesLine(runChanges(run({ status: "done", steps: [confirmed, send, tab] })))).toBe("1 message sent, maybe more");
   });
 
   it("counts what the sub-agent runs it started changed", () => {

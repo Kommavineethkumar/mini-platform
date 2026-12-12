@@ -2,12 +2,13 @@ import { BandRim } from "./Rim";
 import { anchorOf, slowUse } from "../state/firstHints";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, useTooltip } from "@mini/kit";
-import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW } from "../state/store";
+import { sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW } from "../state/store";
 import { hasActivities } from "../state/islandActivities";
 import { micActive } from "./micRuntime";
 import { PaneHeader, startSoloMove } from "./Panes";
 import { PaneBandActions } from "./ViewActions";
 import { LayoutPickerButton } from "./LayoutPicker";
+import { PaneCountButton } from "./PaneCount";
 import { IslandCard, IslandView } from "./Island";
 import { IslandHost } from "./voice/IslandHost";
 import { takeover } from "./voice/hostState";
@@ -19,7 +20,8 @@ import { TopbarInbox } from "./Inbox";
 import { OfflineChip } from "./OfflineChip";
 import { AppUpdateBand } from "./AppUpdateBand";
 import { BandLeft, BandRight, useBandFit, useBandRooms } from "./BrowserBand";
-import { bandHidesLayouts, bandView, wireToolbar } from "../state/toolbar";
+import { bandHidesLayouts, bandView, pageCardInk, wireToolbar } from "../state/toolbar";
+import { wireCardInk } from "../state/cardInk";
 import { strip as topbarStrip } from "../state/topbarActions";
 import { TopbarWidgets } from "./TopbarWidgets";
 import { RelayIndicator } from "./RelayIndicator";
@@ -158,7 +160,7 @@ function TopbarControls({ focusMode, others, relayInMenu }: { focusMode: boolean
   return (
     <span class="tb-ctl nodrag">
       <button type="button" class="ib tb-controls" data-testid="topbar-controls" aria-label="Controls" aria-haspopup="menu" aria-expanded={!!at} title="Controls: presenting, Do Not Disturb, windows" onClick={(e) => open(e as unknown as MouseEvent)}>
-        <Icon name="more" size={15} />
+        <Icon name="more" size={18} />
         {live && <span class="tb-ctl-dot" aria-hidden="true" />}
         {others > 0 && !live && <span class="tb-act-n num" aria-hidden="true">{others > 9 ? "9+" : others}</span>}
       </button>
@@ -197,24 +199,6 @@ export function BandSearch() {
 
 const isMacKeys = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
-/** One of the 1, 2, 3 pane buttons: the kit tooltip with the shortcut as keycaps (the OS `title` carries the same words in "native" mode). */
-function PaneCountButton({ m, on }: { m: 1 | 2 | 3; on: boolean }) {
-  const label = `${m} pane${m > 1 ? "s" : ""}`;
-  const disabled = m > maxPanes.value;
-  const { anchor, tip } = useTooltip({ label, shortcut: `Mod+${m}`, disabled });
-  return (
-    <>
-      <button type="button" class="ib" aria-label={label} aria-pressed={layout.value.mode === m} {...anchor}
-        disabled={disabled} onClick={(e) => { const was = layout.value.mode; setMode(m); if (m > 1 && m !== was) slowUse("split", anchorOf(e.currentTarget)); }} data-on={on ? "1" : undefined}>
-        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="2" y="3" width="12" height="10" rx="1.6" />{m >= 2 && <path d="M8 3v10" />}{m === 3 && <path d="M5 3v10M11 3v10" />}
-        </svg>
-      </button>
-      {tip}
-    </>
-  );
-}
-
 /** The Edit layout button: the kit tooltip with its shortcut as keycaps (the OS `title` carries the same words in "native" mode). */
 function EditLayoutButton() {
   const label = isEditing.value ? "Stop editing the layout" : "Edit layout";
@@ -224,7 +208,7 @@ function EditLayoutButton() {
       <button type="button" class="ib tb-edit nodrag" data-mini-edit-keep="" aria-label={label} aria-pressed={isEditing.value}
         aria-keyshortcuts={isMacKeys ? "Meta+Shift+E" : "Control+Shift+E"} {...anchor} onClick={toggleEditMode}
         style={isEditing.value ? { background: "color-mix(in srgb, var(--guide) 12%, transparent)", color: "var(--guide)" } : undefined}>
-        <EdIcon name="layout" size={15} />
+        <EdIcon name="layout" size={18} />
       </button>
       {tip}
     </>
@@ -289,6 +273,8 @@ export function TopBand() {
   const spaceRef = useRef<HTMLSpanElement>(null);
   // The Browser's bar in the band (state/toolbar.ts): navigation and the domain pill take the title's place, page items join the right group.
   useEffect(() => { wireToolbar(); }, []);
+  // The page's own colour in the card's strip (state/cardInk.ts): three variables on the root, only while a Browser is hosted.
+  useEffect(() => wireCardInk(document.documentElement, pageCardInk), []);
   const bv = bandView.value;
   const workspaceNamed = sidebarMode.value === "full" || (!bv && !solo && !!workspace);
   const bandRoom = useBandRooms(headerRef, !!bv);
@@ -301,10 +287,22 @@ export function TopBand() {
     if (!el) return;
     const root = document.documentElement;
     const free = spaceRef.current, band = headerRef.current;
+    let lastRight = -1;
+    let lastRoom = -1;
     const write = () => {
-      root.style.setProperty("--tb-right-w", `${Math.round(el.getBoundingClientRect().width)}px`);
+      const rw = Math.round(el.getBoundingClientRect().width);
+      if (rw !== lastRight) {
+        lastRight = rw;
+        root.style.setProperty("--tb-right-w", `${rw}px`);
+      }
       // The widest pill that fits in the middle of the band without covering the buttons either side (styles.css `.island-wrap`).
-      if (free && band) root.style.setProperty("--tb-room-w", `${centredRoom(band.getBoundingClientRect(), free.getBoundingClientRect())}px`);
+      if (free && band) {
+        const room = centredRoom(band.getBoundingClientRect(), free.getBoundingClientRect());
+        if (room !== lastRoom) {
+          lastRoom = room;
+          root.style.setProperty("--tb-room-w", `${room}px`);
+        }
+      }
     };
     write();
     // The measure leaves with the band: a theme whose frame draws no top band must not keep Classic's width on the root.
@@ -320,7 +318,7 @@ export function TopBand() {
     <header ref={headerRef} class="topband" data-mini-region="shell.topband" data-mini-region-label="Top bar" onMouseDown={windowDrag} aria-label="Window" data-voice={voiceUp ? "up" : undefined} aria-hidden={covered || voiceUp ? "true" : undefined} {...({ inert: covered || voiceUp } as object)}>
       {/* No box under Classic (display: contents); Liquid Glass makes it the band's leading capsule (liquid.css). */}
       <div class="tb-lead" data-glass="" data-glass-id="band-lead" data-glass-depth="1">
-        <IconButton icon="sidebar" label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} expanded={sidebarMode.value === "hidden" ? sidebarSheet.value : undefined} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} />
+        <IconButton icon="sidebar" size={18} label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} expanded={sidebarMode.value === "hidden" ? sidebarSheet.value : undefined} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} />
         {/* Rooms on a tablet (labs.tabletrooms): the Rooms sheet's way in, only in the tablet mode. */}
         <TabletRoomsButton />
         {bv ? (
@@ -367,13 +365,15 @@ export function TopBand() {
       <SeasonChip />
       <ActiveChips />
       {!focusMode && !hideLayouts && <div class="tb-layouts" role="group" aria-label="Layout" data-mini-region="shell.topband.layouts" data-mini-region-label="Layout buttons">
-        {bv ? <PaneCountButton m={mode === 1 ? 2 : 1} on={false} /> : ([1, 2, 3] as const).map((m) => <PaneCountButton key={m} m={m} on={mode === m} />)}
+        {/* Simple first: one button splits or joins the window, and the layout menu holds the rest (1, 2 or 3 panes, arrangements,
+            saved layouts). Mod+1, Mod+2 and Mod+3 still work everywhere. */}
+        <PaneCountButton m={mode === 1 ? 2 : 1} on={false} />
         <LayoutPickerButton />
       </div>}
       {/* The layout editor's way in and out: never inside a region that can be hidden (state/layoutEdit.ts PROTECTED_SHELL). */}
       <EditLayoutButton />
       <TopbarControls focusMode={focusMode} others={others} relayInMenu={relayInMenu} />
-      <IconButton icon="agent" label={agentOpen ? "Close agent panel" : "Open agent panel"} color="var(--agent-mark, var(--agent))" active={agentOpen} onClick={toggleAgentPanel} />
+      <IconButton icon="agent" size={18} label={agentOpen ? "Close agent panel" : "Open agent panel"} color={agentOpen ? "var(--agent-mark, var(--agent))" : "var(--card-ink-muted, var(--muted))"} active={agentOpen} onClick={toggleAgentPanel} />
       </div>
       <IslandCard />
       <WindowCaption />

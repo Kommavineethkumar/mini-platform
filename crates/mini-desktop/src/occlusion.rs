@@ -29,8 +29,9 @@ pub const LEASE: Duration = Duration::from_millis(3500);
 /// How every platform encodes a snapshot. JPEG: a page picture has no transparency, and a JPEG is a fraction of
 /// the PNG's size to encode, carry as base64 and decode in the shell.
 pub const SNAPSHOT_FORMAT: &str = "image/jpeg";
-/// JPEG quality (0..1) where the platform lets us choose it (macOS, Linux; WebView2 picks its own).
-pub const JPEG_QUALITY: f64 = 0.8;
+/// JPEG quality (0..1) where the platform lets us choose it (macOS, Linux; WebView2 picks its own). 0.9 keeps text
+/// edges clean when the picture stands in for a page under a menu, for about 0.3 ms more per 3000x2000 picture.
+pub const JPEG_QUALITY: f64 = 0.9;
 
 /// One snapshot, in shell CSS pixels (the page's last bounds) with the picture as base64 (no `data:` prefix),
 /// encoded as [`SNAPSHOT_FORMAT`].

@@ -24,7 +24,7 @@ const validCheck = (value: unknown): value is ApplyCheck => {
     && typeof check.reviewBinding === "string" && /^[a-f0-9]{64}$/.test(check.reviewBinding);
 };
 
-export function IdentityGroupsSection({ editable }: { editable: boolean }) {
+export function IdentityGroupsSection({ editable, onInUse }: { editable: boolean; onInUse?: (inUse: boolean) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [workspace, setWorkspace] = useState(mini.context?.workspace);
@@ -32,22 +32,25 @@ export function IdentityGroupsSection({ editable }: { editable: boolean }) {
   const actor = bare(s.me.user.id);
   const scope = JSON.stringify([s.account, actor, org, workspace]);
   return <ScopedIdentityGroups key={JSON.stringify([scope, editable])} account={s.account} org={org}
-    scope={scope} workspace={workspace} editable={editable} />;
+    scope={scope} workspace={workspace} editable={editable} onInUse={onInUse} />;
 }
 
-function ScopedIdentityGroups({ account, org, editable, scope, workspace }: {
-  account: string; org: string; editable: boolean; scope: string; workspace?: string;
+function ScopedIdentityGroups({ account, org, editable, scope, workspace, onInUse }: {
+  account: string; org: string; editable: boolean; scope: string; workspace?: string; onInUse?: (inUse: boolean) => void;
 }) {
   const res = useResource(async () => ({
     mappings: await api.idpMappings(org, account), workspaces: await api.workspaces(org, account),
   }), [org, account]);
   const saved = res.data?.mappings ?? null;
+  const inUse = !!saved && saved.length > 0;
+  useEffect(() => { onInUse?.(inUse); }, [inUse]);
   const workspaces = res.data?.workspaces ?? [];
   const [rows, setRows] = useState<MappingRow[]>([]);
   const nextRowId = useRef(0);
   const newRow = (mapping: IdpMapping): MappingRow => ({ id: nextRowId.current++, mapping });
   const [text, setText] = useState('{\n  "eng": ["subject-id"]\n}');
-  const [previewed, setPlan] = useState<{ text: string; result: IdpPlan } | null>(null);
+  const latestText = useRef(text);
+  const [previewed, setPlan] = useState<{ text: string; result: IdpPlan; revision: number } | null>(null);
   const plan = previewed?.text === text ? previewed.result : null;
   const skippedGroups = [...new Set(plan?.skippedGroups?.map(g => g.group) ?? [])];
   const noMappedGroups = !!plan && !!saved?.length && saved.every(m => skippedGroups.includes(m.group));
@@ -162,22 +165,24 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace }: {
     resetReview();
     return wrap(() => run({ done: "Group mappings saved" }, () => api.putIdpMappings(org, mappings.map((r) => ({ ...r, group: r.group.trim() })), account), () => res.reload()));
   };
-  const snapshot = () => { const p = parseSnapshot(text); if ("error" in p) { toast(p.error, "error"); return null; } return p.groups; };
+  const snapshot = (value: string) => { const p = parseSnapshot(value); if ("error" in p) { toast(p.error, "error"); return null; } return p.groups; };
   const preview = () => {
-    const g = snapshot();
+    const text = latestText.current;
+    const g = snapshot(text);
     if (!g) return;
     resetReview();
     const expected = revision.current;
     void wrap(async () => {
       try {
         const result = await api.idpPreview(org, g, account);
-        if (current(expected)) setPlan({ text, result });
+        if (current(expected)) setPlan({ text, result, revision: expected });
       } catch (e) { if (current(expected)) setNotice(toPortalError(e).message); }
     });
   };
   const apply = () => {
-    if (!editable || !journalReady || pending || !workspace || !plan || !binding || noMappedGroups || applying.current) return;
-    const g = snapshot();
+    if (!editable || !journalReady || pending || !workspace || !plan || !binding || noMappedGroups || applying.current ||
+        previewed?.revision !== revision.current) return;
+    const g = snapshot(text);
     if (!g) return;
     const expected = revision.current;
     const leaving = plan.removeFromOrganization.length;
@@ -245,7 +250,7 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace }: {
           try {
             const result = await api.idpPreview(org, g, account);
             if (current(expected)) {
-              setPlan({ text, result });
+              setPlan({ text, result, revision: expected });
               setNotice("Review the updated impact. Nothing was applied.");
             }
           } catch { /* Keep the pasted snapshot and let the admin preview again. */ }
@@ -261,7 +266,7 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace }: {
   };
 
   return (
-    <Section title="Identity provider groups" right={saved === null ? <Pill>Not available</Pill> : undefined}>
+    <Section title="Groups from your company directory" sub="Identity provider groups" right={saved === null ? <Pill>Not available</Pill> : undefined}>
       {editable && pending && <div>
         <p class="hint">A reviewed group application still needs confirmation. Checking does not apply it again.</p>
         <Button size="sm" disabled={busy} onClick={() => checkSaved()}>Check saved application</Button>
@@ -290,7 +295,7 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace }: {
             {error && rows.length > 0 && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
             {editable && saved.length > 0 && (
               <>
-                <TextArea label="Provider snapshot" rows={5} mono value={text} onInput={(v) => { resetReview(); setText(v); }} hint="Paste the groups and member IDs your provider returned. Leave missing groups out. An empty list means the provider confirmed that group has no members. Preview changes nothing." />
+                <TextArea label="Provider snapshot" rows={5} mono value={text} onInput={(v) => { latestText.current = v; resetReview(); setText(v); }} hint="Paste the groups and member IDs your provider returned. Leave missing groups out. An empty list means the provider confirmed that group has no members. Preview changes nothing." />
                 <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                   <Button size="sm" disabled={busy} onClick={preview}>Preview</Button>
                   <Button size="sm" kind="primary" disabled={busy || !journalReady || !!pending || !plan || !binding || plan.applied || noMappedGroups} onClick={apply}>Apply</Button>

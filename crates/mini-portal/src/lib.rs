@@ -25,6 +25,10 @@ extern crate self as mini_portal;
 mod collaboration_tests;
 #[cfg(test)]
 mod perf_bench;
+#[cfg(test)]
+mod scale_bench;
+#[cfg(test)]
+mod stream_load;
 
 pub mod appconfig;
 pub mod boardcfg;
@@ -32,16 +36,20 @@ pub mod boardtpl;
 pub mod catalog_bundle;
 pub mod compute_pool;
 pub mod crypto;
+pub mod edge_mux;
 pub mod events;
 pub mod health;
 pub mod federation;
 pub mod gateway_proxy;
+pub mod global_scale;
 pub mod http;
+pub mod hyper_scale;
 pub mod joint_run;
 pub mod knowledge;
 pub mod mentions;
 pub mod model;
 pub mod perm;
+pub mod planetary;
 pub mod policy_preview;
 pub mod ratelimit;
 pub mod redact;

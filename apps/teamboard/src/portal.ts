@@ -413,8 +413,8 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     removeDependency: (id: string, depId: string) => c.request<{ task: Task }>("DELETE", `/tasks/${enc(id)}/dependencies/${enc(depId)}`).then((r) => r.task),
     /** Approval before an agent runs a high risk task. The portal answers with the task when it supports approvals. */
     requestApproval: (id: string) => c.request("POST", `/tasks/${enc(id)}/request-approval`, {}).then(taskIn),
-    approveTask: (id: string) => c.request("POST", `/tasks/${enc(id)}/approve`, {}).then(taskIn),
-    rejectTask: (id: string) => c.request("POST", `/tasks/${enc(id)}/reject`, {}).then(taskIn),
+    approveTask: (id: string, expectedUpdatedAt?: number) => c.request("POST", `/tasks/${enc(id)}/approve`, { expectedUpdatedAt }).then(taskIn),
+    rejectTask: (id: string, expectedUpdatedAt?: number) => c.request("POST", `/tasks/${enc(id)}/reject`, { expectedUpdatedAt }).then(taskIn),
     deleteTask: (id: string) => c.request("DELETE", `/tasks/${enc(id)}`),
     previewDeletion: async (id: string): Promise<TaskDeletionReview> => {
       const preview = await c.request<TaskDeletionReview>("GET", `/tasks/${enc(id)}/deletion-review`);

@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { ComponentChildren, ComponentType, RenderableProps } from "preact";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import {
   CollabAvatarStack,
@@ -16,27 +17,53 @@ import { isAssignedPlanNotice, notifications, openAssignedPlanNotice, readNotifi
 import { externalReviewWords } from "../externalReview";
 import { useLive, useSession, type Session } from "../session";
 import { bare } from "../util";
-import { Async, toast, useResource } from "../kitx";
-import { FILTER_LABEL, KIND_PILL, applyFilter, filterCounts, inboxKind, mentionToast, newMentions, visibleFilters, type InboxFilter } from "../inboxFilter";
+import { Async, toast, useResource, type Resource } from "../kitx";
+import { KIND_PILL, mentionToast, newMentions } from "../inboxFilter";
+import { NEEDS_LIMIT, NEED_FILTER_LABEL, applyNeedFilter, needCounts, needFilters, whatNeedsMe, type NeedFilter, type NeedItem } from "../whatNeedsMe";
+import { isoDay } from "../projects";
+import type { OrgTask } from "../types";
 import { openBoard } from "./Projects";
 import { BlockedEscalation } from "./BlockedEscalation";
+import { ApprovalsRow, DueLine, NEEDS_TITLE, NeedsEmpty, TaskRow } from "./WhatNeedsMe";
 
-export function CollaborationInbox() {
+/** What Home already has loaded and hands to the list, so one list shows it all: this person's tasks and the approvals count. */
+export type NeedsExtra = {
+  tasks?: readonly OrgTask[] | undefined;
+  today?: string | undefined;
+  /** Approvals waiting; leave undefined for someone who may not open Approvals. */
+  approvals?: number | undefined;
+  onApprovals?: (() => void) | undefined;
+};
+export type InboxLayoutProps = { inbox: Resource<OrgNotification[]>; needs: (extra?: NeedsExtra) => ComponentChildren };
+type InboxProps = { layout?: ComponentType<InboxLayoutProps> | undefined };
+
+/** Home's "Needs you": one account-scoped notification read, merged with what the page hands in. */
+export function CollaborationInbox({ layout }: RenderableProps<InboxProps>) {
   const s = useSession();
   const org = bare(s.org.id);
-  // Never keep a previous account's rows mounted while this account is loading.
-  return <ScopedInbox key={JSON.stringify([s.account, org])} s={s} org={org} />;
+  // A reused account may now belong to a different person; retire the previous inbox while loading.
+  return <ScopedInbox key={JSON.stringify([s.account, org, s.me.user.id])} s={s} org={org} layout={layout} />;
 }
 
-function ScopedInbox({ s, org }: { s: Session; org: string }) {
+function ScopedInbox({ s, org, layout: Layout }: InboxProps & { s: Session; org: string }) {
   const rows = useResource(() => notifications(s.account, org), [], false, []);
+  const needs = (extra?: NeedsExtra) => <InboxRows s={s} org={org} rows={rows} extra={extra} />;
+  return Layout ? <Layout inbox={rows} needs={needs} /> : needs();
+}
+
+function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Resource<OrgNotification[]>; extra?: NeedsExtra | undefined }) {
   const [readError, setReadError] = useState("");
   const [room, setRoom] = useState<CollabRoom<unknown, unknown> | null>(null);
   const state = useCollabRoom(room);
   const active = useRef(false);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const refresh = () => { if (active.current) void rows.reload(); };
-  const [filter, setFilter] = useState<InboxFilter>("all");
+  const [filter, setFilter] = useState<NeedFilter>("all");
+  const [showAll, setShowAll] = useState(false);
+  const [deciding, setDeciding] = useState(0);
+  const today = extra?.today ?? isoDay();
+  const merged = useMemo(() => whatNeedsMe({ tasks: extra?.tasks ?? [], meId: s.me.user.id, today, notifications: rows.data ?? [], approvals: extra?.approvals }),
+    [extra?.tasks, extra?.approvals, rows.data, s.me.user.id, today]);
   // NTF-11: a mention that arrives while the inbox is open is announced once, with a way to open it. The rows waiting
   // when the inbox first loads are not announced.
   const seen = useRef<Set<string> | null>(null);
@@ -48,13 +75,15 @@ function ScopedInbox({ s, org }: { s: Session; org: string }) {
   }, [rows.data]);
   const marking = useRef(new Set<string>());
   const [reading, setReading] = useState<ReadonlySet<string>>(new Set());
-  const mark = (id: string, failure: string) => {
+  // `also`: unread copies of the same notice (whatNeedsMe lists them as one row); they are read with it.
+  const mark = (id: string, failure: string, also: readonly string[] = []) => {
     if (!active.current || marking.current.has(id)) return false;
     marking.current.add(id);
     setReading(new Set(marking.current));
     void (async () => {
       try {
         await readNotification(s.account, org, id);
+        for (const copy of also) await readNotification(s.account, org, copy);
         if (active.current) await rows.reload();
       } catch {
         if (active.current) setReadError(failure);
@@ -65,8 +94,8 @@ function ScopedInbox({ s, org }: { s: Session; org: string }) {
     })();
     return true;
   };
-  function openRow(item: OrgNotification) {
-    if (!active.current || isAssignedPlanNotice(item) || (!item.readAt && !mark(item.id, "Could not mark this item as read. Open it again to retry."))) return;
+  function openRow(item: OrgNotification, also: readonly string[] = []) {
+    if (!active.current || isAssignedPlanNotice(item) || (!item.readAt && !mark(item.id, "Could not mark this item as read. Open it again to retry.", also))) return;
     setReadError("");
     // A mention in a message opens its thread at that message, here in Portal's Messages.
     if (item.kind === "message") s.go("messages", { conversation: item.conversationId, message: item.messageId });
@@ -110,13 +139,49 @@ function ScopedInbox({ s, org }: { s: Session; org: string }) {
     });
     return () => { clearTimeout(timer); off?.(); };
   }, [s.account, org]);
+  const openTask = (t: OrgTask) => openBoard(s, { workspaceId: bare(t.workspaceId), projectId: t.projectId ? bare(t.projectId) : null, task: t.id });
+  const chips = needFilters(merged.items);
+  const shown = chips.includes(filter) ? filter : "all";
+  const counts = needCounts(merged.items);
+  const list = applyNeedFilter(merged.items, shown);
+  const visible = showAll ? list : list.slice(0, NEEDS_LIMIT);
+  const waiting = merged.waiting + deciding;
+  // The inbox read may fail while the tasks and approvals Home handed in are fine: those rows still show.
+  const loaded = rows.data !== undefined;
+  const noticeRow = (it: Extract<NeedItem, { type: "notice" }>) => {
+    const item = it.notice;
+    const words = notificationWords(item);
+    return (
+      <li key={it.key} class="portal-row pt-need" data-need={it.kind}>
+        <Pill kind={KIND_PILL[it.kind].tone}>{KIND_PILL[it.kind].label}</Pill>
+        <div class="pt-need-body">
+          <b>{words.who}</b> {words.action} <b>{item.title}</b>
+          {(item.kind === "task" || item.kind === "message") && <p>{item.body}</p>}
+          {it.due && <DueLine due={it.due} />}
+          {item.externalReview && <ExternalReviewLine review={item.externalReview} onRefreshed={refresh} />}
+          {isAssignedPlanNotice(item) && <AssignedPlanPreview
+            key={JSON.stringify([s.account, s.me.user.id, org, item.id, item.taskId, item.workspaceId, item.projectId])}
+            account={s.account} person={s.me.user.id} org={org} row={item} />}
+        </div>
+        {isAssignedPlanNotice(item) ? (
+          !item.readAt && <Button size="sm" disabled={reading.has(item.id)} onClick={() => {
+            if (mark(item.id, "Could not mark this item as read. Try again.", it.also)) setReadError("");
+          }}>Mark as read</Button>
+        ) : <Button size="sm" disabled={reading.has(item.id)} onClick={() => { openRow(item, it.also); }}>
+          {item.kind === "message" ? "Open message" : "Open thread"}
+        </Button>}
+        {!item.readAt && <span role="img" aria-label="Unread" class="pt-need-dot">●</span>}
+      </li>
+    );
+  };
   return (
+    <div data-testid="needs-you">
     <Section
-      title="Mentions inbox"
-      sub="Mentions of you, and tasks assigned to you or your bots, across your organisation."
+      title={NEEDS_TITLE}
+      sub={waiting > 0 ? <output class="num" aria-label={`${waiting} waiting`}>{waiting}</output> : undefined}
     >
       {room && (
-        <div style={{ display: "flex", gap: "var(--sp-2)", marginBottom: "var(--sp-3)" }}>
+        <div class="pt-need-presence">
           <CollabStatusPill
             scope={room.scope}
             peers={state.peers}
@@ -125,45 +190,27 @@ function ScopedInbox({ s, org }: { s: Session; org: string }) {
           <CollabAvatarStack peers={state.peers} />
         </div>
       )}
-      <BlockedEscalation org={org} routedToMe />
+      <BlockedEscalation org={org} routedToMe hideEmpty onCount={setDeciding} />
       {readError && <p role="alert">{readError}</p>}
-      <Async res={rows} isEmpty={(items) => items.length === 0} empty={<p class="muted">You're all caught up. Mention a teammate with @ in a task comment.</p>}>
-        {(all) => { const chips = visibleFilters(all); const shown = chips.includes(filter) ? filter : "all"; const counts = filterCounts(all); return <>
-        {chips.length > 0 && (
-          <ChipGroup label="Show" class="pt-inbox-filters">
-            {chips.map((f) => <Chip key={f} pressed={shown === f} count={counts[f] || undefined} onClick={() => setFilter(f)}>{FILTER_LABEL[f]}</Chip>)}
-          </ChipGroup>
-        )}
-        {applyFilter(all, shown).map((item) => (
-          <div key={item.id} class="portal-row">
-            <Pill kind={KIND_PILL[inboxKind(item)].tone}>{KIND_PILL[inboxKind(item)].label}</Pill>
-            <div style={{ flex: 1 }}>
-              <b>{notificationWords(item).who}</b> {notificationWords(item).action} <b>{item.title}</b>
-              {(item.kind === "task" || item.kind === "message") && <p>{item.body}</p>}
-              {item.externalReview && <ExternalReviewLine review={item.externalReview} onRefreshed={refresh} />}
-              {isAssignedPlanNotice(item) && <AssignedPlanPreview
-                key={JSON.stringify([s.account, s.me.user.id, org, item.id, item.taskId, item.workspaceId, item.projectId])}
-                account={s.account} person={s.me.user.id} org={org} row={item} />}
-            </div>
-            {isAssignedPlanNotice(item) ? (
-              !item.readAt && <Button size="sm" disabled={reading.has(item.id)} onClick={() => {
-                if (mark(item.id, "Could not mark this item as read. Try again.")) setReadError("");
-              }}>Mark as read</Button>
-            ) : <Button
-              size="sm"
-              disabled={reading.has(item.id)}
-              onClick={() => {
-                openRow(item);
-              }}
-            >
-              {item.kind === "message" ? "Open message" : "Open thread"}
-            </Button>}
-            {!item.readAt && <span role="img" aria-label="Unread">●</span>}
-          </div>
-        ))}
-        </>; }}
-      </Async>
+      {(!loaded || rows.error) && <Async res={rows} rows={3}>{() => null}</Async>}
+      {loaded && merged.items.length === 0 && deciding === 0 && <NeedsEmpty />}
+      {chips.length > 0 && (
+        <ChipGroup label="Show" class="pt-inbox-filters">
+          {chips.map((f) => <Chip key={f} pressed={shown === f} count={counts[f] || undefined} onClick={() => setFilter(f)}>{NEED_FILTER_LABEL[f]}</Chip>)}
+        </ChipGroup>
+      )}
+      {visible.length > 0 && (
+        <ul class="portal-list" aria-label="Items that need you">
+          {visible.map((it) => it.type === "approvals" ? <ApprovalsRow key={it.key} count={it.count} onOpen={extra?.onApprovals} />
+            : it.type === "task" ? <TaskRow key={it.key} item={it} onOpen={() => openTask(it.task)} />
+            : noticeRow(it))}
+        </ul>
+      )}
+      {list.length > NEEDS_LIMIT && (
+        <div><Button size="sm" kind="ghost" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show ${list.length - NEEDS_LIMIT} more`}</Button></div>
+      )}
     </Section>
+    </div>
   );
 }
 
@@ -187,13 +234,13 @@ function AssignedPlanPreview({ account, person, org, row }: {
       if (request.current === expected) setView({kind:"error"});
     }
   };
-  return <section aria-label={outcome ? `Version ${version} decision` : revision ? "Published Agent plan preview" : "Agent plan feedback"}>
-    {!view || view.kind === "error" ? <Button size="sm" onClick={() => void open()}>{version === 3 ? (outcome ? "Open version 3 decision" : "Preview version 3") :
-      (outcome ? "Open revised decision" : revision ? "Preview revised plan" : "Open feedback")}</Button> : null}
-    {view?.kind === "loading" && <p role="status">Checking the exact review…</p>}
-    {view?.kind === "error" && <p role="alert">{outcome ? "Mini could not open this exact revised decision. The review may have changed."
-      : revision ? "Mini could not open this exact revised plan. The review may have changed."
-      : "Mini could not open this exact feedback. The review may have changed."}</p>}
+  // One name per thing, used on the button, the label and the error: the feedback, the revised plan (version 2), plan version 3.
+  const plan = version === 3 ? "plan version 3" : "revised plan";
+  const what = outcome ? `decision on ${plan}` : revision ? plan : "feedback";
+  return <section aria-label={outcome ? `Decision on ${plan}` : revision ? `Agent plan preview: ${plan}` : "Feedback on the agent plan"}>
+    {!view || view.kind === "error" ? <Button size="sm" onClick={() => void open()}>{outcome ? `Read ${what}` : revision ? `Preview ${plan}` : "Read feedback"}</Button> : null}
+    {view?.kind === "loading" && <p role="status">Opening the {what}…</p>}
+    {view?.kind === "error" && <p role="alert">Mini could not open the {what}. The review may have changed. Try again, or open the task on the board.</p>}
     {view?.kind === "feedback" && revision && <p>Version {version} · Read-only preview. Open the review in Team Board to record a decision.</p>}
     {view?.kind === "feedback" && <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{view.text}</p>}
     {view && <Button size="sm" onClick={() => { request.current = undefined; setView(undefined); }}>{outcome ? "Close decision" : revision ? "Close preview" : "Close feedback"}</Button>}
@@ -206,7 +253,7 @@ function ExternalReviewLine({ review, onRefreshed }: { review: NonNullable<OrgNo
   const [busy, setBusy] = useState(false);
   const color = w.tone === "ok" ? "var(--ok, #1a7f37)" : w.tone === "warn" ? "var(--warn, #9a6700)" : "var(--muted, #6e7781)";
   return (
-    <section class="muted" style={{ marginTop: "var(--sp-1)", fontSize: "var(--fs-body)" }} aria-label="Linked external review">
+    <section class="muted" style={{ marginTop: "var(--sp-1)", fontSize: "var(--fs-body)" }} aria-label="Linked review outside Mini">
       <div>
         {w.label} · {w.upstream} ·{" "}
         {w.href ? <a href={w.href} target="_blank" rel="noopener noreferrer">{w.open} ↗</a> : <span>{w.open}</span>}

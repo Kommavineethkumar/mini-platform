@@ -14,6 +14,7 @@
 import { api } from "../api/client";
 import { broadcast, framesOf } from "../frame/bridge";
 import { BROWSER_APP, labById, readLab } from "./labs";
+import { forgetBrowsedLayouts } from "./layoutRecallStore";
 
 /** The command the Browser listens for (`HISTORY_CLEARED_COMMAND` in apps/browser/src/core/lookAgainHistoryTie.ts). */
 export const HISTORY_CLEARED_COMMAND = "lookAgain.historyCleared";
@@ -109,10 +110,15 @@ export function startClearedRelay(): () => void {
   };
 }
 
-/** Delete browsing data through the host, then tell the Browser what went. Answers the host's own count. */
-export async function clearBrowsingHistory(b: ClearBrowsingBody = {}): Promise<{ cleared: number }> {
+/**
+ * Delete browsing data through the host, then tell the Browser what went. Answers the host's own count and, when Half-remembered's
+ * layout history kept pages from that range, how many it took out (`layoutPages`, state/recallBrowsingCleared.ts), so the history
+ * the person cleared does not live on there.
+ */
+export async function clearBrowsingHistory(b: ClearBrowsingBody = {}): Promise<{ cleared: number; layoutPages?: number }> {
   const until = Date.now();
   const r = await api.clearBrowsingHistory(b);
   void tellBrowsersCleared(b, until);
-  return r;
+  const pages = forgetBrowsedLayouts({ ...(b.since !== undefined ? { since: b.since } : {}), until, ...(b.agentOnly ? { agentOnly: true } : {}) });
+  return pages ? { ...r, layoutPages: pages } : r;
 }

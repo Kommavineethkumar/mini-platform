@@ -164,6 +164,11 @@ async function mount(s = session()) {
   await settle();
 }
 const settle = async () => { for (let i = 0; i < 5; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const emitPortal = (type: string, event: unknown) => {
+  const listeners = world.listeners.get(type);
+  if (!listeners?.size) throw new Error(`Missing listener for ${type}`);
+  for (const cb of listeners) cb(event);
+};
 const rows = () => [...root.querySelectorAll<HTMLButtonElement>(".msg-row")];
 const rowFor = (name: RegExp) => rows().find((b) => name.test(b.getAttribute("aria-label") ?? ""))!;
 const button = (name: RegExp) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => name.test(b.getAttribute("aria-label") || b.textContent || ""))!;
@@ -204,11 +209,11 @@ describe("the list", () => {
   it("moves a conversation up and shows its line when a message arrives live", async () => {
     await mount();
     const m = stored("c3", 3, { from: "user:zed@other.example" as Address, body: "Looks good", subject: "Launch notes", at: 9000 });
-    await act(async () => world.listeners.get("portal.message.created")!.forEach((cb) => cb({ account: "acct", orgId: "org1", data: { conversation: "c3", seq: 3, kind: "mail", message: m } })));
-    expect((rows()[0] as HTMLButtonElement).querySelector(".msg-row-line")?.textContent).toBe("zed@other.example: Looks good");
+    await act(async () => emitPortal("portal.message.created", { account: "acct", orgId: "org1", data: { conversation: "c3", seq: 3, kind: "mail", message: m } }));
+    expect(rows()[0]?.querySelector(".msg-row-line")?.textContent).toBe("zed@other.example: Looks good");
     // another org's event changes nothing
-    await act(async () => world.listeners.get("portal.message.created")!.forEach((cb) => cb({ account: "acct", orgId: "org2", data: { conversation: "c2", seq: 2, kind: "dm", message: stored("c2", 2, { at: 99999 }) } })));
-    expect((rows()[0] as HTMLButtonElement).querySelector(".msg-row-title")?.textContent).toBe("Launch notes");
+    await act(async () => emitPortal("portal.message.created", { account: "acct", orgId: "org2", data: { conversation: "c2", seq: 2, kind: "dm", message: stored("c2", 2, { at: 99999 }) } }));
+    expect(rows()[0]?.querySelector(".msg-row-title")?.textContent).toBe("Launch notes");
   });
 
   it.each(["stale list","stale error"])("keeps the current message list when a superseded refresh returns (%s)", async (outcome) => {
@@ -218,7 +223,7 @@ describe("the list", () => {
     expect(world.calls.filter(([kind]) => kind==="conversations")).toHaveLength(1);
     world.convs[0] = { ...world.convs[0], title:"Latest design decisions" };
     await act(async () => {
-      for (const cb of world.listeners.get("portal.resync") ?? []) cb({ account:"acct",orgId:"org1" });
+      emitPortal("portal.resync", { account: "acct", orgId: "org1" });
       await new Promise(resolve => setTimeout(resolve,430));
     });
     await settle();
@@ -241,7 +246,7 @@ describe("the list", () => {
       expect(reads()).toHaveLength(1);
       world.convs[0] = { ...world.convs[0], title:"New workspace channel title" };
       await act(async () => {
-        for (const cb of world.listeners.get("portal.resync") ?? []) cb({ account:"acct",orgId:"org1" });
+        emitPortal("portal.resync", { account: "acct", orgId: "org1" });
         await new Promise(resolve => setTimeout(resolve,430));
       });
       await settle();
@@ -260,7 +265,7 @@ describe("the list", () => {
     const title = kind==="channel" ? "# design" : "Launch notes";
     const created = (seq: number,body: string,at: number) => {
       const message = stored(id,seq,{ body,at });
-      for (const cb of world.listeners.get("portal.message.created") ?? []) cb({
+      emitPortal("portal.message.created", {
         account:"acct",orgId:"org1",data:{ conversation:id,seq,kind,message },
       });
     };
@@ -268,8 +273,10 @@ describe("the list", () => {
       created(64,"Newest collaboration update",9000);
       created(63,"Older delayed preview",100);
     });
-    expect((rows()[0] as HTMLButtonElement).querySelector(".msg-row-title")?.textContent).toBe(title);
-    expect((rows()[0] as HTMLButtonElement).querySelector(".msg-row-line")?.textContent).toContain("Newest collaboration update");
+    const first = rows()[0];
+    if (!first) throw new Error("Missing conversation after message delivery");
+    expect(first.querySelector(".msg-row-title")?.textContent).toBe(title);
+    expect(first.querySelector(".msg-row-line")?.textContent).toContain("Newest collaboration update");
     expect(root.textContent).not.toContain("Older delayed preview");
   });
 
@@ -337,7 +344,7 @@ describe("a thread", () => {
     const row = () => rowFor(/^Channel: design/);
     try {
       await act(async () => {
-        for (const cb of world.listeners.get("portal.resync") ?? []) cb({ account:"acct",orgId:"org1" });
+        emitPortal("portal.resync", { account: "acct", orgId: "org1" });
         await new Promise(resolve => setTimeout(resolve,430));
       });
       expect(world.calls.filter(([kind]) => kind==="conversations")).toHaveLength(2);
@@ -354,7 +361,7 @@ describe("a thread", () => {
       world.messages.c1.push(stored("c1",61));
       world.messages.c2.push(stored("c2",2));
       await act(async () => {
-        for (const cb of world.listeners.get("portal.resync") ?? []) cb({ account:"acct",orgId:"org1" });
+        emitPortal("portal.resync", { account: "acct", orgId: "org1" });
         await new Promise(resolve => setTimeout(resolve,430));
       });
       await settle();

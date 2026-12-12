@@ -119,6 +119,24 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
         if (typeof r?.swapped !== "boolean") throw Object.assign(new Error("Host does not support atomic storage."), { code: "unsupported_atomic_response" });
         return r.swapped;
       },
+      async compareExchangeMany(ops) {
+        const checks: Record<string, unknown> = {};
+        const entries: Record<string, unknown> = {};
+        const deleteKeys: string[] = [];
+        for (const op of ops) {
+          checks[op.key] = op.expected === undefined ? { present: false } : { present: true, value: op.expected };
+          if (op.value !== undefined) entries[op.key] = op.value;
+          else if (op.expected !== undefined) deleteKeys.push(op.key);
+        }
+        const r = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", {
+          checks,
+          entries,
+          ...(deleteKeys.length ? { deleteKeys } : {}),
+          expectedWorkspace: ctx.context?.workspace,
+        });
+        if (typeof r?.swapped !== "boolean") throw Object.assign(new Error("Host does not support atomic storage."), { code: "unsupported_atomic_response" });
+        return r.swapped;
+      },
       async get(key) {
         const r = await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key });
         return (r?.value ?? undefined) as never;

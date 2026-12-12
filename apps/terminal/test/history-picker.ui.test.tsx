@@ -54,3 +54,44 @@ it("inserts the current history match once before repaint", async () => {
   });
   expect(pick).toHaveBeenCalledExactlyOnceWith("work second");
 });
+
+it("waits for composition to finish before inserting a history match", async () => {
+  document.body.append(root);
+  const pick = vi.fn();
+  const search = (q: string) => ["fixture 仮", "fixture 確定"].filter(line => line.includes(q));
+  await act(() => { render(<HistoryPicker search={search} ended={false} onPick={pick} onClose={() => {}} />, root); });
+  const input = root.querySelector<HTMLInputElement>('[role="combobox"]');
+  if (!input) throw new Error("Missing history search field");
+  const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await act(() => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = "仮";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const draft = root.querySelector<HTMLElement>('[role="option"]');
+  if (draft?.textContent !== "fixture 仮") throw new Error("Missing candidate for unfinished text");
+  await act(() => { draft.click(); enter(); });
+  expect(pick).not.toHaveBeenCalled();
+  await act(() => {
+    input.value = "確定";
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "確定" }));
+    enter();
+  });
+  expect(pick).toHaveBeenCalledExactlyOnceWith("fixture 確定");
+});
+
+it("highlights the exact original text after a Unicode case expansion", async () => {
+  document.body.append(root);
+  const command = "fixture İstanbul logs";
+  const search = (q: string) => command.toLowerCase().includes(q.toLowerCase()) ? [command] : [];
+  await act(() => render(<HistoryPicker search={search} ended={false} onPick={vi.fn()} onClose={() => {}} />, root));
+  const input = root.querySelector<HTMLInputElement>('[role="combobox"]');
+  if (!input) throw new Error("Missing history search field");
+  await act(() => {
+    input.value = "LOGS";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const row = root.querySelector('[role="option"]');
+  expect(row?.textContent).toBe(command);
+  expect(row?.querySelector("b")?.textContent).toBe("logs");
+});

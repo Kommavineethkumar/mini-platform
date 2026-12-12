@@ -78,3 +78,10 @@ describe("which closed tabs Reopen could still bring back (kin:kept)", () => {
     expect(await keptKinTabs(["t_pub"])).toEqual([]);
   });
 });
+
+it("gives Kin reopening the same saved pinned place without taking focus", async () => {
+  const home = { url: "https://fixture.example/pin", title: "Kept pin", spot: { x: 0, y: 400, at: 5 } };
+  kv.set(KV.closed, [rec({ pinned: true, home })]);
+  expect(await reopenKinTab("t_ring")).toMatchObject({ ids: ["t_ring"] });
+  expect(s.dispatch[0]).toMatchObject({ type: "open", pinned: true, home, activate: false });
+});

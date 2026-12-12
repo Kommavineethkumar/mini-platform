@@ -244,12 +244,12 @@ pub fn can(tx: &mut dyn Tx, user: &User, perm: Perm, target: &Target) -> MiniRes
     Ok(allowed(&roles, perm))
 }
 
-/// Like [`can`], but returns `forbidden` (or `not_found` when the caller cannot even see it).
-pub fn require(tx: &mut dyn Tx, user: &User, perm: Perm, target: &Target) -> MiniResult<()> {
+/// Like [`can`], returning resolved [`Roles`] on success or `forbidden`/`not_found` on failure.
+pub fn require_roles(tx: &mut dyn Tx, user: &User, perm: Perm, target: &Target) -> MiniResult<Roles> {
     let need_policy = matches!(perm, Perm::Publish | Perm::Approve);
     let roles = resolve_with(tx, user, target, need_policy, true)?;
     if allowed(&roles, perm) {
-        return Ok(());
+        return Ok(roles);
     }
     // Hide the existence of orgs/workspaces/projects from people who cannot see them.
     let visible = match roles.target {
@@ -265,6 +265,11 @@ pub fn require(tx: &mut dyn Tx, user: &User, perm: Perm, target: &Target) -> Min
     } else {
         Err(hidden(tx, user, target))
     }
+}
+
+/// Like [`can`], but returns `forbidden` (or `not_found` when the caller cannot even see it).
+pub fn require(tx: &mut dyn Tx, user: &User, perm: Perm, target: &Target) -> MiniResult<()> {
+    require_roles(tx, user, perm, target).map(|_| ())
 }
 
 /// `not_found`; for someone who was removed from it, with who removed them and when (`access_removed`). Only they have

@@ -157,6 +157,21 @@ it("Ask the Agent sends once while a send is in flight, and says it was sent", a
   expect(button("Ask the Agent")?.disabled).toBe(false);
 });
 
+it("does not send a different page's replacement draft using the previous preview's button", async () => {
+  await show(draftOf(part(1, "Reviewed note")));
+  const send = button("Ask the Agent");
+  if (!send) throw new Error("Missing design-send button");
+  const replacement = { ...draftOf(part(1, "Unreviewed note")), tabId: "t2", url: "https://fixture.example/new" };
+  await act(async () => {
+    designDraft.value = replacement;
+    send.click();
+  });
+  expect(flow.sendDesignDraft).not.toHaveBeenCalled();
+  expect(designDraft.value).toBe(replacement);
+  await click("Ask the Agent");
+  expect(flow.sendDesignDraft).toHaveBeenCalledTimes(1);
+});
+
 it("says the page changed when the draft no longer matches it, and stays quiet for the other outcomes", async () => {
   await show(draftOf(part(1)));
   flow.sendDesignDraft.mockResolvedValueOnce("changed");
@@ -184,6 +199,22 @@ it("Cancel discards a draft with no notes at once", async () => {
   await click("Cancel");
   expect(designDraft.value).toBeNull();
   expect(body().textContent).not.toContain("Tell the Agent about this page");
+});
+
+it("asks again before discarding a replacement draft", async () => {
+  await show(draftOf(part(1, "First notes")));
+  await click("Cancel");
+  expect(button("Discard notes")).toBeDefined();
+  const replacement = { ...draftOf(part(1, "Keep these notes")), tabId: "t2" };
+  await show(replacement);
+  // The old confirmation must not be usable on another set of notes.
+  const visibleChoice = button("Cancel") ?? button("Discard notes");
+  if (!visibleChoice) throw new Error("Expected a choice for the replacement draft");
+  await act(() => { visibleChoice.click(); });
+  expect(designDraft.value).toBe(replacement);
+  expect(button("Discard notes")).toBeDefined();
+  await click("Discard notes");
+  expect(designDraft.value).toBeNull();
 });
 
 it("asks once before throwing written notes away, and typing again withdraws the question", async () => {

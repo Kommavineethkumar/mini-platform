@@ -108,3 +108,52 @@ it("retires the canceled recipe editor before a stale Save can fire", async () =
     if (originalUI) Object.defineProperty(mini, "ui", originalUI);
   }
 });
+
+it("honors a lowered recipe mode when Save follows the selection before repaint", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const fixture: Recipe = { ...recipe, actions: [], mode: "full" };
+  const save = vi.spyOn(api, "save").mockRejectedValue(new Error("Fixture stops after capturing mode"));
+  try {
+    await act(() => render(<Editor recipe={fixture} actions={[]} onClose={() => {}} onSaved={() => {}} />, root));
+    const buttons = [...root.querySelectorAll("button")];
+    const read = buttons.find(b => b.textContent?.trim() === "Read");
+    const commit = buttons.find(b => b.textContent?.trim() === "Save");
+    if (!read || !commit) throw new Error("Missing Read or Save button");
+    expect(read.disabled).toBe(false);
+    await act(() => { read.click(); commit.click(); });
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: fixture.id, mode: "read" }));
+  } finally { await act(() => render(null, root)); root.remove(); }
+});
+
+it.each(["Title", "Description", "What should the agent do?"])("does not save a recipe while %s is being composed", async label => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const fixture = { ...recipe, actions: [] };
+  const save = vi.spyOn(api, "save").mockResolvedValue(fixture);
+  const originalUI = Object.getOwnPropertyDescriptor(mini, "ui");
+  Object.defineProperty(mini, "ui", { configurable: true, value: { toast() {} } });
+  try {
+    await act(() => render(<Editor recipe={fixture} actions={[]} onClose={() => {}} onSaved={() => {}} />, root));
+    const fieldLabel = [...root.querySelectorAll("label")].find(l => l.textContent === label);
+    const field = fieldLabel?.control;
+    const button = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save");
+    if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) || !button) throw new Error("Missing Recipe editor controls");
+    await act(() => {
+      field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      field.value = "候補";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      button.click();
+    });
+    expect(save).not.toHaveBeenCalled();
+    await act(() => {
+      field.value = "公開準備";
+      field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    });
+    await act(() => button.click());
+    const key = label === "Title" ? "title" : label === "Description" ? "description" : "prompt";
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ [key]: "公開準備" }));
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    if (originalUI) Object.defineProperty(mini, "ui", originalUI);
+  }
+});

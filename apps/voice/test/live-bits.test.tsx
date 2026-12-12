@@ -109,7 +109,7 @@ describe("HistoryList (VOI-06)", () => {
   });
   it("says why a replay was not spoken", () => {
     expect(replayMessage({ spoken: false, reason: "busy" })).toMatch(/listening/);
-    expect(replayMessage({ spoken: false, reason: "replies_off" })).toMatch(/Spoken replies are off/);
+    expect(replayMessage({ spoken: false, reason: "replies_off" })).toMatch(/Speak replies is off/);
     expect(replayMessage(undefined)).toMatch(/did not answer/);
   });
   it("offers Stop only on the session that is still going, and ends it", async () => {

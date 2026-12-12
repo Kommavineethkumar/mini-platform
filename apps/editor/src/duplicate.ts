@@ -61,7 +61,7 @@ export interface DuplicateDeps {
   /** A file's text now, or null when it is not there. */
   read(path: string): Promise<string | null>;
   /** Whether `path` has edits in the Editor that are not saved (an open tab, or a kept draft). */
-  unsaved(path: string): boolean;
+  unsaved(path: string): boolean | Promise<boolean>;
   /** Remove a file. */
   remove(path: string): Promise<void>;
   /** The folder changed: list it again. */
@@ -74,6 +74,7 @@ export interface DuplicateDeps {
 export function makeEditorDuplicate(depsNow: () => DuplicateDeps) {
   /** Copies this view made by `view.duplicate`: path -> the text it was made with. */
   const made = new Map<string, string>();
+  const discarding = new Set<string>();
   return {
     made: made as ReadonlyMap<string, string>,
     /** `view.duplicate`: a new file with the open buffer's text, or null (nothing open, no free name, or no workspace folder). */
@@ -106,17 +107,21 @@ export function makeEditorDuplicate(depsNow: () => DuplicateDeps) {
       const path = typeof req.params?.path === "string" ? req.params.path : null;
       const text = path ? made.get(path) : undefined;
       if (!path || text === undefined) return { deleted: false, reason: "The Editor did not make that copy here, so it stays." };
-      const now = await deps.read(path);
-      if (now === null) { made.delete(path); return { deleted: false, reason: "It is no longer in your workspace folder." }; }
-      if (now !== text) return { deleted: false, reason: "It was changed after it was made, so it stays." };
-      if (deps.unsaved(path)) return { deleted: false, reason: "It has unsaved edits in the Editor, so it stays." };
-      const no = deps.refusal();
-      if (no) return { deleted: false, reason: no };
-      await deps.remove(path);
-      made.delete(path);
-      await deps.forked(path, null).catch(() => undefined);
-      deps.changed();
-      return { deleted: true };
+      if (discarding.has(path)) return { deleted: false, reason: "The Editor is already taking back that copy." };
+      discarding.add(path);
+      try {
+        const now = await deps.read(path);
+        if (now === null) { made.delete(path); return { deleted: false, reason: "It is no longer in your workspace folder." }; }
+        if (now !== text) return { deleted: false, reason: "It was changed after it was made, so it stays." };
+        if (await deps.unsaved(path)) return { deleted: false, reason: "It has unsaved edits in the Editor, so it stays." };
+        const no = deps.refusal();
+        if (no) return { deleted: false, reason: no };
+        await deps.remove(path);
+        made.delete(path);
+        await deps.forked(path, null).catch(() => undefined);
+        deps.changed();
+        return { deleted: true };
+      } finally { discarding.delete(path); }
     },
   };
 }

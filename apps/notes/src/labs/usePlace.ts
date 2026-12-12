@@ -12,9 +12,9 @@ import type { Announce, NotesRefs, Ref } from "../ui/types";
 /** Not a hook of its own state: it sets `placeActs.current` on every render, so the sidebar's listener always runs the latest. */
 export function usePlace(
   { selRef, shownSel, draftRef, notesRef, taRef, previewRef, workspace }: NotesRefs,
-  { placeActs, keepsSpots, openNote, announce }: {
+  { placeActs, keepsSpots, openNote, announce, remarkPlaces }: {
     placeActs: Ref<(id: string, action: string) => Promise<unknown>>; keepsSpots: () => boolean;
-    openNote: (id: string) => Promise<boolean>; announce: Announce;
+    openNote: (id: string) => Promise<boolean>; announce: Announce; remarkPlaces: () => void;
   },
 ) {
   /** Keep where the person is in the open note `id` as its place's spot. Answers the spot, or null when none was kept. */
@@ -27,6 +27,7 @@ export function usePlace(
   }
   /** Show the sidebar entry's new place state without waiting for the next save (the worker republishes on every change). */
   async function republishPlace(id: string, state?: PlaceState, places?: unknown) {
+    remarkPlaces();
     try {
       const n = notesRef.current?.find((x) => x.id === id);
       const cur = n && (await mini.sidebar.list()).find((e) => e.id === id);

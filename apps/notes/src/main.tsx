@@ -7,6 +7,7 @@ import { watchSeams } from "./seams";
 import { watchPointParts } from "./pointParts";
 import { watchBaton } from "./batonLab";
 import { watchKin } from "./kinLinks";
+import { watchStain } from "./stainMarks";
 import { watchGravity } from "./gravityFront";
 import { watchPremended } from "./premended";
 import { CaptureView } from "./capture/CaptureView";
@@ -18,6 +19,8 @@ const root = document.getElementById("app")!;
 watchBaton();
 // Kin (labs): the shell's word on the switch, for links followed in a pinned note (kinLinks.ts).
 watchKin();
+// Stain (labs): the shell's word on the values the Agent wrote here from web pages, marked in the open note (stainMarks.ts).
+watchStain();
 // Gravity (labs): the shell's word on the switch, for telling it what the open note links to (gravityFront.ts).
 watchGravity();
 // Pre-mended (labs): the shell's word on the switch, for a failed save's three-part card (premended.ts).

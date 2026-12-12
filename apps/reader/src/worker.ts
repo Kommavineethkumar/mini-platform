@@ -57,7 +57,7 @@ const lacksOp = (e: unknown, op: string): boolean => {
 };
 
 /**
- * Changes the library as one step. The list and the records are separate keys, and two windows (or a window and an agent) save and
+ * Changes storage as one step. In the library the list and the records are separate keys, and two windows (or a window and an agent) save and
  * forget at the same time, so a change is: read `keys`, let `plan` decide every write from what they held, and hand the host all of
  * it in one `compareExchangeMany`, which writes only while each key still holds exactly what was read. Refused, it is read and
  * planned again. Evicted records are deleted in that same transaction: deleting them afterwards could remove a record another save
@@ -69,7 +69,7 @@ const lacksOp = (e: unknown, op: string): boolean => {
  * permission error, and an answer that does not say whether it swapped, are thrown, because the change may have landed and writing
  * it again piecemeal could undo someone else's.
  */
-async function change<R>(ctx: WorkerCtx, keys: string[], plan: (values: unknown[]) => Change<R>): Promise<R> {
+async function change<R>(ctx: WorkerCtx, keys: string[], plan: (values: unknown[]) => Change<R>, subject: "library" | "preferences" = "library"): Promise<R> {
   const separately = async (): Promise<R> => {
     const { entries, deleteKeys, result } = plan(await Promise.all(keys.map((k) => kv.get<unknown>(ctx, k))));
     await Promise.all([...Object.entries(entries).map(([k, v]) => kv.set(ctx, k, v)), ...deleteKeys.map((k) => kv.remove(ctx, k))]);
@@ -100,10 +100,10 @@ async function change<R>(ctx: WorkerCtx, keys: string[], plan: (values: unknown[
       if (lacksOp(e, "compareExchangeMany")) return separately();
       throw e;
     }
-    if (typeof answer?.swapped !== "boolean") throw Object.assign(new Error("storage.kv compareExchangeMany did not say whether it swapped: Reader's library may or may not have changed."), { code: "internal" });
+    if (typeof answer?.swapped !== "boolean") throw Object.assign(new Error(`storage.kv compareExchangeMany did not say whether it swapped: Reader's ${subject} may or may not have changed.`), { code: "internal" });
     if (answer.swapped) return result;
   }
-  throw Object.assign(new Error("Reader's library kept changing while this was being saved. Try again."), { code: "conflict" });
+  throw Object.assign(new Error(`Reader's ${subject} kept changing while this was being saved. Try again.`), { code: "conflict" });
 }
 
 /** The stored list as paths: anything that is not a list of strings (a damaged or foreign value) counts as empty. */
@@ -168,10 +168,10 @@ export default defineWorker<ReaderActions>({
   },
 
   async "reader.prefs.save.v1"(input, ctx) {
-    const current = cleanPrefs(await kv.get<unknown>(ctx, PREFS_KEY), DEFAULT_PREFS);
-    const prefs = cleanPrefs(input, current);
-    await kv.set(ctx, PREFS_KEY, prefs);
-    return { prefs };
+    return change(ctx, [PREFS_KEY], ([stored]) => {
+      const prefs = cleanPrefs(input, cleanPrefs(stored, DEFAULT_PREFS));
+      return { entries: { [PREFS_KEY]: prefs }, deleteKeys: [], result: { prefs } };
+    }, "preferences");
   },
 
   /** `kept.items` v1 (kept.ts): the recent PDFs, for the Notes app acting for the person and nobody else. */

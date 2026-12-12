@@ -14,7 +14,7 @@
 // Panes.tsx publishes what is on screen (`publishSeamLayout`): the columns as drawn, the dock and the panes above it. A
 // layout with one pane at a time (narrow, phone) has no seams, so nothing is offered.
 import { signal } from "@preact/signals";
-import { parseSeamLanding, parseSeamPlace, parseSeamQuote, SEAM_QUOTE, type SeamPlace } from "@mini/types/seam";
+import { parseSeamCite, parseSeamLanding, parseSeamPlace, parseSeamQuote, SEAM_CITE, SEAM_QUOTE, type SeamPlace } from "@mini/types/seam";
 import { callFrame, frameById } from "../frame/bridge";
 import type { FrameCommandReply } from "./bridgeMsg";
 import { labSeams } from "./labs";
@@ -33,6 +33,15 @@ import { appById, toast } from "./store";
 export const QUOTE_TAKERS: readonly string[] = ["dev.mini.notes", "dev.mini.agent", "dev.mini.canvas", "dev.mini.editor"];
 /** How long the receiving app has to answer. */
 export const SEAM_QUOTE_TIMEOUT_MS = 5000;
+/**
+ * The apps whose panes name a quote's source when asked (`seam.cite`), which their selection reports cannot carry: the
+ * Reader names the PDF and the page a selection starts on ("Deep-sea vents, p. 12", round seventy-two); Notes names the
+ * note ("Ring buffers") and the Editor the file and line ("seams.ts, line 42", round seventy-four), so a quote out of them
+ * no longer lands as only "From Notes" or "From Editor".
+ */
+export const CITE_GIVERS: readonly string[] = ["dev.mini.reader", "dev.mini.notes", "dev.mini.editor"];
+/** How long the source pane has to name its source; past it the quote goes as it would have, without that line. */
+export const SEAM_CITE_TIMEOUT_MS = 1500;
 
 // ---------------------------------------------------------------- what is on screen
 
@@ -117,15 +126,15 @@ export function selectionSeamPlace(raw: unknown): SeamPlace | undefined {
 
 export interface SeamQuoteDeps {
   /** Send pane `item` a command, only while it still shows `app`; `{ error: { code: "gone" } }` otherwise. */
-  call: (item: string, app: string, name: string, args: unknown) => Promise<FrameCommandReply>;
+  call: (item: string, app: string, name: string, args: unknown, timeoutMs?: number) => Promise<FrameCommandReply>;
   toast: (text: string) => void;
 }
 
 export const seamQuoteDeps: SeamQuoteDeps = {
-  call: (item, app, name, args) => {
+  call: (item, app, name, args, timeoutMs = SEAM_QUOTE_TIMEOUT_MS) => {
     const ctx = frameById(item);
     return ctx?.ready && ctx.appId === app
-      ? callFrame(ctx, name, args, SEAM_QUOTE_TIMEOUT_MS)
+      ? callFrame(ctx, name, args, timeoutMs)
       : Promise.resolve({ error: { code: "gone", message: "That pane is not showing it now." } });
   },
   toast: (text) => { toast(text, { icon: "check" }); },
@@ -133,6 +142,34 @@ export const seamQuoteDeps: SeamQuoteDeps = {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const reasonOf = (o: unknown): string => (isRecord(o) && typeof o.reason === "string" ? o.reason.trim().slice(0, 140) : "");
+
+// ---------------------------------------------------------------- the source in its app's words (round seventy-two)
+//
+// A quote out of a PDF landed as "From Reader": the Reader's selection is in its own page, so its report carries no title
+// and no address, and the person had to find the paper and page again to cite it. On the press, and only then, the shell
+// asks the pane the selection was made in, when its app names its sources (CITE_GIVERS) and the selection carries that
+// app's own place, for one plain line naming it (`seam.cite { place }`). The line becomes the quote's title for that press
+// only: it is never kept, never logged and never sent to any pane but the one the quote goes into. An app that does not
+// answer in time, refuses or gives a line too long leaves the quote as it was.
+
+/** The place to ask `sel`'s pane to name, or null when there is nothing to ask (another app, no place, the lab off). */
+export function citePlace(sel: LassoSelection, givers: readonly string[] = CITE_GIVERS): SeamPlace | null {
+  if (!labSeams.peek() || !sel.item || !givers.includes(sel.app)) return null;
+  return selectionSeamPlace(sel.place) ?? null;
+}
+
+/**
+ * The source of `sel` in its own app's words, asked of the pane it was selected in, or undefined when that app does not name
+ * its sources, the selection carries no place, the lab is off or the pane does not answer. Call only from the quote's press.
+ */
+export async function citeOf(sel: LassoSelection, deps: Pick<SeamQuoteDeps, "call">, givers: readonly string[] = CITE_GIVERS): Promise<string | undefined> {
+  const place = citePlace(sel, givers);
+  if (!place || !sel.item) return undefined;
+  let got: FrameCommandReply;
+  try { got = await deps.call(sel.item, sel.app, SEAM_CITE, { place }, SEAM_CITE_TIMEOUT_MS); } catch { return undefined; }
+  if (got.error || !labSeams.peek()) return undefined;
+  return parseSeamCite(got.output) ?? undefined;
+}
 
 /** Quotes waiting for their pane's answer, by pane, so a second press does not send a second one. */
 const pending = new Set<string>();
@@ -146,11 +183,16 @@ export async function quoteAcross(sel: LassoSelection, t: QuoteTarget, toName: s
   if (!labSeams.peek()) return { ok: false, note: "Living seams is off." };
   if (sel.kind !== "text" || !sel.item) return { ok: false, note: "Only selected text can be quoted." };
   if (sel.item === t.item) return { ok: false, note: "That is the pane it was selected in." };
-  const q = parseSeamQuote({ text: sel.text, title: sel.title, url: sel.url, from: sel.appName });
-  if (!q) return { ok: false, note: "That selection can't be quoted." };
+  if (!parseSeamQuote({ text: sel.text, title: sel.title, url: sel.url, from: sel.appName })) return { ok: false, note: "That selection can't be quoted." };
   if (pending.has(t.item)) return { ok: false, note: `Still waiting for ${toName}.` };
   pending.add(t.item);
   try {
+    // The source in its app's words, when it names one (a PDF and its page); the selection's own title otherwise.
+    // Asked only when there is something to ask, so any other quote goes to its pane at once, as before.
+    const cite = citePlace(sel) ? await citeOf(sel, deps) : undefined;
+    const q = parseSeamQuote({ text: sel.text, title: cite ?? sel.title, url: sel.url, from: sel.appName });
+    if (!q) return { ok: false, note: "That selection can't be quoted." };
+    if (!labSeams.peek()) return { ok: false, note: "Living seams is off." };
     const got = await deps.call(t.item, t.app, SEAM_QUOTE, q);
     if (got.error?.code === "gone") return { ok: false, note: `${toName} is no longer open in that pane.` };
     if (got.error?.code === "timeout") return { ok: false, note: `${toName} did not answer in time.` };

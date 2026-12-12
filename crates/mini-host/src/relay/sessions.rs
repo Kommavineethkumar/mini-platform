@@ -214,7 +214,7 @@ impl Sessions {
     pub fn get(&mut self, state: &S, token: &str) -> Option<Session> {
         let hash = hash_token(token);
         let session = self.sessions.get_mut(&hash)?;
-        if session.metadata.expires_at <= now_ms() || crate::auth::live_token(state, &hash).is_err() {
+        if session.metadata.expires_at <= now_ms() || !crate::auth::is_token_live_fast(state, &hash) {
             return None;
         }
         session.metadata.last_seen_at = now_ms();
@@ -291,6 +291,22 @@ impl Sessions {
         Some(self.assets.mint_for(owner, package, now_ms()))
     }
 
+    /// Like [`Sessions::asset_grant`], but reuses a live grant for the same `(session, version~sha256)`
+    /// package so browser HTTP and V8 bytecode caches hit across app reopens over Relay.
+    pub fn asset_grant_reusable(&mut self, session: &Session, package: &str) -> Option<String> {
+        let owner = hash_token(&session.token);
+        if !self.sessions.contains_key(&owner) {
+            return None;
+        }
+        let hashed = package.contains('~');
+        let package = Package::of_prefix(package)?;
+        if hashed {
+            Some(self.assets.mint_for_or_reuse(owner, package, now_ms()))
+        } else {
+            Some(self.assets.mint_for(owner, package, now_ms()))
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn asset_count(&self) -> usize {
         self.assets.len()
@@ -301,7 +317,7 @@ impl Sessions {
     pub fn asset_allowed(&mut self, state: &S, grant: &str, path: &str) -> bool {
         let Some(owner) = self.assets.open(grant, path, now_ms()).cloned() else { return false };
         let Some(session) = self.sessions.get_mut(&owner) else { return false };
-        if session.metadata.expires_at <= now_ms() || crate::auth::live_token(state, &owner).is_err() {
+        if session.metadata.expires_at <= now_ms() || !crate::auth::is_token_live_fast(state, &owner) {
             return false;
         }
         session.metadata.last_seen_at = now_ms();

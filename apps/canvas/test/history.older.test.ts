@@ -143,6 +143,20 @@ describe("history a build cannot read", () => {
     expect(readTimeline(r.raw()).moments.map((m) => m.id)).toEqual([line, after]);
   });
 
+  it("does not drop a hidden leaf whose newer base the older teammate cannot read", () => {
+    const { r, after, three } = styled();
+    const leaf = r.held.get(after);
+    r.put(after, { ...(leaf?.value as Moment), hidden: 5_000 }, leaf?.seq ?? 0);
+    const before = r.raw();
+    const old = readTimeline(before, olderValidMoment);
+    expect(old.held).toEqual([after]);
+    expect(readTimeline(before).docAt(after)).toEqual(three);
+    const now = 5_000 + HISTORY_LIMITS.graceMs;
+    expect(thinStep(old, now, HISTORY_LIMITS, r.id)).toBeNull();
+    // Only the build that can read the full chain may collect an expired hidden leaf.
+    expect(thinStep(readTimeline(before), now, HISTORY_LIMITS, r.id)).toEqual({ kind: "drop", ids: [after] });
+  });
+
   it("still lets the older build thin the moments it can read, under and beside it", () => {
     const { r, line, after } = styled();
     const four = docOf([["b:1", box()]]);

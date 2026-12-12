@@ -32,7 +32,7 @@ export interface ReaderZoom { condenser: Condenser; private: boolean }
  * page (in Reader, at the passage).
  */
 export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage; onOpenPage?(url: string, id?: string): void; zoom?: ReaderZoom; tab?: RailTab }) {
-  const scrollEl = useRef<HTMLDivElement>(null);
+  const scrollEl = useRef<HTMLElement>(null);
   const inEl = useRef<HTMLDivElement>(null);
   useEffect(() => { if (gather) void loadHighlights(); }, [!!gather]);
   const store = highlightStore.value;
@@ -54,12 +54,13 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab }: { 
   const [bar, closeBar] = useHighlightBar(scroller, article.blocks, colors, !!gather);
   const page = gather ? { ...gather, title: gather.title || article.title } : undefined;
   // Pinch to shorten: a new article starts in full. The text sent is the article's blocks; your highlights are kept word for word.
-  const [length, setLength] = useState<{ url: string; level: ZoomLevel }>();
-  const level = length?.url === article.url ? length.level : "full";
-  const setLevel = (next: ZoomLevel) => setLength({ url: article.url, level: next });
-  // Clear the old selection after navigation or turning the lab off. The URL check
-  // above already keeps it from sending text from the new page on its first render.
-  useEffect(() => setLength(undefined), [article.url, !!zoom]);
+  // For a private tab the length choice opens a review, and Condensed rechecks consent for changed text.
+  // For an ordinary tab that same choice can send immediately, so it belongs to the exact article.
+  const lengthScope = zoom?.private ? article.url : article;
+  const [length, setLength] = useState<{ scope: typeof lengthScope; level: ZoomLevel }>();
+  const level = length?.scope === lengthScope ? length.level : "full";
+  const setLevel = (next: ZoomLevel) => setLength({ scope: lengthScope, level: next });
+  useEffect(() => setLength(undefined), [lengthScope, !!zoom]);
   const plain = useMemo(() => article.blocks.map((b) => b.text).join("\n\n"), [article.blocks]);
   const keep = useMemo(() => items.flatMap((h) => h.parts.map((p) => p.text)), [items]);
   const blocks = article.blocks.map((b, i) => {
@@ -72,7 +73,7 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab }: { 
     }
   });
   return (
-    <div ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} role="article" aria-label={article.title}>
+    <article ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} aria-label={article.title}>
       <div ref={inEl} class="reader-in" style={{ fontSize: prefs.size }}>
         <h1 class="rt">{article.title}</h1>
         <div class="rm">{[article.byline, article.siteName, `${article.minutes} min read`].filter(Boolean).join(" · ")}</div>
@@ -88,7 +89,7 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab }: { 
       {page && <HighlightRail page={page} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage} tab={tab}
         items={anchored.map(({ highlight, parts, found }) => ({ id: highlight.id, color: highlight.color, parts: found ? parts : highlight.parts, found, ...(highlight.note ? { note: highlight.note } : {}) }))} />}
       {page && bar && <HighlightBar target={bar} page={page} onDone={closeBar} />}
-    </div>
+    </article>
   );
 }
 

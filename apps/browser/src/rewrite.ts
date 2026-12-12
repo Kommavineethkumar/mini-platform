@@ -21,6 +21,8 @@ export interface RewriteState {
 }
 
 export const rewrites = signal<Record<string, RewriteState>>({});
+// Reopening the same article must not reuse a run id from an earlier session.
+let runSequence = 0;
 /** Why the person's model didn't answer last time, if it didn't: then only rewrites made on this device are offered. */
 export const modelMissing = signal<string | null>(null);
 
@@ -51,7 +53,7 @@ export const showOriginal = (tabId: string) => patch(tabId, { front: false });
 export const showRewrite = (tabId: string) => patch(tabId, { front: true });
 export const setAsk = (tabId: string, ask: RewriteAsk) => patch(tabId, { ask });
 /** Ask again: back to the form, keeping what was asked. */
-export const askAgain = (tabId: string) => patch(tabId, { status: "asking", run: (rewrites.value[tabId]?.run ?? 0) + 1 });
+export const askAgain = (tabId: string) => patch(tabId, { status: "asking", run: ++runSequence });
 
 /** Forget the tab's rewrite (closed, or the tab left Reader or the page). */
 export function closeRewrite(tabId: string): void {
@@ -75,14 +77,19 @@ export function toggleRestored(tabId: string, id: string): void {
 export async function runRewrite(tabId: string, blocks: readonly Block[], condenser: RewriteCondenser | null, isPrivate: boolean): Promise<void> {
   const cur = rewrites.value[tabId];
   if (!cur || !allowed(tabId, isPrivate)) return;
-  const run = cur.run + 1;
+  const run = ++runSequence;
   const ask: RewriteAsk = modelMissing.value ? { ...cur.ask, local: true } : cur.ask;
   patch(tabId, { status: "working", run, restored: [], rewrite: undefined });
-  // The rewriting code loads on the first ask, so Reader without it stays as light as before.
+  const currentRun = () => {
+    const now = rewrites.peek()[tabId];
+    return now?.run === run && now.article === cur.article;
+  };
+  // Loading the rewrite code can yield while the user closes the review or switches it off.
   const { makeRewrite } = await import("./core/rewrite");
+  if (!currentRun()) return;
+  if (!allowed(tabId, isPrivate)) { closeRewrite(tabId); return; }
   const { rewrite, modelFailed } = await makeRewrite(blocks, ask, condenser);
-  const now = rewrites.value[tabId];
-  if (!now || now.run !== run || now.article !== cur.article) return;
+  if (!currentRun()) return;
   // The tab may have gone private, or the setting been turned off, while the model was answering: then nothing is shown.
   if (!allowed(tabId, isPrivate)) { closeRewrite(tabId); return; }
   if (modelFailed) modelMissing.value = modelFailed;

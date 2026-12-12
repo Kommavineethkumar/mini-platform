@@ -9,6 +9,8 @@ const REVOKE_AFTER_MS = 60_000;
 /** Control characters, the characters a file name cannot hold, and the invisible ones (zero-width, BOM, bidi controls). */
 const DROPPED = /[\u0000-\u001f\u007f-\u009f<>:"|?*​﻿‪-‮⁦-⁩]/g;
 const isEdge = (c: string) => c === "." || /\s/.test(c);
+// Windows treats these stems as device names even when followed by an extension.
+const DEVICE_STEM = /^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])(?:\.|$)/i;
 
 /** `s` without white space and dots at its end (and at its start too unless `endOnly`). Linear, unlike `/[\s.]+$/`. */
 function trimEdges(s: string, endOnly = false): string {
@@ -28,6 +30,7 @@ export function copyName(name: string): string {
   const hasExt = /\.pdf$/i.test(cleaned);
   const ext = hasExt ? cleaned.slice(-4) : ".pdf"; // an existing extension is kept as written
   let base = trimEdges(hasExt ? cleaned.slice(0, -4) : cleaned);
+  if (DEVICE_STEM.test(base)) base = `_${base}`;
   if (base.length > MAX_NAME - ext.length) {
     base = base.slice(0, MAX_NAME - ext.length);
     if (/[\ud800-\udbff]$/.test(base)) base = base.slice(0, -1); // never keep half of a surrogate pair

@@ -160,25 +160,31 @@ pub fn check_before(state: &HostState, installed: Option<&InstalledApp>, next: &
     if next.data_version == have {
         return Ok(());
     }
-    let (_, bytes) = state.store.kv_usage(&prefix(&next.id))?;
+    let (keys, bytes) = state.store.kv_usage(&prefix(&next.id))?;
     if bytes > COPY_MAX_BYTES {
-        let mb = |b: i64| (b + (1 << 20) - 1) >> 20;
+        let mut scopes: Vec<String> = state.store.app_list()?.into_iter()
+            .filter(|app| app.id == next.id)
+            .map(|app| super::scope_label(&app.scope))
+            .collect();
+        scopes.sort();
         let kept = installed.map(|p| p.version.clone());
         let stays = match &kept {
-            Some(v) => format!("so {v} stays"),
-            None => "so it was not installed".to_string(),
+            Some(v) => format!("Version {v} stays installed."),
+            None => "This version was not installed.".to_string(),
         };
+        let excess = bytes - COPY_MAX_BYTES;
         return Err(MiniError::new(
             ErrorCode::Conflict,
             format!(
-                "{} {} needs to move {} MB of stored data, but an update can keep a copy of at most {} MB, {stays}. Remove some of the app's stored data, or ask its developer for a version that does not change the data's shape.",
-                next.name,
-                next.version,
-                mb(bytes),
-                COPY_MAX_BYTES >> 20,
+                "{} {} needs a rollback copy of {bytes} bytes across all workspaces. This exceeds the {} MiB limit by {excess} bytes. {stays} Your data is unchanged. Ask the developer for an update that supports data version {have} without converting it.",
+                next.name, next.version, COPY_MAX_BYTES >> 20,
             ),
         )
-        .with_detail(json!({ "reason": "data_too_large", "version": next.version, "kept": kept, "bytes": bytes, "limit": COPY_MAX_BYTES })));
+        .with_detail(json!({
+            "reason": "data_too_large", "version": next.version, "kept": kept,
+            "bytes": bytes, "limit": COPY_MAX_BYTES, "overByBytes": excess, "storedKeys": keys,
+            "fromDataVersion": have, "toDataVersion": next.data_version, "affectedScopes": scopes,
+        })));
     }
     Ok(())
 }
@@ -419,6 +425,9 @@ pub fn run(state: &HostState, hold: &Hold<'_>, prev: Option<&InstalledApp>, next
     if to <= from {
         return Ok(None);
     }
+    // A final ordinary write could have grown the data after preflight, while the old worker
+    // was stopping. Recheck under the write hold before allocating or journaling the copy.
+    check_before(state, prev, &next.manifest).map_err(|e| e.message)?;
     let pre = prefix(&next.id);
     let before = state.store.kv_export_namespace_prefix(&pre).map_err(|e| format!("its data could not be read: {}", e.message))?;
     // Every workspace with data is migrated, including one this Mini is no longer in: the call only reads and writes the data.

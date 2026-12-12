@@ -1,4 +1,4 @@
-import type { Context, Slot, EngineActionRequest, EngineActionResult, RoomAskRefusal, TabDragState } from "@mini/types";
+import { ROOM_PASTE_TEXT_MAX, type Context, type Slot, type EngineActionRequest, type EngineActionResult, type RoomAskRefusal, type RoomPasteAnswer, type TabDragState } from "@mini/types";
 import type { Bridge } from "./bridge";
 import type { Bounds } from "./webview";
 import { makeOcclude, type OccludeUi } from "./occlude";
@@ -66,11 +66,33 @@ export interface MiniUi extends OccludeUi, SelectionUi {
    * `{fresh: true}` with an empty `text` is "Start fresh in <room>": nothing crosses, and the Agent there opens an empty new chat.
    */
   askInRoom(room: string, text: string, opts?: { fresh?: boolean }): Promise<{ ok: true } | { ok: false; reason: RoomAskRefusal }>;
+  /**
+   * Customs (labs), a paste from another Room's pane (`room.paste`, CONTRACT § 5): ask the shell whether words pasted into the
+   * message box match text the person selected in a pane while the window was in another Room. Resolves `{room: {id, name}}`
+   * for that Room, `{here: true}` when they match text selected in this Room or the hallway, and `{}` when the shell knows
+   * nothing (also for an older shell, a slow answer or any app but the Agent). It never returns the selected words.
+   */
+  pasteRoom(text: string): Promise<RoomPasteAnswer>;
 }
 
 const ROOM_ASK_REASONS: readonly RoomAskRefusal[] = ["declined", "refused", "busy", "failed"];
 /** The person may leave the shell's card up a while; past this the ask counts as refused (an older shell never answers). */
 export const ROOM_ASK_TIMEOUT_MS = 15 * 60_000;
+
+/** A paste check runs while the person looks at the box: past this the shell's answer counts as none. */
+export const ROOM_PASTE_TIMEOUT_MS = 3000;
+
+/** The shell's `room.paste.result`, read strictly: a Room only with a non-empty id and name, `here` only as `true`. */
+export function readRoomPaste(r: unknown): RoomPasteAnswer {
+  if (!r || typeof r !== "object") return {};
+  const o = r as { here?: unknown; room?: unknown };
+  if (o.here === true) return { here: true };
+  const room = o.room as { id?: unknown; name?: unknown } | undefined;
+  if (room && typeof room === "object" && typeof room.id === "string" && room.id && typeof room.name === "string" && room.name) {
+    return { room: { id: room.id.slice(0, 64), name: room.name.slice(0, 120) } };
+  }
+  return {};
+}
 
 const dragStops = new WeakMap<Bridge, () => void>();
 
@@ -133,6 +155,13 @@ export function makeUi(bridge: Bridge, doc?: Document): MiniUi {
         if (r.ok === true) return { ok: true };
         return { ok: false, reason: ROOM_ASK_REASONS.includes(r.reason) ? r.reason : "refused" };
       } catch { return { ok: false, reason: "refused" }; }
+    },
+    async pasteRoom(text) {
+      const t = typeof text === "string" ? text.slice(0, ROOM_PASTE_TEXT_MAX) : "";
+      if (!t.trim()) return {};
+      try {
+        return readRoomPaste(await bridge.request("room.paste", { text: t }, ROOM_PASTE_TIMEOUT_MS));
+      } catch { return {}; }
     },
     async rect() {
       const r = (await bridge.request("requestRect")) as any;

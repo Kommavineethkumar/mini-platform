@@ -1,6 +1,6 @@
 // Small bits of live UI state that pages.ts feeds and the views draw: downloads, page prompts, quiet toasts.
 import { signal } from "@preact/signals";
-import { applyDownload, canOpenInReader, downloadOpenData, storable, type Download, type DownloadEvent } from "./core/downloads";
+import { MAX_DOWNLOADS, applyDownload, canOpenInReader, downloadOpenData, storable, type Download, type DownloadEvent } from "./core/downloads";
 import { addPrompt, dropExpired, dropForTab, dropPrompt, forgetOne, remember, remembered, type Prompt, type SitePerms, type Waiting } from "./core/prompts";
 import { grantPermit, hasPermit, permitKey, type Permits } from "./core/agentPrompts";
 import { noteForAgent } from "./agentNotes";
@@ -49,9 +49,13 @@ export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?:
   const next = applyDownload(before, e, { now: ctx.now ?? Date.now(), id: rid, private: ctx.private, tabId: ctx.tabId, wvId: ctx.wvId, blocked: ctx.blocked });
   downloads.value = next;
   for (const fn of downloadChanges) { try { fn(before, next); } catch { /* a listener never breaks the list */ } }
+  const index = next.findIndex((d, i) => d !== before[i]);
+  const row = next[index]!;
+  // Byte updates are live only. A progress event may also be the first event for a transfer.
+  if (e.state === "progress" && row.id === before[index]?.id && row.state === "started" && row.private === before[index]?.private) return row;
   downloadsUnseen.value++;
   if (!ctx.private && !saveTimer) saveTimer = setTimeout(() => { saveTimer = null; void saveDownloadHistory(); }, 1500);
-  return next.find((d, i) => d !== before[i])!;
+  return row;
 }
 export const clearDownloads = (reviewed?: readonly Download[]) => {
   const current = downloads.value;
@@ -63,6 +67,18 @@ export const clearDownloads = (reviewed?: readonly Download[]) => {
 };
 export const cancellingDownloads = signal<string[]>([]);
 
+// Chromium reports a cancelled transfer as "failed", either side of the command reply.
+// Keep only opaque IDs while awaiting a late event, never the file or its URL.
+const pendingCancels = new Map<string, { failed: boolean }>();
+const confirmedCancels = new Set<string>();
+export function isCancellationEvent(page: string, downloadId: string): boolean {
+  const key = JSON.stringify([page, downloadId]);
+  const pending = pendingCancels.get(key);
+  if (!pending) return confirmedCancels.delete(key);
+  pending.failed = true;
+  return true;
+}
+
 /** A page that went away takes its downloads with it: rows still "started" for that webview would never finish. */
 export function failDownloadsFor(wvId: string) {
   if (!downloads.value.some((d) => d.wvId === wvId && d.state === "started")) return;
@@ -70,7 +86,7 @@ export function failDownloadsFor(wvId: string) {
   downloads.value = downloads.value.map((d) => d.wvId === wvId && d.state === "started" ? { ...d, state: "failed", endedAt: now } : d);
   void saveDownloadHistory();
 }
-export async function cancelDownload(id: string) {
+export async function cancelDownload(id: string, removeOnSuccess = false) {
   const d = downloads.value.find((row) => row.id === id);
   if (!d || d.state !== "started" || cancellingDownloads.value.includes(id)) return;
   if (!d.wvId || !d.downloadId) {
@@ -78,21 +94,47 @@ export async function cancelDownload(id: string) {
     return;
   }
   cancellingDownloads.value = [...cancellingDownloads.value, id];
+  const key = JSON.stringify([d.wvId, d.downloadId]);
+  const pending = { failed: false };
+  pendingCancels.set(key, pending);
   let confirmed = false;
   try { confirmed = (await wv.cancelDownload(d.wvId, d.downloadId)).ok === true; }
   catch { /* Some hosts do not support cancelling an individual download. */ }
-  finally { cancellingDownloads.value = cancellingDownloads.value.filter(key => key !== id); }
+  finally {
+    pendingCancels.delete(key);
+    cancellingDownloads.value = cancellingDownloads.value.filter(rowId => rowId !== id);
+  }
 
   if (!downloads.value.some(row => row.id === id && row.state === "started")) return;
   if (!confirmed) {
-    quietToast("Couldn’t confirm download cancellation.");
+    if (pending.failed) {
+      noteDownload({ downloadId: d.downloadId, state: "failed" }, { wvId: d.wvId, private: d.private });
+      quietToast(`${d.name} didn't download`);
+    } else quietToast("Couldn’t confirm download cancellation.");
+    return;
+  }
+  if (!pending.failed) {
+    if (confirmedCancels.size >= MAX_DOWNLOADS) {
+      const oldest = confirmedCancels.values().next();
+      if (!oldest.done) confirmedCancels.delete(oldest.value);
+    }
+    confirmedCancels.add(key);
+  }
+  if (removeOnSuccess) {
+    dismissDownload(id);
     return;
   }
   downloads.value = downloads.value.map(row => row.id === id ? { ...row, state: "cancelled", endedAt: Date.now() } : row);
   if (!d.private) void saveDownloadHistory();
 }
 export const removeDownload = (id: string) => {
-  void cancelDownload(id);
+  if (downloads.peek().some(d => d.id === id && d.state === "started")) {
+    void cancelDownload(id, true);
+    return;
+  }
+  dismissDownload(id);
+};
+const dismissDownload = (id: string) => {
   downloads.value = downloads.value.filter(d => d.id !== id);
   saveDismissedHistory();
 };

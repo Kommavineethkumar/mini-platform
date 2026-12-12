@@ -3,12 +3,16 @@
 import type { Mini } from "@mini/sdk";
 import type { VoiceSessionState } from "@mini/sdk/voice-session";
 import { parseTalkMarks, TALK_MARKS_COMMAND } from "@mini/types/talkPoint";
+import type { AccessChange } from "@mini/types/accessChange";
 import { parseSayIt, SAYIT_COMMAND } from "@mini/types/sayIt";
 import { VoiceController } from "../controller";
 import { readSettings } from "../core/settings";
 import type { VoiceSettings } from "../core/types";
 import type { Host } from "../platform/host";
 import { SessionProvider, type ActivityApi } from "./provider";
+
+/** The capability the map's Microphone tile stands for. */
+const MICROPHONE = "device.microphone";
 
 const text = (v: unknown, n = 2000) => (typeof v === "string" ? v.slice(0, n) : "");
 
@@ -28,6 +32,13 @@ export function bootSession(mini: Mini, host: Host, settings: { current: VoiceSe
     shortcut = { ...shortcut, accelerator: settings.current.shortcut };
     void ctl.refreshChoice();
     provider.refresh();
+  });
+
+  // What it can touch (Labs): the person took the microphone away on Mini's map, or put it back. The shell sends this only with
+  // that switch on, and has already stopped any recording it held for Voice; the session stops listening and says why.
+  mini.on("access", (c: AccessChange) => {
+    if (c.lost.includes(MICROPHONE)) ctl.micTaken();
+    else if (c.back.includes(MICROPHONE)) ctl.micBack();
   });
 
   // ---- commands from the shell (Voice button, the shortcut, the menu, Esc / ⌘. / ⇧⌘M while it has the keyboard)

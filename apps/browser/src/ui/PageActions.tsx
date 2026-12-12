@@ -19,7 +19,12 @@ export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): bo
   const n = siteEditCount(tab.url);
   return <>
     <MenuSep />
-    <MenuItem icon="layers" onClick={() => { if (onDone() !== false) editSite(); }}>{n ? `Change This Site's Layout… (${n} ${n === 1 ? "edit" : "edits"})` : "Change This Site's Layout…"}</MenuItem>
+    <MenuItem icon="layers" onClick={() => {
+      if (onDone() === false) return;
+      // The shell edits the active page, not the tab that supplied this menu.
+      if (tabs.peek().activeId !== tabId) { quietToast(pageActionChanged); return; }
+      editSite();
+    }}>{n ? `Change This Site's Layout… (${n} ${n === 1 ? "edit" : "edits"})` : "Change This Site's Layout…"}</MenuItem>
     {!!n && <MenuItem onClick={() => { if (onDone() !== false) revertSite(site); }}>Revert This Site's Layout</MenuItem>}
   </>;
 }

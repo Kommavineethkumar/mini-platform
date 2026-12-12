@@ -290,3 +290,295 @@ describe("a missing grant", () => {
     expect(document.body.textContent).toContain("This app is not allowed to use your messages");
   });
 });
+
+it("sends one channel create for rapid submit clicks and lets a refused create be retried", async () => {
+  seedTeam();
+  const createSpy = vi.spyOn(sdk.mini.messages, "create").mockRejectedValueOnce(new Error("Channel creation refused"));
+  try {
+    await mount(TEAM);
+    await click(btn("New"));
+    await click(tab("Channel"));
+    await type(need(document.querySelector<HTMLInputElement>('input[placeholder="design-reviews"]')), "planning");
+    const submit = need(btn("Create channel"));
+    await act(async () => { submit.click(); submit.click(); });
+    await flush();
+
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    expect(fake.created).toEqual([]);
+    expect(document.body.textContent).toContain("Channel creation refused");
+
+    await click(btn("Create channel"));
+    expect(createSpy).toHaveBeenCalledTimes(2);
+    expect(fake.created).toEqual([{ kind: "channel", title: "planning", scope: { kind: "workspace", id: "ws1" }, members: [] }]);
+  } finally { createSpy.mockRestore(); }
+});
+
+it("does not leave a channel from a cancelled confirmation or submit leave twice", async () => {
+  seedTeam();
+  const members = vi.fn(async (_change?: { remove?: string[] }) => fake.convs[0]);
+  const open = sdk.mini.messages.open;
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => ({ ...open(id), members }));
+  const find = (scope: ParentNode, label: string) => need([...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === label));
+  try {
+    await mount(TEAM);
+    await click(rows()[0]);
+    await click(btn("Members"));
+    const sheet = need(host.querySelector('[role="dialog"][aria-label="Members"]'));
+    const confirm = async () => {
+      await click(find(sheet, "Leave"));
+      return need(host.querySelector('[role="dialog"][aria-label="Leave this channel?"]'));
+    };
+    let dialog = await confirm();
+    await act(async () => { find(dialog, "Cancel").click(); find(dialog, "Leave").click(); });
+    expect(members).not.toHaveBeenCalled();
+    dialog = await confirm();
+    await act(async () => { find(dialog, "Leave").click(); find(dialog, "Leave").click(); });
+    expect(members).toHaveBeenCalledExactlyOnceWith({ remove: [ME] });
+  } finally { spy.mockRestore(); }
+});
+
+it.each(["resolve", "reject"] as const)("keeps the latest inbox list after an older refresh can %s late", async outcome => {
+  seedTeam();
+  const outdated = [conv({ id: "old", kind: "channel", title: "Old snapshot" })];
+  const fresh = [conv({ id: "new", kind: "channel", title: "Current snapshot" })];
+  let settle!: () => void;
+  const pending = new Promise<typeof fake.convs>((resolve, reject) => {
+    settle = () => outcome === "resolve" ? resolve(outdated) : reject(new Error("Earlier refresh failed"));
+  });
+  void pending.catch(() => {});
+  const read = vi.spyOn(sdk.mini.messages, "conversations").mockReturnValueOnce(pending).mockResolvedValueOnce(fresh);
+  try {
+    await mount(TEAM);
+    expect(read).toHaveBeenCalledTimes(1);
+    await emitHost("visibility", true);
+    await vi.waitFor(() => expect(rowTitles()).toEqual(["# Current snapshot"]));
+    await act(async () => { settle(); await pending.catch(() => {}); });
+    await flush();
+    expect(rowTitles()).toEqual(["# Current snapshot"]);
+    expect(host.textContent).not.toContain("Earlier refresh failed");
+  } finally { settle(); read.mockRestore(); }
+});
+
+it("keeps an in-flight channel preview when a list refresh returns the same message head", async () => {
+  seedTeam();
+  let finish!: () => void;
+  const held = new Promise<typeof fake.hist.c1>(resolve => { finish = () => resolve([need(fake.hist.c1?.at(-1))]); });
+  const open = sdk.mini.messages.open;
+  const read = vi.fn(() => held);
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+    const handle = open(id);
+    return id === "c1" ? { ...handle, history: read } : handle;
+  });
+  try {
+    await mount(TEAM);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(need(rows()[0]).textContent).not.toContain("Thoughts?");
+    await emitHost("visibility", true);
+    await flush();
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(); await held; });
+    await vi.waitFor(() => expect(need(rows()[0]).textContent).toContain("Priya Raman: Thoughts?"));
+    expect(read).toHaveBeenCalledTimes(1);
+  } finally { finish(); spy.mockRestore(); }
+});
+
+it("keeps a newer live preview when a slower sibling completes or an old event replays", async () => {
+  seedTeam();
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  const open = sdk.mini.messages.open;
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+    const handle = open(id);
+    return id === "c1" ? { ...handle, history: async () => { await held; return handle.history(); } } : handle;
+  });
+  try {
+    await mount(TEAM);
+    const send = (seq: number, body: string) => emitHost("portal.message.created", {
+      account: "acct", orgId: "org1", data: { conversation: "c2", seq, message: msg("c2", seq, PRIYA, body, 5_000 + seq) },
+    });
+    await send(2, "Current reply");
+    await act(async () => { finish(); await held; });
+    await flush();
+    expect(need(rows()[0]).textContent).toContain("Current reply");
+    await send(1, "Replayed reply");
+    expect(need(rows()[0]).textContent).toContain("Current reply");
+    expect(need(rows()[0]).getAttribute("aria-label")).toContain("1 unread");
+  } finally { finish(); spy.mockRestore(); }
+});
+
+it("does not open a late direct-message reply over a conversation selected afterward", async () => {
+  seedTeam();
+  fake.hist.c1 = [msg("c1", 3, PRIYA, `Ask @{${PRIYA}} about the mockups`)];
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const create = sdk.mini.messages.create;
+  const held = vi.spyOn(sdk.mini.messages, "create").mockImplementation(async input => { await pending; return create(input); });
+  const rowNamed = (title: string) => need(rows().find(row => row.querySelector(".tb-in-title")?.textContent === title));
+  const selected = () => rows().find(row => row.getAttribute("aria-current") === "true")?.querySelector(".tb-in-title")?.textContent;
+  try {
+    await mount(TEAM);
+    await click(rowNamed("# design"));
+    const mention = need(host.querySelector('button[aria-label="@Priya Raman: message Priya Raman"]'));
+    await click(mention);
+    expect(held).toHaveBeenCalledExactlyOnceWith({ kind: "dm", members: [PRIYA] });
+    await click(rowNamed("Launch"));
+    expect(selected()).toBe("Launch");
+    await act(async () => { finish(); await pending; });
+    await flush();
+    expect(selected()).toBe("Launch");
+    expect(fake.created).toHaveLength(1);
+  } finally { finish(); held.mockRestore(); }
+});
+
+it("keeps the next earlier Inbox page after repeated clicks on a pending page", async () => {
+  seedTeam();
+  const cid = "c1";
+  const pages = Array.from({ length: 135 }, (_, count) => msg(cid, count + 1, PRIYA, `Fixture message ${count + 1}`));
+  fake.hist[cid] = pages;
+  const open = sdk.mini.messages.open;
+  const earlier = vi.fn();
+  let release = () => {};
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+    const h = open(id);
+    return { ...h, history: async (since, limit) => {
+      if (id === cid && since !== undefined && (limit ?? 0) > 1) { earlier(since, limit); await pending; }
+      return h.history(since, limit);
+    } };
+  });
+  try {
+    await mount(TEAM);
+    await click(need(rows()[0]));
+    const button = need(btn("Show earlier messages"));
+    await act(() => { button.click(); button.click(); });
+    await act(async () => { release(); await pending; });
+    await flush();
+    expect(btn("Show earlier messages")).toBeDefined();
+    expect(earlier).toHaveBeenCalledTimes(1);
+    expect(host.querySelectorAll(".tb-in-item")).toHaveLength(100);
+    await click(btn("Show earlier messages"));
+    expect(earlier).toHaveBeenCalledTimes(2);
+    expect([...host.querySelectorAll(".tb-in-item")]).toHaveLength(pages.length);
+    expect(btn("Show earlier messages")).toBeUndefined();
+  } finally {
+    release();
+    spy.mockRestore();
+  }
+});
+
+it.each(["keep the next draft", "ignore repeated submit"] as const)("protects Inbox send state: %s", async scenario => {
+  seedTeam();
+  const open = sdk.mini.messages.open;
+  const submitted = vi.fn();
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+    const h = open(id);
+    return { ...h, send: async message => {
+      submitted(message);
+      await held;
+      return h.send(message);
+    } };
+  });
+  try {
+    await mount(TEAM);
+    await click(need(rows()[0]));
+    const message = need(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+    await type(message, "First note");
+    const form = need(message.closest("form"));
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => {
+      submit();
+      if (scenario === "ignore repeated submit") submit();
+    });
+    expect(submitted).toHaveBeenCalledExactlyOnceWith({ body: "First note" });
+    if (scenario === "keep the next draft") await type(message, "Second note drafted during send");
+    await act(async () => { release(); await held; });
+    await vi.waitFor(() => expect(fake.sent).toEqual([{ conversation: "c1", body: "First note" }]));
+    await flush();
+    if (scenario === "ignore repeated submit") {
+      expect(message.value).toBe("");
+      return;
+    }
+    expect(message.value).toBe("Second note drafted during send");
+    expect(btn("Send")?.disabled).toBe(false);
+    await click(btn("Send"));
+    expect(fake.sent).toEqual([
+      { conversation: "c1", body: "First note" }, { conversation: "c1", body: "Second note drafted during send" },
+    ]);
+  } finally {
+    release();
+    spy.mockRestore();
+  }
+});
+
+it.each(["before sending", "while sending"] as const)("does not use a retired New conversation sheet %s", async timing => {
+  seedTeam();
+  let finish = () => {};
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const create = sdk.mini.messages.create;
+  const send = vi.spyOn(sdk.mini.messages, "create").mockImplementation(async input => { await pending; return create(input); });
+  const title = () => need(host.querySelector<HTMLInputElement>('input[placeholder="design-reviews"]'));
+  const start = async (name: string) => {
+    await click(btn("New"));
+    await click(tab("Channel"));
+    await type(title(), name);
+  };
+  try {
+    await mount(TEAM);
+    await start("Earlier channel");
+    const previous = need(btn("Create channel"));
+    if (timing === "while sending") {
+      await act(() => previous.click());
+      expect(send).toHaveBeenCalledTimes(1);
+      await click(btn("Cancel"));
+      await start("New draft stays open");
+      await act(async () => { finish(); await pending; });
+      await flush();
+      expect(title().value).toBe("New draft stays open");
+      expect(rows().some(row => row.getAttribute("aria-current") === "true" && row.textContent?.includes("Earlier channel"))).toBe(false);
+      expect(fake.created).toHaveLength(1);
+    } else {
+      await act(() => { need(btn("Cancel")).click(); previous.click(); });
+      expect(send).not.toHaveBeenCalled();
+    }
+  } finally { finish(); send.mockRestore(); }
+});
+
+it("keeps the next conversation and its draft when an earlier channel leave settles", async () => {
+  seedTeam();
+  let resolveLeave: () => void = () => { throw new Error("Leave was not requested"); };
+  const members = vi.fn((_change?: { remove?: string[] }) => new Promise<typeof fake.convs[number]>(resolve => {
+    const channel = need(fake.convs.find(item => item.id === "c1"));
+    resolveLeave = () => {
+      fake.convs = fake.convs.filter(item => item.id !== "c1");
+      resolve({ ...channel, mine: [], members: [PRIYA] });
+    };
+  }));
+  const open = sdk.mini.messages.open;
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => ({
+    ...open(id), ...(id === "c1" ? { members } : {}),
+  }));
+  const inside = (scope: ParentNode, label: string) =>
+    need([...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === label));
+  try {
+    await mount(TEAM);
+    await click(need(rows()[0]));
+    await click(btn("Members"));
+    const sheet = need(host.querySelector('[role="dialog"][aria-label="Members"]'));
+    await click(inside(sheet, "Leave"));
+    const confirm = need(host.querySelector('[role="dialog"][aria-label="Leave this channel?"]'));
+    await click(inside(confirm, "Leave"));
+    expect(members).toHaveBeenCalledExactlyOnceWith({ remove: [ME] });
+    await click(need(sheet.querySelector('button[aria-label="Close"]')));
+    await click(need(rows()[1]));
+    const draft = need(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+    await type(draft, "Unsent response in the next conversation");
+    await act(() => resolveLeave());
+    await flush();
+    expect(host.querySelector('textarea[aria-label="Message"]')).toBe(draft);
+    expect(draft.value).toBe("Unsent response in the next conversation");
+    expect(rows().some(row => row.textContent?.includes("design"))).toBe(false);
+    expect(fake.sent).toEqual([]);
+  } finally { spy.mockRestore(); }
+});

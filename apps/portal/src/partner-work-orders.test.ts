@@ -118,6 +118,32 @@ it("P69 previews, recovers exactly one private save, isolates accounts, reopens 
   expect(request.mock.calls.every(([a]) => a === "author" || a === "neighbor")).toBe(true);
 });
 
+it("does not open a saved partner draft under a different recipient", async () => {
+  const id = "fixture-draft";
+  let consistent = false;
+  request.mockImplementation(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    if (path.endsWith("/drafts")) return { drafts: [{ requestId: id, recipient, savedAt: 1 }], next: null };
+    if (path.endsWith("/proposals")) return { proposals: [], next: null };
+    if (path.endsWith(`/drafts/${id}`)) return {
+      state: "privateDraft", requestId: id, reviewDigest: "a".repeat(64), savedAt: 1, blockers: [],
+      candidate: { recipient: { address: consistent ? recipient : "user:unexpected@fixture.test", portal: "fixture.test" },
+        objective: consistent ? "Checked terms" : "Unrelated partner terms", acceptanceCondition: "Review the plan" },
+    };
+    throw new Error("Unexpected fixture request");
+  });
+  await show();
+  await click("Open draft");
+  await vi.waitFor(() => expect(shown()).toContain("Portal did not return the selected partner draft."));
+  expect(shown()).not.toContain("Unrelated partner terms");
+  expect(button("Preview message to partner")).toBeUndefined();
+
+  consistent = true;
+  await click("Open draft");
+  await vi.waitFor(() => expect(shown()).toContain("Checked terms"));
+  expect(button("Preview message to partner")).toBeDefined();
+});
+
 it("keeps a late page out of a different scope and supports older Portals without sending", async () => {
   let ready!: (v: unknown) => void;
   const held = new Promise(resolve => { ready = resolve; });
@@ -414,7 +440,7 @@ it("sender withdraws the reviewed revision once and recovers the receipt", async
   await click("Confirm withdrawal");
   await vi.waitFor(() => expect(shown()).toContain("Portal did not confirm withdrawal."));
   expect(button("Withdraw reviewed revision")).toBeUndefined();
-  await click("Check withdrawal receipt");
+  await click("Check that the withdrawal was saved");
   await vi.waitFor(() => expect(shown()).toContain("Proposal withdrawn. The original message was not recalled."));
   expect(row.textContent).toContain("Withdrawn");
   expect(displayed?.revision).toBe(2);
@@ -527,7 +553,7 @@ it("sender attaches one reviewed existing result and recovers the receipt", asyn
   await click("Confirm result attachment");
   await vi.waitFor(() => expect(shown()).toContain("Portal did not confirm attachment."));
   expect(button("Attach reviewed result")).toBeUndefined();
-  await click("Check result attachment receipt");
+  await click("Check that the result was attached");
   await vi.waitFor(() => expect(shown()).toContain("Result attached to agreement revision 1. It has not been accepted."));
   expect(reviewedDigest).toMatch(/^[a-f0-9]{64}$/);
   expect(request.mock.calls.filter(([, , p]) => p === path).map(([a, m, , b]) => [a, m, b])).toEqual([
@@ -886,6 +912,57 @@ it("P126 drops a late revised-result preview when the account changes", async ()
   expect(shown()).not.toContain("Old author confidential preview");
   expect(button("Save revised result privately")).toBeUndefined();
   expect(request.mock.calls.filter(([, m, p]) => m === "POST" && p.includes("/result-replacement/"))).toHaveLength(0);
+});
+
+it("keeps the sender’s revised result selection while checking the same decision again", async () => {
+  const id = "repeat-original-decision";
+  const previousResultDigest = "a".repeat(64);
+  const agreement = { revision: 1, digest: "b".repeat(64) };
+  const saved = { requestId: id, binding: { agreement, resultDigest: previousResultDigest }, decision: null,
+    changeRequest: { agreement, resultDigest: previousResultDigest, requestedAt: 3, note: "Fixture change request", workStarted: false } };
+  let release = (_value: unknown): void => {};
+  const held = new Promise<unknown>(resolve => { release = resolve; });
+  let nextDecision: unknown = saved;
+  request.mockImplementation(async (_account, method, path) => {
+    if (method !== "GET") throw new Error("The fixture is read-only");
+    if (path.endsWith("/drafts")) return { drafts: [], next: null };
+    if (path.endsWith("/proposals")) return { proposals: [{ ...historyRow, requestId: id, accepted: true }], next: null };
+    if (path.endsWith("/result")) return { requestId: id, result: { agreement, resultDigest: previousResultDigest,
+      shareId: "original-share", available: false, artifact: null, attachedAt: 2, accepted: false, workStarted: false } };
+    if (path.endsWith("/result-decision")) return nextDecision;
+    if (path.includes("/result-replacement/")) return { requestId: id, previousResultDigest, replacement: null };
+    if (path.endsWith("/partner-shares")) return { shares: [{ id: "revised-share", title: "Replacement fixture",
+      createdBy: { id: "author" }, recipient, state: "live", createdAt: 1 }] };
+    throw new Error("Unexpected fixture read");
+  });
+  await show();
+  await click("Review result attachment");
+  await click("Check result decision");
+  await click("Prepare or check a revised result");
+  const select = await vi.waitFor(() => need(root.querySelector<HTMLSelectElement>("select"), "replacement selection"));
+  await act(() => {
+    select.value = "revised-share";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  nextDecision = held;
+  try {
+    await click("Check result decision");
+    expect(root.contains(select)).toBe(true);
+    expect(select.value).toBe("revised-share");
+    expect(button("Preview revised result")?.disabled).toBe(true);
+    expect(shown()).toContain("Checking the current result decision.");
+  } finally {
+    await act(async () => { release(saved); await held; });
+  }
+  await vi.waitFor(() => expect(button("Preview revised result")?.disabled).toBe(false));
+  expect(select.value).toBe("revised-share");
+
+  nextDecision = { ...saved, binding: { agreement, resultDigest: "f".repeat(64) } };
+  await click("Check result decision");
+  await vi.waitFor(() => expect(shown()).toContain("Portal did not return the exact result decision."));
+  expect(root.contains(select)).toBe(false);
+  expect(button("Preview revised result")).toBeUndefined();
+  expect(request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
 });
 
 it("P127 sender checks the exact revised decision without repeating the original", async () => {

@@ -14,13 +14,13 @@ const bare = (id: string) => id.slice(id.lastIndexOf("/") + 1);
 const TONE: Record<string, "warn" | "ok" | "danger" | "neutral"> = { pending: "warn", approved: "ok", rejected: "danger", withdrawn: "neutral" };
 
 /** Every org of the account, asked at once. One org that fails does not hide the others; all failing is an error. */
-async function loadListings(tree: ContextsTree | undefined, accountId: string): Promise<ListingRow[]> {
+async function loadListings(tree: ContextsTree | undefined, accountId: string): Promise<{ rows: ListingRow[]; partial: boolean }> {
   const acct = tree?.accounts.find((a) => a.id === accountId);
-  if (!acct) return [];
+  if (!acct) return { rows: [], partial: false };
   const got = await Promise.allSettled(acct.orgs.map(async (o) => myListingRows(await api.portal(acct.id, "GET", `orgs/${encodeURIComponent(bare(o.id))}/listings`), acct.user.id)));
   const ok = got.flatMap((g) => (g.status === "fulfilled" ? [g.value] : []));
   if (acct.orgs.length && !ok.length) throw new Error("The portal did not answer.");
-  return ok.flat().sort((a, b) => b.requestedAt - a.requestedAt);
+  return { rows: ok.flat().sort((a, b) => b.requestedAt - a.requestedAt), partial: ok.length !== got.length };
 }
 
 export function MyListings(props: { tree: ContextsTree | undefined; account?: string; outcome?: PublishOutcome; onClose: () => void;
@@ -49,12 +49,18 @@ function AccountListings(props: { tree: ContextsTree | undefined; account: strin
   const resubmit = props.onResubmit;
   const [filter, setFilter] = useState<ListingStatus | undefined>();
   const res = useLoad(() => loadListings(props.tree, account), [account]);
-  const rows = res.data ?? [];
+  const rows = res.data?.rows ?? [];
+  const incomplete = !!res.data && (!!res.error || res.data.partial);
   const counts = listingCounts(rows);
   const shown = filter ? rows.filter((r) => r.status === filter) : rows;
   return <>
+        {incomplete && <Banner tone="warn" title="Some listings couldn’t be checked">
+          {res.error ? "Showing what was returned before the last check failed." : "Showing only the organisations that answered."}
+          {" "}<Button size="sm" disabled={res.loading} onClick={() => void res.reload()}>Retry listing check</Button>
+        </Banner>}
         {res.error && !res.data ? <ErrorState error={res.error} cause={res.cause} onRetry={res.reload} title="Mini cannot load your listings" safe="Your listings were not changed." />
           : res.loading && !res.data ? <Loading rows={3} />
+          : !rows.length && incomplete ? <p role="status">No listings were confirmed by this check.</p>
           : !rows.length ? <EmptyPanel size="compact" icon="upload" title={props.outcome?.status === "unknown" ? "No listing was returned" : "Nothing published yet"} body={props.outcome?.status === "unknown" ? "An empty list does not confirm what happened to the submission." : "Apps you publish to a project, workspace or organisation wait here for an approver."} />
           : <>
             <ChipGroup label="Status">
@@ -66,7 +72,7 @@ function AccountListings(props: { tree: ContextsTree | undefined; account: strin
                   <Chip tone={TONE[r.status] ?? "neutral"} size="sm">{listingStatusLabel(r.status)}</Chip>
                   {r.status === "rejected" && resubmit && <Button size="sm" label={`Resubmit ${r.name}`} onClick={() => resubmit(r)}>Resubmit…</Button>}
                 </span>} />
-            ))}</div> : <div class="muted pub-small" role="status">No listing has this status.</div>}
+            ))}</div> : <div class="muted pub-small" role="status">{incomplete ? "No listing shown has this status." : "No listing has this status."}</div>}
           </>}
   </>;
 }

@@ -32,7 +32,7 @@ export interface PageFind {
   truncated: boolean;
   /** The current hit, or null with none. */
   current: PageHit | null;
-  /** `n of N`, `n of N+`, `No matches` once reading has ended without a hit, otherwise empty. */
+  /** Match count, or a completed result with no hits; reports incomplete page coverage if reading ended early. */
   count: string;
   /** `Searching n of N pages` while pages are still being read and searched, otherwise empty. */
   searching: string;
@@ -61,7 +61,8 @@ const firstFrom = (hits: PageHit[], page: number) => hits.findIndex((h) => h.pag
  */
 export function usePageFind(input: PageFindInput): PageFind {
   const { search, on, matchCase, wholeWord, extracted, pages, generation, page } = input;
-  const query = on && input.query.trim() ? input.query : "";
+  const asked = input.query.trim() ? input.query : "";
+  const query = on ? asked : "";
   const searchRef = useRef(search);
   searchRef.current = search;
 
@@ -89,7 +90,7 @@ export function usePageFind(input: PageFindInput): PageFind {
   }, [query, extracted, pages]);
   useEffect(() => stopTimer, []);
 
-  const key = `${generation}\n${matchCase}\n${wholeWord}\n${query}`;
+  const key = `${generation}\n${matchCase}\n${wholeWord}\n${asked}`;
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [go, setGo] = useState<FindGo | null>(null);
   const seq = useRef(0);
@@ -107,20 +108,28 @@ export function usePageFind(input: PageFindInput): PageFind {
     }
   }
   const current = index >= 0 ? hits[index]! : null;
+  // More than one navigation can arrive before the next render.
+  const cursor = useRef(index);
+  cursor.current = index;
 
   // Settle what render worked out: a new search's first hit is chosen and gone to; a fall-back is kept, staying put.
   useEffect(() => {
-    if (!current) return;
+    if (!current) {
+      // Pausing the view keeps its choice; replacing or clearing the search does not.
+      if (chosen && chosen.key !== key) { setChosen(null); setGo(null); }
+      return;
+    }
     if (!mine) {
       setChosen({ key, page: current.page, ordinal: current.ordinal });
       setGo({ page: current.page, ordinal: current.ordinal, seq: ++seq.current });
     } else if (!same(current, mine)) {
       setChosen({ key, page: current.page, ordinal: current.ordinal });
     }
-  }, [key, current, mine]);
+  }, [key, current, mine, chosen]);
 
   const choose = (i: number): FindStep => {
     const hit = hits[i]!;
+    cursor.current = i;
     setChosen({ key, page: hit.page, ordinal: hit.ordinal });
     setGo({ page: hit.page, ordinal: hit.ordinal, seq: ++seq.current });
     return { hit, n: i + 1, of: hits.length, atLeast: truncated };
@@ -128,15 +137,21 @@ export function usePageFind(input: PageFindInput): PageFind {
   const step = (dir: 1 | -1) => {
     const n = hits.length;
     if (n === 0) return null;
-    return choose(index < 0 ? (dir > 0 ? 0 : n - 1) : (index + dir + n) % n);
+    const i = cursor.current;
+    return choose(i < 0 ? (dir > 0 ? 0 : n - 1) : (i + dir + n) % n);
   };
   const pick = (hit: PageHit) => {
     const i = hits.findIndex((h) => same(h, hit));
     return i < 0 ? null : choose(i);
   };
 
-  const reading = extracted < pages;
-  const count = !query ? "" : current ? `${index + 1} of ${hits.length}${truncated ? "+" : ""}` : reading ? "" : "No matches";
-  const searching = query && reading && answer.searched < answer.total ? `Searching ${answer.searched} of ${answer.total} pages` : "";
+  const reading = extracted < pages || extracted !== ran.current.extracted;
+  const { searched, total } = answer;
+  const incomplete = !reading && searched < total;
+  const coverage = `${searched} of ${total} pages searched`;
+  let count = "";
+  if (query && current) count = `${index + 1} of ${hits.length}${truncated ? "+" : ""}${incomplete ? ` · ${coverage}` : ""}`;
+  else if (query && !reading) count = !incomplete ? "No matches" : searched ? `No matches in the ${coverage}` : "No pages could be searched";
+  const searching = query && reading && searched < total ? `Searching ${searched} of ${total} pages` : "";
   return { hits, truncated, current, count, searching, go, step, pick };
 }

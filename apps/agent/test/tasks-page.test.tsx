@@ -4,10 +4,11 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { K } from "../src/core/store";
 import type { Run } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
 import { Tasks } from "../src/ui/Tasks";
-import { sevenDayUse, type DayUsage } from "../src/ui/uiState";
+import { sevenDayUse, type DayUsage, type QueuedTask } from "../src/ui/uiState";
 
 type KvCapArg = { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } };
 
@@ -140,6 +141,71 @@ describe("AGT-11 · section titles", () => {
   });
 });
 
+describe("publishing the shared Tasks queue", () => {
+  // This pane's previously queued run just stopped waiting. Publishing now must retire only its own stale row.
+  async function seed() {
+    const { c, mini, streams } = await setup();
+    // TypeScript allows bracket access to private members so the fixture can drive publication without a model turn.
+    const pending = "lastQueued";
+    const owner = "owner";
+    const publish = "publishQueued";
+    c[pending] = "previously waiting";
+    const own = { id: "mine:waiting", owner: c[owner], at: Date.now(), title: "Just stopped waiting" };
+    const other = { id: "peer:waiting", owner: "peer", at: Date.now(), title: "Peer’s waiting report" };
+    return { c, publishQueued: () => c[publish](), mini, own, other, streams };
+  }
+
+  it.each(["read failure", "concurrent publication"] as const)("keeps another pane's waiting run after a %s", async issue => {
+    const { c, publishQueued, mini, own, other, streams } = await seed();
+    const get = mini.kv.get.bind(mini.kv);
+    await mini.kv.set(K.queued, issue === "read failure" ? [own, other] : [own]);
+    let observed = false;
+    const read = vi.spyOn(mini.kv, "get").mockImplementation(async key => {
+      const value = await get(key);
+      if (key !== K.queued || observed) return value;
+      observed = true;
+      if (issue === "read failure") throw new Error("Fixture queue read unavailable");
+      await mini.kv.set(key, [...(value as QueuedTask[]), other]);
+      return value;
+    });
+    try {
+      await publishQueued();
+      read.mockRestore();
+      expect(observed).toBe(true);
+      expect(await get(K.queued)).toEqual(issue === "read failure" ? [own, other] : [other]);
+      await c.loadTasks();
+      expect(c.state.tasks.queued).toContainEqual(other);
+      expect(streams()).toBe(0);
+    } finally { read.mockRestore(); }
+  });
+
+  it("retries stale own-row cleanup without dropping another pane’s queue", async () => {
+    const { publishQueued, mini, own, other, streams } = await seed();
+    const get = mini.kv.get.bind(mini.kv);
+    const set = mini.kv.set.bind(mini.kv);
+    const cap = mini.cap.bind(mini);
+    await set(K.queued, [own, other]);
+    const fail = () => { throw new Error("Fixture queue write unavailable"); };
+    const setAttempt = vi.spyOn(mini.kv, "set").mockImplementation(async (key, value) => {
+      if (key === K.queued) fail();
+      return set(key, value);
+    });
+    const capAttempt = vi.spyOn(mini, "cap").mockImplementation(async (name, op, args) => {
+      if (name === "storage.kv" && op === "compareExchange" && args.key === K.queued) fail();
+      return cap(name, op, args);
+    });
+    try {
+      await publishQueued();
+      expect(await get(K.queued)).toEqual([own, other]);
+      setAttempt.mockRestore();
+      capAttempt.mockRestore();
+      await publishQueued();
+      expect(await get(K.queued)).toEqual([other]);
+      expect(streams()).toBe(0);
+    } finally { setAttempt.mockRestore(); capAttempt.mockRestore(); }
+  });
+});
+
 describe("AGT-11 · Remove a queued run", () => {
   it("takes a run that has not started out of the queue, never touching the running one, and Undo puts it back in line", async () => {
     const f = await oneRunningOneQueued();
@@ -196,6 +262,30 @@ describe("AGT-11 · Remove a queued run", () => {
     expect(c.state.queueRemoved).toEqual([]);
     expect(c.session.snapshot.queue.map((q) => q.text)).toEqual(["Archive old chats"]);
     f.release();
+  });
+
+  it("does not carry a late removal receipt into a reopened Tasks view", async () => {
+    const f = await oneRunningOneQueued();
+    const { c } = f;
+    let finish!: () => void;
+    const held = new Promise<void>(resolve => { finish = resolve; });
+    const idle = c.session.idle.bind(c.session);
+    const wait = vi.spyOn(c.session, "idle").mockImplementationOnce(async () => { await idle(); await held; });
+    try {
+      await click(btn("Remove", root));
+      expect(wait).toHaveBeenCalledTimes(1);
+      await act(() => render(null, root));
+      await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+      await act(async () => { finish(); await held; });
+      await until(() => expect(c.state.slots.queued).toBe(0));
+      expect(c.session.snapshot.queue.map(q => q.text)).toEqual(["Archive old chats"]);
+      expect(root.textContent).not.toContain("Removed from the queue");
+      expect(btn("Undo", root)).toBeUndefined();
+      expect(f.streams()).toBe(1);
+    } finally {
+      finish();
+      f.release();
+    }
   });
 
   it("offers no Undo once the held message is gone", async () => {

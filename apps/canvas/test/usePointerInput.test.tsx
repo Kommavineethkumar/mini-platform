@@ -119,6 +119,22 @@ describe("usePointerInput", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it.each([false, true])("does not send a cursor queued on a previous canvas to the next (moved on new board: %s)", moved => {
+    api.sendCursor({ x: 1, y: 1 });
+    vi.advanceTimersByTime(10);
+    api.sendCursor({ x: 2, y: 2 });
+    const next = vi.fn();
+    host.roomRef.current = { readOnly: false, setPresence: next } as unknown as CanvasRoom;
+    if (moved) {
+      api.sendCursor({ x: 3, y: 3 });
+      expect(next).toHaveBeenCalledExactlyOnceWith({ cursor: { x: 3, y: 3 } });
+    }
+    vi.advanceTimersByTime(CURSOR_THROTTLE_MS);
+    expect(setPresence).toHaveBeenCalledExactlyOnceWith({ cursor: { x: 1, y: 1 } });
+    if (moved) expect(next).toHaveBeenCalledExactlyOnceWith({ cursor: { x: 3, y: 3 } });
+    else expect(next).not.toHaveBeenCalled();
+  });
+
   it("unmount clears the cursor timer", () => {
     api.sendCursor({ x: 1, y: 1 });
     vi.advanceTimersByTime(10);

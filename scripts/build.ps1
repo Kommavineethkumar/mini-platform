@@ -1,36 +1,67 @@
 <#
 .SYNOPSIS
-  Build Mini from a clean checkout on Windows: UI, SDK and apps first (they are embedded), then the one binary.
+  Fast, worktree-safe build for Mini on Windows: delegates to tools/build.mjs (with NTFS hardlink seed + bundled rust-lld).
 
 .DESCRIPTION
-  The same steps as scripts/build.sh.
-
-    scripts\build.ps1             release build with the desktop window  -> target\release\mini.exe
-    scripts\build.ps1 -Headless   release build without the window (servers, CI)
-    scripts\build.ps1 -Debug      faster debug build
-
-  Needs: Rust (https://rustup.rs) with the MSVC toolchain (Visual Studio Build Tools, "Desktop development with
-  C++"), and Node.js 20 or newer. pnpm is enabled through Node's corepack. The window itself needs the
-  Microsoft Edge WebView2 Runtime, which Windows 11 and current Windows 10 already have.
-
-  If scripts are blocked on this PC:  powershell -ExecutionPolicy Bypass -File scripts\build.ps1
+    scripts\build.ps1             fast local release build   -> target\release\mini.exe
+    scripts\build.ps1 -Debug      fast debug build           -> target\debug\mini.exe
+    scripts\build.ps1 -Dist       full fat-LTO shipping build
+    scripts\build.ps1 -Headless   build without the window (servers, CI)
+    scripts\build.ps1 -Prune      reclaim stale build caches
 #>
 param(
     [switch]$Headless,
-    [switch]$Debug
+    [switch]$Debug,
+    [switch]$Dist,
+    [switch]$Prune,
+    [switch]$VerboseBuild,
+    [switch]$Force
 )
 
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 
 function Add-ToolDir([string]$Tool, [string[]]$Dirs) {
-    # Rust and Node are often installed without being on PATH in every shell: look in the usual places.
     if (Get-Command $Tool -ErrorAction SilentlyContinue) { return }
     foreach ($d in $Dirs) {
         if (-not $d) { continue }
         if ((Test-Path (Join-Path $d "$Tool.exe")) -or (Test-Path (Join-Path $d "$Tool.cmd"))) {
             $env:PATH = "$d;$env:PATH"
-            Write-Host "using $Tool from $d"
+            return
+        }
+    }
+}
+
+function Get-NodeMajor([string]$NodeExe) {
+    try {
+        $v = (& $NodeExe -p "process.versions.node.split('.')[0]" 2>$null)
+        return [int]$v
+    } catch {
+        return 0
+    }
+}
+
+function Ensure-Node20 {
+    $cur = Get-Command node -ErrorAction SilentlyContinue
+    if ($cur -and (Get-NodeMajor $cur.Source) -ge 20) { return }
+    $candidates = @()
+    if ($env:NVM_SYMLINK) { $candidates += $env:NVM_SYMLINK }
+    $nvmRoot = Join-Path $env:LOCALAPPDATA 'nvm'
+    if (Test-Path $nvmRoot) {
+        Get-ChildItem $nvmRoot -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object {
+            $candidates += $_.FullName
+        }
+    }
+    $candidates += @(
+        "$env:ProgramFiles\nodejs",
+        "${env:ProgramFiles(x86)}\nodejs",
+        (Join-Path $env:LOCALAPPDATA 'Programs\nodejs')
+    )
+    foreach ($d in $candidates) {
+        if (-not $d) { continue }
+        $exe = Join-Path $d 'node.exe'
+        if ((Test-Path $exe) -and (Get-NodeMajor $exe) -ge 20) {
+            $env:PATH = "$d;$env:PATH"
             return
         }
     }
@@ -43,41 +74,32 @@ function Need([string]$Tool, [string]$Hint) {
     }
 }
 
-# A native command that fails must stop the build (PowerShell does not do that by itself).
-function Run([string]$What, [scriptblock]$Command) {
-    & $Command
-    if ($LASTEXITCODE -ne 0) {
-        Write-Error "$What failed (exit code $LASTEXITCODE)"
-        exit $LASTEXITCODE
-    }
-}
-
 Add-ToolDir 'cargo' @((Join-Path $env:USERPROFILE '.cargo\bin'))
-$nodeDirs = @("$env:ProgramFiles\nodejs", "${env:ProgramFiles(x86)}\nodejs", (Join-Path $env:LOCALAPPDATA 'Programs\nodejs'))
-if ($env:NVM_SYMLINK) { $nodeDirs += $env:NVM_SYMLINK }
-Add-ToolDir 'node' $nodeDirs
+Ensure-Node20
+Add-ToolDir 'pnpm' @(
+    (Join-Path $env:LOCALAPPDATA 'pnpm'),
+    (Join-Path $env:APPDATA 'npm')
+)
 
 Need 'cargo' 'install Rust from https://rustup.rs (choose the MSVC toolchain)'
 Need 'node' 'install Node.js 20 or newer from https://nodejs.org'
+if ((Get-NodeMajor (Get-Command node).Source) -lt 20) {
+    Write-Error "node $(node -v) is too old: install Node.js 20 or newer"
+    exit 1
+}
 if (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
     Need 'corepack' 'install Node.js 20 or newer (it ships corepack)'
-    Run 'corepack enable pnpm' { corepack enable pnpm }
+    & corepack enable pnpm
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
-Write-Host '==> JavaScript dependencies'
-Run 'pnpm install' { pnpm install --frozen-lockfile }
+$buildArgs = @('tools/build.mjs')
+if ($Debug) { $buildArgs += '--debug' }
+elseif ($Dist) { $buildArgs += '--dist' }
+if ($Headless) { $buildArgs += '--headless' }
+if ($Prune) { $buildArgs += '--prune' }
+if ($VerboseBuild) { $buildArgs += '--verbose' }
+if ($Force) { $buildArgs += '--force' }
 
-Write-Host '==> SDK, UI kit, shell and apps'
-Run 'pnpm build' { pnpm build }
-
-Write-Host '==> mini binary'
-$cargoArgs = @('build', '-p', 'mini')
-if (-not $Debug) { $cargoArgs += '--release' }
-if ($Headless) { $cargoArgs += '--no-default-features' }
-Run 'cargo build' { cargo @cargoArgs }
-
-$targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
-$profileDir = if ($Debug) { 'debug' } else { 'release' }
-$out = Join-Path $targetDir "$profileDir\mini.exe"
-Get-Item $out | Format-Table Name, @{ Label = 'MB'; Expression = { [math]::Round($_.Length / 1MB, 1) } } -AutoSize
-Write-Host "Done: $out"
+& node @buildArgs
+exit $LASTEXITCODE

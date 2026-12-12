@@ -1,7 +1,7 @@
 // Workspace and project staffing (PA4 right side, Workspaces page, project sheet): add one person with a role, change a
 // role, remove one person. Each is its own request (`POST`/`DELETE …/members`); a portal without them gets the old
 // replace-all `PUT` with the list as it stands.
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, IconButton, Pill, Select, Table } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Avatar, EmptyState, confirmDialog, run, useBusy, useResource } from "../kitx";
@@ -12,11 +12,19 @@ import type { ScopeMember } from "../types";
 
 export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: { kind: api.MemberScopeKind; id: string; editable: boolean; leadUserId?: string | null; onChanged?: () => unknown }) {
   const s = useSession();
+  const account = api.getAccount();
+  const removal = useMemo(() => new AbortController(), [account, kind, id, editable]);
+  useLayoutEffect(() => () => removal.abort(), [removal]);
+  const canRemove = () => editable && !removal.signal.aborted && api.getAccount() === account;
   const res = useResource(() => api.scopeMembers(kind, id), [kind, id]);
   const roles = kind === "workspace" ? WS_ROLES : PROJECT_ROLES;
   const [addUser, setAddUser] = useState("");
   const [addRole, setAddRole] = useState<string>("member");
   const [busy, wrap] = useBusy();
+  const selection = useRef({ user: addUser, role: addRole });
+  const adding = useRef(false);
+  const chooseUser = (user: string) => { if (!adding.current) { selection.current.user = user; setAddUser(user); } };
+  const chooseRole = (role: string) => { if (!adding.current) { selection.current.role = role; setAddRole(role); } };
 
   return (
     <Async res={res} rows={3} isEmpty={(d) => !d.length && !editable} empty={<EmptyState icon="users" title="No members yet" sub="Nobody has been added here." />}>
@@ -27,13 +35,30 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
           wrap(() => run({ done }, async () => (await one()) ?? api.putScopeMembers(kind, id, all()), async () => { await res.reload(); await onChanged?.(); }));
         const setRole = (m: ScopeMember, role: string) => change(`${m.name} is now ${role}`, () => api.addScopeMember(kind, id, m.userId, role), () => list().map((x) => (x.userId === m.userId ? { ...x, role } : x)));
         const remove = async (m: ScopeMember) => {
+          if (!canRemove()) return;
           const lead = m.userId === leadUserId ? ` They stop being its lead.` : "";
-          if (!(await confirmDialog({ title: `Remove ${m.name}?`, body: `They lose access to this ${kind} straight away.${lead} They stay in the organisation.`, confirmLabel: "Remove" }))) return;
-          await change(`${m.name} removed`, () => api.removeScopeMember(kind, id, m.userId), () => list().filter((x) => x.userId !== m.userId));
+          if (!(await confirmDialog({ title: `Remove ${m.name}?`, body: `They lose access to this ${kind} straight away.${lead} They stay in the organisation.`, confirmLabel: "Remove", signal: removal.signal })) || !canRemove()) return;
+          await wrap(() => run({ done: `${m.name} removed`, signal: removal.signal }, async () => {
+            const removed = await api.removeScopeMember(kind, id, m.userId);
+            if (!canRemove()) {
+              removal.abort();
+              return;
+            }
+            if (removed === null) await api.putScopeMembers(kind, id, list().filter(x => x.userId !== m.userId));
+          }, async () => { if (canRemove()) { await res.reload(); await onChanged?.(); } }));
         };
         const add = async () => {
-          const p = s.people.find((x) => x.userId === addUser);
-          if (await change(`${p?.name || p?.email || "Person"} added`, () => api.addScopeMember(kind, id, addUser, addRole), () => [...list(), { userId: addUser, role: addRole }])) setAddUser("");
+          if (adding.current || busy || !editable) return;
+          const { user, role } = selection.current;
+          const p = available.find((x) => x.userId === user);
+          if (!p) return;
+          adding.current = true;
+          try {
+            if (await change(`${p.name || p.email || "Person"} added`, () => api.addScopeMember(kind, id, user, role), () => [...list(), { userId: user, role }])) {
+              selection.current.user = "";
+              setAddUser("");
+            }
+          } finally { adding.current = false; }
         };
         return (
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
@@ -49,8 +74,8 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
             {members.length === 0 && <div class="muted" style={{ fontSize: 12.5 }}>No members yet.</div>}
             {editable && (
               <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end", flexWrap: "wrap" }}>
-                <Select label="Add a person" width={240} value={addUser} options={[{ value: "", label: available.length ? "Choose a person" : "Everyone is already here" }, ...available.map((p) => ({ value: p.userId, label: p.title ? `${p.name || p.email}, ${p.title}` : p.name || p.email }))]} onChange={setAddUser} disabled={!available.length} />
-                <Select label="Role" width={130} value={addRole} options={ROLE_OPTIONS(roles)} onChange={setAddRole} />
+                <Select label="Add a person" width={240} value={addUser} options={[{ value: "", label: available.length ? "Choose a person" : "Everyone is already here" }, ...available.map((p) => ({ value: p.userId, label: p.title ? `${p.name || p.email}, ${p.title}` : p.name || p.email }))]} onChange={chooseUser} disabled={busy || !available.length} />
+                <Select label="Role" width={130} value={addRole} options={ROLE_OPTIONS(roles)} onChange={chooseRole} disabled={busy} />
                 <Button kind="primary" disabled={!addUser || busy} onClick={() => void add()}>Add</Button>
               </div>
             )}

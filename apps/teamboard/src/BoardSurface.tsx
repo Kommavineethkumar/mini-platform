@@ -55,8 +55,12 @@ export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
   /** Per object, the text last agreed on (as a card shows it); per card, text being written into it now; cards seen (to tell a delete). */
   const sync = useRef({ base: new Map<string, string>(), applying: new Map<string, string>(), present: new Set<string>(), scope: "" });
   const live = useRef(d); live.current = d;
-  const [pick, setPick] = useState<Pick | null>(null);
-  const pickRef = useRef(pick); pickRef.current = pick;
+  const [pick, showPick] = useState<Pick | null>(null);
+  const pickRef = useRef<Pick | null>(null);
+  const setPick = (next: Pick | null) => {
+    pickRef.current = next;
+    showPick(next);
+  };
 
   const refusal = (): string | null => {
     const c = live.current;
@@ -136,16 +140,17 @@ export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
     if (!d.data.can.write) return;
     const objectText = new Map(surf.objects.flatMap((o) => o.here.filter((h) => h.scope === key).map((h) => [h.item, o.text] as const)));
     const steps = surfaceSteps(surf.objects, key, (id) => { const t = tasks.get(id); return t ? cardText(objectText.get(id), t) : undefined; }, {
-      base: s.base, applying: s.applying, hold: (id) => id === d.openId,
+      base: s.base, applying: s.applying, hold: (id) => id === d.openId || s.applying.has(id),
     });
     if (!steps.length) return;
     for (const st of steps) {
       if (st.kind === "push") { s.base.set(st.id, st.text); sf.edit(st.id, st.text); continue; }
       if (st.kind === "seen") { s.base.set(st.id, asCard(objectText.get(st.item) ?? "")); sf.seen(st.id, st.rev); continue; }
-      s.base.set(st.id, asCard(st.text)); s.applying.set(st.item, st.text);
+      s.applying.set(st.item, st.text);
       void follow(st);
     }
-    setSurf((cur) => afterSteps(cur, steps));
+    // A card has not seen an incoming revision until its local write succeeds.
+    setSurf((cur) => afterSteps(cur, steps.filter((st) => st.kind !== "apply")));
   }, [surf, d.data, d.openId, d.scope, d.personal, d.linkApi]);
 
   async function follow(st: Extract<SurfaceStep, { kind: "apply" }>) {
@@ -154,6 +159,8 @@ export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
       if (!api) return;
       const t = await api.updateTask(st.item, cardOfText(st.text));
       if (live.current.linkApi !== api) return;
+      s.base.set(st.id, asCard(st.text));
+      setSurf((cur) => cur.objects.some((o) => o.id === st.id && o.rev === st.rev) ? afterSteps(cur, [st]) : cur);
       live.current.setData((cur) => (cur ? { ...cur, tasks: cur.tasks.map((x) => (x.id === t.id ? t : x)) } : cur));
       surfaceApi()?.seen(st.id, st.rev);
       live.current.say(`${t.title} changed elsewhere, and on this board too.`);
@@ -195,7 +202,7 @@ export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
       <fieldset class="tb-surface-pick">
         <legend>Column on your personal board</legend>
         {(d.data?.board.columns ?? []).map((c) => (
-          <label key={c.id}><input type="radio" name="tb-surface-column" value={c.id} checked={pick.column === c.id} onChange={() => setPick({ ...pick, column: c.id })} /> {c.name}</label>
+          <label key={c.id}><input type="radio" name="tb-surface-column" value={c.id} checked={pick.column === c.id} onChange={() => { if (pickRef.current?.done === pick.done) setPick({ ...pick, column: c.id }); }} /> {c.name}</label>
         ))}
       </fieldset>
       <p class="muted tb-surface-say">It stays one note, not a copy: edit it here, in Notes or on its canvas, and the others follow. Only this personal board, kept on this device, can hold it; team boards are not offered.</p>

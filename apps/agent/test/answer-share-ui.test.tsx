@@ -69,3 +69,30 @@ it("does not share if the saved answer no longer matches the review", async () =
   expect(request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
   expect(saved.size).toBe(0);
 });
+
+it("shares the reviewed answer once even if the local reservation committed without a reply", async () => {
+  const { request, kv, saved, draw } = fixtures();
+  const swap = kv.compareExchange;
+  if (!swap) throw new Error("Missing fixture compareExchange");
+  let lost = 0;
+  kv.compareExchange = async (key, before, after) => {
+    const confirmed = await swap(key, before, after);
+    if (before === undefined && confirmed) {
+      lost++;
+      throw new Error("Lost the local storage reply");
+    }
+    return confirmed;
+  };
+  const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
+
+  await draw(); await click("Share answer"); await shown("Share this answer");
+  await click("Share this answer");
+  await vi.waitFor(() => expect(root.textContent).toMatch(/Lost the local storage reply|Portal did not confirm the share/));
+  expect(lost).toBe(1);
+  expect(posts()).toHaveLength(1);
+  expect(posts()[0][3]).toEqual({ title: answer.title, content: answer.content });
+  await has("Portal did not confirm the share.");
+  expect(JSON.stringify([...saved.values()])).not.toContain(answer.content);
+  await click("Check Portal"); await has("Your teammates can open it");
+  expect(posts()).toHaveLength(1);
+});

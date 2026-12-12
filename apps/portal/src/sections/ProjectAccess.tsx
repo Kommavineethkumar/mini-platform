@@ -113,6 +113,12 @@ function ChangeDialog({ projectId, access, person, onClose, onApplied }: { proje
     try {
       const result = await api.previewProjectAccess(projectId, change);
       if (!current() || version !== previewVersion.current) return;
+      const returned = result?.change;
+      if (returned?.kind !== change.kind || returned.userId !== change.userId || result.person?.id !== change.userId ||
+          (change.kind === "setProjectRole" && (returned.kind !== "setProjectRole" || returned.role !== change.role)) ||
+          (result.canApply && !result.fingerprint?.trim())) {
+        throw new Error("Portal returned an access preview that did not match the selected change.");
+      }
       currentPreview.current = result;
       setPreview(result);
       setError(note);

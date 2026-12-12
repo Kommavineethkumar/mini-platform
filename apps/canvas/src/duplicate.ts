@@ -77,6 +77,7 @@ export function makeCanvasDuplicate(depsNow: () => DuplicateDeps, newName: () =>
       const src = deps.source();
       if (!src || src.doc.size === 0) return null;
       const doc = new Map(src.doc);
+      const expected = fingerprint(doc);
       const board = newName();
       const room = await deps.open(board);
       try {
@@ -84,7 +85,8 @@ export function makeCanvasDuplicate(depsNow: () => DuplicateDeps, newName: () =>
         if (room.entries().length || Object.keys(room.arrangement()).length) return null;
         await room.batch(copyOps(doc));
         made.delete(board);
-        made.set(board, fingerprint(readRoom(room).doc));
+        // Only what we copied is safe to discard. An edit can arrive before the write promise resolves.
+        made.set(board, expected);
         while (made.size > MAX_MADE) made.delete(made.keys().next().value as string);
       } finally { room.close(); }
       return { params: { board }, title: copyTitle(src.label) };

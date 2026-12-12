@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.18.0",
-    "sha256": "398d69bd87f8cdf3cc1b634503c83f7b8e21a08dce0561cdde8e7d4de8ecf9c0",
-    "size": 1296499,
+    "sha256": "81d974a1394f8f31622b358c63fd60d23515ad83cac566dd3f91c06fbf79a98c",
+    "size": 1336152,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -3218,6 +3218,171 @@
           "handler": "worker"
         },
         {
+          "id": "agent.stain.notes.v1",
+          "title": "Values in Notes from web pages",
+          "description": "Labs (Stain): the values the agent wrote into Notes (or, with app \"editor\", into files through the Editor) from web pages in this workspace, each with its page's site, so Mini can mark them in an open note or file. Only Mini's own window may read it; none while Stain is off. Reads only.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string",
+                "enum": [
+                  "notes",
+                  "editor"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "values": {
+                "type": "array",
+                "maxItems": 300,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "origin": {
+                      "type": "string",
+                      "maxLength": 253
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "origin"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "values"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "agent.stain.carried.forget.v1",
+          "title": "Forget a value from a web page",
+          "description": "Labs (Stain): forgets one value from a web page's site among the values the agent wrote into Mini in this workspace, or with all every one of them, so Mini stops marking them in notes and files. Give value and origin, or all alone. Only Mini's own window may ask, when the person forgets in What Stain kept. It only removes, with Stain on or off.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "origin": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 253
+              },
+              "all": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "value",
+                  "origin"
+                ],
+                "not": {
+                  "required": [
+                    "all"
+                  ]
+                }
+              },
+              {
+                "required": [
+                  "all"
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "value"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "origin"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "forgot": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "forgot"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "agent.stain.copies.v1",
+          "title": "Where else a run put a value",
+          "description": "Labs (Stain): for one value from a web page on the request a run of the agent is waiting on, one short line saying where else that run put it (a note or file it wrote, another send that waits), named by app and step only, so Mini's own card can say so. Only Mini's own window may read it; none while Stain is off. Reads only.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "run": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "request": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "run",
+              "request",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "line": {
+                "type": "string",
+                "maxLength": 600
+              }
+            },
+            "required": [
+              "line"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "agent.memory.remember.v1",
           "title": "Remember something",
           "description": "Saves one short item to the agent's memory: a fact, a preference, a procedure (how the person likes something done) or an episode. It goes to this workspace, this project or this chat, or follows the person when it is a preference learned in a personal workspace. Pass `replaces` when it corrects an older item. Never for secrets or private details. It can be refused or turned into a suggestion for the person to confirm (for example after a page tried to instruct the agent). With kind \"task\" it keeps a finished task for 90 days.",
@@ -3688,153 +3853,6 @@
             "template": "Opens a new, empty chat in the Agent view; chats that are running keep going"
           },
           "handler": "ui"
-        },
-        {
-          "id": "agent.kept.list.v1",
-          "title": "List what the Agent keeps",
-          "description": "Lists what the Agent keeps, as rows for Notes (kept.items v1): its skills (name, description and where each comes from, never the instructions) and, only for the Notes app showing them to the person, their memory notes for this workspace and project. Any other caller, an agent run included, gets the skills alone. query narrows by plain words, source by memory or skills; pinned first, then newest. Read-only.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "source": {
-                "type": "string",
-                "maxLength": 32
-              },
-              "query": {
-                "type": "string",
-                "maxLength": 200
-              },
-              "limit": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 100
-              },
-              "cursor": {
-                "type": "string",
-                "maxLength": 16
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "sources": {
-                "type": "array"
-              },
-              "items": {
-                "type": "array"
-              },
-              "total": {
-                "type": "integer"
-              },
-              "nextCursor": {
-                "type": "string"
-              }
-            }
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "agent.kept.about.v1",
-          "title": "What the Agent keeps about this",
-          "description": "For Notes (kept.items v1): the memory notes about one of the Agent's chats (used in it, learned in it) or a web page (learned on its site). Only the Notes app showing them to the person gets any; every other caller, an agent run included, gets no sections. Read-only.",
-          "input": {
-            "type": "object",
-            "required": [
-              "subject"
-            ],
-            "properties": {
-              "subject": {
-                "type": "object",
-                "required": [
-                  "kind"
-                ],
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "enum": [
-                      "page",
-                      "chat",
-                      "document"
-                    ]
-                  },
-                  "url": {
-                    "type": "string",
-                    "maxLength": 4096
-                  },
-                  "chatId": {
-                    "type": "string",
-                    "maxLength": 128
-                  },
-                  "path": {
-                    "type": "string",
-                    "maxLength": 4096
-                  },
-                  "title": {
-                    "type": "string",
-                    "maxLength": 300
-                  }
-                }
-              },
-              "limit": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 50
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "sections": {
-                "type": "array"
-              }
-            }
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "agent.kept.item.v1",
-          "title": "One thing the Agent keeps, in full",
-          "description": "For Notes (kept.items 1.1): one row of agent.kept.list.v1 in full, with its whole text and a few facts (for a memory note: its kind, where it applies, who wrote it and where, how often it is used). The same rule as the list: memory only for the Notes app showing it to the person; any other caller, an agent run included, gets item null for a memory note. A skill gives its description, never its instructions. Read-only.",
-          "input": {
-            "type": "object",
-            "required": [
-              "source",
-              "id"
-            ],
-            "properties": {
-              "source": {
-                "type": "string",
-                "maxLength": 32
-              },
-              "id": {
-                "type": "string",
-                "maxLength": 128
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "item": {
-                "type": [
-                  "object",
-                  "null"
-                ]
-              },
-              "text": {
-                "type": "string"
-              },
-              "facts": {
-                "type": "array"
-              }
-            }
-          },
-          "sideEffect": "none",
-          "handler": "worker"
         }
       ],
       "widgets": [
@@ -4742,25 +4760,14 @@
         "desktop",
         "server"
       ],
-      "minHost": "0.1.1-beta.2",
-      "provides": [
-        {
-          "id": "kept.items",
-          "version": "1.1.0",
-          "features": [
-            "list",
-            "about",
-            "item"
-          ]
-        }
-      ]
+      "minHost": "0.1.1-beta.2"
     }
   },
   {
     "packageId": "dev.mini.browser",
     "version": "1.6.0",
-    "sha256": "3f5de585aa02b0a752bb53474701d3f81e859b25fbedbb4fc16b31752a5c4a64",
-    "size": 538236,
+    "sha256": "49f96cf2604da98ff822b25d2b96b9489f3268ad1fa37259015101bddce0ebef",
+    "size": 557121,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -6579,7 +6586,7 @@
         {
           "id": "browser.bookmarks.list.v1",
           "title": "List bookmarks",
-          "description": "Lists bookmarks and their folders. A bookmark made in a private tab is listed only to the person, never to an agent or another app.",
+          "description": "Lists bookmarks and their folders.",
           "input": {
             "type": "object",
             "properties": {}
@@ -6837,107 +6844,6 @@
             },
             "required": [
               "kind"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "browser.kept.list.v1",
-          "title": "List kept things",
-          "description": "Lists bookmarks (and highlighted pages when Labs' Gathered highlights is on) as kept.items rows for Notes, newest first. Never history, open tabs or anything from a private tab.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "source": {
-                "type": "string"
-              },
-              "query": {
-                "type": "string"
-              },
-              "limit": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 100
-              },
-              "cursor": {
-                "type": "string"
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "sources": {
-                "type": "array"
-              },
-              "items": {
-                "type": "array"
-              },
-              "total": {
-                "type": "number"
-              },
-              "nextCursor": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "sources",
-              "items"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "browser.kept.about.v1",
-          "title": "Kept about a page",
-          "description": "What the Browser keeps about a web page: its bookmark, other bookmarks from the site, and its highlights when Labs' Gathered highlights is on. Other subjects answer no sections.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "subject": {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string"
-                  },
-                  "url": {
-                    "type": "string"
-                  },
-                  "chatId": {
-                    "type": "string"
-                  },
-                  "path": {
-                    "type": "string"
-                  },
-                  "title": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind"
-                ]
-              },
-              "limit": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 50
-              }
-            },
-            "required": [
-              "subject"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "sections": {
-                "type": "array"
-              }
-            },
-            "required": [
-              "sections"
             ]
           },
           "sideEffect": "none",
@@ -7358,24 +7264,14 @@
       "roles": [
         "desktop"
       ],
-      "minHost": "0.1.0",
-      "provides": [
-        {
-          "id": "kept.items",
-          "version": "1.0.0",
-          "features": [
-            "list",
-            "about"
-          ]
-        }
-      ]
+      "minHost": "0.1.0"
     }
   },
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "4bec368a572a56359698435230b9fb5080188e87879b035baa66b6df2dfca579",
-    "size": 316882,
+    "sha256": "b2cd7422ea8974e05f74c54c7468123b158490180d460b3b1018e0ce913040e6",
+    "size": 324145,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -7677,8 +7573,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.3.0",
-    "sha256": "ae51c7c70e026dbfc2ba82097bb2037e7f7dd64784176c2c703e353cc614d8cc",
-    "size": 310154,
+    "sha256": "33b2ac6616d3abae866f6063c7cf467596cf8d9c3d986e56d08f5dca96f5242e",
+    "size": 319276,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -8226,8 +8122,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
-    "sha256": "ff9b305310919838ea57b21f5bc97069c6b75ee8084dafc175d53701da0a8fde",
-    "size": 139143,
+    "sha256": "105486104ae4f9c0a07b8f3c8ed7bb49dc0f987c92d2f5515ba81931a1573b59",
+    "size": 143780,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -9056,8 +8952,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "f512795d7983347578dac3817c0d50acf93aa861d53d41320c2f191758af2af9",
-    "size": 144899,
+    "sha256": "47119e37193018dd1440b62751f2364e7d6de09b85a51415f6eb87db23218207",
+    "size": 150599,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -9432,8 +9328,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.1.0",
-    "sha256": "1e3cac750ced52001ca573807d514a025314b131da5246167f6c6fdaef72cdb0",
-    "size": 148552,
+    "sha256": "04983235b032bd85ff3561273be77c84c8b10a2ca3af47c5bec6b68bcd9b674c",
+    "size": 156081,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -9486,8 +9382,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.3.0",
-    "sha256": "d01c2f7c5e5d7d4d5a4d981d28a6159adf08a4657e4eba1fa0d9834f561bf593",
-    "size": 231664,
+    "sha256": "1ec81c98ebfa0d20cb605f3b6df6729d9cb2f95076fee2620c712e7fc1cb7fe9",
+    "size": 238076,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -9868,8 +9764,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.1.0",
-    "sha256": "0512c49dbd82c1ac72e9ee345f7b9437d487d5ed001ca08455face57ee34b066",
-    "size": 448259,
+    "sha256": "db80ee810c9f4789b0c2f687afdd33863e0180cf4234b9ec175f4ccf35b21148",
+    "size": 459603,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -10384,8 +10280,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "9107becedab14b9182d81983efd6bb5f66862cd06d3331f3ed3e9e7879e0d6c5",
-    "size": 118925,
+    "sha256": "da66975ff78de341fb2250666e2a708e251f451707a1d41db456f5e5ee037ef5",
+    "size": 123502,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -10477,8 +10373,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "ac972874995dccbe1991d1ccde70064d928437a1172527e06253b0a906d6c78e",
-    "size": 162234,
+    "sha256": "eb9d0542e0753a0d11bebc47b89fc8494e8e9c626f5d8639d1db60bce223ef65",
+    "size": 169476,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -11046,8 +10942,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "9d615f7180787431f8b7c98929bfb46857dc3ba4604afeae93bc8f3d7b5e859a",
-    "size": 127222,
+    "sha256": "879702db5a7c3a3214f47d5ca3418c562e91fc94a51942769553e7aa1d4101be",
+    "size": 131794,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -11512,8 +11408,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "9c343606fc11d7eff0e5cf74390047e2d96104d9b9afa1d4517187143db00343",
-    "size": 138316,
+    "sha256": "c8f7929bada2f57cf7ba0f2eed8c66e07e7f49e2d1cd24fe3eb1e5b38e20dc8e",
+    "size": 143025,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -11596,14 +11492,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.3.0",
-    "sha256": "cae74f77c5f18b80205cfc142900518b308ab0371dd92c1dec59f5d119c3f5a7",
-    "size": 228413,
+    "version": "0.2.0",
+    "sha256": "545d9bb142ba02fb42f9d29a9928f59ba0bdf957728a20c3273a068ace42484e",
+    "size": 230642,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.3.0",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11943,176 +11839,6 @@
           },
           "sideEffect": "none",
           "handler": "worker"
-        },
-        {
-          "id": "moldable.notebook.run.v1",
-          "title": "Run a notebook note",
-          "description": "Runs a notebook note's text as a page here, as Run page does: its ```moldscript scripts in order in one sandbox (read the workspace with fs, git history; no actions()), then the examples they define. Returns each cell's result, printed lines or error, and which examples pass. Nothing is kept but the run, under the note. Only for the person, from Notes or Moldable; an agent run is refused (it has moldable.eval.v1).",
-          "input": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string",
-                "description": "The note's text"
-              },
-              "noteId": {
-                "type": "string",
-                "description": "The note's id; its runs are kept under it"
-              },
-              "runKey": {
-                "type": "string",
-                "description": "Made by the caller (8 to 64 letters, digits, _ or -) so it can stop the run with moldable.notebook.stop.v1"
-              }
-            },
-            "required": [
-              "text",
-              "noteId"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "status": {
-                "type": "string"
-              },
-              "cells": {
-                "type": "array",
-                "items": {
-                  "type": "object"
-                }
-              },
-              "pass": {
-                "type": "integer"
-              },
-              "fail": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "cells",
-              "pass",
-              "fail"
-            ]
-          },
-          "sideEffect": "local",
-          "handler": "worker"
-        },
-        {
-          "id": "moldable.notebook.stop.v1",
-          "title": "Stop a notebook note's run",
-          "description": "Stops a notebook note's run that is going: the cell running now finishes, and no cell after it runs. Only for the person, from Notes or Moldable.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "runKey": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "runKey"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "stopping": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "stopping"
-            ]
-          },
-          "sideEffect": "local",
-          "handler": "worker"
-        },
-        {
-          "id": "moldable.notebook.runs.v1",
-          "title": "A notebook note's runs",
-          "description": "The last runs of a notebook note, newest first, as Moldable kept them. Only for the person, from Notes or Moldable.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "noteId": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "noteId"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "runs": {
-                "type": "array",
-                "items": {
-                  "type": "object"
-                }
-              }
-            },
-            "required": [
-              "runs"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "moldable.kept.list.v1",
-          "title": "List what Moldable keeps",
-          "description": "Lists the notebook pages (title and how many scripts and examples, never a script), edited last first, as rows for Notes (kept.items v1). query narrows by words in the title. Read-only.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "source": {
-                "type": "string",
-                "maxLength": 32
-              },
-              "query": {
-                "type": "string",
-                "maxLength": 200
-              },
-              "limit": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 100
-              },
-              "cursor": {
-                "type": "string",
-                "maxLength": 16
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "sources": {
-                "type": "array"
-              },
-              "items": {
-                "type": "array"
-              },
-              "total": {
-                "type": "integer"
-              },
-              "nextCursor": {
-                "type": "string"
-              }
-            }
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        }
-      ],
-      "provides": [
-        {
-          "id": "kept.items",
-          "version": "1.0.0",
-          "features": [
-            "list"
-          ]
         }
       ],
       "capabilities": [
@@ -12231,14 +11957,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.5.0",
-    "sha256": "ca35045e45896875bee01810705f3fd4e6a1f0317edbf3401148c5f89a055d0f",
-    "size": 290779,
+    "version": "1.4.0",
+    "sha256": "f6dbc950d1325b830b987e733669232384feef8e1096d6a8c115b8ccdc266c61",
+    "size": 250313,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.5.0",
+      "version": "1.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -12260,34 +11986,13 @@
             "sidebar-panel"
           ],
           "default": "pane"
-        },
-        {
-          "id": "capture",
-          "title": "Save to Notes",
-          "slots": [
-            "pane",
-            "sidebar-panel",
-            "dock"
-          ],
-          "default": "pane",
-          "unlisted": true
-        },
-        {
-          "id": "about",
-          "title": "Kept about this",
-          "slots": [
-            "sidebar-panel",
-            "pane"
-          ],
-          "default": "sidebar-panel",
-          "unlisted": true
         }
       ],
       "actions": [
         {
           "id": "notes.create.v1",
           "title": "Create a note",
-          "description": "Adds a note. The first line becomes its title. Give url, sourceTitle or app to keep where a capture came from as a citation under the note. Give kind to say what it is; a capture from a web page is a clip unless you say otherwise.",
+          "description": "Adds a note. The first line becomes its title. Give url, sourceTitle or app to keep where a capture came from as a citation under the note.",
           "input": {
             "type": "object",
             "properties": {
@@ -12297,18 +12002,6 @@
               },
               "pinned": {
                 "type": "boolean"
-              },
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "note",
-                  "clip",
-                  "bookmark",
-                  "transcript",
-                  "recipe",
-                  "notebook"
-                ],
-                "description": "What this is: note, clip, bookmark, transcript, recipe or notebook. Left out, a capture with a web url or from a Browser tab is a clip, and anything else a plain note"
               },
               "expectedWorkspace": {
                 "type": "string",
@@ -12378,25 +12071,13 @@
         {
           "id": "notes.list.v1",
           "title": "List notes",
-          "description": "Lists notes, pinned first, then most recently edited. Notes in Trash are left out. Give kind to list only clips, recipes and so on. Each note says its kind.",
+          "description": "Lists notes, pinned first, then most recently edited. Notes in Trash are left out.",
           "input": {
             "type": "object",
             "properties": {
               "pinned": {
                 "type": "boolean",
                 "description": "Only pinned notes"
-              },
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "note",
-                  "clip",
-                  "bookmark",
-                  "transcript",
-                  "recipe",
-                  "notebook"
-                ],
-                "description": "Only notes of this kind. note means plain notes"
               },
               "limit": {
                 "type": "integer",
@@ -12425,24 +12106,12 @@
         {
           "id": "notes.search.v1",
           "title": "Search notes",
-          "description": "Finds notes whose title or text contains every word of the query. Notes in Trash are left out. Give kind to search only clips, recipes and so on.",
+          "description": "Finds notes whose title or text contains every word of the query. Notes in Trash are left out.",
           "input": {
             "type": "object",
             "properties": {
               "query": {
                 "type": "string"
-              },
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "note",
-                  "clip",
-                  "bookmark",
-                  "transcript",
-                  "recipe",
-                  "notebook"
-                ],
-                "description": "Only notes of this kind. note means plain notes"
               },
               "limit": {
                 "type": "integer",
@@ -12478,7 +12147,7 @@
         {
           "id": "notes.update.v1",
           "title": "Update a note",
-          "description": "Changes a note's text, pinned state and/or kind.",
+          "description": "Changes a note's text and/or pinned state.",
           "input": {
             "type": "object",
             "properties": {
@@ -12490,18 +12159,6 @@
               },
               "pinned": {
                 "type": "boolean"
-              },
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "note",
-                  "clip",
-                  "bookmark",
-                  "transcript",
-                  "recipe",
-                  "notebook"
-                ],
-                "description": "Change what the note is: note, clip, bookmark, transcript, recipe or notebook"
               },
               "expectedWorkspace": {
                 "type": "string",
@@ -12622,6 +12279,11 @@
               "id": {
                 "type": "string"
               },
+              "expectedTrashedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "For Undo, restore only the note moved to Trash at this timestamp"
+              },
               "expectedWorkspace": {
                 "type": "string",
                 "description": "Reject the write if the active workspace has changed"
@@ -12655,22 +12317,10 @@
         {
           "id": "notes.trash.list.v1",
           "title": "List notes in Trash",
-          "description": "Lists the notes in Trash, most recently deleted first. Give kind to list only clips, recipes and so on.",
+          "description": "Lists the notes in Trash, most recently deleted first.",
           "input": {
             "type": "object",
             "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "note",
-                  "clip",
-                  "bookmark",
-                  "transcript",
-                  "recipe",
-                  "notebook"
-                ],
-                "description": "Only notes of this kind. note means plain notes"
-              },
               "limit": {
                 "type": "integer",
                 "minimum": 1,
@@ -12886,61 +12536,6 @@
           },
           "sideEffect": "none",
           "handler": "ui"
-        },
-        {
-          "id": "notes.about.v1",
-          "title": "Find what is kept about something",
-          "description": "Finds what Notes already keeps about a web page, an Agent chat or a document. Give one of url, chatId or path. For a page: clips saved from it, other notes that cite it, and a few kept from the same site. For a chat: the notes it made and the notes that cite it. For a document: the notes that name its path. Changes nothing; notes in Trash are left out.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "url": {
-                "type": "string",
-                "description": "The web page (http or https). Matched on site and path; the part after # is ignored, and the query only tells apart pages that differ in nothing else"
-              },
-              "chatId": {
-                "type": "string",
-                "description": "The Agent chat, by its id"
-              },
-              "path": {
-                "type": "string",
-                "description": "The document, by its full path"
-              },
-              "page": {
-                "type": "integer",
-                "minimum": 1,
-                "description": "The page of the document in front, shown with its name"
-              },
-              "title": {
-                "type": "string",
-                "description": "What the page, chat or document is called"
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "subject": {
-                "type": [
-                  "object",
-                  "null"
-                ],
-                "description": "What the lookup was understood to be about, or null when nothing usable was named"
-              },
-              "sections": {
-                "type": "array",
-                "items": {
-                  "type": "object"
-                },
-                "description": "Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet)"
-              }
-            },
-            "required": [
-              "sections"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
         }
       ],
       "widgets": [
@@ -13060,12 +12655,24 @@
         {
           "intent": "share.url",
           "title": "Save to Notes",
-          "view": "capture"
+          "action": "notes.create.v1",
+          "map": {
+            "text": "{$.title}\n{$.url}\n\n{$.excerpt}",
+            "url": "$.url",
+            "sourceTitle": "$.title",
+            "app": "$.app"
+          }
         },
         {
           "intent": "share.text",
           "title": "Save to Notes",
-          "view": "capture"
+          "action": "notes.create.v1",
+          "map": {
+            "text": "{$.title}\n\n{$.text}",
+            "url": "$.url",
+            "sourceTitle": "$.sourceTitle",
+            "app": "$.app"
+          }
         },
         {
           "intent": "create.note",
@@ -13077,8 +12684,7 @@
             "sourceTitle": "$.sourceTitle",
             "app": "$.app",
             "kinFrom": "$.kinFrom",
-            "kinPage": "$.kinPage",
-            "kind": "$.kind"
+            "kinPage": "$.kinPage"
           }
         }
       ],
@@ -13099,22 +12705,6 @@
           "id": "shell.sidebar",
           "reason": "Show your pinned and recently edited notes in Mini's sidebar",
           "privacy": "private"
-        },
-        {
-          "id": "actions.invoke",
-          "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule",
-          "actions": [
-            "*.kept.list.v1",
-            "*.kept.about.v1",
-            "*.kept.item.v1",
-            "recipes.note.run.v1",
-            "recipes.note.stop.v1",
-            "recipes.note.runs.v1",
-            "moldable.notebook.run.v1",
-            "moldable.notebook.stop.v1",
-            "moldable.notebook.runs.v1",
-            "recipes.note.schedule.v1"
-          ]
         }
       ],
       "settings": [
@@ -13133,14 +12723,7 @@
         "desktop",
         "server"
       ],
-      "minHost": "0.1.1-beta.2",
-      "consumes": [
-        {
-          "id": "kept.items",
-          "range": "^1.0.0",
-          "optional": true
-        }
-      ]
+      "minHost": "0.1.1-beta.2"
     },
     "listing": {
       "summary": "A fast, private notes app that lives in Mini.",
@@ -13160,14 +12743,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.4.0",
-    "sha256": "f0c487359bf3f3718c70cb2a764fc5f31ce63874820e334a98935c8ffeeb5d32",
-    "size": 568072,
+    "version": "0.3.0",
+    "sha256": "9e92c8364dd7d286575c1626094f7ef6f3b5fb3f83e6c95db771956e0c3b63ee",
+    "size": 578198,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.4.0",
+      "version": "0.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -13274,117 +12857,6 @@
           },
           "sideEffect": "none",
           "handler": "worker"
-        },
-        {
-          "id": "portal.kept.list.v1",
-          "title": "List organisation documents",
-          "description": "Lists the knowledge documents of the organisation, the current workspace and the current project that you can read in the Portal, as kept.items rows for Notes, newest first. Answers only the Notes app acting for you; any other caller gets nothing. Never an entry's text beyond a search snippet.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "source": {
-                "type": "string"
-              },
-              "query": {
-                "type": "string"
-              },
-              "limit": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 100
-              },
-              "cursor": {
-                "type": "string"
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "sources": {
-                "type": "array"
-              },
-              "items": {
-                "type": "array"
-              },
-              "total": {
-                "type": "number"
-              },
-              "nextCursor": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "sources",
-              "items"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "portal.kept.about.v1",
-          "title": "Organisation documents about a page",
-          "description": "The link documents in your organisation's, workspace's and project's knowledge that point to a web page, for Notes' Kept about this. Answers only the Notes app acting for you. Other subjects answer no sections.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "subject": {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string"
-                  },
-                  "url": {
-                    "type": "string"
-                  },
-                  "chatId": {
-                    "type": "string"
-                  },
-                  "path": {
-                    "type": "string"
-                  },
-                  "title": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind"
-                ]
-              },
-              "limit": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 50
-              }
-            },
-            "required": [
-              "subject"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "sections": {
-                "type": "array"
-              }
-            },
-            "required": [
-              "sections"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        }
-      ],
-      "provides": [
-        {
-          "id": "kept.items",
-          "version": "1.0.0",
-          "features": [
-            "list",
-            "about"
-          ]
         }
       ],
       "capabilities": [
@@ -13632,14 +13104,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.2.0",
-    "sha256": "df646782266fb7090c2ae5737240b1a06b8f9081aab9bbb1e126ea31780894e4",
-    "size": 732110,
+    "version": "1.1.0",
+    "sha256": "0473dcab1845af77f717f829a94d40239f2e47919c591255cf7d9461683289b7",
+    "size": 736377,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.2.0",
+      "version": "1.1.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -13667,7 +13139,7 @@
         {
           "id": "reader.library.list.v1",
           "title": "List recent PDFs",
-          "description": "The PDFs opened in the Reader, newest first, with the page where the person stopped. For the Reader itself and the person; another app or an agent run gets an empty list.",
+          "description": "The PDFs opened in the Reader, newest first, with the page where the person stopped.",
           "input": {
             "type": "object",
             "properties": {
@@ -13851,107 +13323,6 @@
           },
           "output": {
             "type": "object"
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "reader.kept.list.v1",
-          "title": "List recent PDFs for Notes",
-          "description": "Lists the PDFs you have been reading in this workspace, with the page you reached, as kept.items rows for Notes, newest first. Answers only the Notes app acting for you; any other caller gets nothing. Never pinned PDFs, their spots or any document text.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "source": {
-                "type": "string"
-              },
-              "query": {
-                "type": "string"
-              },
-              "limit": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 100
-              },
-              "cursor": {
-                "type": "string"
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "sources": {
-                "type": "array"
-              },
-              "items": {
-                "type": "array"
-              },
-              "total": {
-                "type": "number"
-              },
-              "nextCursor": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "sources",
-              "items"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "reader.kept.about.v1",
-          "title": "Where you stopped reading a PDF",
-          "description": "For Notes' Kept about this: the page you reached in a PDF of this workspace, when it is among your recent PDFs. Answers only the Notes app acting for you. Other subjects answer no sections.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "subject": {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string"
-                  },
-                  "url": {
-                    "type": "string"
-                  },
-                  "chatId": {
-                    "type": "string"
-                  },
-                  "path": {
-                    "type": "string"
-                  },
-                  "title": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind"
-                ]
-              },
-              "limit": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 50
-              }
-            },
-            "required": [
-              "subject"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "sections": {
-                "type": "array"
-              }
-            },
-            "required": [
-              "sections"
-            ]
           },
           "sideEffect": "none",
           "handler": "worker"
@@ -14295,16 +13666,6 @@
           "view": "main"
         }
       ],
-      "provides": [
-        {
-          "id": "kept.items",
-          "version": "1.0.0",
-          "features": [
-            "list",
-            "about"
-          ]
-        }
-      ],
       "capabilities": [
         {
           "id": "host.fs",
@@ -14332,14 +13693,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.4.0",
-    "sha256": "c5e2cb88f59b44f85a4a376df100060f857d37d08f8fe7c0ab42a9f7571aed98",
-    "size": 191571,
+    "version": "1.3.2",
+    "sha256": "1f3ee621f2c73cb0a5f4d86d5eccca11bdcd1f5516c61b474445a97aec2a0e43",
+    "size": 192215,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.4.0",
+      "version": "1.3.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -15197,246 +14558,6 @@
           "sideEffect": "local",
           "handler": "worker",
           "timeoutMs": 600000
-        },
-        {
-          "id": "recipes.note.run.v1",
-          "title": "Run a recipe note",
-          "description": "Runs the recipe a recipe note's text defines (the form in @mini/sdk/runs): its steps in order under its mode, steps that ask first only with the person's yes, then its agent part, exactly as a recipe kept in Recipes. Only for the person, from Notes or Recipes; an agent run is refused (it has recipes.run.v1). The run is kept under the note.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string",
-                "description": "The note's text"
-              },
-              "noteId": {
-                "type": "string",
-                "description": "The note's id; its runs are kept under it"
-              },
-              "runKey": {
-                "type": "string",
-                "description": "Made by the caller (8 to 64 letters, digits, _ or -) so it can stop the run with recipes.note.stop.v1"
-              },
-              "inputs": {
-                "type": "object",
-                "description": "Input values by name"
-              },
-              "headless": {
-                "type": "boolean",
-                "description": "Run the agent part in the background instead of handing it to the Agent view"
-              },
-              "tzOffsetMinutes": {
-                "type": "integer",
-                "description": "Minutes east of UTC for dates in templates"
-              },
-              "confirmed": {
-                "type": "array",
-                "items": {
-                  "type": "integer"
-                },
-                "description": "Indexes of the steps that ask first which the person said yes to for this run"
-              }
-            },
-            "required": [
-              "text",
-              "noteId"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "status": {
-                "type": "string"
-              },
-              "summary": {
-                "type": "string"
-              },
-              "stopped": {
-                "type": "boolean"
-              },
-              "steps": {
-                "type": "array"
-              },
-              "prompt": {
-                "type": "string"
-              },
-              "text": {
-                "type": "string"
-              }
-            }
-          },
-          "sideEffect": "local",
-          "handler": "worker",
-          "timeoutMs": 600000
-        },
-        {
-          "id": "recipes.note.stop.v1",
-          "title": "Stop a recipe note's run",
-          "description": "Stops a recipe note's run that is going: the steps after the one running now do not run. Only for the person, from Notes or Recipes.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "runKey": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "runKey"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "stopping": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "stopping"
-            ]
-          },
-          "sideEffect": "local",
-          "handler": "worker"
-        },
-        {
-          "id": "recipes.note.runs.v1",
-          "title": "A recipe note's runs",
-          "description": "The last runs of a recipe note, newest first, as Recipes kept them, and the note's schedule if it has one (never the note's text). Only for the person, from Notes or Recipes.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "noteId": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "noteId"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "runs": {
-                "type": "array",
-                "items": {
-                  "type": "object"
-                }
-              },
-              "schedule": {
-                "type": [
-                  "object",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "runs"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "recipes.note.schedule.v1",
-          "title": "Schedule a recipe note",
-          "description": "Runs a recipe note on a schedule (every day, weekdays, some days at a time, or every 1 to 24 hours), changes it, or stops it (stop: true). What runs is a copy of the note's text as given now: later edits run only when it is scheduled again. It runs under the note's mode, with the Agent part in the background, and skips steps that ask first. One schedule per note. Only for the person, from Notes or Recipes.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "noteId": {
-                "type": "string"
-              },
-              "text": {
-                "type": "string",
-                "description": "The note's text now: the copy that runs"
-              },
-              "schedule": {
-                "type": "object",
-                "description": "{kind: daily|weekdays|days|hours, at?: \"HH:MM\", days?: [0-6], every?: 1-24}"
-              },
-              "inputs": {
-                "type": "object",
-                "description": "Input values by name"
-              },
-              "tzOffsetMinutes": {
-                "type": "integer",
-                "description": "Minutes east of UTC"
-              },
-              "timeZone": {
-                "type": "string",
-                "description": "IANA zone for a daily, weekday or days schedule"
-              },
-              "stop": {
-                "type": "boolean",
-                "description": "Stop the note's schedule"
-              }
-            },
-            "required": [
-              "noteId"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "schedule": {
-                "type": [
-                  "object",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "schedule"
-            ]
-          },
-          "sideEffect": "local",
-          "handler": "worker"
-        },
-        {
-          "id": "recipes.kept.list.v1",
-          "title": "List what Recipes keeps",
-          "description": "Lists the recipes Recipes keeps (built-in ones and your own: title and description, never a prompt, a step or a run), as rows for Notes (kept.items v1). query narrows by plain words. Read-only.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "source": {
-                "type": "string",
-                "maxLength": 32
-              },
-              "query": {
-                "type": "string",
-                "maxLength": 200
-              },
-              "limit": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 100
-              },
-              "cursor": {
-                "type": "string",
-                "maxLength": 16
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "sources": {
-                "type": "array"
-              },
-              "items": {
-                "type": "array"
-              },
-              "total": {
-                "type": "integer"
-              },
-              "nextCursor": {
-                "type": "string"
-              }
-            }
-          },
-          "sideEffect": "none",
-          "handler": "worker"
         }
       ],
       "topbar": {
@@ -15518,15 +14639,6 @@
           }
         }
       ],
-      "provides": [
-        {
-          "id": "kept.items",
-          "version": "1.0.0",
-          "features": [
-            "list"
-          ]
-        }
-      ],
       "capabilities": [
         {
           "id": "storage.kv",
@@ -15581,8 +14693,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "da38544cb51db13fe358aead62bdc11942e8fdb784a6316643ebf493e05f7e32",
-    "size": 276925,
+    "sha256": "2b45bd4118007889c2d749e4e5da0c69dcc164be475edb819bd165a7552d99d0",
+    "size": 281718,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -15912,8 +15024,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.1.0",
-    "sha256": "fabf51c5839209204fcf5987f5e31c2ab272206c9e9ac98b8a6281be1f8a16f7",
-    "size": 161480,
+    "sha256": "acc73cec97f01cbabe67e440223f4db697ba2983dd6a8218219faad08911bf95",
+    "size": 166585,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -16062,8 +15174,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "c89b70c6b628e46c3ce7cffc21c8ea98174123e0bb054401042c14a0c10d4947",
-    "size": 185864,
+    "sha256": "265f0a90f5d36d2f03549d11f607a8d73187a074d10bd7b6f413c5d03cd93162",
+    "size": 192287,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -16433,8 +15545,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.1",
-    "sha256": "f720ca479d4304333268635babed8da2886fccfe565d3a2796a339c47011efb2",
-    "size": 274790,
+    "sha256": "2e0e55400e6562ec21b18c45aa8e37ecb852c3a3a752c4bcda53b88458763cc9",
+    "size": 286298,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -17192,8 +16304,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "0792c9269868594ac18e779ed52682fb0fa7954d487dea342e7b01979cf20bcf",
-    "size": 352353,
+    "sha256": "f3b66d9d7051261113db5565b53bb77b53dcffeb6b865d0260e2376239f39b6c",
+    "size": 357232,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -18105,8 +17217,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.1.0",
-    "sha256": "8c8cc74e530f885bc2858ff4a8872f2ac1f23e18c6c24eba039aac6db45f3525",
-    "size": 129576,
+    "sha256": "ac40e172e30e22c0a0b157c98998a7f3e710fe8e078bef53a17ac373f91daeba",
+    "size": 134264,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -18218,8 +17330,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "97e50ef4065e9dcbbe2857f188fca6c1f4333c1ae32de81de73375919f9c624b",
-    "size": 171285,
+    "sha256": "e9087fa386975ca9b6e2572de0b004bb58f32874eea04dbee4bbd53c006c6115",
+    "size": 176462,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
@@ -18483,7 +17595,7 @@
         {
           "key": "provider",
           "type": "string",
-          "title": "Transcription provider",
+          "title": "Speech recognition",
           "description": "A provider id from Settings › Models, \"browser\" for the browser's speech recognition, or empty for automatic.",
           "default": ""
         },

@@ -4526,8 +4526,7 @@ async fn collab_presence(
     Path(p): Path<collab::RoomPath>,
     JsonIn(b): JsonIn<Value>,
 ) -> ApiResult {
-    let user = c.user;
-    let event = s.store.read(move |tx| collab::presence(tx, &user, &p, b)).await?;
+    let event = collab::presence_fast(&s.store, &c.user, &p, b).await?;
     s.events().publish_collab_presence(event);
     Ok(Json(json!({"ok": true})))
 }
@@ -4537,7 +4536,15 @@ async fn collab_delete(
     Auth(c): Auth,
     Path(p): Path<collab::RoomPath>,
 ) -> ApiResult {
-    write!(s, c, |tx, u| collab::delete(tx, u, &p))
+    let user = c.user;
+    let answer = s.store.write_after_commit(
+        move |tx| collab::delete(tx, &user, &p),
+        |hub, (answer, event)| {
+            if let Some(event) = event { hub.publish_collab_ops(event); }
+            answer
+        },
+    ).await?;
+    Ok(Json(answer))
 }
 
 // ---------------------------------------------------------------- conversations and messages

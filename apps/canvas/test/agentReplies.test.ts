@@ -145,6 +145,22 @@ describe("following a send", () => {
     expect(w.engine.list[0]).toMatchObject({ state: "answered", answer: "Back." });
   });
 
+  it("does not attach one Agent run to both pins when matching lookups finish together", async () => {
+    let release!: (value: unknown) => void;
+    const listing = new Promise(resolve => { release = resolve; });
+    const h = harness((action, input) => action === RUNS_LIST ? listing
+      : { status: "done", text: (input as { task: string }).task === "run_1" ? "First answer." : "Second answer." });
+    h.engine.add({ id: "first", items: sent().items, prompt: PROMPT, sentAt: 10_000 });
+    h.engine.add({ id: "second", items: [{ shape: B, label: "Second heading", text: "Keep it separate" }], prompt: PROMPT, sentAt: 10_000 });
+    await h.flush(1);
+    expect(h.calls.map(c => c.action)).toEqual([RUNS_LIST, RUNS_LIST]);
+    release({ runs: [run({}), run({ id: "run_2", startedAt: 10_501 })] });
+    await h.flush();
+    expect(h.engine.list.map(s => [s.items[0]?.shape, s.runId, s.answer])).toEqual([
+      [A, "run_1", "First answer."], [B, "run_2", "Second answer."],
+    ]);
+  });
+
   it("forgets one shape's sends and keeps a shared send on the other shape", () => {
     const h = harness();
     h.engine.load([sent({ id: "both", state: "answered", items: [{ shape: A, label: "Event heading", text: "Bigger" }, { shape: B, label: "Rectangle", text: "Round" }] })]);

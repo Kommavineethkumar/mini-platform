@@ -370,6 +370,9 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
 
     // packages, versions, listings
     fn package_by_id(&mut self, id: &str) -> MiniResult<Option<Package>>;
+    /// Package metadata and publisher names for the caller's scoped listings.
+    fn catalog_packages(&mut self, ids: &[&str]) -> MiniResult<Vec<(Package, Option<String>)>>;
+    fn versions_for_listings(&mut self, listing_ids: &[&str]) -> MiniResult<Vec<PackageVersion>>;
     fn insert_package(&mut self, p: &Package) -> MiniResult<()>;
     fn update_package(&mut self, p: &Package) -> MiniResult<()>;
     fn package_count(&mut self) -> MiniResult<i64>;
@@ -948,6 +951,8 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     // collab rooms (docs/design/collaborative-sdk-and-accessibility.md § 4.2)
     /// The room's head (highest `seq` handed out), `None` when the room does not exist.
     fn collab_room_head(&mut self, room: &CollabRoomKey) -> MiniResult<Option<i64>>;
+    /// A cursor is valid only within the same room generation, even if the head matches.
+    fn collab_room_cursor(&mut self, room: &CollabRoomKey) -> MiniResult<Option<(i64, String)>>;
     /// Creates the room with head 0 unless it exists.
     fn collab_room_create(&mut self, room: &CollabRoomKey, created_at: i64) -> MiniResult<()>;
     fn collab_room_set_head(&mut self, room: &CollabRoomKey, head: i64) -> MiniResult<()>;
@@ -1070,8 +1075,182 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
         (true, true)
     }
 
+    /// Granular invalidation metadata for targeted O(1) cache & EventHub updates.
+    fn take_dirty_info(&mut self) -> DirtyInfo {
+        let (a, p) = self.dirty_flags();
+        DirtyInfo {
+            global_auth: a,
+            global_perm: p || a,
+            ..Default::default()
+        }
+    }
+
+    /// Batched stream-open scope snapshot for one user in one org.
+    fn user_stream_scopes(
+        &mut self,
+        org_id: &str,
+        user_id: &str,
+        is_operator: bool,
+    ) -> MiniResult<crate::events::StreamScopes> {
+        let org_role = self
+            .org_member(org_id, user_id)?
+            .filter(|m| m.status == MemberStatus::Active)
+            .map(|m| m.role);
+        if !is_operator && org_role.is_none() {
+            return Ok(crate::events::StreamScopes::default());
+        }
+        let is_admin = is_operator || org_role.is_some_and(|r| r.is_admin());
+        let is_approver = is_admin || org_role == Some(OrgRole::Approver);
+        let mut workspaces = Vec::new();
+        let mut projects = Vec::new();
+        for w in self.workspaces_for_org(org_id)? {
+            if !is_admin && self.scope_member_role(MemberScope::Workspace, &w.id, user_id)?.is_some() {
+                workspaces.push(w.id.clone());
+            }
+            for p in self.projects_for_workspace(&w.id)? {
+                if !is_admin && self.scope_member_role(MemberScope::Project, &p.id, user_id)?.is_some() {
+                    projects.push((p.id, w.id.clone()));
+                }
+            }
+        }
+        let mut conversations = Vec::new();
+        for c in self.conversations_for_owner(org_id, user_id, None)? {
+            let floor = self
+                .conversation_members(&c.id)?
+                .into_iter()
+                .filter(|m| m.address.owner() == user_id)
+                .map(|m| m.from_seq)
+                .min()
+                .unwrap_or(0);
+            conversations.push((c.id, floor));
+        }
+        Ok(crate::events::StreamScopes {
+            active: true,
+            is_admin,
+            is_approver,
+            workspaces,
+            projects,
+            conversations,
+        })
+    }
+
+    /// `(total_tasks_on_board, next_position_in_column)` in one O(1) aggregate query.
+    fn board_task_stats(&mut self, board_id: &str, column_id: &str) -> MiniResult<(usize, i64)> {
+        let existing = self.tasks_for_board(board_id)?;
+        let pos = existing
+            .iter()
+            .filter(|t| t.column_id == column_id)
+            .map(|t| t.position + 1)
+            .max()
+            .unwrap_or(0);
+        Ok((existing.len(), pos))
+    }
+
+    /// Comment count for one task without loading comment bodies.
+    fn task_comment_count(&mut self, task_id: &str) -> MiniResult<i64> {
+        Ok(self.task_comments(task_id)?.len() as i64)
+    }
+
+    /// Lightweight `(id, column_id, position, created_at)` list for board repositioning.
+    fn task_positions_for_board(&mut self, board_id: &str) -> MiniResult<Vec<(String, String, i64, i64)>> {
+        Ok(self
+            .tasks_for_board(board_id)?
+            .into_iter()
+            .map(|t| (t.id, t.column_id, t.position, t.created_at))
+            .collect())
+    }
+
+    /// Targeted lookup of active org members matching candidate mention ids, emails, or spaceless names.
+    fn mentioned_org_users(
+        &mut self,
+        org_id: &str,
+        author: &str,
+        ids: &[&str],
+        emails: &[&str],
+        compact_names: &[&str],
+    ) -> MiniResult<Vec<User>> {
+        Ok(self
+            .org_members(org_id)?
+            .into_iter()
+            .filter(|(m, u)| {
+                m.status == MemberStatus::Active
+                    && u.id != author
+                    && (ids.contains(&u.id.as_str())
+                        || emails.contains(&u.email.as_str())
+                        || compact_names.contains(&u.name.replace(' ', "").as_str()))
+            })
+            .map(|(_, u)| u)
+            .collect())
+    }
+
+    /// Batched user lookup by IDs.
+    fn users_by_ids(&mut self, ids: &[&str]) -> MiniResult<Vec<User>> {
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(u) = self.user_by_id(id)? {
+                out.push(u);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Latest message of each conversation in `conv_ids` in one batched read.
+    fn messages_tail_of(&mut self, conv_ids: &[&str]) -> MiniResult<Vec<(String, MessageRow)>> {
+        let mut out = Vec::with_capacity(conv_ids.len());
+        for cid in conv_ids {
+            if let Some(m) = self.messages_tail(cid, 1)?.pop() {
+                out.push(((*cid).to_string(), m));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Batched federation key and notice lookup for a page of messages.
+    fn fed_message_meta_of(
+        &mut self,
+        msg_ids: &[&str],
+    ) -> MiniResult<(
+        std::collections::HashMap<String, String>,
+        std::collections::HashMap<String, serde_json::Value>,
+    )> {
+        let mut keys = std::collections::HashMap::new();
+        let mut notices = std::collections::HashMap::new();
+        for id in msg_ids {
+            if let Some(k) = self.fed_message_key(id)? {
+                keys.insert((*id).to_string(), k);
+            } else if let Some(n) = self.fed_notice(id)? {
+                notices.insert((*id).to_string(), n);
+            }
+        }
+        Ok((keys, notices))
+    }
+
+    /// Optional fast-path collab room write helper returning `(live_count, live_bytes)` if tracked incrementally.
+    fn collab_put_entry_tracked(
+        &mut self,
+        room: &CollabRoomKey,
+        e: &CollabEntryRow,
+        _prev_tomb: Option<bool>,
+        _prev_bytes: i64,
+    ) -> MiniResult<()> {
+        self.collab_put_entry(room, e)
+    }
+
     // stats
     fn table_count(&mut self, table: CountTable) -> MiniResult<i64>;
+}
+
+/// Granular invalidation metadata collected during a write transaction so `Store` can perform
+/// surgical O(1) cache evictions and live-stream updates instead of wiping 1M+ cached entries.
+#[derive(Debug, Default)]
+pub struct DirtyInfo {
+    pub global_auth: bool,
+    pub global_perm: bool,
+    pub revoked_token_hashes: Vec<String>,
+    pub evicted_token_hashes: Vec<String>,
+    pub dirty_perm_users: Vec<String>,
+    pub dirty_conversations: Vec<String>,
+    pub membership_deltas: Vec<crate::events::MembershipDelta>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1084,21 +1263,62 @@ pub enum CountTable {
     AuditRows,
 }
 
-/// A database backend: runs a closure inside one transaction.
-pub trait Backend: Send + Sync + 'static {
-    fn run(&self, write: bool, f: &mut dyn FnMut(&mut dyn Tx) -> MiniResult<()>) -> MiniResult<()>;
+/// Result of one job inside a batched write transaction.
+pub struct BatchJobOut {
+    pub res: MiniResult<()>,
+    pub audit: Vec<AuditRow>,
+    pub dirty: DirtyInfo,
 }
 
-const CACHE_SHARDS: usize = 64;
-const AUTH_SHARD_MAX: usize = 4096; // 64 * 4096 = 262,144 cached Mini clients
-const VIS_SHARD_MAX: usize = 4096;
+/// A database backend: runs a closure inside one transaction (and optionally batches multiple writes in one WAL commit).
+pub trait Backend: Send + Sync + 'static {
+    fn run(&self, write: bool, f: &mut dyn FnMut(&mut dyn Tx) -> MiniResult<()>) -> MiniResult<()>;
+
+    /// Executes a batch of write closures, committing successful jobs atomically (group commit).
+    /// Individual job errors roll back only that job via SQLite SAVEPOINT.
+    fn run_write_batch(
+        &self,
+        jobs: &mut [WriteJob],
+    ) -> Vec<BatchJobOut> {
+        let mut out = Vec::with_capacity(jobs.len());
+        for job in jobs.iter_mut() {
+            let mut audit = Vec::new();
+            let mut dirty = DirtyInfo::default();
+            let res = self.run(true, &mut |tx| {
+                job(tx)?;
+                audit = tx.take_audit_log();
+                dirty = tx.take_dirty_info();
+                Ok(())
+            });
+            out.push(BatchJobOut { res, audit, dirty });
+        }
+        out
+    }
+}
+
+const CACHE_SHARDS: usize = 256;
+const AUTH_SHARD_MAX: usize = 8192; // 256 * 8192 = 2,097,152 cached Mini clients (> 10L / 1M!)
+const VIS_SHARD_MAX: usize = 16384; // 256 * 16384 = 4,194,304 visibility entries
+const PRESENCE_SHARD_MAX: usize = 8192;
+const WRITE_BATCH_MAX: usize = 64;
 
 #[derive(Clone)]
 struct CachedAuth {
-    caller: crate::service::Caller,
+    caller: Arc<crate::service::Caller>,
     expires_at: i64,
     last_used_at: i64,
     auth_ver: u64,
+}
+
+/// Cached scope access for zero-SQLite `POST .../presence` heartbeats.
+#[derive(Clone)]
+pub struct CachedCollabPresenceAccess {
+    pub org_id: Arc<str>,
+    pub workspace_id: Arc<str>,
+    pub project_id: Option<Arc<str>>,
+    pub collab_role: &'static str,
+    pub(crate) perm_ver: u64,
+    pub(crate) user_perm_ver: u64,
 }
 
 #[derive(Clone)]
@@ -1107,6 +1327,7 @@ struct TouchEntry {
     at: i64,
 }
 
+#[inline]
 fn shard_idx<K: std::hash::Hash + ?Sized>(key: &K) -> usize {
     use std::hash::Hasher;
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -1114,20 +1335,30 @@ fn shard_idx<K: std::hash::Hash + ?Sized>(key: &K) -> usize {
     (h.finish() as usize) & (CACHE_SHARDS - 1)
 }
 
+#[inline]
+fn digest_shard(digest: &[u8; 32]) -> usize {
+    (digest[0] as usize) & (CACHE_SHARDS - 1)
+}
+
+type WriteJob = Box<dyn FnMut(&mut dyn Tx) -> MiniResult<()> + Send>;
 type DbJob = Box<dyn FnOnce() + Send + 'static>;
 
-pub(crate) const WRITE_BACKLOG: usize = 64;
-const READ_BACKLOG: usize = 256;
+struct QueuedWrite {
+    run: WriteJob,
+    finish: Box<dyn FnOnce(MiniResult<()>) + Send + 'static>,
+}
 
-struct Queue {
+pub(crate) const WRITE_BACKLOG: usize = 64;
+const READ_BACKLOG: usize = 512;
+
+struct ReadQueue {
     jobs: std::sync::Mutex<(std::collections::VecDeque<DbJob>, bool)>,
     cv: std::sync::Condvar,
     capacity: usize,
-    /// Jobs accepted so far (how many reads a code path costs, for tests and metrics).
     accepted: std::sync::atomic::AtomicU64,
 }
 
-impl Queue {
+impl ReadQueue {
     fn new(capacity: usize) -> Arc<Self> {
         Arc::new(Self {
             jobs: std::sync::Mutex::new((std::collections::VecDeque::new(), false)),
@@ -1154,30 +1385,121 @@ impl Queue {
     }
 }
 
+struct WriteQueue {
+    jobs: std::sync::Mutex<(std::collections::VecDeque<QueuedWrite>, bool)>,
+    cv: std::sync::Condvar,
+    capacity: usize,
+}
+
+impl WriteQueue {
+    fn new(capacity: usize) -> Arc<Self> {
+        Arc::new(Self {
+            jobs: std::sync::Mutex::new((std::collections::VecDeque::new(), false)),
+            cv: std::sync::Condvar::new(),
+            capacity,
+        })
+    }
+    fn push(&self, job: QueuedWrite) -> MiniResult<()> {
+        let mut g = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        if g.0.len() >= self.capacity {
+            return Err(MiniError::new(ErrorCode::RateLimited, "The Portal database is busy. Try again shortly.")
+                .with_detail(serde_json::json!({"code": "database_busy", "retryAfterMs": 1000})));
+        }
+        g.0.push_back(job);
+        self.cv.notify_one();
+        Ok(())
+    }
+    fn close(&self) {
+        let mut g = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        g.1 = true;
+        self.cv.notify_all();
+    }
+}
+
 /// Dedicated OS worker threads for SQLite read/write transactions so long-running Tokio
 /// `spawn_blocking` tasks (e.g. 30-minute streaming LLM gateway proxy calls or Argon2)
 /// can never starve or deadlock database access.
 struct DbPool {
-    write_q: Arc<Queue>,
-    read_q: Arc<Queue>,
+    write_q: Arc<WriteQueue>,
+    read_q: Arc<ReadQueue>,
 }
 
 impl DbPool {
-    fn new(reader_threads: usize) -> Self {
-        let write_q = Queue::new(WRITE_BACKLOG);
-        let read_q = Queue::new(READ_BACKLOG);
-        Self::spawn_worker("portal-db-w", write_q.clone());
+    fn new(
+        reader_threads: usize,
+        backend: Arc<dyn Backend>,
+        events: Arc<EventHub>,
+        caches: Arc<StoreCaches>,
+        versions: Arc<VersionState>,
+    ) -> Self {
+        let write_q = WriteQueue::new(WRITE_BACKLOG);
+        let read_q = ReadQueue::new(READ_BACKLOG);
+        Self::spawn_writer(write_q.clone(), backend, events, caches, versions);
         let readers = reader_threads.clamp(2, 32);
         for i in 0..readers {
-            Self::spawn_worker(&format!("portal-db-r{i}"), read_q.clone());
+            Self::spawn_reader(&format!("portal-db-r{i}"), read_q.clone());
         }
         Self { write_q, read_q }
     }
 
-    /// A job that panics takes only itself down: its caller's channel closes (so that one call fails as
-    /// "cancelled") and the thread goes on to the next job. Without that, one panic in any closure on
-    /// the single writer thread would leave every later write queued behind a thread that no longer exists.
-    fn spawn_worker(name: &str, q: Arc<Queue>) {
+    fn spawn_writer(
+        q: Arc<WriteQueue>,
+        backend: Arc<dyn Backend>,
+        events: Arc<EventHub>,
+        caches: Arc<StoreCaches>,
+        versions: Arc<VersionState>,
+    ) {
+        let spawned = std::thread::Builder::new().name("portal-db-w".into()).spawn(move || loop {
+            let mut batch: Vec<QueuedWrite> = {
+                let mut g = q.jobs.lock().unwrap_or_else(|e| e.into_inner());
+                loop {
+                    if !g.0.is_empty() {
+                        let take = g.0.len().min(WRITE_BATCH_MAX);
+                        break g.0.drain(..take).collect();
+                    }
+                    if g.1 {
+                        break Vec::new();
+                    }
+                    g = q.cv.wait(g).unwrap_or_else(|e| e.into_inner());
+                }
+            };
+            if batch.is_empty() {
+                break;
+            }
+            let mut runs: Vec<WriteJob> = Vec::with_capacity(batch.len());
+            let mut finishes: Vec<Box<dyn FnOnce(MiniResult<()>) + Send + 'static>> =
+                Vec::with_capacity(batch.len());
+            for item in batch.drain(..) {
+                runs.push(item.run);
+                finishes.push(item.finish);
+            }
+            let outcomes = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                backend.run_write_batch(&mut runs)
+            }));
+            match outcomes {
+                Ok(results) => {
+                    for (outcome, finish) in results.into_iter().zip(finishes) {
+                        if outcome.res.is_ok() {
+                            apply_dirty_info(&versions, &caches, &events, outcome.dirty);
+                            events.publish_audit(&outcome.audit);
+                        }
+                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            finish(outcome.res);
+                        }));
+                    }
+                }
+                Err(_) => {
+                    tracing::error!(thread = "portal-db-w", "a database write batch panicked; transactions were rolled back");
+                    drop(finishes);
+                }
+            }
+        });
+        if let Err(e) = spawned {
+            tracing::error!(thread = "portal-db-w", error = %e, "could not start database writer thread");
+        }
+    }
+
+    fn spawn_reader(name: &str, q: Arc<ReadQueue>) {
         let thread = name.to_string();
         let spawned = std::thread::Builder::new().name(name.into()).spawn(move || loop {
             let job = {
@@ -1214,11 +1536,10 @@ impl Drop for DbPool {
     }
 }
 
-/// One shard of the visibility cache: who asked, about what, for which audience, to the revision and the answer.
-type VisShard = std::collections::HashMap<VisKey, (u64, bool)>;
+type PresenceShard = std::collections::HashMap<(String, String, String, String), CachedCollabPresenceAccess>;
+/// One shard of the visibility cache: `(global_perm_ver, user_perm_ver, conv_perm_ver, visible)`.
+type VisShard = std::collections::HashMap<VisKey, (u64, u64, u64, bool)>;
 
-/// A visibility cache key, `(org id, user id, audience)`. Looked up through [`VisKeyParts`] so that a hit — every
-/// event times every open stream — borrows the caller's strings instead of allocating a key.
 struct VisKey {
     org: String,
     user: String,
@@ -1275,9 +1596,75 @@ impl PartialEq for VisKey {
 
 impl Eq for VisKey {}
 
+struct VersionState {
+    /// Incremented ONLY on global auth flushes (e.g. set_operator or non-SQLite backend).
+    global_auth_ver: std::sync::atomic::AtomicU64,
+    /// Incremented on every auth-mutating commit (used to prevent stale cache fills racing with revocations).
+    auth_write_seq: std::sync::atomic::AtomicU64,
+    /// Incremented ONLY on global perm flushes (org/policy/workspace/project deletion).
+    perm_ver: std::sync::atomic::AtomicU64,
+    /// Sharded per-user permission version counters so 1 user's scope change never flushes 999,999 others.
+    user_perm_vers: Vec<std::sync::RwLock<std::collections::HashMap<String, u64>>>,
+    /// Sharded per-conversation permission version counters.
+    conv_perm_vers: Vec<std::sync::RwLock<std::collections::HashMap<String, u64>>>,
+}
+
+impl VersionState {
+    fn new() -> Self {
+        Self {
+            global_auth_ver: std::sync::atomic::AtomicU64::new(0),
+            auth_write_seq: std::sync::atomic::AtomicU64::new(0),
+            perm_ver: std::sync::atomic::AtomicU64::new(0),
+            user_perm_vers: (0..CACHE_SHARDS)
+                .map(|_| std::sync::RwLock::new(std::collections::HashMap::new()))
+                .collect(),
+            conv_perm_vers: (0..CACHE_SHARDS)
+                .map(|_| std::sync::RwLock::new(std::collections::HashMap::new()))
+                .collect(),
+        }
+    }
+
+    #[inline]
+    fn user_perm_ver(&self, user_id: &str) -> u64 {
+        let idx = shard_idx(user_id);
+        self.user_perm_vers[idx]
+            .read()
+            .ok()
+            .and_then(|g| g.get(user_id).copied())
+            .unwrap_or(0)
+    }
+
+    fn bump_user_perm_ver(&self, user_id: &str) {
+        let idx = shard_idx(user_id);
+        if let Ok(mut g) = self.user_perm_vers[idx].write() {
+            let e = g.entry(user_id.to_string()).or_insert(0);
+            *e += 1;
+        }
+    }
+
+    #[inline]
+    fn conv_perm_ver(&self, conv_id: &str) -> u64 {
+        let idx = shard_idx(conv_id);
+        self.conv_perm_vers[idx]
+            .read()
+            .ok()
+            .and_then(|g| g.get(conv_id).copied())
+            .unwrap_or(0)
+    }
+
+    fn bump_conv_perm_ver(&self, conv_id: &str) {
+        let idx = shard_idx(conv_id);
+        if let Ok(mut g) = self.conv_perm_vers[idx].write() {
+            let e = g.entry(conv_id.to_string()).or_insert(0);
+            *e += 1;
+        }
+    }
+}
+
 struct StoreCaches {
-    auth: Vec<std::sync::RwLock<std::collections::HashMap<String, CachedAuth>>>,
+    auth: Vec<std::sync::RwLock<std::collections::HashMap<[u8; 32], CachedAuth>>>,
     vis: Vec<std::sync::RwLock<VisShard>>,
+    presence: Vec<std::sync::RwLock<PresenceShard>>,
     touches: Vec<std::sync::Mutex<std::collections::HashMap<String, TouchEntry>>>,
     touch_flushing: std::sync::atomic::AtomicBool,
 }
@@ -1291,6 +1678,9 @@ impl StoreCaches {
             vis: (0..CACHE_SHARDS)
                 .map(|_| std::sync::RwLock::new(std::collections::HashMap::new()))
                 .collect(),
+            presence: (0..CACHE_SHARDS)
+                .map(|_| std::sync::RwLock::new(std::collections::HashMap::new()))
+                .collect(),
             touches: (0..CACHE_SHARDS)
                 .map(|_| std::sync::Mutex::new(std::collections::HashMap::new()))
                 .collect(),
@@ -1299,20 +1689,74 @@ impl StoreCaches {
     }
 }
 
-/// Async front of a [`Backend`]: closures run on dedicated DB worker threads, isolated from
-/// Tokio's `spawn_blocking` pool.
-#[derive(Clone)]
-pub struct Store {
+fn apply_dirty_info(
+    versions: &VersionState,
+    caches: &StoreCaches,
+    events: &EventHub,
+    dirty: DirtyInfo,
+) {
+    if dirty.global_auth {
+        versions.auth_write_seq.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        versions.global_auth_ver.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    } else {
+        if !dirty.revoked_token_hashes.is_empty() {
+            versions.auth_write_seq.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let mut digests = Vec::with_capacity(dirty.revoked_token_hashes.len());
+            for hex_hash in &dirty.revoked_token_hashes {
+                if let Some(d) = crate::events::hex_to_digest(hex_hash) {
+                    let idx = digest_shard(&d);
+                    if let Ok(mut wg) = caches.auth[idx].write() {
+                        wg.remove(&d);
+                    }
+                    digests.push(d);
+                } else {
+                    // Non-hex test hash (e.g. "h"): fall back safely to global auth bump.
+                    versions.global_auth_ver.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+            }
+            events.revoke_tokens(&digests);
+        }
+        if !dirty.evicted_token_hashes.is_empty() {
+            versions.auth_write_seq.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            for hex_hash in &dirty.evicted_token_hashes {
+                if let Some(d) = crate::events::hex_to_digest(hex_hash) {
+                    let idx = digest_shard(&d);
+                    if let Ok(mut wg) = caches.auth[idx].write() {
+                        wg.remove(&d);
+                    }
+                } else {
+                    versions.global_auth_ver.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+            }
+        }
+    }
+    if dirty.global_perm {
+        versions.perm_ver.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    for uid in &dirty.dirty_perm_users {
+        versions.bump_user_perm_ver(uid);
+    }
+    for cid in &dirty.dirty_conversations {
+        versions.bump_conv_perm_ver(cid);
+    }
+    if !dirty.membership_deltas.is_empty() || dirty.global_perm {
+        events.apply_membership_deltas(&dirty.membership_deltas, dirty.global_perm);
+    }
+}
+
+struct StoreInner {
     backend: Arc<dyn Backend>,
-    db_pool: Arc<DbPool>,
+    db_pool: DbPool,
     events: Arc<EventHub>,
     health: Arc<crate::health::HealthBoard>,
-    /// Incremented after any write transaction that changed tokens/devices/users (0ms revocation).
-    auth_version: Arc<std::sync::atomic::AtomicU64>,
-    /// Incremented after any write transaction that changed auth/membership/role/policy/conversation state.
-    perm_version: Arc<std::sync::atomic::AtomicU64>,
+    versions: Arc<VersionState>,
     caches: Arc<StoreCaches>,
 }
+
+/// Async front of a [`Backend`]: single-Arc handle (8 bytes, 1 atomic refcount on clone) backed
+/// by dedicated DB worker threads with group-commit write batching and 1M-scale sharded caches.
+#[derive(Clone)]
+pub struct Store(Arc<StoreInner>);
 
 impl Store {
     pub fn new(backend: Arc<dyn Backend>) -> Self {
@@ -1320,50 +1764,106 @@ impl Store {
     }
 
     pub fn with_readers(backend: Arc<dyn Backend>, reader_threads: usize) -> Self {
-        Self {
+        let events = Arc::new(EventHub::new());
+        let health = Arc::new(crate::health::HealthBoard::default());
+        let versions = Arc::new(VersionState::new());
+        let caches = Arc::new(StoreCaches::new());
+        let db_pool = DbPool::new(
+            reader_threads,
+            backend.clone(),
+            events.clone(),
+            caches.clone(),
+            versions.clone(),
+        );
+        Self(Arc::new(StoreInner {
             backend,
-            db_pool: Arc::new(DbPool::new(reader_threads)),
-            events: Arc::new(EventHub::new()),
-            health: Arc::new(crate::health::HealthBoard::default()),
-            auth_version: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            perm_version: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            caches: Arc::new(StoreCaches::new()),
-        }
+            db_pool,
+            events,
+            health,
+            versions,
+            caches,
+        }))
     }
 
     pub fn auth_version(&self) -> u64 {
-        self.auth_version.load(std::sync::atomic::Ordering::SeqCst)
+        self.0.versions.auth_write_seq.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub(crate) fn global_auth_version(&self) -> u64 {
+        self.0.versions.global_auth_ver.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     pub fn perm_version(&self) -> u64 {
-        self.perm_version.load(std::sync::atomic::Ordering::SeqCst)
+        self.0.versions.perm_ver.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub(crate) fn user_perm_version(&self, user_id: &str) -> u64 {
+        self.0.versions.user_perm_ver(user_id)
+    }
+
+    pub(crate) fn conv_perm_version(&self, conv_id: &str) -> u64 {
+        self.0.versions.conv_perm_ver(conv_id)
     }
 
     /// Read transactions queued since the store opened.
     pub fn read_count(&self) -> u64 {
-        self.db_pool.read_q.accepted.load(std::sync::atomic::Ordering::Relaxed)
+        self.0.db_pool.read_q.accepted.load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// Authenticate a pre-hashed bearer token using the sharded, `auth_version`-gated cache.
-    /// Any token revocation, logout, device status change, or operator flip bumps `auth_version`
-    /// synchronously on commit, guaranteeing 0 ms revocation lag.
-    pub async fn authenticate_hash_cached(
+    /// Lock-free / read-locked peek of a cached token digest's expiry (0 DB reads).
+    pub(crate) fn peek_digest_expires(&self, digest: &[u8; 32]) -> Option<i64> {
+        let gver = self.global_auth_version();
+        let idx = digest_shard(digest);
+        let g = self.0.caches.auth[idx].read().ok()?;
+        let e = g.get(digest)?;
+        (e.auth_ver == gver).then_some(e.expires_at)
+    }
+
+    /// Fast-path liveness check for SSE keepalive ticks (0 SQLite queries, 0 allocations when valid).
+    pub(crate) fn is_digest_live_fast(&self, digest: &[u8; 32], now: i64) -> bool {
+        let gver = self.global_auth_version();
+        let idx = digest_shard(digest);
+        if let Ok(g) = self.0.caches.auth[idx].read() {
+            if let Some(entry) = g.get(digest) {
+                if entry.auth_ver == gver && entry.expires_at > now && !entry.caller.device_pending() {
+                    let stale = now - entry.last_used_at > crate::service::TOKEN_TOUCH_MS;
+                    if stale {
+                        let caller = entry.caller.clone();
+                        drop(g);
+                        if let Ok(mut wg) = self.0.caches.auth[idx].write() {
+                            if let Some(e) = wg.get_mut(digest) {
+                                e.last_used_at = now;
+                                e.expires_at = now + crate::service::TOKEN_TTL_MS;
+                            }
+                        }
+                        self.enqueue_touch(&caller, now);
+                    }
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Authenticate a pre-hashed bearer token digest (32 bytes) using the 256-shard 1M+ cache.
+    pub(crate) async fn authenticate_digest_cached(
         &self,
-        token_hash: &str,
-    ) -> MiniResult<(crate::service::Caller, bool, i64)> {
-        let ver = self.auth_version();
+        digest: &[u8; 32],
+    ) -> MiniResult<(Arc<crate::service::Caller>, bool, i64)> {
+        let gver = self.global_auth_version();
+        let wseq = self.auth_version();
         let now = mini_contract::now_ms();
-        let idx = shard_idx(token_hash);
-        if let Ok(g) = self.caches.auth[idx].read() {
-            if let Some(entry) = g.get(token_hash) {
-                if entry.auth_ver == ver && entry.expires_at > now {
+        let idx = digest_shard(digest);
+        if let Ok(g) = self.0.caches.auth[idx].read() {
+            if let Some(entry) = g.get(digest) {
+                if entry.auth_ver == gver && entry.expires_at > now {
                     let stale = now - entry.last_used_at > crate::service::TOKEN_TOUCH_MS;
                     let caller = entry.caller.clone();
                     let expires_at = entry.expires_at;
                     drop(g);
                     if stale {
-                        if let Ok(mut wg) = self.caches.auth[idx].write() {
-                            if let Some(e) = wg.get_mut(token_hash) {
+                        if let Ok(mut wg) = self.0.caches.auth[idx].write() {
+                            if let Some(e) = wg.get_mut(digest) {
                                 e.last_used_at = now;
                                 e.expires_at = now + crate::service::TOKEN_TTL_MS;
                             }
@@ -1374,31 +1874,60 @@ impl Store {
                 }
             }
         }
-        let hash_owned = token_hash.to_string();
+        let hash_owned = hex::encode(digest);
         let (caller, stale, expires_at, last_used_at) = self
             .read(move |tx| crate::service::authenticate_hash(tx, &hash_owned))
             .await?;
-        if ver == self.auth_version() {
-            if let Ok(mut wg) = self.caches.auth[idx].write() {
+        let caller = Arc::new(caller);
+        if wseq == self.auth_version() && gver == self.global_auth_version() {
+            if let Ok(mut wg) = self.0.caches.auth[idx].write() {
                 if wg.len() >= AUTH_SHARD_MAX {
-                    wg.retain(|_, e| e.auth_ver == ver && e.expires_at > now);
+                    wg.retain(|_, e| e.auth_ver == gver && e.expires_at > now);
                     if wg.len() >= AUTH_SHARD_MAX {
-                        wg.clear();
+                        // Evict half instead of catastrophic full-shard clear.
+                        let mut drop_n = wg.len() / 2;
+                        wg.retain(|_, _| {
+                            if drop_n > 0 {
+                                drop_n -= 1;
+                                false
+                            } else {
+                                true
+                            }
+                        });
                     }
                 }
                 wg.insert(
-                    token_hash.to_string(),
+                    *digest,
                     CachedAuth {
                         caller: caller.clone(),
                         expires_at: if stale { now + crate::service::TOKEN_TTL_MS } else { expires_at },
                         last_used_at: if stale { now } else { last_used_at },
-                        auth_ver: ver,
+                        auth_ver: gver,
                     },
                 );
             }
         }
         if stale {
             self.enqueue_touch(&caller, now);
+        }
+        Ok((caller, stale, expires_at))
+    }
+
+    /// Authenticate a pre-hashed hex bearer token using the sharded cache.
+    pub async fn authenticate_hash_cached(
+        &self,
+        token_hash: &str,
+    ) -> MiniResult<(crate::service::Caller, bool, i64)> {
+        if let Some(digest) = crate::events::hex_to_digest(token_hash) {
+            let (caller, stale, exp) = self.authenticate_digest_cached(&digest).await?;
+            return Ok(((*caller).clone(), stale, exp));
+        }
+        let hash_owned = token_hash.to_string();
+        let (caller, stale, expires_at, _) = self
+            .read(move |tx| crate::service::authenticate_hash(tx, &hash_owned))
+            .await?;
+        if stale {
+            self.enqueue_touch(&caller, mini_contract::now_ms());
         }
         Ok((caller, stale, expires_at))
     }
@@ -1414,24 +1943,31 @@ impl Store {
                 "Sign in again: your session is missing or expired.",
             ));
         }
-        let hash = crate::service::hash_token(raw);
-        let (caller, _, expires_at) = self.authenticate_hash_cached(&hash).await?;
-        Ok((caller, expires_at))
+        let digest = crate::events::sha256_digest(raw);
+        let (caller, _, expires_at) = self.authenticate_digest_cached(&digest).await?;
+        Ok(((*caller).clone(), expires_at))
     }
 
-    /// Check cached audience visibility for `(org_id, user_id, audience)` gated by `perm_version`.
+    /// Check cached audience visibility for `(org_id, user_id, audience)` gated by granular versions.
     pub fn get_vis_cached(
         &self,
         org_id: &str,
         user_id: &str,
         audience: &crate::events::Audience,
     ) -> Option<bool> {
-        let ver = self.perm_version();
+        let pver = self.perm_version();
+        let uver = self.user_perm_version(user_id);
+        let cver = match audience {
+            crate::events::Audience::Conversation(cid) | crate::events::Audience::Message(cid, _) => {
+                self.conv_perm_version(cid)
+            }
+            _ => 0,
+        };
         let key = (org_id, user_id, audience);
         let idx = shard_idx(&key);
-        let g = self.caches.vis[idx].read().ok()?;
-        let &(cached_ver, vis) = g.get(&key as &dyn VisKeyParts)?;
-        (cached_ver == ver).then_some(vis)
+        let g = self.0.caches.vis[idx].read().ok()?;
+        let &(cp, cu, cc, vis) = g.get(&key as &dyn VisKeyParts)?;
+        (cp == pver && cu == uver && cc == cver).then_some(vis)
     }
 
     pub fn put_vis_cached(
@@ -1445,25 +1981,82 @@ impl Store {
         if ver != self.perm_version() {
             return;
         }
+        let uver = self.user_perm_version(user_id);
+        let cver = match &audience {
+            crate::events::Audience::Conversation(cid) | crate::events::Audience::Message(cid, _) => {
+                self.conv_perm_version(cid)
+            }
+            _ => 0,
+        };
         let idx = shard_idx(&(org_id, user_id, &audience));
         let key = VisKey { org: org_id.to_string(), user: user_id.to_string(), audience };
-        if let Ok(mut wg) = self.caches.vis[idx].write() {
+        if let Ok(mut wg) = self.0.caches.vis[idx].write() {
             if wg.len() >= VIS_SHARD_MAX {
-                wg.retain(|_, (v, _)| *v == ver);
+                wg.retain(|_, (v, _, _, _)| *v == ver);
                 if wg.len() >= VIS_SHARD_MAX {
+                    let mut drop_n = wg.len() / 2;
+                    wg.retain(|_, _| {
+                        if drop_n > 0 {
+                            drop_n -= 1;
+                            false
+                        } else {
+                            true
+                        }
+                    });
+                }
+            }
+            wg.insert(key, (ver, uver, cver, visible));
+        }
+    }
+
+    /// Cached collab presence access lookup (0 SQLite reads on cursor/drag heartbeats!).
+    pub fn get_presence_access(
+        &self,
+        org: &str,
+        scope_kind: &str,
+        scope_id: &str,
+        user_id: &str,
+    ) -> Option<CachedCollabPresenceAccess> {
+        let pver = self.perm_version();
+        let uver = self.user_perm_version(user_id);
+        let key = (org.to_string(), scope_kind.to_string(), scope_id.to_string(), user_id.to_string());
+        let idx = shard_idx(&key);
+        let g = self.0.caches.presence[idx].read().ok()?;
+        let entry = g.get(&key)?;
+        (entry.perm_ver == pver && entry.user_perm_ver == uver).then(|| entry.clone())
+    }
+
+    pub fn put_presence_access(
+        &self,
+        org: &str,
+        scope_kind: &str,
+        scope_id: &str,
+        user_id: &str,
+        access: CachedCollabPresenceAccess,
+    ) {
+        let pver = access.perm_ver;
+        if pver != self.perm_version() || access.user_perm_ver != self.user_perm_version(user_id) {
+            return;
+        }
+        let key = (org.to_string(), scope_kind.to_string(), scope_id.to_string(), user_id.to_string());
+        let idx = shard_idx(&key);
+        if let Ok(mut wg) = self.0.caches.presence[idx].write() {
+            if wg.len() >= PRESENCE_SHARD_MAX {
+                wg.retain(|_, e| e.perm_ver == pver);
+                if wg.len() >= PRESENCE_SHARD_MAX {
                     wg.clear();
                 }
             }
-            wg.insert(key, (ver, visible));
+            wg.insert(key, access);
         }
     }
 
     /// Enqueue a sliding-expiry touch to be flushed in a single batched write transaction,
-    /// eliminating per-request writer contention across 100k+ connected Minis.
+    /// eliminating per-request writer contention across 1M+ connected Minis.
     pub fn enqueue_touch(&self, caller: &crate::service::Caller, now: i64) {
         let idx = shard_idx(&caller.token_id);
         {
-            let mut g = self.caches.touches[idx]
+            let mut g = self.0.caches.touches[idx]
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             g.insert(
@@ -1475,6 +2068,7 @@ impl Store {
             );
         }
         if self
+            .0
             .caches
             .touch_flushing
             .compare_exchange(
@@ -1491,7 +2085,7 @@ impl Store {
                     loop {
                         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
                         let mut batch = Vec::new();
-                        for shard in &store.caches.touches {
+                        for shard in &store.0.caches.touches {
                             let mut g = shard.lock().unwrap_or_else(|e| e.into_inner());
                             if !g.is_empty() {
                                 for (token_id, entry) in g.drain() {
@@ -1523,14 +2117,16 @@ impl Store {
                             }
                         }
                         store
+                            .0
                             .caches
                             .touch_flushing
                             .store(false, std::sync::atomic::Ordering::Release);
-                        let any_left = store.caches.touches.iter().any(|s| {
+                        let any_left = store.0.caches.touches.iter().any(|s| {
                             !s.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
                         });
                         if !any_left
                             || store
+                                .0
                                 .caches
                                 .touch_flushing
                                 .compare_exchange(
@@ -1546,7 +2142,8 @@ impl Store {
                     }
                 });
             } else {
-                self.caches
+                self.0
+                    .caches
                     .touch_flushing
                     .store(false, std::sync::atomic::Ordering::Release);
             }
@@ -1555,12 +2152,12 @@ impl Store {
 
     /// What the portal has seen of its live parts (`GET /admin/health`).
     pub fn health(&self) -> &Arc<crate::health::HealthBoard> {
-        &self.health
+        &self.0.health
     }
 
     /// The real-time event hub for this store.
     pub fn events(&self) -> &Arc<EventHub> {
-        &self.events
+        &self.0.events
     }
 
     /// Read-only (deferred) transaction.
@@ -1569,7 +2166,14 @@ impl Store {
         T: Send + 'static,
         F: FnOnce(&mut dyn Tx) -> MiniResult<T> + Send + 'static,
     {
-        self.run(false, f, |_, out| out).await
+        let backend = self.0.backend.clone();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.0.db_pool.read_q.push(Box::new(move || {
+            let res = backend_run(&*backend, false, f).map(|(out, _, _)| out);
+            let _ = tx.send(res);
+        }))?;
+        rx.await
+            .map_err(|_| MiniError::internal("database worker cancelled"))?
     }
 
     /// Write (immediate) transaction; everything inside commits or rolls back together.
@@ -1590,41 +2194,31 @@ impl Store {
         F: FnOnce(&mut dyn Tx) -> MiniResult<T> + Send + 'static,
         C: FnOnce(&EventHub, T) -> U + Send + 'static,
     {
-        self.run(true, f, after_commit).await
-    }
-
-    async fn run<T, U, F, C>(&self, write: bool, f: F, after_commit: C) -> MiniResult<U>
-    where
-        T: Send + 'static,
-        U: Send + 'static,
-        F: FnOnce(&mut dyn Tx) -> MiniResult<T> + Send + 'static,
-        C: FnOnce(&EventHub, T) -> U + Send + 'static,
-    {
-        let backend = self.backend.clone();
-        let hub = self.events.clone();
-        let auth_ver = self.auth_version.clone();
-        let perm_ver = self.perm_version.clone();
+        let hub = self.0.events.clone();
         let (tx, rx) = tokio::sync::oneshot::channel();
-        let q = if write {
-            &self.db_pool.write_q
-        } else {
-            &self.db_pool.read_q
-        };
-        q.push(Box::new(move || {
-            let res = backend_run(&*backend, write, f).map(|(out, audit, (a_dirty, p_dirty))| {
-                if write {
-                    if a_dirty {
-                        auth_ver.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    }
-                    if p_dirty || a_dirty {
-                        perm_ver.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    }
-                }
-                hub.publish_audit(&audit);
-                after_commit(&hub, out)
+        let out_slot: Arc<std::sync::Mutex<Option<T>>> = Arc::new(std::sync::Mutex::new(None));
+        let out_write = out_slot.clone();
+        let mut f = Some(f);
+        let run: WriteJob = Box::new(move |db| {
+            let func = f
+                .take()
+                .ok_or_else(|| MiniError::internal("transaction closure ran twice"))?;
+            let val = func(db)?;
+            *out_write.lock().unwrap_or_else(|e| e.into_inner()) = Some(val);
+            Ok(())
+        });
+        let finish: Box<dyn FnOnce(MiniResult<()>) + Send + 'static> = Box::new(move |res| {
+            let mapped = res.and_then(|()| {
+                let val = out_slot
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take()
+                    .ok_or_else(|| MiniError::internal("transaction produced no result"))?;
+                Ok(after_commit(&hub, val))
             });
-            let _ = tx.send(res);
-        }))?;
+            let _ = tx.send(mapped);
+        });
+        self.0.db_pool.write_q.push(QueuedWrite { run, finish })?;
         rx.await
             .map_err(|_| MiniError::internal("database worker cancelled"))?
     }
@@ -1634,14 +2228,9 @@ impl Store {
     where
         F: FnOnce(&mut dyn Tx) -> MiniResult<T>,
     {
-        let (out, audit, (a_dirty, p_dirty)) = backend_run(&*self.backend, true, f)?;
-        if a_dirty {
-            self.auth_version.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        }
-        if p_dirty || a_dirty {
-            self.perm_version.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        }
-        self.events.publish_audit(&audit);
+        let (out, audit, dirty) = backend_run(&*self.0.backend, true, f)?;
+        apply_dirty_info(&self.0.versions, &self.0.caches, &self.0.events, dirty);
+        self.0.events.publish_audit(&audit);
         Ok(out)
     }
 }
@@ -1651,21 +2240,21 @@ fn backend_run<T, F>(
     backend: &dyn Backend,
     write: bool,
     f: F,
-) -> MiniResult<(T, Vec<AuditRow>, (bool, bool))>
+) -> MiniResult<(T, Vec<AuditRow>, DirtyInfo)>
 where
     F: FnOnce(&mut dyn Tx) -> MiniResult<T>,
 {
     let mut f = Some(f);
     let mut out = None;
     let mut audit = Vec::new();
-    let mut dirty = (false, false);
+    let mut dirty = DirtyInfo::default();
     backend.run(write, &mut |tx| {
         let f = f
             .take()
             .ok_or_else(|| MiniError::internal("transaction closure ran twice"))?;
         out = Some(f(tx)?);
         audit = tx.take_audit_log();
-        dirty = tx.dirty_flags();
+        dirty = tx.take_dirty_info();
         Ok(())
     })?;
     let out = out.ok_or_else(|| MiniError::internal("transaction produced no result"))?;

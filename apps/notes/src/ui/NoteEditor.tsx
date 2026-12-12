@@ -2,6 +2,10 @@
 // labs' strips, History, the text (write / split / preview), backlinks and the status bar. It holds no state of its own:
 // App.tsx owns the note, the save queue and the refs, and hands them down as `NoteEditorProps`.
 import { mini } from "@mini/sdk";
+import { api } from "../api";
+import { RewindLookPanel } from "../RewindLookPanel";
+import type { RewindLook } from "../rewindLook";
+import type { StainMark } from "../stainMarks";
 import { Button, Chip, EmptyPanel, ErrorCard, ErrorNote, Icon, IconButton, IconSwapButton, Kbd, Segmented, Spinner, ago } from "@mini/kit";
 import type { NotesRoom } from "../collab";
 import { ConflictBanner } from "../ConflictBanner";
@@ -53,6 +57,10 @@ export interface NoteEditorProps {
   openWebLink: (url: string) => boolean; openLinkInWrite: (e: MouseEvent) => void;
   backlinks: { id: string; title: string }[]; openNote: (id: string) => Promise<boolean>;
   failCard: NoteSaveFailureCard | null; announce: Announce; save: SaveState; saveErr: string | null; wordsCount: number;
+  /** Replay (Agent labs): a take-back drawn over the open note (rewindLook.ts), and how to put it away. */
+  rewindLook?: RewindLook; onHideRewind: () => void;
+  /** Stain (labs): the Agent's values from web pages in this note, as a line above the text and as marks in the preview. */
+  stainHere?: string; stainMarks?: readonly StainMark[];
 }
 
 export function NoteEditor({
@@ -60,7 +68,7 @@ export function NoteEditor({
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
   back, startNew, startFrom, startKind, focusSearch, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, deleting, onDelete, onShareBrief, copy,
   surface, baton, history, actionItems, handOff, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
-  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, backlinks, openNote, failCard, announce, save, saveErr, wordsCount,
+  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, failCard, announce, save, saveErr, wordsCount,
 }: NoteEditorProps) {
   const { historyOpen, previewing, toggleHistory } = history;
   const editing = sel.kind !== "none";
@@ -140,7 +148,12 @@ export function NoteEditor({
           ) : (
             <>
             <BatonReviewSlot baton={baton} draft={draft} />
+            {rewindLook && sel.kind === "note" && sel.id === rewindLook.noteId && (
+              <RewindLookPanel look={rewindLook} note={current ? { text: draft, updatedAt: current.updatedAt, saved: draft === current.text } : undefined}
+                loadVersions={(id) => api.revisions(id)} onHide={onHideRewind} />
+            )}
             {conflict && sel.kind === "note" && conflict.id === sel.id && <ConflictBanner conflict={conflict} onChoose={(c) => void settle(c, conflict)} error={conflictErr} readOnly={readOnly} />}
+            {stainHere && !conflict && !(baton.batonShown && baton.batonReview) && <p class="stain-here" title="The Agent wrote these here from web pages. Switch to Preview to see each one.">{stainHere}</p>}
             <div class={`panes mode-${mode}`} data-mini-region="editor/body" data-mini-region-label="Note text">
               {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onClick={openLinkInWrite}
                 onCompositionStart={e => {
@@ -157,7 +170,7 @@ export function NoteEditor({
                 onInput={e => { if (!readOnlyRef.current) { baton.batonTyped(); onInput(e.currentTarget.value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
               {showPreview && (
                 <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
-                  <Markdown text={previewDraft} onToggleTask={writable && !locked && !readOnly ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} readOnly={locked || readOnly} />
+                  <Markdown text={previewDraft} onToggleTask={writable && !locked && !readOnly ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} />
                 </div>
               )}
             </div>

@@ -7,6 +7,8 @@ import { Reflow, Spans } from "../src/Reflow";
 import { DEFAULT_PREFS } from "../src/core";
 import { stepPage } from "../src/view/layout";
 import { fixtureModel } from "./pdf-node";
+import { buildModel } from "../src/reading/model";
+import { searchModel } from "../src/reading/queries";
 
 const host = document.createElement("div");
 document.body.append(host);
@@ -47,6 +49,31 @@ describe("reflow article", async () => {
     await act(async () => { render(<Reflow model={model!} title="Structured Reflow Fixture" query="" fontPx={19} lineHeight={1.7} />, host); });
     expect(host.querySelector("h1.sr")).toBeTruthy();
     expect(host.querySelector("h3.rh")?.textContent).toBe("Structured Reflow Fixture");
+  });
+
+  it.each([
+    ["return a + b", "code", "pre code"],
+    ["mc^2", "equation", "[role=math]"],
+  ])("highlights a Reading view match for %s where Find lists it", async (query, blockType, selector) => {
+    if (!model) throw new Error("Expected a structured document");
+    expect(searchModel(model, query).hits).toEqual(expect.arrayContaining([expect.objectContaining({ blockType })]));
+    await act(async () => { render(<Reflow model={model} title="Doc Title" query={query} fontPx={22} lineHeight={2} />, host); });
+    const block = host.querySelector(selector);
+    expect(block?.querySelector("mark.hit")?.textContent).toBe(query);
+    if (blockType === "equation") expect(block?.getAttribute("aria-label")).toBe("E = mc^2");
+  });
+
+  it.each(["ΜΕΣΟΣ", "μέσος"])("finds both Greek sigma forms and marks the original text for %s", async (query) => {
+    const original = "Ο μέσος και ΜΕΣΟΣ.";
+    const greek = buildModel([{
+      pageNumber: 1, width: 612, height: 792,
+      items: [{ str: original, transform: [12, 0, 0, 12, 72, 600], width: original.length * 6, fontName: "Times-Roman" }],
+    }]);
+    const hits = searchModel(greek, query);
+    await act(() => render(<Reflow model={greek} title="Greek text" query={query} fontPx={19} lineHeight={1.7} />, host));
+    expect(hits.total).toBe(2);
+    expect([...host.querySelectorAll("mark.hit")].map(mark => mark.textContent)).toEqual(["μέσος", "ΜΕΣΟΣ"]);
+    expect(host.querySelector(".rpage")?.textContent).toContain(original);
   });
 
   it("highlights matches across styled spans without ever treating text as markup", async () => {

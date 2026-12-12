@@ -244,7 +244,9 @@ export async function updatePlaces(kv: PlacesKv, workspace: string, current: () 
     if (!current()) throw new Error("The workspace changed. Try again.");
     const raw = await kv.get(key, workspace);
     if (!current()) throw new Error("The workspace changed. Try again.");
-    const next = change(readPlaces(raw));
+    const places = readPlaces(raw);
+    const next = change(places);
+    if (next === places) return places;
     if (!kv.compareExchange) {
       await savePlaces(kv, workspace, next);
       return next;

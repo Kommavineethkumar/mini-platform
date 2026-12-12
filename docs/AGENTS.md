@@ -34,6 +34,7 @@ If you need a change outside your paths (contract types, another crate's API, a 
 * This is the product, not a mock. Real storage (SQLite), real processes, real HTTP. Seed/demo data must be created through the same code paths as normal use.
 * Follow `docs/CONTRACT.md`, `docs/HOST_API.md`, `docs/PORTAL_API.md` exactly (field names are camelCase in JSON). `crates/mini-contract` and `sdk/types` are the source of truth for shared types.
 * UI follows the canvas design: tokens and classes in `ui/kit/src/tokens.css`, icons in `ui/kit/src/icons.ts`. Light and dark. Real `<button>`, `<input>`, `<label>`; `aria-label` on icon buttons; visible focus; reduced motion respected.
+* **Simple first.** Every change a person can see follows `docs/dev/SIMPLE_FIRST.md`: one clear primary action, small budgets for toolbars, navs, tabs, menus and settings cards, extra controls behind "More" or "Advanced", plain words instead of codenames or ids, and every moved feature still reachable by search, route and shortcut. Claude Code loads it as the `simple-ui` skill.
 * Errors are typed (`MiniError`, codes from the contract) and shown to people in plain words.
 * Write tests for what you build (Rust unit/integration tests, vitest for TS logic). Keep them fast.
 * Security: never log secrets; validate every input; paths are confined; tokens are random 32-byte, stored hashed where persisted.

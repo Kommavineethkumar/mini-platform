@@ -1,11 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import type { ApprovalRequest } from "@mini/types";
-import { answerInPlace, buildLimits, chain, DASHBOARD_APP, decidable, decidedGroups, decisionLabel, decisionsFor, detailView, filterRequests, pendingCountLabel, requestAgent, requestApp, requestChips, requestStatus, routeDecision, rowLead, rowTitle, routeRequestId, siteOf, statusPill, toggleFacet, waiting } from "../requests/logic";
+import { answerInPlace, buildLimits, chain, limitsText, DASHBOARD_APP, decidable, decidedGroups, decisionLabel, decisionsFor, detailView, filterRequests, pendingCountLabel, requestAgent, requestApp, requestChips, requestStatus, routeDecision, rowLead, rowTitle, routeRequestId, siteOf, statusPill, toggleFacet, waiting } from "../requests/logic";
 
 const req = (o: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
   id: "req_1", kind: "action", actor: { kind: "agent", runId: "run_42", appId: "dev.mini.agent" }, summary: "Type a comment", detail: {}, risk: "medium", status: "pending", limits: {},
   createdAt: 0, expiresAt: 10 * 60_000, routedTo: "user", ...o,
+});
+
+describe("limits in words", () => {
+  it("says a decision's limits the way a person would, never as JSON", () => {
+    expect(limitsText({})).toBe("");
+    expect(limitsText(undefined)).toBe("");
+    expect(limitsText({ expiresInMs: 900_000, where: "site" })).toBe("15 minutes · only this site");
+    expect(limitsText({ expiresInMs: 86_400_000, where: "any" })).toBe("24 hours · any site");
+    expect(limitsText({ whereValue: "~/Projects" })).toBe("only ~/Projects");
+    expect(limitsText({ maxCalls: 3 })).toBe("max calls: 3");
+  });
 });
 
 describe("decisions", () => {

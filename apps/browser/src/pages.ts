@@ -7,7 +7,8 @@ import { computed, effect, signal, untracked } from "@preact/signals";
 import { audible, forgetPageAudio, handleAudible, handleMuteState, mutePage, muteStatus, pollPageAudio, syncPageAudio, type MuteStatus } from "./pageAudio";
 export { audible, muteStatus } from "./pageAudio";
 import { createProgressGate } from "./progressGate";
-import { findCountScript, clearFindScript } from "./core/scripts";
+import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
+import { findCountScript, clearFindScript, pageColorScript } from "./core/scripts";
 import { READER_FETCH_SCRIPT, TYPESET_FETCH_SCRIPT, extractFromHtml, figuresScript, figuresWanted, readFigures, withFigures, type Article } from "./core/reader";
 import { OWNER_TTL, canPlace, claim, heartbeat, lostTabs, ownerOf, supersedes, type Owners } from "./core/ownership";
 import { paneBudget } from "./core/pageBudget";
@@ -22,7 +23,7 @@ import { wakeNote, worthRestoring, type ScrollAt } from "./core/sleepWake";
 import { MiniApiError, type Bounds } from "@mini/sdk";
 import { dropThumbs, maybeCapture } from "./thumbs";
 import { fetchIcon } from "./icons";
-import { dropExpiredPrompts, dropTabPrompts, failDownloadsFor, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
+import { dropExpiredPrompts, dropTabPrompts, failDownloadsFor, isCancellationEvent, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
 import { allowedForTask, askWhereOn, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
 import { followPopupEvent, notePopup } from "./askPopup";
@@ -48,7 +49,7 @@ import { noteCrash } from "./core/pageFailure";
 import { engineFailureText, needsAsk, ruleHostOf, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
 import { acceptedSite, acceptSite, alwaysOpen, alwaysSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, siteRules, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
-import { noteFrameLoad, readFrameHref } from "./frameRefused";
+import { noteFrameLoad, readFrameDocument } from "./frameRefused";
 import { closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
 import { identityOf, storeOf } from "./core/identity";
 import { heldTabs as profileHeld, holdIfProfileMissing, projectsSupported } from "./profileState";
@@ -69,6 +70,7 @@ export interface PageInfo {
   /** Local sequence for observed document load completions, separate from timing and address changes. */
   loadCompletion?: number;
   progress?: number;
+  color?: string;
   /** The engine this page runs in (`"system"` or a pack id) and how it reaches the screen. Absent: the host's default, a native view. */
   engine?: string;
   adapter?: EngineKind;
@@ -144,6 +146,7 @@ const writePage = (tabId: string, patch: Partial<PageInfo>) => {
   if (patch.loading === true && !pages.value[tabId]?.loading) loads.begin(tabId);
   const prev = pages.value[tabId];
   const next: PageInfo = { ...prev, loading: prev?.loading ?? false, ...patch };
+  if (next.loading || patch.loadCompletion !== undefined) next.color = undefined;
   if (!prev || !samePageInfo(prev, next)) pages.value = { ...pages.value, [tabId]: next };
   const current = pages.value[tabId];
   if (patch.loading === false || (current && !current.loading && (current.wvId || iframeSrc.value[tabId]))) {
@@ -254,7 +257,7 @@ export function resolveMode(): Promise<void> {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let ownerQueue: Promise<unknown> = Promise.resolve();
 const serial = <T>(fn: () => Promise<T>): Promise<T> => { const p = ownerQueue.then(fn, fn); ownerQueue = p.catch(() => {}); return p; };
-const readOwners = async () => ((await mini.kv.get<Owners>(KV.owners).catch(() => undefined)) ?? {}) as Owners;
+const readOwners = async () => ((await mini.kv.get<Owners>(KV.owners, mini.context?.workspace).catch(() => undefined)) ?? {}) as Owners;
 /**
  * Change the shared owners map: `change` gets a copy of the map as stored now and returns the next one (undefined:
  * write nothing). The write is a compare-exchange against exactly what was read, retried when another view or
@@ -266,7 +269,7 @@ const readOwners = async () => ((await mini.kv.get<Owners>(KV.owners).catch(() =
 async function updateOwners(change: (o: Owners) => Owners | undefined, opts: { strict?: boolean } = {}): Promise<Owners | undefined> {
   for (let attempt = 0; attempt < 8; attempt++) {
     let raw: unknown;
-    try { raw = await mini.kv.get<unknown>(KV.owners); } catch (e) { if (opts.strict) throw e; return undefined; }
+    try { raw = await mini.kv.get<unknown>(KV.owners, mini.context?.workspace); } catch (e) { if (opts.strict) throw e; return undefined; }
     const next = change(raw && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Owners) } : {});
     if (!next) return undefined;
     if (await writeOwnersIf(raw, next)) { owners.value = next; ownersChannel?.postMessage(null); return next; }
@@ -472,7 +475,7 @@ export async function ownershipBeat() {
   for (let attempt = 0; attempt < 4 && !next; attempt++) {
     const now = Date.now();
     let raw: unknown;
-    try { raw = await mini.kv.get<unknown>(KV.owners); } catch { return; } // unreadable: claim nothing, overwrite nothing
+    try { raw = await mini.kv.get<unknown>(KV.owners, mini.context?.workspace); } catch { return; } // unreadable: claim nothing, overwrite nothing
     const o: Owners = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Owners) : {};
     const mine = heldTabs();
     // The record is authoritative where it exists: it names this view (keep the page, whatever the owners map says) or
@@ -573,16 +576,15 @@ async function recordVerdicts(ids: string[], me: string): Promise<{ verdict: Map
   const out = new Map<string, "kept" | "lost" | "stranded">();
   /** Kept tabs whose record has no transaction at all: its epoch (this view's entry stands for it). */
   const settled = new Map<string, number>();
-  if (fencing !== "on") return { verdict: out, settled };
-  for (const id of ids) {
-    try {
-      const rec = await readRecord(hostKv, id);
-      if (!rec || rec === "corrupt" || !rec.holder) continue;
-      if (rec.holder !== me) { if (!ownTxn(rec.txn, me)) out.set(id, "lost"); continue; }
-      const foreign = rec.txn && !ownTxn(rec.txn, me);
-      out.set(id, foreign && Date.now() - rec.txn!.at >= HANDOFF_LEASE_MS ? "stranded" : "kept");
-      if (!rec.txn) { settled.set(id, rec.epoch); recordGen.set(id, rec.epoch); }
-    } catch { /* storage unreadable: keep the page; nothing new is claimed without the record */ }
+  if (fencing !== "on" || !ids.length) return { verdict: out, settled };
+  const results = await Promise.all(ids.map((id) => readRecord(hostKv, id).then((rec) => ({ id, rec }), () => ({ id, rec: undefined }))));
+  const now = Date.now();
+  for (const { id, rec } of results) {
+    if (!rec || rec === "corrupt" || !rec.holder) continue;
+    if (rec.holder !== me) { if (!ownTxn(rec.txn, me)) out.set(id, "lost"); continue; }
+    const stranded = rec.txn && !ownTxn(rec.txn, me) && now - rec.txn.at >= HANDOFF_LEASE_MS;
+    out.set(id, stranded ? "stranded" : "kept");
+    if (!rec.txn) { settled.set(id, rec.epoch); recordGen.set(id, rec.epoch); }
   }
   return { verdict: out, settled };
 }
@@ -1012,9 +1014,16 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
     if (replacing) {
       if (deferCommit) {
         if (replacing.wvId) {
+          const hidden = await hideView(replacing.wvId, replacing);
+          if (pageEpoch.get(tab.id) !== epoch || pages.value[tab.id]?.wvId !== replacing.wvId) {
+            await wv.close(id).catch(() => {});
+            return "failed";
+          }
+          if (!hidden && !isOff(replacing)) {
+            await wv.close(id).catch(() => {});
+            throw new Error("The current page could not be hidden.");
+          }
           wvToTab.delete(replacing.wvId);
-          sentVis.set(replacing.wvId, false);
-          await wv.hide(replacing.wvId).catch(() => {});
         }
         const timer = setTimeout(() => rollbackPending(tab.id, "The destination page timed out while loading."), 30_000);
         (timer as unknown as { unref?: () => void }).unref?.();
@@ -1129,9 +1138,8 @@ export function retryPage(tabId: string) {
   const hadWv = !!pages.value[tabId]?.wvId;
   setPage(tabId, { failed: undefined, failedEngine: undefined });
   if (hadWv) {
-    return navigate(tabId, t.url, { record: false }).catch((e) => {
-      setPage(tabId, { loading: false, failed: (e as Error)?.message || "The page could not load." });
-    });
+    // navigate reports failures only for the webview and load it started. Do not publish its error again after a newer load.
+    return navigate(tabId, t.url, { record: false }).catch(() => {});
   }
   if (iframeSrc.value[tabId]) {
     const { [tabId]: _old, ...rest } = iframeSrc.value;
@@ -1246,6 +1254,33 @@ function wantedPageId() {
   return info && !info.failed && !info.askEngine ? info.wvId : undefined;
 }
 
+// A hide sent by a close or menu can still be in flight when the next tab requests a reveal.
+const pendingNativeHides = new Map<string, Promise<boolean>>();
+function hideView(id: string, info: PageInfo): Promise<boolean> {
+  const pending = pendingNativeHides.get(id);
+  if (pending) return pending;
+  sentVis.set(id, false);
+  const native = !isOff(info);
+  const hide = async () => {
+    // Retry a native hide once. Leave any further recovery to a later visibility change.
+    for (let attempt = 0; attempt < (native ? 2 : 1); attempt++) {
+      try {
+        await wv.hide(id);
+        return true;
+      } catch (error) {
+        if (!wvToTab.has(id) || (error instanceof MiniApiError && error.code === "not_found")) return true;
+      }
+    }
+    sentVis.delete(id);
+    return false;
+  };
+  const result = hide();
+  if (!native) return result;
+  pendingNativeHides.set(id, result);
+  void result.then(() => pendingNativeHides.delete(id));
+  return result;
+}
+
 let syncing = false, syncAgain = false;
 export function scheduleSync() { void sync(); }
 async function sync() {
@@ -1257,23 +1292,38 @@ async function sync() {
       const resize = layoutDirty;
       layoutDirty = false;
       const active = wantedPageId();
+      const tasks: Promise<unknown>[] = [];
+      let syncActive: (() => Promise<void>) | undefined;
       for (const [tabId, info] of Object.entries(pages.value)) {
         const id = info.wvId;
         if (!id) continue;
-        let want = active === id;
-        if (want && (resize || sentVis.get(id) !== true)) {
-          const b = isOff(info) ? measureBox() : await measure();
-          if (pages.value[tabId]?.wvId !== id) continue;
-          if (b && b.w >= 2 && b.h >= 2) {
-            await place(id, b, isOff(info) ? dpr() : undefined);
-            if (layoutDirty || pages.value[tabId]?.wvId !== id) continue;
-            want = sentBounds.has(id) && wantedPageId() === id;
-          } else want = false;
+        if (active === id) {
+          syncActive = async () => {
+            const nativeHides = pendingNativeHides.size ? Promise.all(pendingNativeHides.values()) : null;
+            let want = true;
+            if (resize || sentVis.get(id) !== true) {
+              const b = isOff(info) ? measureBox() : await measure();
+              if (pages.value[tabId]?.wvId !== id) return;
+              if (b && b.w >= 2 && b.h >= 2) {
+                await place(id, b, isOff(info) ? dpr() : undefined);
+                // Size in parallel, but let native surfaces clear before revealing the still-wanted page.
+                if (nativeHides && (await nativeHides).includes(false)) return;
+                if (layoutDirty || pages.value[tabId]?.wvId !== id) return;
+                want = sentBounds.has(id) && wantedPageId() === id;
+              } else want = false;
+            }
+            if (sentVis.get(id) === want) return;
+            if (!want) { await hideView(id, info); return; }
+            sentVis.set(id, true);
+            await wv.show(id).catch(() => { sentVis.delete(id); });
+          };
+          continue;
         }
-        if (sentVis.get(id) === want) continue;
-        sentVis.set(id, want);
-        await (want ? wv.show(id) : wv.hide(id)).catch(() => { sentVis.delete(id); });
+        if (sentVis.get(id) === false) continue;
+        tasks.push(hideView(id, info));
       }
+      if (syncActive) tasks.push(syncActive());
+      if (tasks.length) await Promise.all(tasks);
     } while (syncAgain);
   } finally { syncing = false; }
 }
@@ -1313,10 +1363,8 @@ function restartStream(wvId: string, attempt = 0) {
  * sync shows it again if it is still wanted; a page another view shows is left alone.
  */
 export function hidePageNow(tabId: string) {
-  const id = pages.value[tabId]?.wvId;
-  if (!id || sentVis.get(id) !== true) return;
-  sentVis.set(id, false);
-  void wv.hide(id).catch(() => {});
+  const info = pages.value[tabId];
+  if (info?.wvId && sentVis.get(info.wvId) === true) void hideView(info.wvId, info);
 }
 
 // ---------------------------------------------------------------- the Browser's own pop-ups over its native page
@@ -1352,12 +1400,12 @@ async function occludeOwnPage(on: boolean): Promise<void> {
     const src = shot?.dataUrl ?? (shot?.png ? `data:image/png;base64,${shot.png}` : null);
     if (src) { pageStill.value = { tabId: act.id, src }; await nextFrame(); if (seq !== occSeq) return; }
   }
-  if (sentVis.get(id) !== false) { sentVis.set(id, false); await wv.hide(id).catch(() => { sentVis.delete(id); }); }
+  if (sentVis.get(id) !== false || pendingNativeHides.has(id)) await hideView(id, info);
 }
 
 /** Hide every native page (the view is going away or hidden). Best effort and synchronous in intent. */
 export function hideAllPages() {
-  for (const info of Object.values(pages.value)) if (info.wvId) { sentVis.set(info.wvId, false); void wv.hide(info.wvId).catch(() => {}); }
+  for (const info of Object.values(pages.value)) if (info.wvId) void hideView(info.wvId, info);
 }
 
 let ownersChannel: BroadcastChannel | undefined;
@@ -1381,6 +1429,8 @@ function lifeView(): LifeView {
     audible: audible.value,
     // Pages only this module knows are busy: inspected, internal, mid hand-off, being made or closed, or held by a profile wait.
     protect: ({ id, url }) => {
+      // A sandboxed preview cannot prove a form is clean. Keep it without scheduling a doomed probe per frame.
+      if (frames[id] && !p[id]?.wvId && window.origin === "null") return true;
       if (!canPlace(owners.value, id, viewInstance(), Date.now()) || owners.value[id]?.transferring) return true;
       return isInternal(url) || (activeTab.value?.peek && activeTab.value.parentId === id) || inspectedTabs.has(id) || creating.has(id) || closing.has(id) || taking.has(id)
         || pendingCommits.has(id) || pendingTransferOwners.has(id) || !!p[id]?.starting;
@@ -1574,11 +1624,43 @@ export function startPageEffects() {
         else if (!isInternal(t.url)) void dispatch({ type: "wake", id: t.id });
       });
     }),
-    effect(() => { void [activeTab.value?.id, activeTab.value?.url, visible.value, cover.value, pages.value, mode.value]; scheduleSync(); scheduleBounds(); }),
-    effect(() => {
-      const live = Object.entries(pages.value).filter(([, p]) => p.wvId); void audible.value; void muteStatus.value; void askingLines.value;
-      untracked(() => { for (const [id] of live) void publishOwner(id).catch(() => {}); });
-    }),
+    (() => {
+      let lastSyncKey = "";
+      return effect(() => {
+        const act = activeTab.value;
+        const p = act ? pages.value[act.id] : undefined;
+        const key = `${act?.id ?? ""}\0${act?.url ?? ""}\0${visible.value}\0${cover.value}\0${mode.value}\0${p?.wvId ?? ""}\0${p?.adapter ?? ""}\0${p?.failed ? 1 : 0}\0${p?.askEngine ? 1 : 0}\0${p?.elsewhere ? 1 : 0}`;
+        if (key === lastSyncKey) return;
+        lastSyncKey = key;
+        scheduleSync();
+        scheduleBounds();
+      });
+    })(),
+    (() => {
+      const lastPublished = new Map<string, string>();
+      return effect(() => {
+        const ps = pages.value;
+        const aud = audible.value;
+        const mutes = muteStatus.value;
+        const asks = askingLines.value;
+        const dirty: string[] = [];
+        const liveIds = new Set<string>();
+        for (const [id, p] of Object.entries(ps)) {
+          if (!p.wvId) continue;
+          liveIds.add(id);
+          const m = mutes[id];
+          const sig = `${p.wvId}\0${p.engine ?? ""}\0${p.adapter ?? ""}\0${p.loading ? 1 : 0}\0${aud.has(id) ? 1 : 0}\0${m ? `${m.state}:${m.muted ? 1 : 0}` : ""}\0${asks[id] ?? ""}`;
+          if (lastPublished.get(id) !== sig) {
+            lastPublished.set(id, sig);
+            dirty.push(id);
+          }
+        }
+        for (const id of lastPublished.keys()) {
+          if (!liveIds.has(id)) lastPublished.delete(id);
+        }
+        if (dirty.length) untracked(() => { for (const id of dirty) void publishOwner(id).catch(() => {}); });
+      });
+    })(),
     effect(() => {
       // Pages of tabs that were closed (here or from the sidebar) or snoozed go away.
       const live = new Set(tabs.value.tabs.filter((t) => !t.snoozedUntil).map((t) => t.id));
@@ -1932,7 +2014,7 @@ export function engineOfTab(tabId: string): string | undefined {
 export const engineInfoOfTab = (tabId: string) => engineById(engineOfTab(tabId));
 
 const frame = (tabId: string) => frames.get(tabId);
-const sameOrigin = (tabId: string): Window | null => { try { const w = frame(tabId)?.contentWindow; if (w && w.document) return w; } catch { /* cross-origin */ } return null; };
+const sameOrigin = (tabId: string): Window | null => readFrameDocument(frame(tabId))?.defaultView ?? null;
 
 function reconcileNavigation(tabId: string, id: string, version: number, result?: NavigationResult) {
   if (!result || pages.value[tabId]?.wvId !== id || loads.loadVersion.get(tabId) !== version || !loads.accepts(tabId, result.loadVersion)) return;
@@ -2147,10 +2229,46 @@ export function scheduleThumb(tabId: string, delay = 1800) {
   }, delay));
 }
 
+/** A completion can arrive without a loading event. Never carry an earlier document's colour across it. */
+async function readPageColor(tab: Tab) {
+  const { id, url } = tab;
+  if (!isWebUrl(url)) return;
+  let origin: string;
+  try { origin = new URL(url).origin; } catch { return; }
+  const epoch = epochOf(id);
+  const completion = pages.peek()[id]?.loadCompletion;
+  const current = () => {
+    const page = pages.peek()[id];
+    if (!page || page.loading || page.loadCompletion !== completion || pageEpoch.get(id) !== epoch) return false;
+    const now = tabs.peek().tabs.find(t => t.id === id);
+    if (!now || now.private || now.agent || now.peek || !isWebUrl(now.url)) return false;
+    try { return new URL(now.url).origin === origin; } catch { return false; }
+  };
+  // Retry once if the page sets its theme late. A resolved colour needs no second evaluation.
+  for (const wait of [0, 1200]) {
+    if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+    if (!current()) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const deadline = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 4000); });
+      const color = await Promise.race([evalIn<unknown>(id, pageColorScript(origin)), deadline]);
+      if (!current()) return;
+      if (typeof color === "string" && color.length <= TOOLBAR_LIMITS.color) {
+        setPage(id, { color });
+        return;
+      }
+    } catch { return; }
+    finally { clearTimeout(timer); }
+  }
+}
+
 function afterLoad(tabId: string) {
   const t = tabs.value.tabs.find((x) => x.id === tabId);
   if (!t || t.private || t.peek) return;
-  if (!t.agent) void fetchIcon(t.url, (s) => evalIn(tabId, s));
+  if (!t.agent) {
+    void readPageColor(t);
+    void fetchIcon(t.url, (s) => evalIn(tabId, s));
+  }
   scheduleThumb(tabId);
   // Look again (Labs): with the switch on, read the page's text a moment from now and keep it (lookAgain.ts decides).
   noteLoaded(tabId, (s) => evalIn(tabId, s), undefined, () => docCacheIn(tabId));
@@ -2258,6 +2376,7 @@ function onEvent(e: WebviewEvent) {
       }
       break;
     case "download": {
+      if (e.state === "failed" && e.downloadId && isCancellationEvent(e.id, e.downloadId)) break;
       const policy = downloadVerdict(orgPolicy.value, hostOf(e.url ?? ""));
       const row = noteDownload(e, { private: tab.private, tabId, wvId: e.id, blocked: policy.rule === "block" });
       if (policy.rule === "block") {
@@ -2345,14 +2464,14 @@ export function onFrameLoad(tabId: string) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   fire(tabId);
   completeDocumentLoad(tabId);
-  let title = "";
-  try { title = frame(tabId)?.contentDocument?.title ?? ""; } catch { /* cross-origin */ }
+  const doc = readFrameDocument(frame(tabId));
+  const title = doc?.title;
   if (tab && title && title !== tab.title) { void dispatch({ type: "update", id: tabId, patch: { title } }); noteTitle(tab, tab.url, title); }
   else if (tab && !tab.title) { const h = hostOf(tab.url); if (h) void dispatch({ type: "update", id: tabId, patch: { title: h } }); }
-  // A same-origin frame can also be read for its address and icon.
-  try { const href = frame(tabId)?.contentWindow?.location.href; if (tab && href && href !== "about:blank" && isWebUrl(href) && href !== tab.url) void dispatch({ type: "update", id: tabId, patch: { url: href } }); } catch { /* cross-origin */ }
+  const href = doc?.URL ?? null;
+  if (tab && href && href !== "about:blank" && isWebUrl(href) && href !== tab.url) void dispatch({ type: "update", id: tabId, patch: { url: href } });
   // SET-39 (Labs, off by default): a site that refused to be embedded leaves a readable blank frame; the page then says so.
-  noteFrameLoad(tabId, iframeSrc.value[tabId], readFrameHref(frame(tabId)));
+  noteFrameLoad(tabId, iframeSrc.value[tabId], href);
   afterLoad(tabId);
   fire(tabId);
 }

@@ -45,6 +45,7 @@ vi.mock("../saveText", () => ({ saveText: (name: string, text: string) => { save
 const { XraySection, XRAY_FIRST, cutNote, letThroughNote, sparedNote, xrayThreadsOn } = await import("./XraySection");
 const { xrayKept } = await import("../xrayKeepState");
 const { watchKept } = await import("../xrayWatchKept");
+const { loadsBefore } = await import("../xrayBefore");
 const mocked = (await import("../xrayCuts")) as unknown as { cuts: { value: unknown }; everywhere: { value: unknown } };
 
 let root: HTMLElement;
@@ -794,5 +795,155 @@ describe("X-ray Watch in site information", () => {
     await act(async () => { found([...root.querySelectorAll("button")].find((b) => b.textContent === "Copy report")).click(); });
     await settle();
     expect(found(copied.texts.at(-1)), "nothing of it after Clear").not.toContain("Watched");
+  });
+});
+
+describe("X-ray, what your cut changed", () => {
+  const KB = 1024;
+  const open = async (props: Record<string, unknown>) => { await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1", address: "https://news.test/a#top", ...props }), root); }); await settle(); };
+  const reopen = async (props: Record<string, unknown> = {}) => { await act(async () => { render(null, root); }); await open(props); };
+  const first = () => {
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 50, complete: true, origins: [o("https://securepubads.g.doubleclick.net", 1)] });
+    network.mockResolvedValue({ next: 2, complete: true, entries: [
+      { seq: 1, url: "https://news.test/app.js", type: "script", ts: 60, bytes: 60 * KB },
+      { seq: 2, url: "https://securepubads.g.doubleclick.net/t.js", type: "script", ts: 70, bytes: 300 * KB },
+    ] });
+  };
+  const second = (since: number) => {
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since, complete: true, origins: [{ origin: "https://securepubads.g.doubleclick.net", count: 1, failed: 1, kinds: ["script"] }] });
+    network.mockResolvedValue({ next: 4, complete: true, entries: [
+      { seq: 3, url: "https://news.test/app.js", type: "script", ts: since + 10, bytes: 60 * KB },
+      { seq: 4, url: "https://securepubads.g.doubleclick.net/t.js", type: "script", ts: since + 20, failed: true },
+    ] });
+  };
+  beforeEach(() => { loadsBefore.value = {}; copied.texts = []; cutState.page = "news.test"; cutState.sites = []; cutState.everywhere = []; cutState.paused = false; });
+  afterEach(() => { cutState.page = ""; cutState.sites = []; });
+
+  it("compares the page's next load with the one before the cut, and the report says the same", async () => {
+    first();
+    await open({});
+    expect(root.querySelector(".xray-saved"), "nothing to compare on the first load").toBeNull();
+    cutState.sites = ["doubleclick.net"];
+    second(200);
+    await reopen();
+    const box = found(root.querySelector(".xray-saved"));
+    expect(box.textContent).toContain("What your cut changed");
+    expect(found(box.querySelector(".xray-saved-line")).textContent).toBe("doubleclick.net sent 1 request, 300 kB on the load before your cut. This time it sent nothing. That's 300 kB less from them.");
+    expect(found(box.querySelector(".xray-saved-whole")).textContent).toBe("Whole page: 2 requests, 360 kB before; 1 request, 60 kB now.");
+    expect(box.textContent).not.toContain("t.js");
+    expect(box.textContent).not.toContain("/a");
+    await act(async () => { found([...root.querySelectorAll("button")].find((b) => b.textContent === "Copy report")).click(); });
+    await settle();
+    expect(found(copied.texts.at(-1))).toContain("What your cut changed\ndoubleclick.net sent 1 request, 300 kB on the load before your cut.");
+  });
+
+  it("compares nothing for a read taken while the page was loading, another page, or with no new cut", async () => {
+    first();
+    await open({});
+    cutState.sites = ["doubleclick.net"];
+    second(200);
+    await reopen({ loading: true });
+    expect(root.querySelector(".xray-saved"), "still loading").toBeNull();
+    await reopen({ address: "https://news.test/b" });
+    expect(root.querySelector(".xray-saved"), "another page").toBeNull();
+    second(300);
+    await reopen({ address: "https://news.test/b" });
+    expect(root.querySelector(".xray-saved"), "same cuts as the load before").toBeNull();
+  });
+});
+
+describe("X-ray, following a reload while site information stays open", () => {
+  const KB = 1024;
+  const props = (extra: Record<string, unknown> = {}) => ({ wvId: "wv_1", tabId: "t1", address: "https://news.test/a", ...extra });
+  const at = async (extra: Record<string, unknown> = {}) => { await act(async () => { render(h(XraySection, props(extra)), root); }); await settle(); };
+  const button = (label: string) => found([...root.querySelectorAll("button")].find((b) => b.textContent === label));
+  const refresh = () => root.querySelector(".xray-refresh")?.textContent ?? null;
+  const firstLoad = () => {
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 50, complete: true, origins: [o("https://securepubads.g.doubleclick.net", 1)] });
+    network.mockResolvedValue({ next: 2, complete: true, entries: [
+      { seq: 1, url: "https://news.test/app.js", type: "script", ts: 60, bytes: 60 * KB },
+      { seq: 2, url: "https://securepubads.g.doubleclick.net/t.js", type: "script", ts: 70, bytes: 300 * KB },
+    ] });
+  };
+  const nextLoad = (since: number) => {
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since, complete: true, origins: [{ origin: "https://securepubads.g.doubleclick.net", count: 1, failed: 1, kinds: ["script"] }] });
+    network.mockResolvedValue({ next: 4, complete: true, entries: [
+      { seq: 3, url: "https://news.test/app.js", type: "script", ts: since + 10, bytes: 60 * KB },
+      { seq: 4, url: "https://securepubads.g.doubleclick.net/t.js", type: "script", ts: since + 20, failed: true },
+    ] });
+  };
+  beforeEach(() => { loadsBefore.value = {}; xrayKept.value = new Set(); cutState.page = "news.test"; cutState.sites = []; cutState.everywhere = []; cutState.paused = false; cutState.reloads = []; });
+  afterEach(() => { cutState.page = ""; cutState.sites = []; });
+
+  it("reads the page again once the Reload after a cut finishes, and shows what the cut changed without closing", async () => {
+    firstLoad();
+    await at();
+    expect(origins).toHaveBeenCalledTimes(1);
+    expect(refresh()).toBeNull();
+    cutState.sites = ["doubleclick.net"];
+    nextLoad(200);
+    await at({ loading: true });
+    expect(refresh(), "says the figures will follow").toBe("The page is loading. These figures will update once it has loaded.");
+    expect(origins, "nothing read mid-load").toHaveBeenCalledTimes(1);
+    expect(root.querySelector(".xray-saved")).toBeNull();
+    await at({ loading: false });
+    expect(origins).toHaveBeenCalledTimes(2);
+    expect(stored).toHaveBeenCalledTimes(2);
+    expect(refresh()).toBe("Updated for the page's latest load.");
+    const box = found(root.querySelector(".xray-saved"));
+    expect(found(box.querySelector(".xray-saved-line")).textContent).toContain("doubleclick.net sent 1 request, 300 kB on the load before your cut. This time it sent nothing.");
+    expect(root.textContent).toContain("1 request to a cut site didn't go through on this page");
+    await at({ loading: false });
+    expect(origins, "one read per finished load").toHaveBeenCalledTimes(2);
+  });
+
+  it("reads once more when it opened while the page was still loading", async () => {
+    firstLoad();
+    await at({ loading: true });
+    expect(refresh()).toBe("The page is loading. These figures will update once it has loaded.");
+    await at({ loading: false });
+    expect(origins).toHaveBeenCalledTimes(2);
+    expect(refresh()).toBe("Updated for the page's latest load.");
+  });
+
+  it("asks the new page for the outlines it was showing, and leaves a kept tab's to the keeper", async () => {
+    firstLoad();
+    await at();
+    await act(async () => { button("Show on the page").click(); }); await settle();
+    overlay.mockClear();
+    await at({ loading: true });
+    await at({ loading: false });
+    expect(overlay).toHaveBeenCalledWith("wv_1", { xray: true });
+    expect(button("Show on the page").getAttribute("aria-pressed")).toBe("true");
+    overlay.mockClear();
+    xrayKept.value = new Set(["t1"]);
+    await at({ loading: true });
+    await at({ loading: false });
+    expect(overlay, "the keeper asks for a kept tab").not.toHaveBeenCalled();
+  });
+
+  it("asks for no outlines when it wasn't showing them, and takes the old figures away if the new read fails", async () => {
+    firstLoad();
+    await at();
+    expect(root.textContent).toContain("1 other site");
+    origins.mockRejectedValue({ code: "failed" });
+    await at({ loading: true });
+    await at({ loading: false });
+    expect(overlay).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("Couldn't read this page's requests just now.");
+    expect(root.textContent).not.toContain("1 other site");
+    expect(refresh()).toBeNull();
+  });
+
+  it("leaves a running Watch to do its own reads", async () => {
+    firstLoad();
+    await at();
+    await act(async () => { button("Watch").click(); }); await settle();
+    const calls = origins.mock.calls.length;
+    await at({ loading: true });
+    expect(refresh()).toBeNull();
+    await at({ loading: false });
+    expect(origins).toHaveBeenCalledTimes(calls);
+    expect(refresh()).toBeNull();
   });
 });

@@ -113,9 +113,13 @@ export interface FollowDeps {
 }
 
 /** Copies `text` and toasts `done`; if the clipboard refuses, shows the text in the notice instead. */
-async function copyOr(deps: FollowDeps, text: string, done: string): Promise<void> {
-  try { await deps.copy(text); } catch { deps.notice(text); return; }
-  deps.toast(done);
+async function copyOr(deps: FollowDeps, text: string, done: string, current: () => boolean): Promise<void> {
+  if (!current()) return;
+  try { await deps.copy(text); } catch {
+    if (current()) deps.notice(text);
+    return;
+  }
+  if (current()) deps.toast(done);
 }
 
 /** Follows a link: a destination moves the view (or toasts that it is missing), a named action runs its command, a web
@@ -131,11 +135,15 @@ export function makeFollower(deps: FollowDeps): Follow {
   // second chooser is not stacked on one the person may still be looking at. Other kinds of link are never held back.
   let pending: { id: number; since: number } | null = null;
   let sends = 0;
+  // A later mail link may copy immediately while an earlier web link is still waiting for the shell.
+  let newestCopy = 0;
+  const copyCurrent = (request: number) => () => request === newestCopy && deps.current();
 
   async function sendUrl(url: string): Promise<void> {
     const since = deps.now();
     if (pending && since - pending.since < SEND_HOLD_MS) return;
     const id = ++sends;
+    const copyRequest = ++newestCopy;
     pending = { id, since };
     let r: SendResult | null;
     try { r = await deps.openUrl(url); } catch { r = null; }
@@ -145,7 +153,7 @@ export function makeFollower(deps: FollowDeps): Follow {
     if (!deps.current() || deps.now() - since >= SEND_HOLD_MS) return;
     // Opened, or the person closed the chooser: either way they decided. Anything else gets the link to them by hand.
     if (r?.ok === true || r?.status === "cancelled") return;
-    await copyOr(deps, url, LINK_COPIED);
+    await copyOr(deps, url, LINK_COPIED, copyCurrent(copyRequest));
   }
 
   let newestActivation = 0;
@@ -171,7 +179,7 @@ export function makeFollower(deps: FollowDeps): Follow {
       case "url":
         return sendUrl(target.url);
       case "mail":
-        await copyOr(deps, target.address, ADDRESS_COPIED);
+        await copyOr(deps, target.address, ADDRESS_COPIED, copyCurrent(++newestCopy));
     }
   };
 }

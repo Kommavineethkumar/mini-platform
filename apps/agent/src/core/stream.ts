@@ -5,15 +5,18 @@ import type { ContentBlock, ModelChunk, StepStatus, Usage } from "./types";
 export class SseParser {
   private buf = "";
   push(text: string): unknown[] {
-    this.buf += text.replace(/\r\n/g, "\n");
+    this.buf += text.includes("\r") ? text.replace(/\r\n/g, "\n") : text;
     const out: unknown[] = [];
-    let i: number;
-    while ((i = this.buf.indexOf("\n\n")) >= 0) {
-      const raw = this.buf.slice(0, i);
-      this.buf = this.buf.slice(i + 2);
+    let pos = 0;
+    for (;;) {
+      const i = this.buf.indexOf("\n\n", pos);
+      if (i < 0) break;
+      const raw = this.buf.slice(pos, i);
+      pos = i + 2;
       const ev = parseEvent(raw);
       if (ev !== undefined) out.push(ev);
     }
+    if (pos > 0) this.buf = pos >= this.buf.length ? "" : this.buf.slice(pos);
     return out;
   }
   /** Flush a trailing event without the final blank line. */

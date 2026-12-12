@@ -12,6 +12,10 @@ import { ASK_ANCHOR_FRESH_MS, ASK_HELD_LINE, anchorLine, holdsPage, ringKeyOf, a
 import { keepPageMark, keptPageMark, noteNo, noteYes } from "../askPageMarks";
 import { earlyAnchorOf, pageOriginOf } from "../askEarly";
 import { noteSystemYes, systemNoteFor } from "../askSystem";
+import { authFromFor } from "../askAuth";
+import { dialogFromFor } from "../askDialog";
+import { authFromLines } from "../core/askAuth";
+import { dialogFromLine } from "../core/askDialog";
 import { ASK_WHERE_UNKNOWN, FILE_UNDO_CELL, askCostCell, askUndoCell, askWhatCell, fileCostCell, fileKinds, fileWhatCell } from "../core/askCells";
 import { authHost } from "../core/url";
 import { askedFromOf, grantFor, rememberAnswer, settlePrompt } from "../live";
@@ -433,6 +437,8 @@ interface Login { id: string; title: string; username?: string }
  * HTTP sign-in asked by a site. A dialog over the page, so the page is occluded while it is open. Saved logins for the site are
  * offered from the vault: the vault fills the answer itself, so the password never reaches the Browser. Typing one is also fine;
  * it is sent to the engine and not kept.
+ * With the Labs switch `labsAskWhere` on, it also says where it asked from (askAuth.ts): the control just used, and the site that
+ * asks when it is not the page's own. Lines only: the logins, the buttons and what the engine is told are unchanged.
  */
 export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
   const [user, setUser] = useState("");
@@ -441,6 +447,8 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const host = bareHost(prompt.host);
+  const from = authFromFor(prompt.requestId);
+  const fromLines = from ? authFromLines(from) : [];
   useOcclusion(true, "auth");
   useEffect(() => {
     let live = true;
@@ -465,6 +473,7 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
   return (
     <Dialog width={400} title={`Sign in to ${what}`} sub={prompt.waiting ? `${sub} ${prompt.waiting.label} is waiting for your answer.` : sub} onClose={() => void send(true)} label="Sign in"
       footer={<><Button onClick={() => void send(true)}>Cancel</Button><Button kind="primary" onClick={() => void send(false)} disabled={!user || busy}>Sign in</Button></>}>
+      {fromLines.map((l) => <div key={l.kind} class="br-dialog-from" data-known="yes" data-auth-from={l.kind}><span class="br-dialog-from-ic"><Icon name={l.kind === "control" ? "cursor" : "globe"} size={13} /></span><span>{l.text}</span></div>)}
       {logins.length > 0 && (
         <div style={{ margin: "0 -8px var(--sp-2)" }}>
           <div class="sec-title">Saved logins</div>
@@ -485,9 +494,14 @@ const DIALOG_WORDS: Record<DialogPrompt["dialog"], { title: (h: string) => strin
   beforeunload: { title: () => "Leave this page?", ok: "Leave page", cancel: "Stay on page" },
 };
 
-/** A page's alert, confirm, prompt or "leave this page?" question. The page waits for the answer. */
+/**
+ * A page's alert, confirm, prompt or "leave this page?" question. The page waits for the answer. Round seventy-two, with the Labs
+ * switch `labsAskWhere` on: a dialog on a tab the agent drives says which control the agent used just before it (askDialog.ts).
+ * A line only: the buttons and what the engine is told are unchanged.
+ */
 export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: string }) {
   const words = DIALOG_WORDS[prompt.dialog];
+  const from = prompt.agent ? dialogFromFor(prompt.requestId) : undefined;
   const [text, setText] = useState(prompt.defaultText);
   useOcclusion(true, "page-dialog");
   const send = async (accept: boolean) => {
@@ -498,6 +512,7 @@ export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: strin
   return (
     <Dialog width={400} title={words.title(host || "This page")} sub={prompt.waiting ? `${prompt.waiting.label} is waiting for your answer.` : undefined} onClose={() => void send(false)} label="Page message"
       footer={<>{words.cancel && <Button onClick={() => void send(false)}>{words.cancel}</Button>}<Button kind={prompt.dialog === "beforeunload" ? "danger" : "primary"} onClick={() => void send(true)}>{words.ok}</Button></>}>
+      {from && <div class="br-dialog-from" data-known={"unknown" in from ? "no" : "yes"}><span class="br-dialog-from-ic"><Icon name="cursor" size={13} /></span><span>{dialogFromLine(from)}</span></div>}
       <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: "var(--fs-body)", maxHeight: 240, overflow: "auto" }}>{message}</div>
       {prompt.dialog === "prompt" && <div style={{ marginTop: "var(--sp-25)" }}><Field label="Your answer" value={text} onInput={setText} autoFocus onEnter={() => void send(true)} /></div>}
     </Dialog>

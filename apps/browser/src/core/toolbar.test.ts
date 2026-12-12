@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
+import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
 import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LENS_ITEM, LOGIN_OFFER_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
@@ -28,6 +29,21 @@ describe("toolbarState", () => {
     expect(s.security).toBe("secure");
     expect(s.web).toBe(true);
     expect(toolbarState({ ...base, url: "http://example.com" }).security).toBe("insecure");
+  });
+  it("hands over the page title for the muted part of the field, capped, and never on a blank tab or when it only repeats the field", () => {
+    expect(toolbarState(base).title).toBe("PR 18");
+    expect(toolbarState({ ...base, title: "x".repeat(500) }).title).toHaveLength(TOOLBAR_LIMITS.text);
+    expect(toolbarState({ ...base, title: "  " }).title).toBeUndefined();
+    expect(toolbarState({ ...base, title: "github.com" }).title).toBeUndefined();
+    expect(toolbarState({ ...base, url: "mini://newtab", web: false }).title).toBeUndefined();
+    expect(toolbarState(base).color).toBeUndefined();
+  });
+  it("hands over a bounded page colour only for a loaded web page", () => {
+    const input = { ...base, color: "rgb(1, 2, 3)", loading: false };
+    expect(parseToolbarState(toolbarState(input))?.color).toBe(input.color);
+    expect(toolbarState({ ...input, url: "mini://newtab", web: false }).color).toBeUndefined();
+    expect(toolbarState({ ...input, loading: true }).color).toBeUndefined();
+    expect(toolbarState({ ...input, color: "x".repeat(TOOLBAR_LIMITS.color + 1) }).color).toBeUndefined();
   });
   it("a blank tab has no pill text; a built-in page names itself", () => {
     expect(toolbarState({ ...base, url: "mini://newtab", web: false }).text).toBe("");
@@ -109,10 +125,12 @@ describe("toolbarItems", () => {
     const s = toolbarState(withOffer);
     expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
-  it("keeps bookmarks and downloads visible with tab commands in More", () => {
+  it("keeps only the bookmark in the band at rest (downloads wait in More until one runs) with tab commands in More", () => {
     const it = byId(base);
     expect(toolbarItems(base).filter(x => x.default === "band" && x.live !== false).map(x => x.id))
-      .toEqual(["bookmark", "downloads"]);
+      .toEqual(["bookmark"]);
+    expect(toolbarItems({ ...base, downloadsBusy: 1 }).filter(x => x.default === "band" && x.live !== false).map(x => x.id)).toEqual(["bookmark", "downloads"]);
+    expect(it.downloads?.default).toBe("menu");
     expect([it["menu:newTab"]?.default, it.closeTab?.default, it.reader?.default]).toEqual(["menu", "menu", "menu"]);
     expect(byId({ ...base, reader: "ready" }).reader?.default).toBe("band");
     for (const kind of ["personal", "project", "private", "agent"]) {
@@ -136,6 +154,7 @@ describe("toolbarItems", () => {
     expect(byId({ ...base, web: false }).bookmark?.disabled).toBe(true);
   });
   it("downloads: a dot while one runs, a different dot for unseen ones, none otherwise", () => {
+    expect(byId({ ...base, downloadsBusy: 3 }).downloads?.title).toBe("Downloads, 3 in progress");
     expect(byId({ ...base, downloadsBusy: 1 }).downloads?.dot).toBe("busy");
     expect(byId({ ...base, downloadsUnseen: 2 }).downloads?.dot).toBe("new");
     expect("dot" in must(byId(base).downloads)).toBe(false);

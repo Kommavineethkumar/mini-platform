@@ -1,4 +1,4 @@
-import { useId, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useState } from "preact/hooks";
 import { BotAvatar, Button, Card, Field, IconButton, Pill, Range, Segmented, Select, Sheet, TextArea, botLook } from "@mini/kit";
 import { BOT_HUES } from "@mini/types";
 import * as api from "../portal";
@@ -13,11 +13,17 @@ const MAX_CHIPS = 5;
 
 export function TeamBots() {
   const s = useSession();
+  return <ScopedTeamBots key={JSON.stringify([s.account, s.me.user.id, s.org.id, s.role])} s={s} />;
+}
+
+function ScopedTeamBots({ s }: { s: ReturnType<typeof useSession> }) {
   const org = bare(s.org.id);
+  const [lifetime] = useState(() => new AbortController());
+  useLayoutEffect(() => () => lifetime.abort(), [lifetime]);
   const res = useResource(() => api.teamBots(org), [org]);
   const wsRes = useResource<Workspace[]>(() => api.workspaces(org), [org]);
   const [q, setQ] = useState("");
-  const [editing, setEditing] = useState<TeamBot | "new" | null>(null);
+  const [editing, setEditing] = useState<{ bot: TeamBot | null } | null>(null);
   const workspaces = wsRes.data ?? [];
   const wsName = (id: string | null) => (id ? workspaces.find((w) => w.id === id)?.name ?? "A workspace" : "Whole organisation");
   const access = (b: TeamBot) => botAccessLine(b, b.workspaceId ? wsName(b.workspaceId) : null, s.org.name);
@@ -32,8 +38,12 @@ export function TeamBots() {
     return undefined;
   };
   const remove = async (bot: TeamBot) => {
-    if (!(await confirmDialog({ title: `Delete “${bot.name}”?`, body: "It disappears for everyone. Agents that already added it keep their own copy.", confirmLabel: "Delete bot" }))) return;
-    await run({ done: "Bot deleted" }, () => api.deleteBot(org, bot.id), res.reload);
+    const { signal } = lifetime;
+    const active = () => !signal.aborted && api.getAccount() === s.account;
+    if (!active()) return;
+    const confirmed = await confirmDialog({ signal, title: `Delete “${bot.name}”?`, body: "It disappears for everyone. Agents that already added it keep their own copy.", confirmLabel: "Delete bot" });
+    if (!confirmed || !active()) return;
+    await run({ done: "Bot deleted", signal }, () => api.deleteBot(org, bot.id), res.reload);
   };
 
   return (
@@ -44,20 +54,20 @@ export function TeamBots() {
           return (
             <>
               <PageHead icon="zap" title="Team bots" count={bots.length} sub="Ready-made agent roles your organisation publishes. Add one to your own agent in a click."
-                right={canPublish ? <Button kind="primary" icon="plus" onClick={() => setEditing("new")}>New team bot</Button> : undefined} />
+                right={canPublish ? <Button kind="primary" icon="plus" onClick={() => setEditing({ bot: null })}>New team bot</Button> : undefined} />
               {!canPublish && <Note icon="lock">Developers, admins and owners publish team bots. You can add any of them to your agent.</Note>}
               {bots.length > 0 && <div style={{ display: "flex" }}><SearchBox value={q} onInput={setQ} placeholder="Search bots" /></div>}
               {bots.length === 0 ? (
                 <EmptyState icon="zap" title="No team bots yet" sub={canPublish ? "Publish a role your team keeps repeating: a release manager, a triager, a weekly summariser." : "When someone publishes a bot for your team it appears here."}
-                  action={canPublish ? <Button kind="primary" onClick={() => setEditing("new")}>New team bot</Button> : undefined} />
+                  action={canPublish ? <Button kind="primary" onClick={() => setEditing({ bot: null })}>New team bot</Button> : undefined} />
               ) : shown.length === 0 ? (
                 <EmptyState icon="search" title="No bots match" sub={`Nothing matches “${q}”.`} />
               ) : (
                 <ul class="portal-cards" style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Team bots">
-                  {shown.map((b) => <li key={b.id} style={{ display: "contents" }}><BotCard bot={b} scope={wsName(b.workspaceId)} access={access(b)} onAdd={() => add(b)} onEdit={() => setEditing(b)} onDelete={() => remove(b)} /></li>)}
+                  {shown.map((b) => <li key={b.id} style={{ display: "contents" }}><BotCard bot={b} scope={wsName(b.workspaceId)} access={access(b)} onAdd={() => add(b)} onEdit={() => setEditing({ bot: b })} onDelete={() => remove(b)} /></li>)}
                 </ul>
               )}
-              {editing && <BotSheet org={org} bot={editing === "new" ? null : editing} workspaces={workspaces} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await res.reload(); }} />}
+              {editing && <BotSheet org={org} bot={editing.bot} workspaces={workspaces} onClose={() => setEditing(null)} onSaved={async () => { setEditing((current) => current === editing ? null : current); await res.reload(); }} />}
             </>
           );
         }}

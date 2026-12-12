@@ -228,6 +228,32 @@ describe("my listings", () => {
     expect(portal.mock.calls.map(([account, method]) => [account, method])).toEqual([["acc1", "GET"], ["acc2", "GET"], ["acc2", "GET"]]);
   });
 
+  it("does not claim nothing was published when one organisation did not answer", async () => {
+    const accounts = [{ id: "acc1", portalUrl: "https://portal.example", user: { id: "u1", email: "me@fixture.test" },
+      orgs: [org, { ...org, id: "org2" }] }];
+    let available = false;
+    const portal = vi.spyOn(api, "portal").mockImplementation(async (_account, _method, path) => {
+      if (path.includes("/org2/")) {
+        if (!available) throw new Error("Second organisation unavailable");
+        return raw;
+      }
+      return { listings: [] };
+    });
+    await act(() => render(h(MyListings, { tree: { active: {}, local: [], accounts } as never, onClose: () => {} }), root));
+    await flush();
+    expect(text()).not.toContain("Nothing published yet");
+    expect(text()).toContain("Some listings couldn’t be checked");
+    expect(text()).not.toContain("Focus timer");
+    available = true;
+    await click("Retry listing check");
+    await vi.waitFor(() => expect(text()).toContain("Focus timer"));
+    expect(text()).not.toContain("Some listings couldn’t be checked");
+    expect(portal.mock.calls.map(([, method, path]) => [method, path])).toEqual([
+      ["GET", "orgs/org1/listings"], ["GET", "orgs/org2/listings"],
+      ["GET", "orgs/org1/listings"], ["GET", "orgs/org2/listings"],
+    ]);
+  });
+
   it("says so when nothing was published, and when the portal fails", async () => {
     vi.spyOn(api, "portal").mockResolvedValue({ listings: [] });
     await act(async () => { render(h(MyListings, { tree: t, onClose: () => {} }), root); });

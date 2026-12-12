@@ -45,9 +45,10 @@ export const stickyHeight = (text: string, h = STICKY_H): number => Math.max(h, 
 
 /** A new sticky for `text`, centred on canvas point `at`, at the top level of the board and in front of everything. */
 export function stickyShape(doc: Doc, tree: Tree, at: { x: number; y: number }, text: string): Shape {
+  const h = stickyHeight(text);
   return {
     kind: "text", parent: { id: "root", pos: edgePos(doc, tree, "root", "front") },
-    x: Math.round(at.x - STICKY_W / 2), y: Math.round(at.y - STICKY_H / 2), w: STICKY_W, h: stickyHeight(text), rot: 0,
+    x: Math.round(at.x - STICKY_W / 2), y: Math.round(at.y - h / 2), w: STICKY_W, h, rot: 0,
     fill: "progress", stroke: "progress", text,
   };
 }

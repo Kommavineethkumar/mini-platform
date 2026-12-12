@@ -25,7 +25,11 @@ export interface PreviewConfig {
 
 export interface PreviewEnv {
   post(message: Record<string, unknown>): void;
-  document?: { getElementById(id: string): unknown };
+  document?: {
+    getElementById(id: string): unknown;
+    documentElement?: { classList: { toggle(c: string, force?: boolean): unknown }; dataset: Record<string, string | undefined> };
+    querySelectorAll?(selector: string): ArrayLike<{ textContent: string | null }>;
+  };
   globals: { preact?: Record<string, any>; hooks?: Record<string, any> };
   onMessage(fn: (data: any) => void): void;
 }
@@ -212,13 +216,26 @@ export function createPreviewRuntime(cfg: PreviewConfig, env: PreviewEnv, execut
     try { exec(cfg.viewCode, "0"); } catch (e) { explain("view", e); }
   }
   env.onMessage((d) => {
-    if (d && d.mini_preview_cmd === 1 && d.type === "run" && typeof d.action === "string" && Number.isSafeInteger(d.id)) {
+    if (d?.mini_preview_cmd !== 1) return;
+    if (d.type === "run" && typeof d.action === "string" && Number.isSafeInteger(d.id)) {
       run(d.action, d.input).then(
         (out) => post({ type: "reply", id: d.id, ok: true, output: out }),
         (e) => post({ type: "reply", id: d.id, ok: false, error: errorInfo(e) }),
       );
+    } else if (d.type === "theme" && (d.theme === "light" || d.theme === "dark")) {
+      cfg.theme = d.theme;
+      mini.theme = d.theme;
+      if (env.document?.documentElement) {
+        env.document.documentElement.classList.toggle("dark", d.theme === "dark");
+        env.document.documentElement.dataset.theme = d.theme;
+      }
+      emit("theme", d.theme);
+    } else if (d.type === "styles" && typeof d.styles === "string") {
+      const styleEl = env.document?.querySelectorAll?.("style")?.[1];
+      if (styleEl) styleEl.textContent = d.styles;
+    } else if (d.type === "endpoint" && typeof d.endpointUp === "boolean") {
+      cfg.endpointUp = d.endpointUp;
     }
-    if (d && d.mini_preview_cmd === 1 && d.type === "theme") emit("theme", d.theme);
   });
   post({ type: "ready" });
   return { run: (a, i) => run(a, i, "preview"), state: { kv: kvStore, fs: fsStore, schedules } };

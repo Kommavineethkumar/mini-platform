@@ -47,6 +47,7 @@ import { MAX_PAGE_HITS, ReaderSession } from "../src/session";
 import { PdfPasswordError } from "../src/pdf";
 import { openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "../src/ranged";
 import { findInItems } from "../src/view/find";
+import { hostPath } from "../src/policy";
 
 const fixture = (name: string) => readFileSync(resolve(import.meta.dirname, "fixtures", name)).toString("base64");
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -69,6 +70,113 @@ describe("ReaderSession", () => {
     expect(h.saved[0]).toMatchObject({ path: "docs/a.pdf", page: 1, pages: 1 });
   });
 
+  it("keeps bookmarks from the current PDF when the old outline resolves during current text extraction", async () => {
+    type Node = { title: string; dest: [number, { name: string }]; items: Node[] };
+    const outline = (title: string): Node[] => [{ title, dest: [0, { name: "Fit" }], items: [] }];
+    let finishOldOutline: (rows: Node[]) => void = () => { throw new Error("Old outline was not held"); };
+    const oldOutline = new Promise<Node[]>(resolve => { finishOldOutline = resolve; });
+    let releaseCurrentText: () => void = () => { throw new Error("Current text was not held"); };
+    const currentText = new Promise<void>(resolve => { releaseCurrentText = resolve; });
+    const oldDoc = await openFixture("structured-fixture.pdf");
+    const currentDoc = await openFixture("structured-fixture.pdf");
+    const oldLookup = vi.fn(() => oldOutline);
+    const currentLookup = vi.fn(async (n: number) => { await currentText; return currentDoc.getPage(n); });
+    h.openPdf.mockResolvedValueOnce(Object.assign(Object.create(oldDoc), { getOutline: oldLookup, destroy: () => oldDoc.destroy() }));
+    h.openPdf.mockResolvedValueOnce(Object.assign(Object.create(currentDoc), {
+      getOutline: async () => outline("Current PDF bookmark"), getPage: currentLookup, destroy: () => currentDoc.destroy(),
+    }));
+    const session = new ReaderSession();
+    try {
+      await session.openBytes(new Uint8Array([1]), "old.pdf");
+      expect(oldLookup).toHaveBeenCalledOnce();
+      await session.openBytes(new Uint8Array([2]), "current.pdf");
+      await vi.waitFor(() => expect(currentLookup).toHaveBeenCalledOnce());
+      finishOldOutline(outline("Previous PDF bookmark"));
+      await tick();
+      releaseCurrentText();
+      await session.ensureModel();
+      expect(session.state.outline).toEqual([expect.objectContaining({ title: "Current PDF bookmark", page: 1, source: "pdf" })]);
+    } finally {
+      session.close();
+    }
+  });
+
+  it.each(["still loading", "failed"])("offers the embedded PDF outline when text extraction is %s", async state => {
+    const pdf = textDoc([["Text on first page"], ["Text on second page"]]).doc;
+    const { promise, resolve } = deferred<void>();
+    const getPage = vi.fn(async (n: number) => {
+      await promise;
+      throw new Error(`Synthetic text extraction failure on page ${n}`);
+    });
+    const getOutline = async () => [
+      { title: "Chapter on page two", dest: [1, { name: "Fit" }], items: [] },
+    ];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const session = await openDoc({ ...pdf, getPage, getOutline });
+    try {
+      await vi.waitFor(() => expect(getPage).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(session.state.outline).toEqual([
+        expect.objectContaining({ title: "Chapter on page two", page: 2, source: "pdf" }),
+      ]));
+      if (state === "failed") {
+        resolve();
+        await expect(session.ensureModel()).resolves.toBeNull();
+      } else expect(session.state.extracted).toBe(0);
+      expect(session.state.status).toBe("ready");
+      expect(session.state.outline).toEqual([expect.objectContaining({ title: "Chapter on page two", page: 2, source: "pdf" })]);
+      session.goto(2);
+      expect(session.state.page).toBe(2);
+    } finally {
+      session.close();
+      resolve();
+      await tick();
+      warn.mockRestore();
+    }
+  });
+
+  it("keeps Find and Reflow usable while a bookmark destination is still loading", async () => {
+    const pdf = textDoc([["A detailed paragraph with a searchable needle on the first page"], ["A second page with enough text to reflow"]]).doc;
+    const destination = deferred<[number, { name: string }]>();
+    const getDestination = vi.fn(() => destination.promise);
+    const getOutline = async () => [{ title: "Second chapter", dest: "chapter-two", items: [] }];
+    const session = await openDoc({ ...pdf, getOutline, getDestination });
+    try {
+      await vi.waitFor(() => expect(getDestination).toHaveBeenCalledWith("chapter-two"));
+      await vi.waitFor(() => expect(session.state.extracted).toBe(2), { timeout: 300 });
+      await expect(session.ensureModel()).resolves.toMatchObject({ pages: expect.any(Array) });
+      expect(session.findInPages("needle", { matchCase: false, wholeWord: false })).toMatchObject({ searched: 2, hits: [expect.objectContaining({ page: 1 })] });
+      expect(session.state.outline).not.toContainEqual(expect.objectContaining({ title: "Second chapter" }));
+      destination.resolve([1, { name: "Fit" }]);
+      await vi.waitFor(() => expect(session.state.outline).toEqual([
+        expect.objectContaining({ title: "Second chapter", page: 2, source: "pdf" }),
+      ]));
+    } finally {
+      destination.resolve([1, { name: "Fit" }]);
+      session.close();
+    }
+  });
+
+  it("marks a partial reading preview terminal when extraction stops", async () => {
+    const pdf = textDoc(needlePages(24, 2)).doc;
+    const bad = deferred<never>();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const session = await openDoc({ ...pdf, getPage: (n: number) => n === 11 ? bad.promise : pdf.getPage(n) });
+    try {
+      await vi.waitFor(() => expect(session.state.preview?.partial).toBe(true));
+      const preview = session.state.preview;
+      bad.reject(new Error("Synthetic unreadable page"));
+      await expect(session.ensureModel()).resolves.toBeNull();
+      expect(session.state).toMatchObject({ status: "ready", textFailed: true });
+      expect(session.state.preview).toBe(preview);
+      expect(session.findInPages("needle", any).searched).toBe(10);
+      session.close();
+      expect(session.state).toMatchObject({ status: "idle", textFailed: false, preview: null });
+    } finally {
+      session.close();
+      warn.mockRestore();
+    }
+  });
+
   it("resumes at the saved page when the page count still matches, and a requested page wins", async () => {
     h.files.set("${workspace}/docs/a.pdf", fixture("two-column-fixture.pdf"));
     h.openPdf.mockImplementation(() => openFixture("two-column-fixture.pdf"));
@@ -77,6 +185,34 @@ describe("ReaderSession", () => {
     expect((await s.openPath("docs/a.pdf")).page).toBe(1);
     h.library.splice(0, 1, { path: "docs/a.pdf", page: 7, pages: 30 }); // a different edition of the file: do not trust the old page
     expect((await new ReaderSession().openPath("docs/a.pdf")).page).toBe(1);
+  });
+
+  it("reopens a loading workspace PDF at the last requested page, without opening it twice", async () => {
+    h.files.set(hostPath("docs/a.pdf"), fixture("viewer-fixture.pdf"));
+    const doc = await openFixture("viewer-fixture.pdf");
+    let finishLoading: () => void = () => { throw new Error("PDF loading was not held"); };
+    h.openPdf.mockImplementationOnce(() => new Promise(resolve => { finishLoading = () => { resolve(doc); }; }));
+    const s = new ReaderSession();
+    try {
+      const opening = s.openPath("docs/a.pdf", 2);
+      await vi.waitFor(() => expect(h.openPdf).toHaveBeenCalledOnce());
+      await s.openPath("docs/a.pdf", 3);
+      await s.openPath("docs/a.pdf", 5);
+      await s.openPath("docs/a.pdf");
+      finishLoading();
+      expect(await opening).toMatchObject({ status: "ready", page: 5 });
+      expect(h.openPdf).toHaveBeenCalledOnce();
+    } finally { s.close(); }
+  });
+
+  it("keeps the requested workspace PDF page after entering its password", async () => {
+    h.files.set(hostPath("docs/a.pdf"), fixture("viewer-fixture.pdf"));
+    h.openPdf.mockRejectedValueOnce(new PdfPasswordError(false)).mockImplementationOnce(() => openFixture("viewer-fixture.pdf"));
+    const s = new ReaderSession();
+    try {
+      expect(await s.openPath("docs/a.pdf", 4)).toMatchObject({ status: "password" });
+      expect(await s.submitPassword("fixture")).toMatchObject({ status: "ready", page: 4 });
+    } finally { s.close(); }
   });
 
   it("refuses to open a path outside the workspace or a non-PDF before reading anything", async () => {
@@ -120,6 +256,7 @@ describe("ReaderSession", () => {
 
   it("explains a file that is too big for host.fs and a file that is not there", async () => {
     h.files.set("${workspace}/big.pdf", "A".repeat(14_000_000)); // 10.5 MB once decoded
+    h.cap.mockRejectedValueOnce(Object.assign(new Error("file is larger than 10 MB"), { code: "invalid_input" }));
     const s = new ReaderSession();
     expect((await s.openPath("big.pdf")).status).toBe("error");
     expect(s.state.error).toMatch(/larger than 10 MB/);
@@ -507,7 +644,7 @@ describe("ReaderSession: what the Properties sheet reads", () => {
 
   it("properties() reads the info dictionary", async () => {
     const s = await openDoc(propsDoc({ getMetadata: async () => ({ info: { Title: "  On\u0000Reading ", Author: "Ann", PDFFormatVersion: "1.7", CreationDate: "D:2024" } }) }));
-    expect(await s.properties()).toEqual({ title: "On Reading", author: "Ann", subject: "", keywords: "", creator: "", producer: "", created: new Date(Date.UTC(2024, 0, 1)), modified: null, pdfVersion: "1.7" });
+    expect(await s.properties()).toEqual({ title: "On Reading", author: "Ann", subject: "", keywords: "", creator: "", producer: "", created: new Date(Date.UTC(2024, 0, 1)), modified: null, pdfVersion: "1.7", createdCalendar: "2024" });
   });
 
   it("properties() is all-empty when the metadata cannot be read", async () => {
@@ -763,6 +900,25 @@ describe("ReaderSession: closing documents never overlaps the next open", () => 
     expect(e.opens).toBe(2); // One initial document and only the final replacement.
     expect(e.refused).toBe(0);
     expect(s.state).toMatchObject({ status: "ready", name: "c.pdf" });
+  });
+
+  it("keeps an unlocked PDF open when two password submissions arrive before repaint", async () => {
+    const s = new ReaderSession();
+    h.openPdf.mockImplementation(async (_source, password) => {
+      if (password !== "correct-fixture") throw new PdfPasswordError(password !== undefined);
+      return openFixture("structured-fixture.pdf");
+    });
+    try {
+      expect((await s.openBytes(bytes(), "locked.pdf")).status).toBe("password");
+      const first = s.submitPassword("correct-fixture");
+      const duplicate = s.submitPassword("stale-fixture");
+      await Promise.all([first, duplicate]);
+      expect(s.state).toMatchObject({ status: "ready", name: "locked.pdf" });
+      expect(h.openPdf.mock.calls.map(([, password]) => password)).toEqual([undefined, "correct-fixture"]);
+    } finally {
+      h.openPdf.mockReset();
+      s.close();
+    }
   });
 
   it("does not give a queued Reader password to a replacement PDF", async () => {
@@ -1039,6 +1195,35 @@ describe("ReaderSession: the position is saved when a document is left", () => {
       await vi.advanceTimersByTimeAsync(5000);
       expect(h.calls).toEqual([]);
     } finally { vi.useRealTimers(); }
+  });
+
+  it.each([
+    { situation: "same PDF", requested: undefined, newWorkspace: false, stampChanged: false, page: 4, rotation: 90 },
+    { situation: "an explicit jump", requested: 2, newWorkspace: false, stampChanged: false, page: 2, rotation: 90 },
+    { situation: "a different workspace", requested: undefined, newWorkspace: true, stampChanged: false, page: 1, rotation: 0 },
+    { situation: "a changed file", requested: undefined, newWorkspace: false, stampChanged: true, page: 1, rotation: 0 },
+  ])("reopens during a delayed save: $situation", async ({ requested, newWorkspace, stampChanged, page, rotation }) => {
+    h.context = { ...A };
+    const path = "docs/a.pdf";
+    const s = await settled(path);
+    let release: () => void = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    h.onSave = (record) => saves().length === 1 && record.page === 4 ? held : undefined;
+    h.library.push({ path, pages: 5, page: 1, rotation: 0 });
+    try {
+      s.goto(4);
+      s.setRotation(90);
+      s.close();
+      await vi.waitFor(() => expect(saves()).toHaveLength(1));
+      if (newWorkspace) h.context = { workspace: "local:ws_b" };
+      if (stampChanged) h.stat = 12345;
+      h.openPdf.mockImplementationOnce(() => openFixture(PAGED));
+      expect(await s.openPath(path, requested)).toMatchObject({ status: "ready", page, rotation });
+      expect(h.saved).toHaveLength(0); // reopening never waited for the acknowledgment
+      release();
+      await vi.waitFor(() => expect(h.saved).toHaveLength(2));
+      expect(h.saved).toMatchObject([{ page: 4, rotation: 90 }, { page, rotation }]);
+    } finally { release(); s.close(); }
   });
 
   it("a save still on its way is not overtaken by the one taken after it", async () => {

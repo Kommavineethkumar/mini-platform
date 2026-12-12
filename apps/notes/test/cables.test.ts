@@ -15,7 +15,11 @@ describe("a cable's line", () => {
   it("goes at the end of the note as a new line", () => {
     expect(appendLine("", "a")).toBe("a");
     expect(appendLine("Plan", "a")).toBe("Plan\na");
-    expect(appendLine("Plan\n", "a")).toBe("Plan\na");
+  });
+  it.each(["Plan\n", "Plan\r\n", "Plan\n\n"])("undo restores the original trailing line breaks in %j", (draft) => {
+    const withLine = appendLine(draft, "New line");
+    expect(removeLine(withLine, "New line")).toBe(draft);
+    expect(withLine).toBe(`${draft}New line${draft.endsWith("\r\n") ? "\r\n" : "\n"}`);
   });
   it("comes back out as the last line that matches exactly, or not at all", () => {
     expect(removeLine("Plan\na\nb\na", "a")).toBe("Plan\na\nb");

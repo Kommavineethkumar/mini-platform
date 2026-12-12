@@ -39,6 +39,7 @@ function backOff(signal?: AbortSignal): Promise<void> {
 export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
   const { mini } = o;
   const workspace = mini.context?.workspace;
+  const account = mini.context?.account;
   const host = o.hostUrl.replace(/\/+$/, "");
   const runs = new Map<string, Run>();
   const platform: AgentPlatform = {
@@ -102,6 +103,18 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       return { id: saved.id, name: saved.name };
     },
     askBudget: (q, signal) => o.onBudget(q, signal),
+    promptLabels(scope) {
+      try {
+        const s = mini.collab?.scope();
+        const active = mini.context;
+        if (!s || !workspace || workspace !== scope.workspace || workspace !== s.workspaceId || workspace !== active.workspace
+          || account !== active.account || s.account !== account || s.orgId !== active.org
+          || s.projectId !== scope.project || s.projectId !== active.project) return;
+        // The shell may use the account email as its display name when no name is set.
+        const name = s.kind !== "personal" && s.self?.id ? s.self.name : undefined;
+        return { workspace: s.label.workspace, project: s.label.project, person: name?.includes("@") ? undefined : name };
+      } catch { return undefined; } // A host without collaboration labels can still run the chat.
+    },
     async listTools() {
       try {
         return asActions(await mini.cap("actions.invoke", "list", {}));
@@ -179,6 +192,24 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       async compareExchange(key, expected, replacement) {
         const wrap = (v: unknown) => v === undefined ? { present: false } : { present: true, value: v };
         const r = await mini.cap<{ swapped: boolean }>("storage.kv", "compareExchange", { key, expected: wrap(expected), replacement: wrap(replacement), expectedWorkspace: workspace });
+        if (typeof r?.swapped !== "boolean") throw Object.assign(new Error("Host does not support atomic storage."), { code: "unsupported_atomic_response" });
+        return r.swapped;
+      },
+      async compareExchangeMany(ops) {
+        const checks: Record<string, unknown> = {};
+        const entries: Record<string, unknown> = {};
+        const deleteKeys: string[] = [];
+        for (const op of ops) {
+          checks[op.key] = op.expected === undefined ? { present: false } : { present: true, value: op.expected };
+          if (op.value !== undefined) entries[op.key] = op.value;
+          else if (op.expected !== undefined) deleteKeys.push(op.key);
+        }
+        const r = await mini.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", {
+          checks,
+          entries,
+          ...(deleteKeys.length ? { deleteKeys } : {}),
+          expectedWorkspace: workspace,
+        });
         if (typeof r?.swapped !== "boolean") throw Object.assign(new Error("Host does not support atomic storage."), { code: "unsupported_atomic_response" });
         return r.swapped;
       },

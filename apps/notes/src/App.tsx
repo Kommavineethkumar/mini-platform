@@ -4,12 +4,14 @@ import type { CollabScope } from "@mini/types";
 import { Banner, useCollabRoom, inShell } from "@mini/kit";
 import { api, explain } from "./api";
 import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
-import { type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine } from "./core";
+import { KEY_PREFIX, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine } from "./core";
 import type { ConflictView } from "./ConflictBanner";
 import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
-import { KIN_OPEN_WORDS, kinOpenRefusal } from "./kinOpen";
+import { KIN_OPEN_WORDS, kinOpenRefusal, kinStoredNote } from "./kinOpen";
+import { rewindLookOf, type RewindLook } from "./rewindLook";
+import { stainLab, stainLine, stainsIn } from "./stainMarks";
 import { kindFilters, kindParam } from "./kinds";
 import { premendedOn, usePremended } from "./premended";
 import { noteSaveFailureCard, type NoteSaveFailureCard } from "./saveFailure";
@@ -81,6 +83,8 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<Sel>({ kind: "none" });
   const [draft, setDraft] = useState("");
+  // Replay (Agent labs): a take-back drawn over the open note, asked for by view params (rewindLook.ts). Only shows.
+  const [rewindLook, setRewindLook] = useState<RewindLook | undefined>(undefined);
   const [query, setQuery] = useState("");
   /** The answer to a search, with the exact query and kind filter it answers: it is shown only while the box and the filter still hold them. */
   const [hits, setHits] = useState<{ query: string; kind: NoteKind | null; list: SearchHit[]; error?: string } | null>(null);
@@ -226,7 +230,13 @@ export function App() {
     selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(null);
   };
 
-  const upsert = useCallback((n: NoteView) => { listVersion.current++; setNotes((cur) => order([...(cur ?? []).filter((x) => x.id !== n.id), n])); }, []);
+  const upsert = useCallback((n: NoteView, keepNewer = false) => {
+    listVersion.current++;
+    setNotes(cur => {
+      if (keepNewer && cur?.some(note => note.id === n.id && note.updatedAt > n.updatedAt)) return cur;
+      return order([...(cur ?? []).filter(x => x.id !== n.id), n]);
+    });
+  }, []);
 
   const load = useCallback(async function reload() {
     // A room that is still opening, or one that closed because the scope changed, has nothing to show yet.
@@ -437,7 +447,8 @@ export function App() {
     });
     // Pinned and recent notes in Mini's sidebar: clicking one opens it here; "Unpin" from a pinned one's menu unpins it.
     // Kin (kinOpen.ts): `kin` is a closed note on a pulled thread, which may have no row now. It opens only from a personal
-    // workspace and by a note id, and then only as a row's press would: from the live notes here, as it is, not pinned again.
+    // workspace and by a note id, and then only as a row's press would: from the live notes here (or, older than the newest
+    // listed, by its id from this workspace's storage), as it is, not pinned again.
     const offSbOpen = mini.sidebar?.on("activate", async ({ id, kin }) => {
       if (kin !== true) return { opened: await openNote(id) };
       const s = scopeRef.current;
@@ -449,10 +460,25 @@ export function App() {
       if (action === "place" || action === "spot" || action === "forgetSpot" || action === "addPlace" || /^(place|movedPlace|forgetPlace|restorePlace):[a-z0-9]{1,40}$/i.test(action)) return placeActs.current(id, action);
       if (action !== "unpin") return { done: false };
       if (readOnlyRef.current) { denied(); return { done: false }; }
-      try { upsert(await store.current.update(id, { pinned: false }, mini.context?.workspace)); } catch (e) { setError(explain(e)); return { done: false }; }
+      const source = store.current, ws = workspace.current, account = mini.context?.account, generation = connectGen.current;
+      const current = () => !connecting.current && source === store.current && generation === connectGen.current &&
+        ws === workspace.current && ws === mini.context?.workspace && account === mini.context?.account;
+      if (!current()) return { done: false };
+      try {
+        const saved = await source.update(id, { pinned: false }, ws);
+        if (current()) upsert(saved);
+      } catch (e) {
+        if (current()) setError(explain(e));
+        return { done: false };
+      }
       return { done: true };
     }) ?? (() => {});
-    const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
+    const ro = new ResizeObserver(([e]) => {
+      if (!e) return;
+      const w = e.contentRect.width;
+      // One value per layout step (a new width within a step draws nothing again); 760 is where the sources rail appears.
+      setWidth(w < 360 ? 300 : w < 560 ? 480 : w < 760 ? 700 : 9999);
+    });
     if (rootRef.current) ro.observe(rootRef.current);
     return () => { offCtx(); offVis(); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("blur", onBlur); };
   }, []);
@@ -474,7 +500,7 @@ export function App() {
     if (typeof a.kind === "string") { setViewScope("notes"); setKind(kindParam(a.kind)); }
     if (typeof a.query === "string") { setViewScope("notes"); setQuery(a.query.slice(0, 200)); }
     if (a.trash === true) void acts.current.openTrash();
-    if (typeof a.noteId === "string") void openNote(a.noteId);
+    if (typeof a.noteId === "string") { setRewindLook(rewindLookOf(p)); void openNote(a.noteId); }
   }
 
   const trashedForTitle = sel.kind === "trash" ? trash?.find((n) => n.id === sel.id) : undefined;
@@ -508,7 +534,7 @@ export function App() {
   }, [query, kind, notes, searchAttempt]);
 
   // ---- navigation
-  /** Open note `id` from the live notes here. `kin`: asked for from a thread (kinOpen.ts), so a miss says so in its words. */
+  /** Open note `id` from the live notes here. `kin`: asked for from a thread (kinOpen.ts), so an older note than the listed ones is read by its id, and a miss says so in its words. */
   const openNote = useCallback(async (id: string, kin = false) => {
     const ws = workspace.current;
     if (deletingRef.current?.id === id && deletingRef.current.ws === ws) return false;
@@ -526,6 +552,16 @@ export function App() {
       }
       if (nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false;
     } while (version !== listVersion.current);
+    if (!n && kin && store.current === api) {
+      // Kin (kinOpen.ts): a thread's note older than the newest Notes lists is read by its id from this workspace's storage,
+      // the key the worker keeps it under, guarded by the workspace. Reading only: it opens as it is, or says Trash.
+      let stored: unknown = null;
+      try { stored = await mini.kv.get(`${KEY_PREFIX}${id}`, ws); } catch { stored = null; }
+      if (nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace || store.current !== api) return false;
+      const found = kinStoredNote(stored, id);
+      if (found === "trash") { setError(KIN_OPEN_WORDS.trash); return false; }
+      if (found) n = found;
+    }
     if (!n) {
       // Not among the live notes: say whether it is in Trash (a personal workspace keeps one), reading only.
       const trashed = store.current === api && typeof api.trash === "function"
@@ -643,8 +679,8 @@ export function App() {
 
   // ---- Pins as places (place.ts): spots are kept for the notes of a personal workspace, whose pinned notes are in Mini's sidebar.
   const keepsSpots = () => store.current === api;
-  useGravity(current, draft, keepsSpots());
-  const place = usePlace(refs, { placeActs, keepsSpots, openNote, announce });
+  const remarkPlaces = useGravity(current, draft, keepsSpots(), { notes, workspace: workspace.current, read: (key) => mini.kv.get(key, workspace.current) });
+  const place = usePlace(refs, { placeActs, keepsSpots, openNote, announce, remarkPlaces });
   const isDeleteReviewCurrent = (review: DeleteReview) =>
     deleteReview.current === review && selRef.current.kind === "note" && selRef.current.id === review.id &&
     workspace.current === review.workspace && mini.context?.workspace === review.workspace &&
@@ -690,7 +726,7 @@ export function App() {
     finally { deletingRef.current = null; setDeleting(null); }
   };
 
-  const { purging, openTrash, closeTrash, openTrashed, restoreNote, undoDelete, purge } = useTrashActions(refs, { roomRef, trashRequest, lastTrashed, purgeReview, trash, trashError, loadTrash, flush, upsert, setViewScope, setTag, setSel, setDraft, setSave, setSaveErr, setError, setTrash, setTrashError, setConfirmPurge });
+  const { purging, openTrash, closeTrash, openTrashed, restoreNote, undoDelete, purge } = useTrashActions(refs, { roomRef, connectGen, connecting, trashRequest, lastTrashed, purgeReview, trash, trashError, loadTrash, flush, upsert, setViewScope, setTag, setSel, setDraft, setSave, setSaveErr, setError, setTrash, setTrashError, setConfirmPurge });
   acts.current = { startNew, back, focusSearch, select, openTrashed, openTrash, undoDelete };
 
   const { cableStateRef } = useCables(refs, { team, personalCopy, viewScope, beginNew, onInput, announce });
@@ -766,12 +802,14 @@ export function App() {
 
   // ---- history: earlier versions of the open note (kept by the worker on save), stepped through with the RewindScrubber
   const selId = sel.kind === "note" ? sel.id : null;
+  // Replay's drawing belongs to one note: opening another one takes it away.
+  useEffect(() => { if (selId && rewindLook && selId !== rewindLook.noteId) setRewindLook(undefined); }, [selId, rewindLook]);
 
   // ---- collaboration: follow the scope, the room and the people in it
   const collabRefs: CollabRefs = { roomRef, teamRoom, scopeRef, copyRef, connectGen, lastBy };
   useRoomSync(refs, collabRefs, { room, selId, focused, readOnly, connect, load, flush, resetView, announce, unsynced, showConflict, baseFor, rebase, order, setScope, setNoteHidden, setNotes, setSel, setDraft, setSave, setSaveErr });
 
-  const { openCopy, backToTeam, toggleSort } = useCopyActions(collabRefs, { flush, load, connect, resetView, use, sortBy, announce, setPersonalCopy, setError });
+  const { openCopy, backToTeam, toggleSort } = useCopyActions(collabRefs, { flush, load, connect, resetView, use, sortBy, announce, setPersonalCopy, setError, workspace });
   const { peerByNote, editingByNote } = usePeersByNote(rs.peers, team, personalCopy);
   const peerEditing = selId ? editingByNote.get(selId) : undefined;
   const history = useNoteHistory(refs, { sel, selId, current, draft, save, heldNamed: baton.heldNamed, flush, upsert, batonSaved, setDraft, setSave, setSaveErr, setError });
@@ -833,6 +871,10 @@ export function App() {
     return () => clearTimeout(t);
   }, [draft, sel.kind, selId, mode]);
   const previewDraft = mode === "preview" ? draft : deferredDraft;
+  // Stain (labs): the values the Agent wrote into Notes from web pages, as the shell said (stainMarks.ts). Marks only show.
+  const [stainMarks, setStainMarks] = useState(stainLab.marks);
+  useEffect(() => stainLab.subscribe(setStainMarks), []);
+  const stainHere = useMemo(() => (mode === "write" && stainMarks.length ? stainLine(stainsIn(deferredDraft, stainMarks)) : undefined), [mode, stainMarks, deferredDraft]);
   const actionItems = useMemo(() => extractActionItems(deferredDraft), [deferredDraft]);
   const wordsCount = useMemo(() => wordCount(deferredDraft), [deferredDraft]);
   const handOff = () => {
@@ -916,7 +958,8 @@ export function App() {
           conflict={conflict} conflictErr={conflictErr} settle={settle} locked={locked} composition={composition} quoteCaret={quoteCaret}
           onInput={onInput} setDraft={setDraft} setFocused={setFocused} flush={flush}
           toggleTask={toggleTask} followLink={followLink} pickTag={pickTag} hasNote={hasNote} openWebLink={openWebLink} openLinkInWrite={openLinkInWrite}
-          backlinks={backlinks} openNote={openNote} failCard={failCard} announce={announce} save={save} saveErr={saveErr} wordsCount={wordsCount} />
+          backlinks={backlinks} openNote={openNote} failCard={failCard} announce={announce} save={save} saveErr={saveErr} wordsCount={wordsCount}
+          rewindLook={rewindLook} onHideRewind={() => setRewindLook(undefined)} stainHere={stainHere} stainMarks={stainMarks} />
       )}
 
       </div>

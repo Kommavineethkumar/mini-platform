@@ -332,8 +332,11 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   // A wheel or a trackpad swipe turns one view at a time (a pinch, with Ctrl, is the length switch's).
   const wheel = useRef({ sum: 0, until: 0 });
   const onWheel = (e: WheelEvent) => {
-    if (!geomRef.current || e.ctrlKey) return;
-    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (!geomRef.current || e.ctrlKey || (e.target as Element | null)?.closest?.(".hl-rail")) return;
+    // Compare distances in the same units: some wheel devices report lines or pages, not pixels.
+    const unit = e.deltaMode;
+    const scale = unit === WheelEvent.DOM_DELTA_LINE ? 40 : unit === WheelEvent.DOM_DELTA_PAGE ? 800 : 1;
+    const d = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * scale;
     const w = wheel.current;
     const now = Date.now();
     if (now < w.until) { w.sum = 0; return; }
@@ -357,23 +360,23 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
     return () => mo.disconnect();
   }, [paged]);
   const [typed, setTyped] = useState<string | null>(null);
-  const jump = () => {
-    if (typed === null) return;
-    const p = jumpPage(typed, countRef.current, perView);
+  const jumpComposing = useRef(false);
+  const jump = (value: string) => {
+    const p = jumpPage(value, countRef.current, perView);
     setTyped(null);
     if (p !== null) goTo(p);
   };
 
   // ---- Find in page (typesetFind.ts): the find bar searches this article while it is shown, and a match lands on its page.
-  const found = useRef<{ q: string; i: number; matches: Match[] }>({ q: "", i: -1, matches: [] });
+  const found = useRef<{ q: string; i: number; matches: Match[]; blocks?: typeof article.blocks }>({ q: "", i: -1, matches: [] });
   const finder = useRef<(text: string, backwards: boolean) => FindResult>(() => ({ found: false, count: 0 }));
   finder.current = (text, backwards) => {
     if (!text) { found.current = { q: "", i: -1, matches: [] }; markFound(null); return { found: false, count: 0 }; }
-    const fresh = text !== found.current.q;
+    const fresh = text !== found.current.q || found.current.blocks !== article.blocks;
     const matches = fresh ? findMatches(article.blocks, text) : found.current.matches;
     const from = geomRef.current ? anchor.current?.block ?? 0 : scrollAnchor.current;
     const i = nextMatch(matches.length, fresh ? -1 : found.current.i, backwards, fresh, matches, from);
-    found.current = { q: text, i, matches };
+    found.current = { q: text, i, matches, blocks: article.blocks };
     const m = matches[i];
     if (!m) { markFound(null); return { found: false, count: 0 }; }
     const el = inEl.current?.querySelector<HTMLElement>(`[data-b="${m.block}"]`);
@@ -394,7 +397,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
     return () => { if (readerFinder.peek() === f) readerFinder.value = null; markFound(null); };
   }, []);
   // A new article, or another length, starts a new search.
-  useEffect(() => { found.current = { q: "", i: -1, matches: [] }; markFound(null); }, [article.url, level]);
+  useEffect(() => { found.current = { q: "", i: -1, matches: [] }; markFound(null); }, [article.url, article.blocks, level]);
 
   const content = (b: Block, i: number) => <Content b={b} i={i} marks={marks} notes={noteMap} lit={lit} onRef={showNote} />;
   const one = (b: Block, i: number, indent: boolean): JSX.Element => {
@@ -471,8 +474,14 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
         <span class="ts-count" role="status" aria-live="polite">{geom ? label : "Laying out pages"}</span>
         <IconButton icon="right" label={perView === 2 ? "Next pages" : "Next page"} disabled={!geom || at >= lastAt} onClick={() => goTo(at + perView)} />
         <input class="inp ts-jump" type="text" inputMode="numeric" aria-label={`Go to page, 1 to ${count}`} placeholder={String(at + 1)} disabled={!geom}
-          value={typed ?? ""} onInput={(e) => setTyped((e.target as HTMLInputElement).value)}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); jump(); } else if (e.key === "Escape") setTyped(null); }} onBlur={() => setTyped(null)} />
+          value={typed ?? ""} onInput={(e) => setTyped(e.currentTarget.value)}
+          onCompositionStart={() => { jumpComposing.current = true; }}
+          onCompositionEnd={(e) => { jumpComposing.current = false; setTyped(e.currentTarget.value); }}
+          onKeyDown={(e) => {
+            if (jumpComposing.current || e.isComposing || e.keyCode === 229) return;
+            if (e.key === "Enter") { e.preventDefault(); jump(e.currentTarget.value); }
+            else if (e.key === "Escape") setTyped(null);
+          }} onBlur={() => { jumpComposing.current = false; setTyped(null); }} />
         {railButton}
       </nav>}
       {gathered && rail && page && <HighlightRail page={{ ...page, title: page.title || article.title }} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage} tab={tab}

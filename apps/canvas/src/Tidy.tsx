@@ -25,9 +25,9 @@ const needs = (a: TidyAction) => ("align" in a ? ALIGN_MIN : DISTRIBUTE_MIN);
 export function TidyBar({ count, onAction }: { count: number; onAction: (a: TidyAction) => void }) {
   if (count < ALIGN_MIN) return null;
   return (
-    <span class="group" data-tidy>
+    <span class="group" data-tidy role="group" aria-label="Arrange selected shapes">
       {ITEMS.map((it) => (
-        <button key={it.label} type="button" class="ib mini-ib" aria-label={it.label} title={`${it.label} (${it.keys})`} disabled={count < needs(it.action)} onClick={() => onAction(it.action)}>
+        <button key={it.label} type="button" class="ib mini-ib" aria-label={it.label} aria-keyshortcuts={it.keys} title={`${it.label} (${it.keys})`} disabled={count < needs(it.action)} onClick={() => onAction(it.action)}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={{ flex: "none" }} dangerouslySetInnerHTML={{ __html: it.icon }} />
         </button>
       ))}

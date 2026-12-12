@@ -1,6 +1,6 @@
 // Omnibox suggestions: open tabs, bookmarks, history, search. One ranked list.
 import type { Bookmark, HistoryEntry, SearchEngine, Tab } from "./types";
-import { displayUrl, hostOf, parseInput, searchUrl, urlKey } from "./url";
+import { displayUrl, hostOf, parseInput, parseUrl, searchUrl, urlKey } from "./url";
 
 export type SuggestKind = "tab" | "bookmark" | "history" | "url" | "search" | "ask";
 export interface Suggestion {
@@ -68,19 +68,21 @@ function rel(h: HistoryEntry, now: number): number {
 /** At most this many of the newest visits are searched per keystroke (the Browser keeps `HISTORY_CAP`, 5,000). */
 export const HISTORY_SCAN_MAX = 5000;
 
-/** An address parsed once: `key` is `urlKey`, `host` is `hostOf`. Kept by url, so a new history list or a keystroke reuses it. */
-export interface Addr { key: string; host: string; lowHost: string }
-const ADDR_CACHE_MAX = 8000;
-const addrs = new Map<string, Addr>();
-function addrOf(url: string): Addr {
-  let a = addrs.get(url);
-  if (!a) {
-    if (addrs.size >= ADDR_CACHE_MAX) addrs.clear();
-    const host = hostOf(url);
-    a = { key: urlKey(url), host, lowHost: host.toLowerCase() };
-    addrs.set(url, a);
-  }
-  return a;
+/** Keep page keys case-sensitive in the path and query; ranking can still ignore case. */
+export interface Addr { key: string; matchKey: string; host: string; lowHost: string }
+// Keep repeated keystrokes cheap without retaining closed tabs, removed bookmarks or typed queries.
+// The history index already owns the addresses for its current list.
+const addrs = new WeakMap<Tab | Bookmark, { url: string; addr: Addr }>();
+function addrOf(url: string, owner?: Tab | Bookmark): Addr {
+  const cached = owner && addrs.get(owner);
+  if (cached && cached.url === url) return cached.addr;
+  const parsed = parseUrl(url);
+  const host = parsed ? parsed.host.replace(/^www\./, "") : "";
+  const lowHost = host.toLowerCase();
+  const key = parsed ? lowHost + parsed.pathname.replace(/\/$/, "") + parsed.search : url;
+  const addr = { key, matchKey: key.toLowerCase(), host, lowHost };
+  if (owner) addrs.set(owner, { url, addr });
+  return addr;
 }
 
 /** One page of history: its newest visit, how many visits it has, and its parsed address. */
@@ -98,9 +100,15 @@ const windowOf = (list: readonly HistoryEntry[]) => list.length > HISTORY_SCAN_M
 function buildIndex(list: readonly HistoryEntry[]): PageIndex {
   const window = windowOf(list);
   const byKey = new Map<string, Page>();
+  // Deduplicate repeated visits only during this build. The finished index keeps one row per page.
+  const byUrl = new Map<string, Addr>();
   // Oldest first: a revisit moves its page to the end, so the map ends in order of each page's newest visit.
   for (const h of window) {
-    const a = addrOf(h.url);
+    let a = byUrl.get(h.url);
+    if (!a) {
+      a = addrOf(h.url);
+      byUrl.set(h.url, a);
+    }
     const p = byKey.get(a.key);
     if (p) byKey.delete(a.key);
     byKey.set(a.key, { h, n: (p?.n ?? 0) + 1, a, t: h.title.toLowerCase() });
@@ -114,11 +122,21 @@ function buildIndex(list: readonly HistoryEntry[]): PageIndex {
  * and `updateTitle` make. False for anything else (a delete, another list); the caller regroups. Nothing is changed
  * before every check has passed.
  */
+const sameHistoryEntry = (a: HistoryEntry, b: HistoryEntry) =>
+  a === b || (a.visitedAt === b.visitedAt && a.url === b.url && a.title === b.title);
+
 function patchIndex(ix: PageIndex, list: readonly HistoryEntry[]): boolean {
   const prev = ix.window, next = windowOf(list);
   const head = next[0];
   if (!prev.length || !head) return false;
-  const d = prev.indexOf(head);
+  let d = prev.indexOf(head);
+  if (d < 0) {
+    // KV JSON reloads produce new object instances for identical history rows: scan a bounded prefix for the dropped head.
+    const scanMax = Math.min(prev.length, 64);
+    for (let i = 0; i < scanMax; i++) {
+      if (sameHistoryEntry(prev[i], head)) { d = i; break; }
+    }
+  }
   if (d < 0 || prev.length - d > next.length) return false; // not a prefix drop, or the tail shrank
   const overlap = prev.length - d;
   const replaced: { was: HistoryEntry; now: HistoryEntry; page: Page }[] = [];
@@ -126,24 +144,29 @@ function patchIndex(ix: PageIndex, list: readonly HistoryEntry[]): boolean {
     const was = prev[d + j], now = next[j];
     if (was === now) continue;
     if (!was || !now) return false;
+    if (was.visitedAt === now.visitedAt && was.url === now.url && was.title === now.title) continue;
     const key = addrOf(now.url).key, page = ix.byKey.get(key);
     if (key !== addrOf(was.url).key || !page) return false;
     replaced.push({ was, now, page });
   }
   const dropped: Page[] = [];
-  for (const h of prev.slice(0, d)) {
+  for (let i = 0; i < d; i++) {
+    const h = prev[i];
     const page = ix.byKey.get(addrOf(h.url).key);
     if (!page) return false;
     dropped.push(page);
   }
   // Dropped from the front: if a page's newest visit is dropped, so are all its older ones.
-  for (const page of dropped) if (--page.n === 0) ix.byKey.delete(page.a.key);
+  for (const page of dropped) {
+    if (--page.n === 0) ix.byKey.delete(page.a.key);
+  }
   // Replaced in place by the same page: its count and position stay; it may be the page's newest visit.
   for (const { was, now, page } of replaced) {
-    if (page.h === was) { page.h = now; page.t = now.title.toLowerCase(); }
+    if (sameHistoryEntry(page.h, was)) { page.h = now; page.t = now.title.toLowerCase(); }
   }
   // Appended: the newest visit of its page, which moves to the end.
-  for (const h of next.slice(overlap)) {
+  for (let i = overlap; i < next.length; i++) {
+    const h = next[i];
     const a = addrOf(h.url);
     const p = ix.byKey.get(a.key);
     if (p) ix.byKey.delete(a.key);
@@ -195,7 +218,7 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   if (!q) return [];
   const toks = tokens(q);
   const joined = q.toLowerCase();
-  const score = (a: Addr, title: string) => scoreOf(toks, joined, title, a.key, a.lowHost);
+  const score = (a: Addr, title: string) => scoreOf(toks, joined, title, a.matchKey, a.lowHost);
 
   const byKey = new Map<string, Suggestion>();
   const put = (k: string, s: Suggestion) => {
@@ -208,13 +231,13 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
 
   for (const t of inp.tabs) {
     if (t.sleeping === undefined && !t.url) continue;
-    const a = addrOf(t.url);
+    const a = addrOf(t.url, t);
     const sc = score(a, t.title.toLowerCase());
     if (sc < 0) continue;
     put(a.key, { kind: "tab", title: t.title || displayUrl(t.url), url: t.url, label: t.id === inp.currentTab ? "This tab" : "Open tab", sub: a.host, score: KIND_BASE.tab! + sc - (t.id === inp.currentTab ? 20 : 0), tabId: t.id });
   }
   for (const b of inp.bookmarks) {
-    const a = addrOf(b.url);
+    const a = addrOf(b.url, b);
     const sc = score(a, b.title.toLowerCase());
     if (sc < 0) continue;
     put(a.key, { kind: "bookmark", title: b.title, url: b.url, label: "Bookmark", sub: a.host, score: KIND_BASE.bookmark! + sc });
@@ -223,7 +246,7 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   // History already has one page per key. Merge overlaps in place to preserve tie order,
   // and prune history-only matches in small batches before formatting more fallback titles.
   const rank = (a: Suggestion, b: Suggestion) => b.score - a.score || a.title.localeCompare(b.title);
-  const typedKey = parsed.kind === "url" ? urlKey(parsed.url) : "";
+  const typedKey = parsed.kind === "url" ? addrOf(parsed.url).key : "";
   let known = byKey.has(typedKey);
   const history: Suggestion[] = [];
   let floor = -Infinity;
@@ -257,7 +280,7 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   }
   const go = extra.filter((e) => e.kind === "url");
   // A known page whose address starts with what was typed beats "Go to <typed>"; otherwise Go comes first.
-  const knownFirst = !!rows[0] && !!typedKey && urlKey(rows[0].url).startsWith(typedKey.replace(/\/$/, ""));
+  const knownFirst = !!rows[0] && !!typedKey && addrOf(rows[0].url).key.startsWith(typedKey.replace(/\/$/, ""));
   const out = knownFirst ? [rows[0]!, ...go, ...rows.slice(1), ...extra.filter((e) => e.kind === "search")] : [...go, ...rows, ...extra.filter((e) => e.kind === "search")];
   if (out[0] && !out.some((r) => r.top) && out[0].kind === "url") out[0] = { ...out[0], top: true };
   // A question leads with "Ask Mini: …" (BRW-02), above any page that merely matches its words; the web search stays below.

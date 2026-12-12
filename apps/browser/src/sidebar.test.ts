@@ -302,6 +302,36 @@ describe("answering the sidebar", () => {
     await expect(cmd("sidebar.action", { id: "a", action: "boom" })).rejects.toMatchObject({ code: "not_found" });
   });
 
+  it("never activates or focuses a tab another Browser view already closed", async () => {
+    const { mini } = await import("./mini");
+    await open("x");
+    await open("a");
+    const shared = store.get("browser.tabs") as typeof S.tabs.value;
+    store.set("browser.tabs", { ...shared, rev: shared.rev + 1, tabs: shared.tabs.filter(t => t.id !== "x") });
+    vi.mocked(mini.ui.focus).mockClear();
+    const active: (string | null)[] = [];
+    const stop = S.tabs.subscribe(state => active.push(state.activeId));
+    try {
+      await expect(cmd("sidebar.activate", { id: "x" })).rejects.toMatchObject({ code: "not_found" });
+      expect(active).not.toContain("x");
+      expect(S.tabs.value.activeId).toBe("a");
+      expect(mini.ui.focus).not.toHaveBeenCalled();
+    } finally { stop(); }
+  });
+
+  it("does not trust a locally known tab when the shared list cannot be read", async () => {
+    const { mini } = await import("./mini");
+    await open("x");
+    await open("a");
+    vi.mocked(mini.ui.focus).mockClear();
+    const read = vi.spyOn(mini.kv, "get").mockRejectedValueOnce(new Error("storage unavailable"));
+    try {
+      await expect(cmd("sidebar.activate", { id: "x" })).rejects.toThrow("storage unavailable");
+      expect(S.tabs.value.activeId).toBe("a");
+      expect(mini.ui.focus).not.toHaveBeenCalled();
+    } finally { read.mockRestore(); }
+  });
+
   it("sees tabs another Browser view added to storage before answering", async () => {
     await open("a");
     const shared = store.get("browser.tabs") as any;
@@ -548,4 +578,22 @@ describe("Kin's kin:kept question (labs.kin): which closed tabs Reopen could sti
     expect(await ask("a")).toEqual({ ok: true, kept: [] });
     expect(await ask([5, null, "<x>"])).toEqual({ ok: true, kept: [] });
   });
+});
+
+it("clears the sidebar speaker when a remote view's ownership expires", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    await open("playing");
+    const { OWNER_TTL } = await import("./core/ownership");
+    store.set("browser.owners", { playing: { instance: "other", at: Date.now(), loading: true, audible: true } });
+    await B.publishNow();
+    expect(sidebarCalls()[0]?.args.entries[0].state).toMatchObject({ loading: true, audible: true });
+    vi.setSystemTime(Date.now() + OWNER_TTL);
+    await B.publishNow();
+    expect(sidebarCalls()).toHaveLength(2);
+    const expired = sidebarCalls()[1];
+    if (!expired) throw new Error("Missing sidebar update after owner expiry");
+    expect(expired.args.entries[0].state.loading).not.toBe(true);
+    expect(expired.args.entries[0].state.audible).not.toBe(true);
+  } finally { vi.useRealTimers(); }
 });

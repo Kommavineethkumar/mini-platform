@@ -1,6 +1,7 @@
 // Widgets of the Browser (CONTRACT § 3.7): pure shaping of what the Browser keeps in storage.kv into `WidgetData`.
 // No DOM, no ctx: the worker reads the real keys and calls these. Private tabs live in another key and never get here.
 import type { BookmarksState, HistoryEntry, Tab, TabsState } from "./core/types";
+import { identityOf, profileField } from "./core/identity";
 import { hostOf, urlKey } from "./core/url";
 
 export const APP_ID = "dev.mini.browser";
@@ -66,7 +67,10 @@ export function recentPagesWidget(history: HistoryEntry[] | undefined | null, bo
     items.push({
       title: nameOf(e.title, e.url), ...(host ? { subtitle: host } : {}), icon: e.by === "agent" ? "agent" : "history",
       ...(e.by === "agent" ? { tint: "agent" as const } : {}), ...(Number.isFinite(e.visitedAt) && e.visitedAt >= 0 ? { time: e.visitedAt } : {}),
-      private: true, open: { app: APP_ID, view: "main", params: { url: e.url } },
+      private: true, open: open({
+        url: e.url,
+        historyProfile: profileField(identityOf({ private: false, agent: e.by === "agent", profile: typeof e.profile === "string" ? e.profile : undefined })) ?? null,
+      }),
     });
   }
   // A bookmark made in a private tab is not counted: the widget is shown to whoever looks at the dashboard.
@@ -79,6 +83,6 @@ export function recentPagesWidget(history: HistoryEntry[] | undefined | null, bo
   return {
     kind: "list" as const, title: "Recent pages", updatedAt: now, items,
     footer: { text: [rest > 0 ? `${rest} more` : "", marks ? plural(marks, "bookmark") : ""].filter(Boolean).join(" · ") || "History", open: open() },
-    glance: { text: clip(items[0]!.title, 24), icon: "history" },
+    glance: { text: plural(distinct, "recent page"), icon: "history" },
   };
 }

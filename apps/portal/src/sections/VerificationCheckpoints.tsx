@@ -61,7 +61,12 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
   const [working, setWorking] = useState(false);
   const [invalid, invalidate] = useState(false);
   const [picked, pick] = useState<Outcome | "">("");
-  const [proposalReview, setProposalReview] = useState(false);
+  const [proposalReview, paintProposalReview] = useState<symbol | null>(null);
+  const liveProposalReview = useRef<symbol | null>(null);
+  const setProposalReview = (open: boolean) => {
+    liveProposalReview.current = open ? Symbol() : null;
+    paintProposalReview(liveProposalReview.current);
+  };
   const [selectedReview, setSelectedReview] = useState<string>();
   const [pending, setPending] = useState<Pending>();
   const [retryAllowed, allowRetry] = useState(false);
@@ -114,11 +119,11 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
     return () => { active.current = false; off?.(); };
   }, []);
 
-  const finish = (action: Pending, record: Checkpoint) => {
+  const finish = (action: Pending, record: Checkpoint, next?: Pending) => {
     setSnapshot(old => old?.acceptedRevision?.number === record.revision ? ({
       ...old, checkpoints: [...old.checkpoints.filter(p => p.id !== record.id), record],
     }) : old);
-    setPending(undefined); allowRetry(false); allowDismiss(false); pick(""); setProposalReview(false); setSelectedReview(undefined);
+    setPending(next); allowRetry(false); allowDismiss(false); pick(""); setProposalReview(false); setSelectedReview(undefined);
     setNotice(action.kind === "review" && record.review?.by.id !== viewer ? "Another reviewer already reviewed this report. Your review was not recorded."
       : action.kind === "review" || record.state === "reviewed" ? "Verification review recorded separately."
       : "Verification report saved; awaiting its own review.");
@@ -180,15 +185,20 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
         await unresolved("No review is recorded for this exact report. Nothing was sent again.");
         return;
       }
+      let next: Pending | undefined;
       try {
-        if (store && !await store.exchange(action, undefined) && await store.read() !== undefined) {
-          throw new Error("Receipt changed");
+        if (store && !await store.exchange(action, undefined)) {
+          next = await store.read();
+          if (next && next.kind === action.kind && next.id === action.id && next.outcome === action.outcome &&
+              next.revision.binding === action.revision.binding && next.revision.number === action.revision.number) {
+            throw new Error("Receipt still saved");
+          }
         }
       } catch {
         if (current()) setError("Portal confirmed the outcome, but Mini could not clear the local receipt. Check again before sending another.");
         return;
       }
-      if (current()) finish(action, record);
+      if (current()) finish(action, record, next);
     } catch (e) {
       if (current()) {
         const failure = toPortalError(e);
@@ -251,17 +261,20 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
                 <p>Record your review of this {OUTCOMES[row.outcome].toLowerCase()} outcome for revision {revision.number}? Both teams will be able to see it.</p>
                 <Button size="sm" disabled={working} onClick={() => setSelectedReview(undefined)}>Cancel review</Button>
                 <Button size="sm" kind="primary" disabled={working} onClick={() => void perform({ kind: "review", id: row.id, revision, outcome: row.outcome }, "write")}>Record review</Button>
-              </> : <Button size="sm" disabled={working || proposalReview} onClick={() => setSelectedReview(row.id)}>Review reported verification</Button>)}
+              </> : <Button size="sm" disabled={working || !!proposalReview} onClick={() => setSelectedReview(row.id)}>Review reported verification</Button>)}
           </li>)}
         </ul>
         {viewer && snapshot.canPropose && !storageWarning && !pending && !selectedReview && <>
-          <Select label="Reported verification outcome" value={picked} disabled={working || proposalReview}
+          <Select label="Reported verification outcome" value={picked} disabled={working || !!proposalReview}
             options={[{ value: "", label: "Choose an outcome" }, ...Object.entries(OUTCOMES).map(([value, label]) => ({ value, label }))]}
             onChange={value => { if (outcome(value) || value === "") pick(value); }} />
           {proposalReview && picked ? <>
             <p>Report {OUTCOMES[picked].toLowerCase()} for revision {revision.number}? This shares only the outcome with its reviewer.</p>
             <Button size="sm" disabled={working} onClick={() => setProposalReview(false)}>Cancel report</Button>
-            <Button size="sm" kind="primary" disabled={working} onClick={() => void perform({ kind: "proposal", id: crypto.randomUUID(), revision, outcome: picked }, "write")}>Send for review</Button>
+            <Button size="sm" kind="primary" disabled={working} onClick={() => {
+              if (liveProposalReview.current !== proposalReview || running.current || !current()) return;
+              void perform({ kind: "proposal", id: crypto.randomUUID(), revision, outcome: picked }, "write");
+            }}>Send for review</Button>
           </> : <Button size="sm" disabled={working || !picked} onClick={() => setProposalReview(true)}>Review verification report</Button>}
         </>}
         {!pending && <Button size="sm" disabled={working} onClick={() => void read()}>Refresh verifications</Button>}

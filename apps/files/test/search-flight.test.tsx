@@ -21,7 +21,17 @@ const apiMocks = vi.hoisted(() => ({
   search: vi.fn(),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
-vi.mock("@mini/sdk", () => ({ mini: { view: { params: {}, slot: "full-page" }, on: () => () => {}, handle: () => () => {}, ui: { setTitle: () => {}, toast: () => {} } } }));
+const sdk = vi.hoisted(() => ({ workspace: "local:a", onContext: undefined as (() => void) | undefined }));
+vi.mock("@mini/sdk", () => ({ mini: {
+  get context() { return { workspace: sdk.workspace }; },
+  view: { params: {}, slot: "full-page" },
+  on: (name: string, listener: () => void) => {
+    if (name !== "context") return () => {};
+    sdk.onContext = listener;
+    return () => { sdk.onContext = undefined; };
+  },
+  handle: () => () => {}, ui: { setTitle: () => {}, toast: () => {} },
+} }));
 const host = document.createElement("div");
 document.body.append(host);
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
@@ -29,6 +39,7 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {}
 let running = 0, peak = 0;
 beforeEach(async () => {
   vi.useFakeTimers();
+  sdk.workspace = "local:a";
   pending.length = 0; running = 0; peak = 0;
   apiMocks.search.mockReset();
   apiMocks.search.mockImplementation((query: string) => {
@@ -80,6 +91,36 @@ describe("Files content search", () => {
     expect(host.textContent).not.toContain("scan failed");
     expect(names()).toEqual(["README.md"]);
   });
+});
+
+it("drops an old workspace's delayed scan and starts the same search in the new workspace", async () => {
+  await type("handoff");
+  await wait(300);
+  expect(pending).toHaveLength(1);
+  // Let the new workspace's folder listing settle before its search debounce begins.
+  await act(async () => { sdk.workspace = "local:b"; sdk.onContext?.(); await vi.advanceTimersByTimeAsync(0); });
+  await wait(300);
+  expect(pending).toHaveLength(1);
+  await act(async () => { pending[0]?.ok(hit("old-private-match.md")); await vi.advanceTimersByTimeAsync(0); });
+  expect(names()).not.toContain("old-private-match.md");
+  expect(pending).toHaveLength(2);
+  await act(async () => { pending[1]?.ok(hit("new-workspace-match.md")); await vi.advanceTimersByTimeAsync(0); });
+  expect(names()).toEqual(["new-workspace-match.md"]);
+});
+
+it("does not open a search result from the old workspace before repaint", async () => {
+  await type("handoff");
+  await wait(300);
+  await act(async () => { pending[0]?.ok(hit("same-relative-name.md")); });
+  const old = must(host.querySelector<HTMLButtonElement>('[role="option"]'), "old search result");
+  apiMocks.read.mockClear();
+  await act(() => {
+    sdk.workspace = "local:b";
+    sdk.onContext?.();
+    old.click();
+  });
+  expect(apiMocks.read).not.toHaveBeenCalled();
+  expect(names()).not.toContain("same-relative-name.md");
 });
 
 it("does not open an old search result if the filter changes before the list repaints", async () => {

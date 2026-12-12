@@ -1,7 +1,7 @@
 //! Package manager: parse/verify `.minipkg`, install review, unpack, scopes, settings, local catalog.
 
 use crate::state::{sha256_hex, HostState, PendingReview};
-use include_dir::{include_dir, Dir};
+use include_dir::Dir;
 use mini_contract::{
     new_id, now_ms, Actor, Context, ErrorCode, Event, Grant, InstalledApp, Manifest, MiniError, MiniResult, RuleDecision,
     Scope, ScopeKind, AUTO_GRANTED,
@@ -22,7 +22,9 @@ const MAX_UNPACKED_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_ENTRIES: usize = 10_000;
 const REVIEW_TTL_MS: i64 = 60 * 60 * 1000;
 
-pub static LOCAL_PACKAGES: Dir<'static> = include_dir!("$MINI_LOCAL_PACKAGES");
+pub fn local_packages() -> &'static Dir<'static> {
+    crate::bundled::bundled().local_packages
+}
 
 pub struct ParsedPackage {
     pub manifest: Manifest,
@@ -324,12 +326,6 @@ pub fn scope_in_context(scope: &Scope, ctx: &Context) -> bool {
     }
 }
 
-/// Which of two installs of one app runs: an enabled install beats a disabled one (a switched-off copy must not hide a working
-/// one), then the more specific scope (project > workspace > organisation > personal).
-fn runs_before(a: &InstalledApp, b: &InstalledApp) -> bool {
-    run_rank(a) > run_rank(b)
-}
-
 /// The order of installs of one app id: enabled first, then (for an id in Mini's namespace) the copy that came from Mini over any
 /// other copy, then the more specific scope. A portal or organisation copy of a `dev.mini.*` id can therefore never win over the
 /// first-party install, whatever its scope; such a copy is refused at install and disabled at startup (see `check_namespace`).
@@ -467,26 +463,32 @@ pub fn list_json_view(state: &HostState, ctx: &Context, view: ManifestView) -> M
 
 pub fn visible_app(state: &HostState, ctx: &Context, id: &str) -> MiniResult<Option<InstalledApp>> {
     let all = state.cached_apps()?;
-    let mut best: Option<InstalledApp> = None;
+    let mut best: Option<(&InstalledApp, bool)> = None;
     for raw in all.iter() {
         if raw.id != id || !in_context(raw, ctx) {
             continue;
         }
-        let app = guarded(raw.clone());
-        match &mut best {
-            Some(existing) if runs_before(&app, existing) => *existing = app,
-            None => best = Some(app),
+        let enabled = raw.enabled && !violates_namespace(raw);
+        match best {
+            Some((existing, existing_enabled)) if run_rank_as(raw, enabled) > run_rank_as(existing, existing_enabled) => {
+                best = Some((raw, enabled));
+            }
+            None => best = Some((raw, enabled)),
             _ => {}
         }
     }
-    Ok(best.map(runtime_guard))
+    Ok(best.map(|(raw, enabled)| {
+        let mut app = raw.clone();
+        app.enabled = enabled;
+        runtime_guard(app)
+    }))
 }
 
 /// The install of `id` most relevant now: visible in the current context, else any install.
 pub fn find_app(state: &HostState, id: &str) -> MiniResult<Option<InstalledApp>> {
     let ctx = state.current_context()?;
     let all = state.cached_apps()?;
-    let mut best: Option<InstalledApp> = None;
+    let mut best: Option<(&InstalledApp, bool)> = None;
     let mut fallback: Option<&InstalledApp> = None;
     for raw in all.iter() {
         if raw.id != id {
@@ -498,14 +500,23 @@ pub fn find_app(state: &HostState, id: &str) -> MiniResult<Option<InstalledApp>>
         if !in_context(raw, &ctx) {
             continue;
         }
-        let app = guarded(raw.clone());
-        match &mut best {
-            Some(existing) if runs_before(&app, existing) => *existing = app,
-            None => best = Some(app),
+        let enabled = raw.enabled && !violates_namespace(raw);
+        match best {
+            Some((existing, existing_enabled)) if run_rank_as(raw, enabled) > run_rank_as(existing, existing_enabled) => {
+                best = Some((raw, enabled));
+            }
+            None => best = Some((raw, enabled)),
             _ => {}
         }
     }
-    Ok(best.or_else(|| fallback.cloned().map(guarded)).map(runtime_guard))
+    Ok(best
+        .map(|(raw, enabled)| {
+            let mut app = raw.clone();
+            app.enabled = enabled;
+            app
+        })
+        .or_else(|| fallback.cloned().map(guarded))
+        .map(runtime_guard))
 }
 
 /// Log each action `preview` that reading the manifest dropped (CONTRACT § 3 "Action previews"): a bad hint never fails an
@@ -929,7 +940,7 @@ fn namespace_refusal(manifest: &Manifest, source: &str, what: &str) -> MiniError
 fn bundled_hashes() -> &'static std::collections::HashSet<String> {
     static HASHES: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
     HASHES.get_or_init(|| {
-        LOCAL_PACKAGES.files().filter(|f| f.path().extension().is_some_and(|e| e == "minipkg")).map(|f| sha256_hex(f.contents())).collect()
+        local_packages().files().filter(|f| f.path().extension().is_some_and(|e| e == "minipkg")).map(|f| sha256_hex(f.contents())).collect()
     })
 }
 
@@ -2058,8 +2069,20 @@ pub(crate) struct LocalParsed {
 /// The rows of packages/catalog.json (as build.rs embeds it; in this crate's tests, with the checksums of the packages
 /// embedded). A row whose manifest does not parse is skipped; `packageId` and `version` default to the manifest's.
 pub(crate) fn parse_local_catalog() -> Vec<LocalParsed> {
-    const CATALOG: &[u8] = include_bytes!(env!("MINI_LOCAL_CATALOG"));
-    parse_catalog_rows(CATALOG)
+    #[cfg(feature = "bundled-catalog-from-disk")]
+    {
+        let mut rows = parse_catalog_rows(crate::bundled::bundled().local_catalog);
+        for row in &mut rows {
+            if let Ok(bytes) = local_package_slice(&row.listing.package_id) {
+                row.listing.sha256 = Some(sha256_hex(bytes));
+            }
+        }
+        rows
+    }
+    #[cfg(not(feature = "bundled-catalog-from-disk"))]
+    {
+        parse_catalog_rows(crate::bundled::bundled().local_catalog)
+    }
 }
 
 /// The rows of one catalogue document. Each row stands alone: a row that is not an object with a manifest this version of
@@ -2124,8 +2147,8 @@ mod catalog_row_tests {
 
     #[test]
     fn every_bundled_row_parses() {
-        const CATALOG: &[u8] = include_bytes!(env!("MINI_LOCAL_CATALOG"));
-        let rows = serde_json::from_slice::<Vec<Value>>(CATALOG).map(|r| r.len()).unwrap_or(0);
+        let catalog = crate::bundled::bundled().local_catalog;
+        let rows = serde_json::from_slice::<Vec<Value>>(catalog).map(|r| r.len()).unwrap_or(0);
         assert_eq!(parse_local_catalog().len(), rows, "a bundled catalogue row does not parse");
     }
 }
@@ -2140,7 +2163,7 @@ pub fn local_package_slice(package_id: &str) -> MiniResult<&'static [u8]> {
     if !package_id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-') {
         return Err(bad("Invalid package id."));
     }
-    let f = LOCAL_PACKAGES
+    let f = local_packages()
         .get_file(format!("{package_id}.minipkg"))
         .ok_or_else(|| MiniError::not_found(format!("{package_id} is not in the local catalog.")))?;
     Ok(f.contents())
@@ -2582,8 +2605,119 @@ mod express_install_tests {
         assert_eq!(migrate::recorded(state, &app.id).unwrap(), app.manifest.data_version);
         let history = crate::updates::history(state, &app.id);
         assert_eq!(history[0]["result"], "failed", "{history:?}");
-        assert!(history[0]["error"].as_str().unwrap().contains("an update can keep a copy of at most 16 MB"), "{history:?}");
+        assert!(history[0]["error"].as_str().unwrap().contains("exceeds the 16 MiB limit"), "{history:?}");
         assert!(state.store.kv_get(migrate::JOURNAL_NS, &app.id).unwrap().is_none());
+    }
+
+    /// Reach a precise stored size without assuming how much the profile's sealing adds to JSON.
+    /// Reserve one small value and extend its ASCII key for the last few bytes. All values, even
+    /// after Wrap adds its object, stay below the individual storage.kv limit.
+    fn fill_migration_namespace(state: &HostState, ns: &str, target: i64) {
+        let usage = || state.store.kv_usage(ns).unwrap().1;
+        state.store.kv_set(ns, "pad", &Value::Null).unwrap();
+        for i in 0..100 {
+            let remaining = target - usage();
+            assert!(remaining >= 0, "fixture exceeded its stored-size target");
+            if remaining <= 500 {
+                let key = format!("pad{}", "x".repeat(remaining as usize));
+                state.store.kv_delete(ns, "pad").unwrap();
+                state.store.kv_set(ns, &key, &Value::Null).unwrap();
+                assert_eq!(usage(), target);
+                return;
+            }
+            let n = (remaining / 2).min(512 * 1024) as usize;
+            state.store.kv_set(ns, &format!("chunk:{i}"), &Value::String("x".repeat(n))).unwrap();
+        }
+        panic!("could not reach the stored-size target");
+    }
+
+    /// A single migration budget covers every install. Run the cases serially to bound peak
+    /// memory while the journal and probation record contain full sealed copies.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cross_scope_migration_at_15_16_and_17_mib_of_stored_data() {
+        const MIB: i64 = 1024 * 1024;
+        assert_eq!(migrate::COPY_MAX_BYTES, 16 * MIB);
+        for size in [15 * MIB, 16 * MIB, 17 * MIB] {
+            let (_dir, host, app, workspace) = refresh_host(false);
+            let state = &host.state;
+            let ws = Scope { kind: ScopeKind::Workspace, id: Some("ws_a".into()) };
+            let InstallOutcome::Installed(other) = begin_install(state, local_package_bytes(&app.id).unwrap(), ws.clone(), "local", false, true).unwrap() else {
+                panic!("install in a workspace")
+            };
+            let pre = migrate::prefix(&app.id);
+            let personal = format!("{pre}local:ws_personal");
+            state.store.kv_set(&personal, "note:1", &json!("tea")).unwrap();
+            for ns in [&personal, &workspace] {
+                fill_migration_namespace(state, ns, size / 2);
+            }
+            let (keys, stored) = state.store.kv_usage(&pre).unwrap();
+            assert_eq!(stored, size);
+            let before = migrate::data_digest(state, &app.id).unwrap();
+            let from = app.manifest.data_version;
+            let to = from + 1;
+            let package = parse_package(notes_with(|m| {
+                m["version"] = json!("9.9.9");
+                m["dataVersion"] = json!(to);
+            })).unwrap();
+            let info = crate::updates::UpdateInfo { from: app.version.clone(), added: vec![], via: "click".into() };
+            let result = finish_update(state, package, app.scope.clone(), "local", false, info);
+            assert!(state.store.kv_get(migrate::JOURNAL_NS, &app.id).unwrap().is_none());
+            if size > migrate::COPY_MAX_BYTES {
+                let err = result.unwrap_err();
+                let detail = err.detail.unwrap();
+                assert_eq!(detail["reason"], "data_too_large");
+                assert_eq!(detail["bytes"], size);
+                assert_eq!(detail["limit"], migrate::COPY_MAX_BYTES);
+                assert_eq!(detail["storedKeys"], keys);
+                assert_eq!(detail["overByBytes"], MIB);
+                assert_eq!(detail["fromDataVersion"], from);
+                assert_eq!(detail["toDataVersion"], to);
+                assert_eq!(detail["affectedScopes"], json!(["user", "workspace:ws_a"]));
+                assert_eq!(migrate::data_digest(state, &app.id).unwrap(), before);
+                assert_eq!(migrate::recorded(state, &app.id).unwrap(), from);
+                for copy in [&app, other.as_ref()] {
+                    let current = state.store.app_get(&app.id, &copy.scope).unwrap().unwrap();
+                    assert_eq!(current.sha256, copy.sha256);
+                    migrate::check_open(state, &current).unwrap();
+                }
+                // A newer app version that reads the current format still passes preflight.
+                let compatible = parse_package(notes_with(|m| m["version"] = json!("9.9.9"))).unwrap();
+                migrate::check_before(state, Some(&app), &compatible.manifest).unwrap();
+                continue;
+            }
+            result.unwrap();
+            assert_eq!(migrate::recorded(state, &app.id).unwrap(), to);
+            assert_eq!(state.store.kv_get(&workspace, "note:1").unwrap(), Some(json!({"v2": "milk"})));
+            assert_eq!(state.store.kv_get(&personal, "note:1").unwrap(), Some(json!({"v2": "tea"})));
+            assert_eq!(migrate::check_open(state, &other).unwrap_err().detail.unwrap()["reason"], "data_moved_on");
+            if size == 16 * MIB {
+                // The exact boundary admits the update. Restore both namespaces byte-for-byte.
+                crate::updates::rollback(state, &app.id, &app.scope, "test rollback").unwrap();
+                assert_eq!(migrate::data_digest(state, &app.id).unwrap(), before);
+                assert_eq!(migrate::recorded(state, &app.id).unwrap(), from);
+                migrate::check_open(state, &other).unwrap();
+                // A final workspace edit lands between the next preflight and the write hold.
+                let mut candidate = app.clone();
+                candidate.manifest.data_version = to;
+                migrate::check_before(state, Some(&app), &candidate.manifest).unwrap();
+                state.store.kv_set(&workspace, "late", &json!("keep this")).unwrap();
+                let hold = migrate::Hold::new(state, &app.id);
+                let Err(why) = migrate::run(state, &hold, Some(&app), &candidate) else {
+                    panic!("a late edit crossed the copy limit")
+                };
+                assert!(why.contains("exceeds the 16 MiB limit"), "{why}");
+                assert_eq!(state.store.kv_get(&workspace, "late").unwrap(), Some(json!("keep this")));
+                assert_eq!(migrate::recorded(state, &app.id).unwrap(), from);
+            } else {
+                let moved = migrate::data_digest(state, &app.id).unwrap();
+                assert_eq!(refresh_one(state, *other, notes_with_data_version(to)), Some(app.id.clone()));
+                let err = crate::updates::rollback(state, &app.id, &app.scope, "test rollback").unwrap_err();
+                assert_eq!(err.detail.unwrap()["reason"], "data_in_use");
+                assert_eq!(migrate::data_digest(state, &app.id).unwrap(), moved);
+                assert_eq!(migrate::recorded(state, &app.id).unwrap(), to);
+            }
+            assert!(state.store.kv_get(migrate::JOURNAL_NS, &app.id).unwrap().is_none());
+        }
     }
 
     /// Fix round 2, item 5: an uninstall that removes the data while that data is being moved is refused in plain words before

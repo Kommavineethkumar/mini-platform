@@ -1,4 +1,4 @@
-// Joint runs (Prompt 58): who pays for one job shared by two teams. Pure (unit-tested); the section only renders it.
+// Runs with partners (Prompt 58): who pays for one job shared by two teams. Pure (unit-tested); the section only renders it.
 // Money is whole micro-USD on the wire. A missing price or missing usage is a gap, never an invented number.
 import { MAX_MICROS, dollarsToMicros, formatUsd } from "./gateway";
 
@@ -33,7 +33,7 @@ export const GAP_TEXT: Record<string, string> = {
 export const gapText = (g?: string | null) => (g ? GAP_TEXT[g] ?? "The cost is unknown." : "");
 
 export const STATE_LABEL: Record<string, string> = {
-  proposed: "Waiting for the sponsor", approved: "Approved", declined: "Declined", cancelled: "Cancelled", reconciled: "Reconciled",
+  proposed: "Waiting for the sponsor", approved: "Approved", declined: "Declined", cancelled: "Cancelled", reconciled: "Costs settled",
 };
 export const stateLabel = (s: string) => STATE_LABEL[s] ?? s;
 

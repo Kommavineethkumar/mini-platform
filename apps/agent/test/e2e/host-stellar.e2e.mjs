@@ -9,7 +9,8 @@
 // STELLAR_OLLAMA_URL (default http://stellar:11434), STELLAR_MODEL (default qwen4:35b-a3b),
 // HARNESS_EVAL_BUDGET_TOKENS (default 400000), MINI_HOST_BIN overrides target/debug/mini,
 // KEEP_PROFILE=1 keeps the temporary profile (host log and report). STELLAR_REQUIRED=1 fails instead of
-// skipping when stellar or the model is not there.
+// skipping when stellar or the model is not there. STELLAR_CONTEXT_TEST=1 runs only the Qwen4
+// identity and connection test with synthetic data and no external tool calls.
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
@@ -67,7 +68,7 @@ const stopHost = async () => {
   if (p && p.exitCode === null) { p.kill("SIGTERM"); await new Promise((r) => p.once("exit", r)); }
 };
 
-try {
+async function evaluate() {
   const out = openSync(hostLog, "a");
   proc = spawn(bin, ["serve", "--dev", "--profile", profile, "--port", String(port)], {
     env: { ...process.env, MINI_HOME: profile, MINI_KEYSTORE: "keyfile" }, stdio: ["ignore", out, out],
@@ -99,17 +100,22 @@ try {
   log("model/models →", JSON.stringify(listed).slice(0, 400));
   assert(JSON.stringify(listed).includes(model), `the host lists ${model} to the Agent`);
 
+  const contextOnly = process.env.STELLAR_CONTEXT_TEST === "1";
   const vitest = (extra = {}) => new Promise((res) => {
     const env = { ...process.env, HARNESS_EVAL_BACKEND: "host", HARNESS_EVAL_LIVE: "1", HARNESS_EVAL_HOST_URL: host,
       HARNESS_EVAL_HOST_TOKEN: appToken, HARNESS_EVAL_MODELS: key, HARNESS_EVAL_BUDGET_TOKENS: budget,
       EVAL_REPORT: "1", HARNESS_EVAL_REPORT_PATH: report, ANTHROPIC_API_KEY: "", ...extra };
     for (const k of Object.keys(env)) if (env[k] === undefined) delete env[k];
-    const child = spawn("pnpm", ["exec", "vitest", "run", "test/harness-eval/host-live.test.ts"], { cwd: agentDir, stdio: "inherit", env });
+    const child = spawn("pnpm", ["exec", "vitest", "run", contextOnly ? "test/harness-eval/context-live.test.ts" : "test/harness-eval/host-live.test.ts"], { cwd: agentDir, stdio: "inherit", env });
     child.on("exit", (code) => res(code));
   });
 
   // ---------------------------------------------------------------- the eval: every live scenario, through the host
   const code = await vitest();
+  if (contextOnly) {
+    assert(code === 0, "Qwen4 used the current identity, project and intended connection");
+    return;
+  }
   // The run loaded the model, so the server now says what window it gave it; the host's list must say the same,
   // since that number is what the Agent compacts against. A server that already unloaded it proves nothing.
   const ps = await fetch(`${stellar}/api/ps`, { signal: AbortSignal.timeout(5000) }).then((r) => r.json()).catch(() => ({}));
@@ -151,6 +157,10 @@ try {
     assert(down !== 0, "the run fails when the host is stopped (so the eval depends on the host, not on stellar directly)");
   }
   log("OK", `report ${report}`);
+}
+
+try {
+  await evaluate();
 } catch (error) {
   failed = true;
   console.error(error);

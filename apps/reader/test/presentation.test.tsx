@@ -80,6 +80,20 @@ describe("keys", () => {
     expect(onExit).not.toHaveBeenCalled();
   });
 
+  it("does not turn a page while an input method is choosing or committing text", async () => {
+    await mount();
+    for (const k of ["ArrowRight", "ArrowDown", "Enter", " "]) {
+      expect(key(k, { isComposing: true }, root()).defaultPrevented, k).toBe(false);
+    }
+    const committing = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    Object.defineProperty(committing, "keyCode", { value: 229 });
+    act(() => { root().dispatchEvent(committing); });
+    expect(committing.defaultPrevented).toBe(false);
+    expect(onGo).not.toHaveBeenCalled();
+    expect(key("ArrowRight", {}, root()).defaultPrevented).toBe(true);
+    expect(onGo).toHaveBeenCalledExactlyOnceWith(4);
+  });
+
   it("lets Enter and Space press the Exit button without turning a page", async () => {
     await mount();
     for (const k of ["Enter", " "]) expect(key(k, {}, exitBtn()).defaultPrevented, k).toBe(false);
@@ -342,4 +356,19 @@ describe("fullscreen", () => {
     changed();
     expect(onExit).not.toHaveBeenCalled();
   });
+});
+
+it("lets the visible page's Retry button retry without advancing the presentation", async () => {
+  const retry = vi.fn();
+  await act(() => render(
+    <Presentation page={3} pages={12} onGo={onGo} onExit={onExit}>
+      <div class="page-error"><p>This page could not be shown</p><button type="button" onClick={retry}><span>Retry</span></button></div>
+    </Presentation>, host));
+  const label = host.querySelector(".page-error button span");
+  if (!label) throw new Error("missing Retry button");
+  fire(label, "click");
+  expect(retry).toHaveBeenCalledOnce();
+  expect(onGo).not.toHaveBeenCalled();
+  fire(root(), "click");
+  expect(onGo).toHaveBeenCalledExactlyOnceWith(4);
 });

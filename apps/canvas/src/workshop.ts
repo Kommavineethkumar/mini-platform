@@ -172,15 +172,21 @@ export function ownSession(e: Stored<unknown>): Session | null {
  * published last. Null when there is none.
  */
 export function readSession(entries: readonly Stored<unknown>[]): Session | null {
-  let running: Session | null = null, done: Session | null = null;
+  let running: Session | null = null;
+  let done: { session: Session; at: number; seq: number } | null = null;
   for (const e of entries) {
     const s = ownSession(e);
     if (!s) continue;
     const start = s.opened.collect ?? 0;
     if (s.stage !== "published") { if (!running || start < (running.opened.collect ?? 0) || (start === running.opened.collect && s.id < running.id)) running = s; }
-    else if (!done || (s.opened.published ?? 0) > (done.opened.published ?? 0)) done = s;
+    else {
+      const at = s.opened.published ?? 0;
+      if (!done || at > done.at || (at === done.at && (e.seq > done.seq || (e.seq === done.seq && s.id < done.session.id)))) {
+        done = { session: s, at, seq: e.seq };
+      }
+    }
   }
-  return running ?? done;
+  return running ?? done?.session ?? null;
 }
 
 // ---------------------------------------------------------------- the stage machine

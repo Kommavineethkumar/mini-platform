@@ -61,3 +61,8 @@
 /* What a typed number waits for or came to, under the row's title. */
 .pt-num-say { color: var(--ink2); }
 .pt-num .btn[aria-disabled="true"] { opacity: var(--op-disabled); cursor: default; }
+/* In a split, the pane panel's line naming the pane and what the split holds (settings.html#point). Long app names wrap. */
+.pt-split { overflow-wrap: anywhere; }
+/* The count before the hint while pointing (pointCount.ts): "Pointing: 167 settings, 14 parts". */
+.pt-tally { font-weight: var(--fw-medium, 500); color: var(--ink); }
+.pt-tally::after { content: "·"; margin-inline: var(--sp-1); color: var(--muted); }

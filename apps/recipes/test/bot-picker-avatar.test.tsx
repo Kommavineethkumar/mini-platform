@@ -6,6 +6,7 @@ import { mini } from "@mini/sdk";
 import { botLook } from "@mini/kit";
 import { botsFromList } from "../src/core";
 import { BotPicker } from "../src/ui/BotPicker";
+import { api } from "../src/ui/api";
 
 const row = (id: string, more: Record<string, unknown> = {}) => ({ id, title: id, role: "Helper", mode: "ask", enabled: true, paused: false, circuitState: "closed", ...more });
 
@@ -123,4 +124,28 @@ it("tells a bot that cannot run in its row and cannot be newly chosen, and keeps
   expect((a as HTMLButtonElement | undefined)?.disabled).toBe(true);
   await act(async () => { a?.click(); });
   expect(onChange).not.toHaveBeenCalled();
+});
+
+it("can retry a temporarily unavailable Bot list without closing its containing editor", async () => {
+  const bots = vi.spyOn(api, "bots")
+    .mockRejectedValueOnce(new Error("Agent is temporarily unavailable"))
+    .mockResolvedValue(botsFromList({ bots: [row("saved-bot"), row("new-bot")] }));
+  const onChange = vi.fn();
+  const root = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(() => render(<BotPicker label="Bot" value="saved-bot" savedTitle="Saved bot" onChange={onChange} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Agent not available"));
+    expect(root.querySelector("button.mini-listbox")?.textContent).toContain("Saved bot");
+    const retry = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Retry listing Bots");
+    expect(retry).toBeDefined();
+    await act(() => { retry?.click(); retry?.click(); });
+    await vi.waitFor(() => expect(root.textContent).not.toContain("Agent not available"));
+    expect(bots).toHaveBeenCalledTimes(2);
+    expect(onChange).not.toHaveBeenCalled();
+    const rows = await openList(root);
+    const newBot = rows.find(row => row.textContent?.includes("new-bot"));
+    expect(newBot).toBeDefined();
+    await act(() => newBot?.click());
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("new-bot", "new-bot");
+  } finally { await act(() => render(null, root)); root.remove(); }
 });

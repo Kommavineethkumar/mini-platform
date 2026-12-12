@@ -157,9 +157,32 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
 /** Id lookups for one state, built once per `buildEntries` so each entry is O(1) instead of a scan of every tab. */
 export interface StateIndex { tabs: ReadonlyMap<string, Tab>; groups: ReadonlyMap<string, Group> }
 
+const stateIndexCache = new WeakMap<readonly Tab[], Map<string, Tab>>();
+const groupIndexCache = new WeakMap<readonly Group[], Map<string, Group>>();
+
+function tabMapOf(tabs: readonly Tab[]): Map<string, Tab> {
+  let m = stateIndexCache.get(tabs);
+  if (!m) {
+    m = new Map();
+    for (const t of tabs) m.set(t.id, t);
+    stateIndexCache.set(tabs, m);
+  }
+  return m;
+}
+
+function groupMapOf(groups: readonly Group[]): Map<string, Group> {
+  let m = groupIndexCache.get(groups);
+  if (!m) {
+    m = new Map();
+    for (const g of groups) m.set(g.id, g);
+    groupIndexCache.set(groups, m);
+  }
+  return m;
+}
+
 export const indexState = (s: TabsState): StateIndex => ({
-  tabs: new Map(s.tabs.map((t) => [t.id, t])),
-  groups: new Map(s.groups.map((g) => [g.id, g])),
+  tabs: tabMapOf(s.tabs),
+  groups: groupMapOf(s.groups),
 });
 
 export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, ix: StateIndex = indexState(s)): SidebarEntry {
@@ -232,26 +255,164 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
   return e;
 }
 
+/** Cache built entries and serialized bodies per Tab object when all entry inputs are unchanged. */
+interface CachedTabEntry {
+  index: number;
+  active: boolean;
+  isStateActive: boolean;
+  loading: boolean;
+  audible: boolean;
+  asking: string | undefined;
+  mute: TabMuteStatus | undefined;
+  ownerInstance: string | undefined;
+  ownerEngine: string | undefined;
+  group: Group | undefined;
+  groupsRef: readonly Group[];
+  parent: string | undefined;
+  openerPrivate: boolean | undefined;
+  originalId: string | undefined;
+  originalPrivate: boolean | undefined;
+  iconsRef: EntryEnv["icons"];
+  icon: string | undefined;
+  enginesList: EngineMenuCtx["engines"] | undefined;
+  enginesCurrent: string | undefined;
+  enginesRules: EngineMenuCtx["rules"] | undefined;
+  effectiveEngine: string | undefined;
+  inspect: boolean;
+  entry: SidebarEntry;
+  thumb: string | undefined;
+  withThumb: SidebarEntry | undefined;
+}
+const tabEntryCache = new WeakMap<Tab, CachedTabEntry>();
+const entryBodyJson = new WeakMap<SidebarEntry, string>();
+
+/** Build an entry for `t`, reusing the previous SidebarEntry (and cached body JSON) when nothing it reads changed. */
+function cachedTabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, ix: StateIndex): SidebarEntry {
+  const prev = tabEntryCache.get(t);
+  const g = t.group ? ix.groups.get(t.group) : undefined;
+  const opener = t.parentId && t.parentId !== t.id ? ix.tabs.get(t.parentId) : undefined;
+  const parent = opener ? (t.parentId ?? undefined) : undefined;
+  const original = t.forkedFrom && t.forkedFrom !== t.id ? ix.tabs.get(t.forkedFrom) : undefined;
+  const owner = env.owners?.[t.id];
+  const ownerInstance = owner?.instance;
+  const ownerEngine = owner?.engine;
+  const mute = env.mute?.[t.id];
+  const active = env.activeId === t.id && !t.snoozedUntil;
+  const isStateActive = t.id === s.activeId;
+  const loading = Boolean(owner?.loading ?? env.loading?.has(t.id));
+  const audible = Boolean((owner?.audible ?? env.audible?.has(t.id)) && !(t.muted && !mute));
+  const asking = owner ? owner.asking : env.asking?.[t.id];
+  const inspect = !!env.inspect?.(t.id);
+  const eng = env.engines;
+  const enginesList = eng?.engines;
+  const enginesCurrent = eng?.current;
+  const enginesRules = eng?.rules;
+  const effectiveEngine = eng ? eng.effective(t.id) : undefined;
+
+  let icon: string | undefined;
+  let sameIcon = false;
+  if (prev && prev.iconsRef === env.icons) {
+    icon = prev.icon;
+    sameIcon = true;
+  } else {
+    const host = t.private ? "" : hostOf(t.url);
+    icon = host ? env.icons?.[host] : undefined;
+    sameIcon = !!prev && prev.icon === icon;
+  }
+
+  if (
+    prev &&
+    sameIcon &&
+    prev.index === index &&
+    prev.active === active &&
+    prev.isStateActive === isStateActive &&
+    prev.loading === loading &&
+    prev.audible === audible &&
+    prev.asking === asking &&
+    prev.mute === mute &&
+    prev.ownerInstance === ownerInstance &&
+    prev.ownerEngine === ownerEngine &&
+    prev.group === g &&
+    prev.groupsRef === s.groups &&
+    prev.parent === parent &&
+    prev.openerPrivate === opener?.private &&
+    prev.originalId === original?.id &&
+    prev.originalPrivate === original?.private &&
+    prev.enginesList === enginesList &&
+    prev.enginesCurrent === enginesCurrent &&
+    prev.enginesRules === enginesRules &&
+    prev.effectiveEngine === effectiveEngine &&
+    prev.inspect === inspect
+  ) {
+    prev.iconsRef = env.icons;
+    return prev.entry;
+  }
+
+  const entry = tabToEntry(t, s, index, env, ix);
+  tabEntryCache.set(t, {
+    index, active, isStateActive, loading, audible, asking, mute, ownerInstance, ownerEngine,
+    group: g, groupsRef: s.groups, parent, openerPrivate: opener?.private,
+    originalId: original?.id, originalPrivate: original?.private,
+    iconsRef: env.icons, icon, enginesList, enginesCurrent, enginesRules, effectiveEngine,
+    inspect, entry, thumb: undefined, withThumb: undefined,
+  });
+  return entry;
+}
+
 /** All entries, in tab order. Thumbnails are attached within a size budget (the active tab never gets one: it is on screen). */
 export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
-  const preview = s.tabs.find(t => t.peek && t.id === env.activeId);
-  if (preview) env = { ...env, activeId: preview.parentId };
-  let tabs = s.tabs.filter(t => !t.peek);
+  let hasPeek = false;
+  for (const t of s.tabs) {
+    if (t.peek) {
+      hasPeek = true;
+      if (t.id === env.activeId) env = { ...env, activeId: t.parentId };
+    }
+  }
+  let tabs: readonly Tab[] = hasPeek ? s.tabs.filter(t => !t.peek) : s.tabs;
   if (tabs.length > MAX_ENTRIES) {
     const keep = new Set([...tabs].sort((a, b) =>
       Number(b.id === env.activeId) - Number(a.id === env.activeId) ||
+      Number((a.snoozedUntil ?? 0) > env.now) - Number((b.snoozedUntil ?? 0) > env.now) ||
       Number(b.pinned) - Number(a.pinned) || b.lastActive - a.lastActive
     ).slice(0, MAX_ENTRIES).map((t) => t.id));
     tabs = tabs.filter((t) => keep.has(t.id));
   }
-  const ix = indexState({ ...s, tabs });
-  const entries = tabs.map((t, i) => tabToEntry(t, s, i, env, ix));
+  const ix: StateIndex = { tabs: tabMapOf(tabs), groups: groupMapOf(s.groups) };
+  const entries = new Array<SidebarEntry>(tabs.length);
+  const withThumb: number[] | undefined = env.thumbs ? [] : undefined;
+  let index = 0;
+  for (const tab of tabs) {
+    const entry = cachedTabToEntry(tab, s, index, env, ix);
+    entries[index] = entry;
+    if (env.thumbs?.[entry.id]) withThumb?.push(index);
+    index++;
+  }
   let budget = MAX_THUMBS_BYTES;
-  for (const e of entries.filter(row => env.thumbs?.[row.id]).sort((a, b) => (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0))) {
-    const th = env.thumbs?.[e.id];
-    if (!th || ix.tabs.get(e.id)?.private || e.state?.active || th.length > MAX_THUMB || !th.startsWith("data:image/") || th.length > budget) continue;
-    budget -= th.length;
-    e.thumbnail = th;
+  if (env.thumbs && withThumb) {
+    if (withThumb.length > 1) {
+      withThumb.sort((a, b) => (entries[b]?.lastActiveAt ?? 0) - (entries[a]?.lastActiveAt ?? 0));
+    }
+    for (const idx of withThumb) {
+      const e = entries[idx];
+      const tab = tabs[idx];
+      if (!e || !tab) continue;
+      const th = env.thumbs[e.id];
+      if (!th || tab.private || e.state?.active || th.length > MAX_THUMB || !th.startsWith("data:image/") || th.length > budget) continue;
+      budget -= th.length;
+      const cached = tabEntryCache.get(tab);
+      if (cached && cached.entry === e && cached.thumb === th && cached.withThumb) {
+        entries[idx] = cached.withThumb;
+      } else {
+        const wrapped: SidebarEntry = { ...e, thumbnail: th };
+        const body = entryBodyJson.get(e);
+        if (body !== undefined) entryBodyJson.set(wrapped, body);
+        if (cached && cached.entry === e) {
+          cached.thumb = th;
+          cached.withThumb = wrapped;
+        }
+        entries[idx] = wrapped;
+      }
+    }
   }
   return entries;
 }
@@ -300,13 +461,19 @@ export function diffEntries(prev: SentEntries, next: SidebarEntry[]): { upsert: 
   const json = new Map<string, SentEntry>();
   const upsert: SidebarEntry[] = [];
   for (const e of next) {
-    const { thumbnail, icon, ...rest } = e;
-    const sent: SentEntry = { body: JSON.stringify(rest), thumb: thumbnail, icon };
+    let body = entryBodyJson.get(e);
+    if (body === undefined) {
+      const { thumbnail: _t, icon: _i, ...rest } = e;
+      body = JSON.stringify(rest);
+      entryBodyJson.set(e, body);
+    }
+    const sent: SentEntry = { body, thumb: e.thumbnail, icon: e.icon };
     json.set(e.id, sent);
     const was = prev.get(e.id);
     if (!was || was.body !== sent.body || was.thumb !== sent.thumb || was.icon !== sent.icon) upsert.push(e);
   }
-  const remove = [...prev.keys()].filter((id) => !json.has(id));
+  const remove: string[] = [];
+  for (const id of prev.keys()) if (!json.has(id)) remove.push(id);
   return { upsert, remove, json };
 }
 
@@ -610,10 +777,18 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
 export function wakeEntries(s: TabsState, existing: SidebarEntry[], wokenIds: string[], now: number): SidebarEntry[] {
   const held = new Map(existing.map((e) => [e.id, e]));
   const out: SidebarEntry[] = [];
+  const waking = new Set(wokenIds);
+  const ix = indexState(s);
+  // The host limits the merged list. Existing rows can still wake when all slots are occupied.
+  let free = MAX_ENTRIES - held.size;
   s.tabs.forEach((t, i) => {
-    if (!wokenIds.includes(t.id)) return;
-    const e = tabToEntry(t, s, i, { now });
+    if (!waking.has(t.id)) return;
     const old = held.get(t.id);
+    if (!old) {
+      if (free <= 0) return;
+      free--;
+    }
+    const e = tabToEntry(t, s, i, { now }, ix);
     if (old?.icon && !t.private) e.icon = old.icon;
     if (old?.thumbnail) e.thumbnail = old.thumbnail;
     out.push(e);

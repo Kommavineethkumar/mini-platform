@@ -114,7 +114,9 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     paintRemoving(review);
   };
   const [note, setNote] = useState("");
-  const [applyCleanup, setApplyCleanup] = useState(false);
+  const [applyCleanup, paintApplyCleanup] = useState(false);
+  const latestApplyCleanup = useRef(false);
+  const setApplyCleanup = (value: boolean) => { latestApplyCleanup.current = value; paintApplyCleanup(value); };
   const running = !!(conv && s.sessions[conv.id]?.running);
   const lastStatus = conv?.lastRunId ? s.runs[conv.lastRunId]?.status : undefined;
   const liveRunId = conv ? s.sessions[conv.id]?.runId : undefined;
@@ -355,7 +357,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
             <div>
               <Button size="sm" disabled={running || busy || !!removing} title={`Commit what is not committed here, then merge ${wt.branch} into ${wt.base} in the main checkout`} onClick={() => {
                 const id = conv.id;
-                const cleanup = applyCleanup;
+                const cleanup = latestApplyCleanup.current;
                 void act(async () => {
                   const r = await c.applyWorktree(id, { cleanup });
                   const text = `Applied ${r.merged.merged} to ${r.merged.into} (${r.merged.sha.slice(0, 7)}).`;

@@ -7,7 +7,6 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { ReviewPanel, type ReviewPanelProps } from "../src/ReviewPanel";
 import { emptyHistory, record, stepHistory, transact, type BoxShape, type Doc, type DocOp, type ShapeId } from "../src/model";
-import type { FeedbackRoom } from "../src/panelHooks";
 
 const [F1, F2, F3, R] = ["c2:1", "c2:2", "c2:3", "c2:4"] as ShapeId[];
 const shape = (o: Partial<BoxShape> = {}): BoxShape => ({ kind: "rect", parent: { id: "root", pos: "a" }, x: 0, y: 0, w: 100, h: 50, rot: 0, fill: "accent", stroke: "accent", ...o });
@@ -20,10 +19,9 @@ afterEach(() => { if (host) { render(null, host); host.remove(); host = null; } 
 
 function mount(o: Partial<ReviewPanelProps> = {}) {
   const writes: DocOp[][] = [];
-  const room = { update: vi.fn(async () => ({ pending: false })) } as unknown as FeedbackRoom;
   const props: ReviewPanelProps = {
     doc: base(), selection: [F1, F2], readOnly: false, onWrite: (ops) => { writes.push(ops); return ops.length > 0; },
-    frame: null, frameName: () => "Frame", threads: [], comments: { room, readOnly: false, full: false },
+    frame: null, frameName: () => "Frame", threads: [], comments: { room: null, readOnly: false, full: false },
     me: { id: "usr_me", name: "Me" }, onOpenComments: vi.fn(), onClose: vi.fn(), ...o,
   };
   const el = document.createElement("div");

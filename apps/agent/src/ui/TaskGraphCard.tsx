@@ -202,11 +202,14 @@ function RecoveryCheck({ inspect }: { inspect: () => Promise<GraphRecovery> }) {
   const [report, setReport] = useState<GraphRecovery>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const reading = useRef(false);
   const check = async () => {
+    if (reading.current) return;
+    reading.current = true;
     setBusy(true); setReport(undefined); setError("");
     try { setReport(await inspect()); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
+    finally { reading.current = false; setBusy(false); }
   };
   return (
     <div>

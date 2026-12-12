@@ -73,7 +73,9 @@ export function boardLine(run: Pick<Run, "liveBoard" | "status"> | undefined, co
     case "none": return "";
     case "closed": return "Board closed. The drawing stays on the board as it was; the task carries on without it.";
     case "refused": return "Canvas did not allow the Agent to draw on the board. The task carries on without it.";
-    case "missing": return "The board is not being drawn: its Canvas pane is closed, or Canvas is not installed. The task carries on; opening the board catches it up.";
+    case "missing": return `The board is not being drawn: its Canvas pane is closed, or Canvas is not installed. ${runLive(run)
+      ? "Open the board to let the Agent draw when it next updates the plan."
+      : "The task ended before its last drawing was confirmed."}`;
     case "failed": return `The last drawing did not reach the board${b?.lastApply?.error ? `: ${b.lastApply.error}` : "."} The Agent tries again at its next step.`;
     case "waiting": return `Starting a board on ${where}.`;
     case "paused": return `Paused on the board: ${held === 1 ? "a step is" : `${held} steps are`} held until an edit made there is answered.`;
@@ -103,7 +105,7 @@ export function boardNotes(run: Pick<Run, "liveBoard" | "status"> | undefined): 
 }
 
 export interface BoardControls {
-  /** "Open board": the board has a link to open. */
+  /** "Open board": reopen a linked frame, or open the pane when a running task has not drawn its first frame. */
   open: boolean;
   /** "Draw this on a board": the run is going and has no board (or its board was closed). */
   draw: boolean;
@@ -117,7 +119,8 @@ export function boardControls(run: Pick<Run, "liveBoard" | "status"> | undefined
   const b = boardStatus(run);
   const live = runLive(run);
   const drawing = !!b?.on && !b.closed;
-  return { open: !!b?.link, draw: live && !drawing, close: live && drawing, continueFrom: !live && !!run && !!b?.frame };
+  const canRecover = live && drawing && b?.lastApply?.applied === false && b.lastApply.reason === "unavailable";
+  return { open: !!b?.link || canRecover, draw: live && !drawing, close: live && drawing, continueFrom: !live && !!run && !!b?.frame };
 }
 
 /** The strip shows for a run with a board, or for a running one that could still get one. */
@@ -146,6 +149,9 @@ export function boardPicks(contexts: ProjectChoice[] | null | undefined): BoardP
 export const pickKey = (board: BoardTarget | undefined): string => (!board?.ws ? "auto" : board.prj ? `prj:${board.ws}:${board.prj}` : `ws:${board.ws}`);
 
 const PARAM_OK = /^[A-Za-z0-9._~,:-]{1,2000}$/;
+// Like Canvas LINK_RULES, accept scoped IDs without widening the other parameters.
+const WORKSPACE_PARAM = /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,95}$/;
+const PROJECT_PARAM = /^[A-Za-z0-9][A-Za-z0-9_./-]{0,63}$/;
 
 /**
  * The pane to open for a board's link. Canvas gives the link (`mini://open?app=dev.mini.canvas&view=main&go=…`); only a
@@ -156,7 +162,11 @@ export function boardPane(link: string | undefined, board?: BoardTarget): { app:
   const params: Record<string, string> = {};
   const q = link && /^mini:\/\/open\?/.test(link) ? new URLSearchParams(link.slice(link.indexOf("?") + 1)) : undefined;
   if (q && q.get("app") === CANVAS_APP && (q.get("view") ?? CANVAS_VIEW) === CANVAS_VIEW) {
-    for (const [k, v] of q) if (k !== "app" && k !== "view" && PARAM_OK.test(v)) params[k] = v;
+    for (const [k, v] of q) {
+      if (k === "app" || k === "view") continue;
+      const rule = k === "ws" ? WORKSPACE_PARAM : k === "prj" ? PROJECT_PARAM : PARAM_OK;
+      if (rule.test(v)) params[k] = v;
+    }
   }
   if (!params.ws && board?.ws) params.ws = board.ws;
   if (!params.prj && board?.prj) params.prj = board.prj;

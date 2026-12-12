@@ -130,10 +130,13 @@ export function beginMove(layout: Layout, ids: readonly ShapeId[], grid = GRID):
   };
   if (parents.size === 1) {
     for (const id of top) grow(boxIn(layout, id));
+    // Connectors can move without offering a box to snap. Keep the real pointer delta in that case.
+    if (x0 === Infinity) return null;
     const [parent] = parents as unknown as [ParentId];
     return { ...collectTargets(layout, parent, new Set(top), grid), box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } };
   }
   for (const id of top) grow(layout.bounds(id));
+  if (x0 === Infinity) return null;
   return { ...collectWorldTargets(layout, new Set(parents), new Set(top), grid), box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } };
 }
 

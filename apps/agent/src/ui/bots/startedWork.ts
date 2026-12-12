@@ -157,7 +157,7 @@ export function startedWork(view: StartedView, conv: Pick<ConversationSummary, "
   const sess = view.sessions[conv.id];
   const liveId = sess?.running ? sess.runId : undefined;
   const run = view.runs[liveId ?? conv.lastRunId ?? ""];
-  const mine = run && run.conversationId === conv.id ? runPieces(view, run, run.id === liveId && open(run.status)) : [];
+  const mine = run && run.conversationId === conv.id ? runPieces(view, run, starterLive(view, run, now)) : [];
   const handed = [...(view.botStarted?.[conv.id] ?? [])].sort((a, b) => b.startedAt - a.startedAt).map((r): StartedPiece => {
     const doer = view.convs?.find((c) => c.id === r.conversationId);
     return {

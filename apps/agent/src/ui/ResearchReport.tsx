@@ -11,7 +11,13 @@ import { copyText } from "./copy";
 import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn } from "./notesFromChat";
 import { citedSources, reportText } from "./researchCite";
 
-export function ResearchReport({ run, reply, c }: { run: Run; reply: string; c: Controller }) {
+type ReportProps = { run: Run; reply: string; c: Controller };
+
+export function ResearchReport(props: ReportProps) {
+  return <ReportView key={props.run.id} {...props} />;
+}
+
+function ReportView({ run, reply, c }: ReportProps) {
   const sources = citedSources(run.sources);
   const [open, setOpen] = useState(false);
   const text = reportText(reply, sources);

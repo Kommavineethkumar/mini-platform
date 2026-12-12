@@ -112,10 +112,13 @@ function JoinActions({ occ, primary, joining, onJoin }: { occ: Occurrence; prima
   );
 }
 
+const scheduleContext = () => JSON.stringify([mini.context?.account, mini.context?.workspace]);
+
 export function App() {
   const [room, setRoom] = useState<Room | null>(null);
   const [privateRoom, setPrivateRoom] = useState<Room | null>(null);
   const roomRef = useRef<Room | null>(null);
+  const roomContext = useRef<string>();
   const privateRef = useRef<Room | null>(null);
   const openGen = useRef(0);
   const joinFlight = useRef<number>();
@@ -156,6 +159,8 @@ export function App() {
     const c = collabApi();
     const openRooms = async (scopeKind?: string) => {
       const gen = ++openGen.current;
+      const context = scheduleContext();
+      roomContext.current = undefined;
       if (!c) { setError("This version of Mini cannot open a shared schedule. Update Mini and try again."); return; }
       roomRef.current?.close();
       privateRef.current?.close();
@@ -175,12 +180,13 @@ export function App() {
         : null;
       try {
         const r = await c.room<ScheduleEvent, never>(SCHEDULE_ROOM, { validate: validEvent });
-        if (gen !== openGen.current) {
+        if (gen !== openGen.current || scheduleContext() !== context) {
           r.close();
           if (privatePromise) void privatePromise.then((res) => { if (res.ok) res.room.close(); });
           return;
         }
         roomRef.current = r;
+        roomContext.current = context;
         setError(null);
         setRoom(r);
         try { mini.ui.setTitle("Schedule", r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
@@ -208,7 +214,10 @@ export function App() {
       }
     };
     void openRooms();
-    const off = c?.onScope((s) => { const r = roomRef.current; if (!r || r.status === "closed" || s.key !== r.scope.key) void openRooms(s.kind); });
+    const off = c?.onScope((s) => {
+      const r = roomRef.current;
+      if (!r || r.status === "closed" || s.key !== r.scope.key || roomContext.current !== scheduleContext()) void openRooms(s.kind);
+    });
     return () => { off?.(); openGen.current++; roomRef.current?.close(); roomRef.current = null; privateRef.current?.close(); privateRef.current = null; };
   }, []);
 
@@ -344,7 +353,7 @@ export function App() {
   const chooseVisibility = privateRoom !== null;
   const roomFor = (isPrivate: boolean): Room | null => {
     const reviewed = isPrivate ? privateRoom : room;
-    return reviewed === (isPrivate ? privateRef.current : roomRef.current) ? reviewed : null;
+    return roomContext.current === scheduleContext() && reviewed === (isPrivate ? privateRef.current : roomRef.current) ? reviewed : null;
   };
   // A shared schedule this role cannot change still lets the person keep their own events beside it.
   const canCreate = !rs.readOnly || (privateRoom !== null && !ps.readOnly);
@@ -397,6 +406,7 @@ export function App() {
   };
 
   const saveNew = async (request: NewEvent, value: ScheduleEvent, visibility: Visibility) => {
+    if (roomContext.current !== scheduleContext()) throw new Error("This workspace changed. Reopen the event in the current schedule.");
     const target = roomFor(visibility === "me" && chooseVisibility);
     if (!target) throw new Error("Your Only me events are not available right now.");
     const first = createAttempts.current.get(request);

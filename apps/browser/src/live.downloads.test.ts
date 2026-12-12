@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("./mini", () => ({ mini: { kv: { get: vi.fn(async () => null), set: vi.fn(async () => undefined) } } }));
 vi.mock("./webview", () => ({ wv: { cancelDownload: vi.fn(async () => ({})) } }));
 
-import { downloads, failDownloadsFor } from "./live";
+import { mini } from "./mini";
+import { downloads, downloadsUnseen, failDownloadsFor, noteDownload } from "./live";
 import type { Download } from "./core/downloads";
 
 const row = (id: string, wvId: string, state: Download["state"]): Download => ({ id, wvId, state, name: `${id}.bin`, url: `https://a.example/${id}`, startedAt: 1 });
@@ -28,4 +29,32 @@ describe("failDownloadsFor", () => {
     failDownloadsFor("wv1");
     expect(downloads.value).toBe(before);
   });
+});
+
+it("keeps live bytes current without writing history or flagging new activity on every progress tick", async () => {
+  vi.useFakeTimers();
+  vi.mocked(mini.kv.set).mockClear();
+  downloads.value = [];
+  downloadsUnseen.value = 0;
+  const ctx = { wvId: "page" };
+  const event = { downloadId: "long", suggestedFilename: "movie.mp4", totalBytes: 1200 };
+  try {
+    noteDownload({ ...event, state: "started" }, ctx);
+    await vi.advanceTimersByTimeAsync(1500);
+    downloadsUnseen.value = 0;
+    for (let i = 1; i <= 1000; i++) {
+      noteDownload({ ...event, state: "progress", receivedBytes: i }, ctx);
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(downloads.peek()[0]?.receivedBytes).toBe(1000);
+    expect(mini.kv.set).toHaveBeenCalledTimes(1);
+    expect(downloadsUnseen.peek()).toBe(0);
+    noteDownload({ ...event, state: "completed", receivedBytes: 1200 }, ctx);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(downloadsUnseen.peek()).toBe(1);
+    expect(mini.kv.set).toHaveBeenCalledTimes(2);
+    expect(mini.kv.set).toHaveBeenLastCalledWith("browser.downloads", [expect.objectContaining({ state: "completed", receivedBytes: 1200 })]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

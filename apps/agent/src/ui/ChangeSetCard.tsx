@@ -2,7 +2,7 @@
 // not atomic. Approve/reject/revert go through the controller (Editor review, `editor.write.v1`, checked restore).
 // AGT-20: the write set is a File / Change / Outcome table under a one-line summary ("Edit 3 files").
 import { Banner, Button, ErrorNote, Pill, Table } from "@mini/kit";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { changeSetClaim, type ChangeSetFile, type ChangeSetOutcome } from "../core/change-set";
 import type { Run } from "../core/types";
 import { HELD_ELSEWHERE, canProposeChangeSet, interruptedChangeSet, type ChangeSetActionResult } from "./changeSetActions";
@@ -20,17 +20,21 @@ const OUTCOME: Record<ChangeSetOutcome, { label: string; kind: "ok" | "warn" | "
 
 export function ChangeSetCard({ c, run }: { c: Controller; run: Run }) {
   const [working, setWorking] = useState(false);
+  const acting = useRef(false);
   const [error, setError] = useState("");
   const cs = run.changeSet;
   if (!cs && !canProposeChangeSet(run)) return null;
 
   const act = async (work: () => Promise<ChangeSetActionResult>) => {
+    if (acting.current) return;
+    acting.current = true;
     setWorking(true);
     setError("");
     try {
       const r = await work();
       if (!r.ok || r.error) setError(r.error ?? "");
     } finally {
+      acting.current = false;
       setWorking(false);
     }
   };

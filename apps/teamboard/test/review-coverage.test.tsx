@@ -18,11 +18,11 @@ const offer: CoverageOffer = { id:"offer", taskId:task.id, offeredBy:"lead", off
 
 function mount(client: PortalClient, meId = "backup", reviewed = task, workflow = "rule", sender?: {
   reviewer: string; people: Array<{id:string; name:string; email:string; role:string}>;
-}, storage?: CoverageReceiptStore, enabled = true) {
+}, storage?: CoverageReceiptStore, enabled = true, writable = true) {
   const api = boardApi(client, { account:meId, workspace:"work", project:"proj" });
   return act(async () => render(<ReviewCoverage key={meId} task={reviewed} meId={meId} workflow={workflow} reviewColumn="review"
     people={sender?.people ?? []} defaultReviewer={sender?.reviewer} controls={api.reviewCoverage} readTask={api.readTaskReview}
-    receiptStore={storage} enabled={enabled} writable/>, root));
+    receiptStore={storage} enabled={enabled} writable={writable}/>, root));
 }
 
 const find = (word: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === word);
@@ -553,3 +553,106 @@ it("requires a fresh Team Board coverage preview after the recipient changes", a
   await vi.waitFor(() => expect(writes()).toHaveLength(1));
   expect(writes()[0]?.[2]).toMatchObject({ toUserId: "other" });
 }, 5000);
+
+it("does not send a review offer if edit access changes while the receipt is saved", async () => {
+  const lead = { reviewer: "lead", people: [
+    { id: "backup", name: "Backup", email: "backup@fixture.test", role: "member" },
+  ] };
+  const request = vi.fn(async (method: string, path: string) => {
+    if (method === "GET" && path.endsWith("/review-coverage")) return { reviewCoverage: 2, offer: null };
+    if (method === "POST") return { offer };
+    return saved;
+  });
+  const client = { request: request as PortalClient["request"] };
+  const original = receiptDevice().scope("lead");
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const storage = { ...original, save: vi.fn(async (submission: Parameters<typeof original.save>[0]) => {
+    await pending;
+    return original.save(submission);
+  }) };
+  await mount(client, "lead", task, "rule", lead, storage);
+  await choose("backup");
+  await click("Preview review offer");
+  await click("Send review offer");
+  expect(storage.save).toHaveBeenCalledTimes(1);
+  await mount(client, "lead", task, "rule", lead, storage, true, false);
+  await act(async () => finish());
+  const writes = () => request.mock.calls.filter(([method]) => method === "POST");
+  await vi.waitFor(() => expect(writes().length + Number(root.textContent?.includes("Nothing was sent"))).toBe(1));
+  expect(writes()).toEqual([]);
+  expect(await original.read()).toBeUndefined();
+  expect(root.textContent).toContain("Nothing was sent");
+  expect(find("Check sent offer")).toBeUndefined();
+});
+
+it.each(["open", "loading"] as const)("requires a fresh exact coverage preview when editing becomes unavailable while it is %s", async stage => {
+  let finish = () => {};
+  const held = new Promise<TaskReview>(resolve => { finish = () => resolve(saved); });
+  let reads = 0;
+  const fresh = { ...saved, task: { ...saved.task, notes: "Fresh notes after editing was restored" }, reviewedRevision: "b".repeat(64) };
+  const request = vi.fn(async (_method: string, path: string, body?: unknown) => {
+    if (path.endsWith("/review-coverage")) return { reviewCoverage: 2, offer };
+    if (path.endsWith("/offer")) return { offer };
+    if (path.endsWith("/accept")) {
+      expect(body).toEqual({ reviewedTaskRevision: fresh.reviewedRevision });
+      return { offer: { ...offer, status: "accepted" } };
+    }
+    reads++;
+    return reads === 1 ? stage === "loading" ? held : saved : fresh;
+  });
+  const api = boardApi({ request: request as PortalClient["request"] }, { account: "backup", workspace: "work", project: "proj" });
+  const show = (writable: boolean) => act(() => render(<ReviewCoverage task={task} meId="backup" workflow="rule" reviewColumn="review"
+    people={[]} controls={api.reviewCoverage} readTask={api.readTaskReview} writable={writable} />, root));
+  try {
+    await show(true);
+    await click("Open review offer");
+    await vi.waitFor(() => expect(reads).toBe(1));
+    if (stage === "open") await vi.waitFor(() => expect(find("Accept review")?.disabled).toBe(false));
+    await show(false);
+    await show(true);
+    await act(async () => { finish(); await held; });
+    await vi.waitFor(() => expect(find("Decline review")?.disabled).toBe(false));
+    expect(find("Accept review")).toBeUndefined();
+    expect(root.textContent).not.toContain(saved.task.notes);
+    expect(request.mock.calls.filter(([method]) => method === "POST")).toEqual([]);
+    await click("Open review offer");
+    await vi.waitFor(() => expect(root.textContent).toContain(fresh.task.notes));
+    await click("Accept review");
+    await vi.waitFor(() => expect(root.textContent).toContain("You accepted this review"));
+    expect(request.mock.calls.filter(([method]) => method === "POST")).toHaveLength(1);
+  } finally { finish(); }
+});
+
+it("retires only the unused review-offer check when its task sheet closes before sending", async () => {
+  const lead = { reviewer: "lead", people: [{ id: "backup", name: "Backup", email: "backup@fixture.test", role: "member" }] };
+  const request = vi.fn(async (method: string, path: string) => {
+    if (method === "GET" && path.endsWith("/review-coverage")) return { reviewCoverage: 2, offer: null };
+    if (method === "POST") throw new Error("No offer should be sent from a closed sheet");
+    return saved;
+  });
+  const client = { request: request as PortalClient["request"] };
+  const original = receiptDevice().scope("lead");
+  let allowWrite = () => {};
+  const held = new Promise<void>(resolve => { allowWrite = resolve; });
+  const storage = { ...original, save: vi.fn(async (submission: Parameters<typeof original.save>[0]) => {
+    await held;
+    return original.save(submission);
+  }), clear: vi.fn(original.clear) };
+  try {
+    await mount(client, "lead", task, "rule", lead, storage);
+    await choose("backup");
+    await click("Preview review offer");
+    await click("Send review offer");
+    expect(storage.save).toHaveBeenCalledTimes(1);
+    const submission = storage.save.mock.calls[0]?.[0];
+    if (!submission) throw new Error("Missing local review-offer reservation");
+    await act(() => render(null, root));
+    await act(async () => { allowWrite(); await held; });
+    await mount(client, "lead", task, "rule", lead, storage);
+    expect(await original.read()).toBeUndefined();
+    expect(find("Check sent offer")).toBeUndefined();
+    expect(storage.clear).toHaveBeenCalledExactlyOnceWith(submission);
+    expect(request.mock.calls.filter(([method]) => method === "POST")).toEqual([]);
+  } finally { allowWrite(); }
+});

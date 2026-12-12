@@ -1,7 +1,7 @@
 // Shared snapshots and team skills (PORTAL_API.md § Shared snapshots, § Team skills): what teammates shared with the
 // organisation, and the instructions the organisation gives its members' agents.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Field, IconButton, KV, Pill, Section, Segmented, Select, Sheet, Tabs, TextArea, Tile, ago } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, IconButton, KV, Pill, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, Note, Page, SearchBox, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { useLive, useSession } from "../session";
@@ -32,8 +32,9 @@ export function Shared() {
   }, [params]);
   return (
     <Page>
-      <PageHead title="Shared and skills" sub="Snapshots your teammates shared, partner reviews, and the instructions your organisation, workspaces and projects give their agents." />
-      <Tabs<Tab> label="Shared and skills" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "partners", label: "Partner review" }, { value: "skills", label: "Team skills" }]} />
+      <PageHead title="Shared" sub="Snapshots your teammates shared, partner reviews, and the instructions your organisation, workspaces and projects give their agents." />
+      {/* Library's page tabs sit above this section (nav.ts), so its own views are a Segmented control, one level down. */}
+      <div class="portal-subtabs"><Segmented<Tab> label="Shared views" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "partners", label: "Partner review" }, { value: "skills", label: "Team skills" }]} /></div>
       {tab === "snapshots" ? <Snapshots key={JSON.stringify([s.account, s.org.id])} takeLaunch={takeSnapshotLaunch} /> : tab === "partners" ? <Partners initial={s.nav.params.ref} /> : <Skills />}
     </Page>
   );
@@ -402,16 +403,31 @@ function SkillSheet({ skill, scope, onClose, onEdit, onRetracted }: { skill: Ski
   const old = useResource(() => api.scopedSkill(org, scope, skill.name, version), [org, skill.name, version], version === skill.version);
   const shown = version === skill.version ? skill : old.data;
   const where = skillScopeLabel(scope, s.org);
+  const canRetract = canRetractScoped(scope, s.role, s.org);
+  const scopeId = scope.kind === "org" ? "" : scope.id;
+  const review = useMemo(() => ({ abort: new AbortController(), pending: false }),
+    [s.account, s.me.user.id, org, scope.kind, scopeId, skill.name, skill.version, canRetract]);
+  useLayoutEffect(() => () => review.abort.abort(), [review]);
+  const close = () => { review.abort.abort(); onClose(); };
+  const current = () => canRetract && !review.abort.signal.aborted && api.getAccount() === s.account;
 
   const retract = async () => {
-    if (!(await confirmDialog({ title: `Retract ${skill.name}?`, body: `Every version is withdrawn and agents in ${where === "Org" ? "the organisation" : where.replace(/^(Workspace|Project) · /, "")} stop using it on their next sync. Publishing the name again starts at v${skill.version + 1}.`, confirmLabel: "Retract skill" }))) return;
-    await run({ done: `Retracted ${skill.name}` }, () => api.retractScopedSkill(org, scope, skill.name), onRetracted);
+    if (!current() || review.pending) return;
+    review.pending = true;
+    const { signal } = review.abort;
+    try {
+      if (!(await confirmDialog({ title: `Retract ${skill.name}?`, body: `Every version is withdrawn and agents in ${where === "Org" ? "the organisation" : where.replace(/^(Workspace|Project) · /, "")} stop using it on their next sync. Publishing the name again starts at v${skill.version + 1}.`, confirmLabel: "Retract skill", signal })) || !current()) return;
+      await run({ done: `Retracted ${skill.name}`, signal }, async () => {
+        try { await api.retractScopedSkill(org, scope, skill.name); }
+        finally { if (!current()) review.abort.abort(); }
+      }, onRetracted);
+    } finally { review.pending = false; }
   };
 
   return (
-    <Sheet title={<span class="mono">{skill.name}</span>} label={`Skill ${skill.name}`} sub={skill.description || undefined} width={540} onClose={onClose}
+    <Sheet title={<span class="mono">{skill.name}</span>} label={`Skill ${skill.name}`} sub={skill.description || undefined} width={540} onClose={close}
       footer={<>
-        {canRetractScoped(scope, s.role, s.org) && <Button kind="danger" onClick={retract}>Retract</Button>}
+        {canRetract && <Button kind="danger" onClick={retract}>Retract</Button>}
         <span style={{ flex: 1 }} />
         {shown && <CopyButton text={shown.body} label="Copy" />}
         {publisher && <Button kind="primary" icon="edit" onClick={onEdit}>Publish new version</Button>}

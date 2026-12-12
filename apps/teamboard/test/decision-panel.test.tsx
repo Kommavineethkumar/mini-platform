@@ -281,7 +281,8 @@ it("checks Team Board work review history before accepting a record action", asy
   const a = api({ taskDecisions: get });
   await act(() => render(h(WorkDecisionsPanel, { task: workA, api: a as never, tasks: [decision, workA], canEdit: true }), host));
   await vi.waitFor(() => expect(text()).toContain("Synthetic work review unavailable"));
-  const selector = host.querySelector('select[aria-label="Decision this work was reviewed under"]') as HTMLSelectElement;
+  const selector = host.querySelector<HTMLSelectElement>('select[aria-label="Decision this work was reviewed under"]');
+  if (!selector) throw new Error("Expected decision selector");
   await act(() => { selector.value = "dec"; selector.dispatchEvent(new Event("change", { bubbles: true })); });
   expect(btn("Record review")?.disabled).toBe(true);
   await act(() => btn("Record review")?.click());
@@ -295,4 +296,63 @@ it("checks Team Board work review history before accepting a record action", asy
   expect(a.recordDecisionReview).not.toHaveBeenCalled();
   await click(btn("Record review"));
   expect(a.recordDecisionReview).toHaveBeenCalledExactlyOnceWith("dec", "task", "wa");
+});
+
+it.each(["outcome", "rationale"] as const)("only suggests a decision with a completed %s", async field => {
+  const a = api();
+  await showRecord(a);
+  await click(btn("Suggest a change"));
+  const input = host.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#dr-${field}`);
+  if (!input) throw new Error("Expected decision input");
+  const form = host.querySelector<HTMLFormElement>(".dr-form");
+  if (!form) throw new Error("Expected decision form");
+  const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await act(() => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = "ka";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    submit();
+  });
+  expect(a.suggestDecision).not.toHaveBeenCalled();
+  await act(() => {
+    input.value = "確認";
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    expect(a.suggestDecision).not.toHaveBeenCalled();
+    submit(); submit();
+  });
+  expect(a.suggestDecision).toHaveBeenCalledExactlyOnceWith("dec", expect.objectContaining({ [field]: "確認", baseVersion: 2 }));
+});
+
+it("keeps a decision draft after its base is superseded and only submits on an explicitly reviewed new base", async () => {
+  const current = ver(3, { current: true, outcome: "Teammates approved a newer policy" });
+  const read = vi.fn(async () => record({ current, versions: [current, v2, v1] })).mockResolvedValueOnce(record());
+  const suggest = vi.fn()
+    .mockRejectedValueOnce(new Error("This decision changed since you opened it."))
+    .mockResolvedValueOnce({});
+  await showRecord(api({ decision: read, suggestDecision: suggest }));
+  await click(btn("Suggest a change"));
+  const outcome = host.querySelector<HTMLInputElement>("#dr-outcome");
+  const reason = host.querySelector<HTMLTextAreaElement>("#dr-rationale");
+  if (!outcome || !reason) throw new Error("Missing decision draft");
+  await act(() => {
+    outcome.value = "My proposed outcome";
+    outcome.dispatchEvent(new Event("input", { bubbles: true }));
+    reason.value = "Keep this rationale";
+    reason.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click(btn("Suggest"));
+  expect(text()).toContain("Teammates approved a newer policy");
+  expect(outcome.value).toBe("My proposed outcome");
+  expect(reason.value).toBe("Keep this rationale");
+  await click(btn("Suggest"));
+  const form = outcome.closest("form");
+  if (!form) throw new Error("Missing decision form");
+  await act(() => { form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })); });
+  expect(suggest).toHaveBeenCalledExactlyOnceWith("dec", expect.objectContaining({ baseVersion: 2 }));
+  await click(btn("Use version 3 as draft base"));
+  expect(suggest).toHaveBeenCalledTimes(1);
+  await click(btn("Suggest"));
+  expect(suggest).toHaveBeenNthCalledWith(2, "dec", expect.objectContaining({
+    baseVersion: 3, outcome: "My proposed outcome", rationale: "Keep this rationale",
+  }));
 });

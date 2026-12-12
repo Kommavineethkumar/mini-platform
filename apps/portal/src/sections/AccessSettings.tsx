@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, KV, Pill, Radio, Section, TextArea } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
@@ -31,32 +31,43 @@ function AccessForm({ access, onSaved }: { access: OrgAccess; onSaved: (v: Loade
   const [d, setD] = useState<AccessDraft>(() => draftFromAccess(access));
   const [show, setShow] = useState(false);
   const [busy, wrap] = useBusy();
-  useEffect(() => setD(draftFromAccess(access)), [access]);
+  const draft = useRef(d);
+  const saving = useRef(false);
+  useLayoutEffect(() => { draft.current = draftFromAccess(access); setD(draft.current); }, [access]);
   const errors = useMemo(() => validateAccess(d), [d]);
   const dirty = accessDirty(d, access);
-  const set = <K extends keyof AccessDraft>(k: K, v: AccessDraft[K]) => setD((x) => ({ ...x, [k]: v }));
+  const set = <K extends keyof AccessDraft>(k: K, v: AccessDraft[K]) => {
+    if (saving.current) return;
+    draft.current = { ...draft.current, [k]: v };
+    setD(draft.current);
+  };
 
-  const save = () => {
+  const save = async () => {
+    if (saving.current) return;
     setShow(true);
-    if (Object.keys(errors).length) return;
-    return wrap(async () => {
-      let next: Loaded | undefined;
-      await run({ done: "Access settings saved" }, async () => (next = await api.putOrgAccess(org, accessBody(d))));
-      if (next) onSaved(next);
-    });
+    const current = draft.current;
+    if (Object.keys(validateAccess(current)).length || !accessDirty(current, access)) return;
+    saving.current = true;
+    try {
+      await wrap(async () => {
+        let next: Loaded | undefined;
+        await run({ done: "Access settings saved" }, async () => (next = await api.putOrgAccess(org, accessBody(current))));
+        if (next) onSaved(next);
+      });
+    } finally { saving.current = false; }
   };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
       <Section title="Joining" sub="who can become a member" right={<Button kind="primary" disabled={busy || !dirty} onClick={save}>Save access settings</Button>}>
-        <div role="radiogroup" aria-label="How people join" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+        <fieldset disabled={busy} aria-label="How people join" style={{ border: 0, padding: 0, margin: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           {JOIN_MODES.map((m) => <Radio key={m.value} name="join-mode" checked={d.joinMode === m.value} onChange={() => set("joinMode", m.value)} label={m.label} sub={m.sub} />)}
-        </div>
+        </fieldset>
         {d.joinMode === "invite_only" ? (
           <div><Button onClick={() => s.go("members", { invite: "1" })}>Invite people</Button></div>
         ) : (
           <div style={{ maxWidth: 560 }}>
-            <TextArea label="Allowed email domains" rows={2} mono value={d.domains} onInput={(v) => set("domains", v)} placeholder="acme.com, eng.acme.com" />
+            <TextArea label="Allowed email domains" rows={2} mono value={d.domains} disabled={busy} onInput={(v) => set("domains", v)} placeholder="acme.com, eng.acme.com" />
             {show && errors.domains ? <div class="hint"><Problem text={errors.domains} /></div> : <div class="hint">Separate with commas or new lines. Public mail providers such as gmail.com are not accepted.</div>}
             <div style={{ marginTop: "var(--sp-25)" }}>
               {d.joinMode === "domain_auto_join"

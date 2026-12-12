@@ -131,7 +131,7 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
               </div>
             )}
 
-            <SettingGroup id="engines-list" title="Engines on this computer" sub="Only engines this computer can run are listed">
+            <SettingGroup id="engines-list" title="Ways Mini can browse on this computer" sub="The browser engines this computer can run (WebKit, Chromium or CEF). Others are not listed.">
               <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
                 {ordered.map((e) => {
                   const pr = progress[e.id] ?? (e.download?.phase ? ({ id: e.id, ...e.download } as EngineProgress) : undefined);

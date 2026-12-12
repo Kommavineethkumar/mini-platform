@@ -10,6 +10,8 @@
 // has focus the button goes. The toast's Approve guard (frame/tideCells.tsx) starts again whenever the button comes or
 // goes, so the press can never land on an Approve that slid under the pointer. No button while someone else may be
 // looking (the reduced toast names no app), for Mini's own pages, or for a pane in another workspace or not on screen.
+// The island card's request row (frame/Island.tsx) and the Missed notices tray's (frame/tideAsks.tsx) offer the same button
+// by the same rule; their press also closes the card or tray once focus has moved, and restarts their Approve guard too.
 import type { ApprovalRequest } from "@mini/types";
 import { labTide } from "../state/labSignals";
 import { recordLabUse } from "../state/labUse";

@@ -44,6 +44,34 @@ pub fn risk_for(s: SideEffect) -> Risk {
 
 /// Glob with `*` (any run of chars). `terminal.*` matches `terminal.run.v1`.
 pub fn glob_match(pattern: &str, text: &str) -> bool {
+    if pattern == "*" {
+        return true;
+    }
+    if pattern.is_ascii() && text.is_ascii() {
+        let p = pattern.as_bytes();
+        let t = text.as_bytes();
+        let (mut pi, mut ti, mut star, mut mark) = (0usize, 0usize, None::<usize>, 0usize);
+        while ti < t.len() {
+            if pi < p.len() && (p[pi] == t[ti] || p[pi] == b'?') {
+                pi += 1;
+                ti += 1;
+            } else if pi < p.len() && p[pi] == b'*' {
+                star = Some(pi);
+                mark = ti;
+                pi += 1;
+            } else if let Some(s) = star {
+                pi = s + 1;
+                mark += 1;
+                ti = mark;
+            } else {
+                return false;
+            }
+        }
+        while pi < p.len() && p[pi] == b'*' {
+            pi += 1;
+        }
+        return pi == p.len();
+    }
     let p: Vec<char> = pattern.chars().collect();
     let t: Vec<char> = text.chars().collect();
     let (mut pi, mut ti, mut star, mut mark) = (0usize, 0usize, None::<usize>, 0usize);
@@ -177,7 +205,9 @@ fn where_matches(rule_where: &str, target: Option<&str>) -> bool {
         Some(t) => {
             glob_match(rule_where, t)
                 || (rule_where.starts_with('/') && t.starts_with(rule_where.trim_end_matches('*')))
-                || t.ends_with(&format!(".{rule_where}"))
+                || (t.len() > rule_where.len()
+                    && t.ends_with(rule_where)
+                    && t.as_bytes()[t.len() - rule_where.len() - 1] == b'.')
         }
     }
 }

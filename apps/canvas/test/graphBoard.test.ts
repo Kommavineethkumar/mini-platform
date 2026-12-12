@@ -307,6 +307,22 @@ describe("the board back to a graph", () => {
     expect(two.graph.groups).toBeUndefined();
   });
 
+  it("copies the visible flow direction through a teammate's rotated frame", () => {
+    const outer = sid("r:1"), inner = sid("r:2");
+    const row = docOf([
+      [outer, box({ kind: "frame", w: 500, h: 300, rot: Math.PI / 2 })],
+      [inner, box({ kind: "frame", w: 450, h: 150, x: 15, y: 35, parent: { id: outer, pos: "V" } })],
+      ["r:3", box({ text: "Draft", parent: { id: inner, pos: "V" } })],
+      ["r:4", box({ text: "Review", x: 300, parent: { id: inner, pos: "b" } })],
+      ["r:5", { kind: "connector", parent: { id: inner, pos: "c" }, from: { shape: sid("r:3"), side: "auto" },
+        to: { shape: sid("r:4"), side: "auto" }, route: "elbow", fromHead: "none", toHead: "arrow", stroke: "accent" }],
+    ]);
+    const result = boardToGraph(row, buildTree(row), [outer]);
+    expect(result.graph.direction).toBe("TB");
+    expect(result.graph.nodes.map(node => node.label)).toEqual(["Draft", "Review"]);
+    expect(result.graph.edges).toEqual([{ from: "n1", to: "n2" }]);
+  });
+
   it("reads the way the edges run as the graph's direction", () => {
     const row = docOf([
       ["r:1", box({ x: 0 })], ["r:2", box({ x: 300, parent: { id: "root", pos: "b" } })],

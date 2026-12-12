@@ -1,12 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import { setTabDrag } from "./mini";
+import { takePage } from "./pages";
+import { dispatch, refreshTabs, tabs } from "./state";
+import { activate } from "./tabActions";
 
 vi.mock("./mini", () => ({ mini: { app: { id: "dev.mini.browser" } }, setTabDrag: vi.fn() }));
 vi.mock("./pages", () => ({ takePage: vi.fn() }));
 vi.mock("./state", () => ({ dispatch: vi.fn(), instanceId: () => "i1", refreshTabs: vi.fn(), tabs: { value: { tabs: [] } } }));
 vi.mock("./tabActions", () => ({ activate: vi.fn() }));
 
-import { startTabDrag } from "./tabDrag";
+import { dropTab, startTabDrag } from "./tabDrag";
+import type { Tab } from "./core/types";
 
 const drag = (priv: boolean) => {
   vi.mocked(setTabDrag).mockClear();
@@ -37,5 +41,53 @@ describe("dragging a tab", () => {
     const payload = JSON.parse(data.get("application/x-mini-browser-tab") ?? "{}");
     expect(payload).toMatchObject({ url: "https://p.example/x", title: "Secret title" });
     expect(JSON.stringify(vi.mocked(setTabDrag).mock.calls)).toContain("p.example");
+  });
+});
+
+
+describe("dropping a tab on a specific tab", () => {
+  const tab = (id: string): Tab => ({ id, url: "https://fixture.example/", title: id, pinned: false, private: false, agent: false, group: null, lastActive: 1 });
+  const event = () => ({
+    preventDefault: vi.fn(), stopPropagation: vi.fn(), dataTransfer: {
+      getData: () => JSON.stringify({ tabId: "source", appId: "dev.mini.browser" }),
+    },
+  }) as unknown as DragEvent;
+
+  it("does not take the dragged tab if the drop target vanished during refresh", async () => {
+    vi.clearAllMocks();
+    tabs.value.tabs = [tab("source"), tab("target")];
+    vi.mocked(refreshTabs).mockImplementationOnce(async () => { tabs.value.tabs = [tab("source")]; });
+    await dropTab(event(), "target");
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(activate).not.toHaveBeenCalled();
+    expect(takePage).not.toHaveBeenCalled();
+  });
+
+  it("leaves selection untouched when a background tab is dropped onto itself", async () => {
+    vi.clearAllMocks();
+    tabs.value.tabs = [tab("source"), tab("target")];
+    await dropTab(event(), "source");
+    expect(setTabDrag).toHaveBeenCalledExactlyOnceWith({ active: false });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(activate).not.toHaveBeenCalled();
+    expect(takePage).not.toHaveBeenCalled();
+  });
+
+  it("still activates a tab dropped into the pane rather than onto a tab", async () => {
+    vi.clearAllMocks();
+    tabs.value.tabs = [tab("source"), tab("target")];
+    await dropTab(event());
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(activate).toHaveBeenCalledExactlyOnceWith("source");
+    expect(takePage).toHaveBeenCalledExactlyOnceWith("source");
+  });
+
+  it("still moves and takes a tab when its specific target is present", async () => {
+    vi.clearAllMocks();
+    tabs.value.tabs = [tab("source"), tab("target")];
+    await dropTab(event(), "target");
+    expect(dispatch).toHaveBeenCalledWith({ type: "moveTo", id: "source", groupId: null, order: 0 });
+    expect(activate).toHaveBeenCalledWith("source");
+    expect(takePage).toHaveBeenCalledWith("source");
   });
 });

@@ -172,6 +172,38 @@ describe("scroll gesture signals", () => {
     release();
   });
 
+  it("ends an already quiet scroll when the canvas detaches before its buffered End is sent", async () => {
+    let release: () => void = () => {};
+    const send = vi.fn(async (_events: InputEvent[], _scroll?: ScrollMark) => {});
+    send.mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; }));
+    const q = new InputQueue(send);
+    q.push(wl(10));
+    void q.flush();
+    await vi.advanceTimersByTimeAsync(SCROLL_END_MS);
+    expect(marks(send)).toEqual(["start:1"]);
+    q.clear(true);
+    expect(marks(send)).toEqual(["start:1"]);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(marks(send)).toEqual(["start:1", "end:0"]);
+  });
+
+  it("keeps a scroll continuous when the canvas rebinds before a buffered End", async () => {
+    let release: () => void = () => {};
+    const send = vi.fn(async (_events: InputEvent[], _scroll?: ScrollMark) => {});
+    send.mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; }));
+    const q = new InputQueue(send);
+    q.push(wl(10));
+    void q.flush();
+    q.clear(true);
+    q.push(wl(15));
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(marks(send)).toEqual(["start:1", "-:1"]);
+    await vi.advanceTimersByTimeAsync(SCROLL_END_MS + 10);
+    expect(marks(send)).toEqual(["start:1", "-:1", "end:0"]);
+  });
+
   it("ends a started gesture when the canvas is unbound, and forgets it when the surface closes", async () => {
     const send = vi.fn(async (_events: InputEvent[], _scroll?: ScrollMark) => {});
     const q = new InputQueue(send);

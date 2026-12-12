@@ -167,6 +167,10 @@ export class LiveboardEngine {
     });
   }
 
+  private canApply(): boolean {
+    return !this.closed && this.canvas.status !== "closed" && this.room.status !== "closed" && !this.canvas.readOnly && !this.room.readOnly;
+  }
+
   /** `canvas.liveboard.apply.v1`. A doc that is not one is an error; a board that cannot take it is `applied: false`. */
   apply(input: ApplyInput): Promise<ApplyOutput> {
     const raw = input as unknown as Record<string, unknown> | null;
@@ -175,9 +179,11 @@ export class LiveboardEngine {
     const doc = input.doc, resolves = readResolves(raw?.resolve);
     if (!this.here(raw?.board)) return Promise.resolve({ applied: false });
     return this.next(async () => {
-      if (this.closed || this.canvas.readOnly || this.room.readOnly) return { applied: false };
+      if (!this.canApply()) return { applied: false };
       // People's edits first: one not yet in the books would be drawn over.
       await this.look(doc.task);
+      // During the wait the pane may have moved to another board. The old engine must not use its layout or writer.
+      if (!this.canApply()) return { applied: false };
       const host = this.host(), task = doc.task;
       const others = new Map(this.tasks().filter(([t]) => t !== task));
       const plan = planApply(doc, resolves, { board: host.board(), entry: this.entry(task), others, nextId: host.nextId, now: this.now() });
@@ -185,9 +191,11 @@ export class LiveboardEngine {
       if (plan.ops.length && !host.commit(plan.ops)) return { applied: false };
       const touched = new Set(plan.ops.map((o) => o.id));
       await this.confirmed(touched);
+      if (!this.canApply()) return { applied: false };
       const entry = stamp(plan.entry, touched, this.host().board(), this.info);
       if (JSON.stringify(entry) !== JSON.stringify(this.entry(task)) && !(await this.keep(taskKey(task), entry))) return { applied: false };
       await this.point(doc);
+      if (!this.canApply()) return { applied: false };
       this.docs.set(task, doc);
       if (doc.status === "complete") { this.running.delete(task); this.docs.delete(task); } else this.running.add(task);
       void this.deliver(task, true);
@@ -246,6 +254,7 @@ export class LiveboardEngine {
     const seen: string[] = [];
     try {
       for (const batch of batches) {
+        if (this.closed) break;
         const out = await call(EDITS_ACTION, { task, ...(link ? { link } : {}), edits: batch });
         const list = typeof out === "object" && out !== null ? (out as { seen?: unknown }).seen : undefined;
         const sent = new Set(batch.map((e) => e.id));

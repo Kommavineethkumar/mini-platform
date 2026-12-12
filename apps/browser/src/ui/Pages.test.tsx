@@ -6,11 +6,13 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 const store = new Map<string, unknown>();
+const context: { workspace?: string } = {};
 let useAtomicBookmarks = false;
 vi.mock("../mini", () => ({
   standalone: false, isVisible: () => true, iframeRect: async () => null, refreshRect: async () => null, hostRole: async () => null, viewId: () => "main", viewInstance: () => "i1", viewParams: () => ({}),
   ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
+    context,
     on: () => () => {},
     kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { store.delete(k); }, list: async () => [] },
     ui: { toast: vi.fn(), openView: vi.fn() }, cap: vi.fn(async (capability?: string, op?: string, args?: { key: string; expected: { value?: unknown }; replacement: { value?: unknown } }) => {
@@ -28,7 +30,7 @@ const S = await import("../state");
 const P = await import("./Pages");
 const { mini } = await import("../mini");
 const { parseBookmarkHtml, mergeBookmarkImport, safeBookmarkUrl, IMPORT_MAX } = await import("../core/bookmarkImport");
-const { emptyBookmarks } = await import("../core/bookmarks");
+const { addBookmark, emptyBookmarks, findBookmark } = await import("../core/bookmarks");
 /** `v`, or a failed test when it is missing. */
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
@@ -185,6 +187,8 @@ const flush = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.
 const mount = async (privateTab = false) => { await act(() => { render(<P.StartPage onOpen={onOpen} privateTab={privateTab} />, root); }); await flush(); };
 const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s);
 const byLabel = (l: string) => root.querySelector<HTMLElement>(`[aria-label="${l}"]`);
+const openScopes = async () => { await act(async () => { must(root.querySelector<HTMLButtonElement>(".start-scope-chip"), "scope chip").click(); }); };
+const radio = (text: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.trim() === text);
 const btn = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 /** The import preview (ONB-18), drawn on the page's body. */
 const preview = () => document.body.querySelector<HTMLElement>('[role="dialog"]');
@@ -202,6 +206,7 @@ const type = async (text: string) => {
 };
 
 beforeEach(() => {
+  delete context.workspace;
   store.clear(); onOpen.mockClear();
   S.history.value = []; S.bookmarks.value = emptyBookmarks(); S.settings.value = { ...S.settings.value, searchEngine: "duckduckgo" };
   P.startersHidden.value = null;
@@ -236,22 +241,27 @@ describe("StartPage", () => {
     await mount();
     await type("flex gap");
     expect(onOpen).toHaveBeenLastCalledWith("https://www.bing.com/search?q=flex+gap");
+    expect(root.querySelector('[role="radiogroup"]')).toBeNull();
+    await openScopes();
     const group = q('[role="radiogroup"]')!;
     expect(group.getAttribute("aria-label")).toBe("Search with");
     expect([...group.querySelectorAll('[role="radio"]')].map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([["Web", "true"], ["GitHub", "false"], ["MDN", "false"], ["Wikipedia", "false"]]);
-    await act(() => { btn("MDN")!.click(); });
-    expect(btn("MDN")!.getAttribute("aria-checked")).toBe("true");
-    expect(q<HTMLInputElement>("input[name=q]")!.placeholder).toBe("Search MDN or enter address");
+    await act(() => { must(radio("MDN"), "MDN scope").click(); });
+    expect(q(".start-scope-chip")?.textContent).toBe("MDN");
+    expect(q<HTMLInputElement>("input[name=q]")?.placeholder).toBe("Search MDN or type an address");
+    expect(q(".start-scope-chip")?.getAttribute("aria-label")).toBe("Search with: MDN");
+    expect(root.querySelector('[role="radiogroup"]')).toBeNull();
     await type("flex gap");
     expect(onOpen).toHaveBeenLastCalledWith("https://developer.mozilla.org/en-US/search?q=flex%20gap");
   });
 
   it("submits the current start-page query and the latest rapid scope choice", async () => {
     await mount();
+    await openScopes();
     const group = q('[role="radiogroup"]');
     const form = q("form");
     const input = q<HTMLInputElement>("input[name=q]");
-    const github = btn("GitHub");
+    const github = radio("GitHub");
     if (!group || !form || !input || !github) throw new Error("Start search controls are missing");
     const submit = (value: string) => {
       input.value = value;
@@ -264,7 +274,7 @@ describe("StartPage", () => {
       submit("grid layout");
     });
     expect(onOpen.mock.calls).toEqual([["https://developer.mozilla.org/en-US/search?q=grid%20layout"]]);
-    expect(btn("MDN")?.getAttribute("aria-checked")).toBe("true");
+    expect(radio("MDN")?.getAttribute("aria-checked")).toBe("true");
     await act(() => { github.click(); submit("new query"); });
     expect(onOpen.mock.calls).toEqual([
       ["https://developer.mozilla.org/en-US/search?q=grid%20layout"],
@@ -295,7 +305,8 @@ describe("StartPage", () => {
 
   it("keeps focus with the latest scope interaction without a delayed focus steal", async () => {
     await mount();
-    const web = btn("Web"), github = btn("GitHub"), mdn = btn("MDN");
+    await openScopes();
+    const web = radio("Web"), github = radio("GitHub"), mdn = radio("MDN");
     if (!web || !github || !mdn) throw new Error("Missing search scope pills");
     const right = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
     await act(async () => {
@@ -308,16 +319,18 @@ describe("StartPage", () => {
       web.click();
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     });
-    expect(document.activeElement).toBe(web);
-    expect(web.getAttribute("aria-checked")).toBe("true");
+    // Choosing a scope closes the list and returns to the field.
+    expect(document.activeElement).toBe(q("input[name=q]"));
+    expect(q(".start-scope-chip")?.textContent).toBe("Web");
   });
 
   it("moves between scope pills with arrow keys", async () => {
     await mount();
+    await openScopes();
     const group = q('[role="radiogroup"]')!;
     await act(() => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
-    expect(btn("Wikipedia")!.getAttribute("aria-checked")).toBe("true");
-    expect(btn("Wikipedia")!.tabIndex).toBe(0);
+    expect(radio("Wikipedia")?.getAttribute("aria-checked")).toBe("true");
+    expect(radio("Wikipedia")?.tabIndex).toBe(0);
   });
 
   it("does nothing for an empty field", async () => {
@@ -329,10 +342,10 @@ describe("StartPage", () => {
   it("never shows 'Nothing here yet' on a fresh install: starter tiles and an import instead", async () => {
     await mount();
     expect(root.textContent).not.toContain("Nothing here yet");
-    expect(root.querySelector('[aria-labelledby="starter-cap"]')).toBeTruthy();
+    expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeTruthy();
     expect(byLabel("Open Wikipedia")).toBeTruthy();
     expect(byLabel("Add GitHub to bookmarks")).toBeTruthy();
-    expect(btn("Import bookmarks…")).toBeTruthy();
+    expect(btn("Bring your bookmarks from another browser")).toBeTruthy();
     expect(q('[role="status"][aria-live="polite"]')).toBeTruthy();
     await act(() => { byLabel("Open Wikipedia")!.click(); });
     expect(onOpen).toHaveBeenCalledWith("https://en.wikipedia.org/");
@@ -356,21 +369,21 @@ describe("StartPage", () => {
     await mount();
     await act(async () => { btn("Hide suggestions")!.click(); });
     await flush();
-    expect(root.querySelector('[aria-labelledby="starter-cap"]')).toBeNull();
+    expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
     expect(store.get(P.HIDE_STARTERS_KEY)).toBe(true);
     expect(btn("Show suggestions")).toBeTruthy();
     act(() => { render(null, root); });
     P.startersHidden.value = null;
     await mount();
-    expect(root.querySelector('[aria-labelledby="starter-cap"]')).toBeNull();
+    expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
   });
 
   it("shows recent pages instead of suggestions once there is history", async () => {
     S.history.value = [{ url: "https://a.example/", title: "A site", visitedAt: 1 } as any];
     await mount();
     expect(root.querySelector('section[aria-label="Recently visited"]')!.textContent).toContain("A site");
-    expect(root.querySelector('[aria-labelledby="starter-cap"]')).toBeNull();
-    expect(btn("Import bookmarks…")).toBeUndefined();
+    expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
+    expect(btn("Bring your bookmarks from another browser")).toBeUndefined();
   });
 
   it("imports a bookmarks file and announces the count", async () => {
@@ -427,14 +440,16 @@ describe("StartPage", () => {
   it("in a private tab: a shield card and the address field, no suggestions or import", async () => {
     await mount(true);
     expect(q("h1")!.textContent).toBe("Private tab");
+    expect(root.querySelector('section[aria-label="Private browsing"]')).toBeNull();
+    await act(async () => { must(btn("What this means"), "disclosure").click(); });
     const shield = root.querySelector('section[aria-label="Private browsing"]')!;
     expect(shield).toBeTruthy();
     expect(shield.textContent).toContain("No history");
     expect(shield.textContent).toContain("Cookies cleared on close");
     expect(shield.textContent).toContain("Kept from the agent");
     expect(q("form.start-search.private")).toBeTruthy();
-    expect(root.querySelector('[aria-labelledby="starter-cap"]')).toBeNull();
-    expect(btn("Import bookmarks…")).toBeUndefined();
+    expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
+    expect(btn("Bring your bookmarks from another browser")).toBeUndefined();
     await type("example.org");
     expect(onOpen).toHaveBeenCalledWith("https://example.org/");
   });
@@ -483,6 +498,25 @@ describe("StartPage", () => {
     expect(input.value).toBe("Next folder");
     await act(() => add.click());
     await vi.waitFor(() => expect(S.bookmarks.value.folders.map(x => x.name).sort()).toEqual(["Next folder", "Reviewed name"]));
+  });
+
+  it("does not create a bookmark folder until the input method has finished its name", async () => {
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const input = must(q<HTMLInputElement>('input[placeholder="New folder"]'));
+    const add = must(byLabel("Add folder"));
+    const write = vi.spyOn(mini.kv, "set").mockClear();
+    const type = (value: string) => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
+    try {
+      await act(() => { input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); type("こう"); });
+      await act(async () => { add.click(); });
+      await flush();
+      expect(S.bookmarks.value.folders.map(f => f.name)).toEqual([]);
+      expect(write).not.toHaveBeenCalled();
+      await act(() => { input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); type("航路"); });
+      await act(async () => { add.click(); });
+      await vi.waitFor(() => expect(S.bookmarks.value.folders.map(f => f.name)).toEqual(["航路"]));
+      expect(write).toHaveBeenCalledTimes(1);
+    } finally { write.mockRestore(); }
   });
 
   it("does not show a folder that failed to save and lets the user retry its name", async () => {
@@ -608,7 +642,7 @@ it("finishes the selected bookmarks import before accepting another file", async
     await act(() => { pick(first); pick(second); });
     expect(readFirst).toHaveBeenCalledTimes(1);
     expect(readSecond).not.toHaveBeenCalled();
-    expect(btn("Import bookmarks…")?.disabled).toBe(true);
+    expect(btn("Bring your bookmarks from another browser")?.disabled).toBe(true);
     expect(q(".imp-status")?.textContent).toBe("Reading the file…");
     expect(S.bookmarks.value.items).toEqual([]);
   } finally { await act(async () => { finish(CHROME); await held; }); }
@@ -648,7 +682,7 @@ it("does not overwrite saved bookmarks from the cached list when storage cannot 
     await vi.waitFor(() => expect(preview()?.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t confirm the bookmark import"));
     expect(store.get(key)).toEqual(saved);
     expect(recipes.checked).toBe(false);
-    expect(btn("Import bookmarks…")?.disabled).toBe(true);
+    expect(btn("Bring your bookmarks from another browser")?.disabled).toBe(true);
     spy.mockRestore();
     await importNow();
     expect(preview()).toBeNull();
@@ -788,6 +822,65 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
     await vi.waitFor(() => expect(statusText()).not.toContain("Renamed"));
   });
 
+  it.each([
+    { kind: "bookmark", name: "Ferry timetable" },
+    { kind: "folder", name: "Travel" },
+  ])("does not undo a newer saved $kind rename from another pane", async ({ kind, name }) => {
+    await seed();
+    await act(() => must(byLabel(`Rename ${kind} ${name}`)).click());
+    const field = must(q<HTMLInputElement>(`input[aria-label="New name for ${kind} ${name}"]`));
+    await typeIn(field, "Local name");
+    await key_(field, "Enter");
+    await vi.waitFor(() => expect(btn("Undo")).toBeDefined());
+    const current = structuredClone(saved());
+    if (kind === "folder") must(current.folders[0]).name = "Newer name";
+    else must(current.items[0]).title = "Newer name";
+    store.set(key, current);
+    const write = vi.spyOn(mini.kv, "set");
+    try {
+      await act(() => must(btn("Undo")).click());
+      await vi.waitFor(() => expect(btn("Undo")).toBeUndefined());
+      expect(write).not.toHaveBeenCalled();
+      expect(saved()).toEqual(current);
+      expect(root.textContent).toContain(`That ${kind} was renamed again. Kept its current name.`);
+    } finally { write.mockRestore(); }
+  });
+
+  it("waits for final composed text before saving a blurred bookmark rename", async () => {
+    await seed();
+    await act(() => must(byLabel("Rename bookmark Ferry timetable"), "rename").click());
+    const field = must(q<HTMLInputElement>('input[aria-label="New name for bookmark Ferry timetable"]'), "field");
+    await act(() => { field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    await typeIn(field, "こう");
+    await act(() => { field.blur(); });
+    await flush();
+    expect(saved().items[0].title).toBe("Ferry timetable");
+    expect(field.isConnected).toBe(true);
+    await act(() => {
+      field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      field.value = "航路";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(saved().items[0].title).toBe("航路"));
+    expect(field.isConnected).toBe(false);
+  });
+
+  it("saves the committed name when composition ends just before blur", async () => {
+    await seed();
+    await act(() => must(byLabel("Rename bookmark Ferry timetable"), "rename").click());
+    const field = must(q<HTMLInputElement>('input[aria-label="New name for bookmark Ferry timetable"]'), "field");
+    await act(() => { field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    await typeIn(field, "こう");
+    await act(() => {
+      field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      field.blur();
+      field.value = "航路";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(saved().items[0].title).toBe("航路"));
+    expect(field.isConnected).toBe(false);
+  });
+
   it("Escape leaves the name as it was and writes nothing", async () => {
     await seed();
     const write = vi.spyOn(mini.kv, "set");
@@ -832,4 +925,150 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
     await typeIn(search, "nothing like it");
     expect(root.textContent).toContain("No matching bookmarks");
   });
+});
+
+it("lets the user retry History Undo after an unconfirmed restore without duplicating a visit", async () => {
+  const key = "browser.history";
+  const row = { url: "https://fixture.example/visit", title: "Kept fixture page", visitedAt: Date.now(), by: "you" as const };
+  store.set(key, [row]);
+  S.history.value = [row];
+  const request = vi.spyOn(mini, "request").mockImplementation(async <T,>(method: string, path: string): Promise<T> =>
+    (method === "POST" && path === "/api/v1/data/clear-browsing" ? { host: 0 } : { entries: [] }) as T);
+  const click = (label: string) => act(async () => { must(btn(label), label).click(); });
+  await act(async () => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+  await click("Clear history");
+  await click("Last hour");
+  await click("Delete");
+  expect(store.get(key)).toEqual([]);
+  await vi.waitFor(() => expect(btn("Undo"), root.textContent).toBeDefined());
+  const save = mini.kv.set.bind(mini.kv);
+  const lost = vi.spyOn(mini.kv, "set").mockImplementationOnce(async (...args) => {
+    await save(...args);
+    throw new Error("Lost the restore reply");
+  });
+  try {
+    await click("Undo");
+    await vi.waitFor(() => expect(root.textContent).toContain("Couldn’t put those pages back."));
+    expect(store.get(key)).toEqual([row]);
+    await click("Undo");
+    await vi.waitFor(() => expect(root.textContent).toContain("Kept fixture page"));
+    expect(store.get(key)).toEqual([row]);
+    expect(root.textContent).toContain("Kept fixture page");
+    expect(btn("Undo")).toBeUndefined();
+  } finally { lost.mockRestore(); request.mockRestore(); }
+});
+
+
+it("does not replay an old bookmark change after switching workspaces", async () => {
+  context.workspace = "first";
+  const replacement = emptyBookmarks();
+  const read = vi.spyOn(mini.kv, "get").mockImplementationOnce(async <T,>() => {
+    context.workspace = "second";
+    store.set("browser.bookmarks", replacement);
+    return emptyBookmarks() as T;
+  });
+  const change = vi.fn(() => addBookmark(emptyBookmarks(), { id: "old", url: "https://first.example/", title: "First", at: 1 }));
+  try {
+    await expect(S.mutateBookmarks(change)).rejects.toThrow("The bookmarks workspace changed.");
+    expect(read).toHaveBeenCalledWith("browser.bookmarks", "first");
+    expect(change).not.toHaveBeenCalled();
+    expect(store.get("browser.bookmarks")).toEqual(replacement);
+  } finally { read.mockRestore(); }
+});
+
+describe("History during workspace changes", () => {
+  const key = "browser.history";
+  const old = { url: "https://first.example/", title: "First", visitedAt: 1, by: "you" as const };
+  const current = { ...old, url: "https://second.example/", title: "Second" };
+  const switchWorkspace = () => {
+    context.workspace = "second";
+    store.set(key, [current]);
+    S.history.value = [current];
+  };
+
+  it.each(["all", "range", "row", "load"])("discards a late %s read after switching", async (action) => {
+    context.workspace = "first";
+    const read = vi.spyOn(mini.kv, "get").mockImplementationOnce(async <T,>() => {
+      switchWorkspace();
+      return [old] as T;
+    });
+    const requests = vi.spyOn(mini, "request").mockClear();
+    try {
+      if (action === "load") await S.loadHistory();
+      else {
+        const clear = action === "range" ? S.clearHistorySince(0) : S.clearHistory(action === "row" ? h => h.url === old.url : undefined);
+        await expect(clear).rejects.toThrow("The History workspace changed.");
+      }
+      expect(store.get(key)).toEqual([current]);
+      expect(S.history.value).toEqual([current]);
+      expect(mini.request).not.toHaveBeenCalled();
+      expect(read).toHaveBeenCalledWith(key, "first");
+    } finally { read.mockRestore(); requests.mockRestore(); }
+  });
+
+  it.each(["all", "range"])("does not start a host %s clear after a workspace change during the local write", async (action) => {
+    context.workspace = "first";
+    store.set(key, [old]);
+    const write = vi.spyOn(mini.kv, "set").mockImplementationOnce(async () => switchWorkspace());
+    const requests = vi.spyOn(mini, "request").mockClear();
+    try {
+      const clear = action === "range" ? S.clearHistorySince(0) : S.clearHistory();
+      await expect(clear).rejects.toThrow("The History workspace changed.");
+      expect(write).toHaveBeenCalledWith(key, [], "first");
+      expect(requests).not.toHaveBeenCalled();
+      expect(S.history.value).toEqual([current]);
+    } finally { write.mockRestore(); requests.mockRestore(); }
+  });
+
+  it("keeps queued visits and title patches out of the next workspace", async () => {
+    context.workspace = "first";
+    const tab = { id: "a", url: old.url, title: "", lastActive: 1, pinned: false, private: false, agent: false };
+    S.noteVisit(tab, old.url, old.title);
+    S.noteTitle(tab, current.url, "First workspace title");
+    switchWorkspace();
+    await S.flushHistory();
+    expect(store.get(key)).toEqual([current]);
+    expect(S.history.value).toEqual([current]);
+  });
+});
+
+it("does not restore an old History deletion into a newly selected workspace", async () => {
+  const key = "browser.history";
+  const row = { url: "https://fixture.example/old-workspace", title: "Old workspace visit", visitedAt: Date.now(), by: "you" as const };
+  const replacement = { ...row, url: "https://fixture.example/current-workspace", title: "Current workspace visit" };
+  context.workspace = "first";
+  store.set(key, [row]);
+  S.history.value = [row];
+  const request = vi.spyOn(mini, "request").mockImplementation(async <T,>(method: string, path: string): Promise<T> =>
+    (method === "POST" && path === "/api/v1/data/clear-browsing" ? { host: 0 } : { entries: [] }) as T);
+  const click = (label: string) => act(async () => { must(btn(label), label).click(); });
+  try {
+    await act(async () => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    await click("Clear history");
+    await click("Last hour");
+    await click("Delete");
+    await vi.waitFor(() => expect(btn("Undo")).toBeDefined());
+    context.workspace = "second";
+    store.set(key, [replacement]);
+    await click("Undo");
+    await flush();
+    expect(store.get(key)).toEqual([replacement]);
+    expect(btn("Undo")).toBeUndefined();
+  } finally { request.mockRestore(); }
+});
+
+it("keeps bookmarks to different sections of the same page as separate entries", () => {
+  const first = "https://fixture.example/guide#Requirements";
+  const second = "https://fixture.example/guide#Examples";
+  let saved = addBookmark(emptyBookmarks(), { id: "req", url: first, title: "Requirements", at: 1 });
+  saved = addBookmark(saved, { id: "ex", url: second, title: "Examples", at: 2 });
+  saved = addBookmark(saved, { id: "same", url: first, title: "Updated requirements", at: 3 });
+  expect(saved.items).toHaveLength(2);
+  expect(findBookmark(saved, first)).toMatchObject({ id: "req", title: "Updated requirements", url: first });
+  expect(findBookmark(saved, second)).toMatchObject({ id: "ex", title: "Examples", url: second });
+
+  const file = `<DL><DT><A HREF="${first}">Requirements</A><DT><A HREF="${second}">Examples</A></DL>`;
+  const scanned = parseBookmarkHtml(file, { existing: [first] });
+  expect(scanned.items.map(row => row.url)).toEqual([second]);
+  expect(scanned.skipped.duplicate).toBe(1);
 });

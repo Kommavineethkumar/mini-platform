@@ -2,7 +2,8 @@
 import { useEffect, useRef } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { SEAM_TAKE_MAX } from "@mini/types/seam";
-import { createLandings, createSources, insertQuote, landedEdit, landSeams, parseSeamQuote, placeSeams, quoteAt, quoteBlock, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamQuoteRefusal, seamUndoRefusal, sourceChangedSeam, sourceSeams, swapLanding, undoLanding } from "../seams";
+import { createLandings, createSources, insertQuote, landedEdit, landSeams, parseSeamQuote, placeSeams, quoteAt, quoteBlock, notesCite, SEAM_CITE, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamQuoteRefusal, seamUndoRefusal, sourceChangedSeam, sourceSeams, swapLanding, undoLanding } from "../seams";
+import { titleOf } from "../core";
 import type { Announce, NotesRefs, Ref } from "../ui/types";
 
 type Sources = Ref<ReturnType<typeof createSources>>;
@@ -26,7 +27,7 @@ export function useSeamSources({ shownSel, taRef }: Pick<NotesRefs, "shownSel" |
 
 /** A paste, drop or quote that lands in the open note, and the seam's Undo / "Take the change" for it. */
 export function useSeamLandings(
-  { selRef, shownSel, draftRef, taRef, readOnlyRef, conflictRef, deletingRef }: NotesRefs,
+  { selRef, shownSel, draftRef, notesRef, taRef, readOnlyRef, conflictRef, deletingRef }: NotesRefs,
   { viewScope, onInput, announce, sources }: { viewScope: "notes" | "trash"; onInput: (text: string) => void; announce: Announce; sources: Sources },
 ) {
   // Living seams, Undo one item (labs; src/seams.ts): a paste or drop that lands in the note being written is kept here,
@@ -126,7 +127,14 @@ export function useSeamLandings(
       return sources.current.take((input as { source?: unknown } | null | undefined)?.source);
     });
     const offUpdate = mini.handle(SEAM_UPDATE, (input: unknown) => seamUpdateActs.current(input));
-    return () => { offQuote(); offLand(); offUndo(); offSource(); offUpdate(); };
+    // A quote's source (round seventy-four): the shell asks only on the person's press of "Quote into ...", for the note a
+    // selection here named; Notes answers that note's title (the open note as it reads now) and opens nothing.
+    const offCite = mini.handle(SEAM_CITE, (input: unknown) => notesCite(input, (id) => {
+      const open = shownSel.current;
+      if (open.kind === "note" && open.id === id) return titleOf(draftRef.current);
+      return notesRef.current?.find((n) => n.id === id)?.title ?? null;
+    }));
+    return () => { offQuote(); offLand(); offUndo(); offSource(); offUpdate(); offCite(); };
   }, []);
   /** Where the person was last writing in the open note (kept on blur), for a quote that arrives while the note is not focused. */
   return { quoteCaret };

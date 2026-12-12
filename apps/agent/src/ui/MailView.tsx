@@ -4,7 +4,7 @@
 import type { Address } from "@mini/types";
 import { Button, Empty, EmptyPanel, Icon, IconSwapButton, Pill, Skeleton, Tabs, ago } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { MAIL_OFF_TEXT, mailRecordLine, mailTabsOf, parseMailAllow, type BotMailRecord, type MailTab } from "../core/mail";
 import type { Controller, UiState } from "./controller";
 import { toastError } from "./common";
@@ -72,8 +72,11 @@ interface Deleted { botId: string; id: string; from: string; subject?: string }
 /** Start, ignore or delete one mail that waits for the owner. */
 function WaitingActions({ c, botId, r, onDeleted }: { c: Controller; botId: string; r: BotMailRecord; onDeleted: (d: Deleted) => void }) {
   const [busy, setBusy] = useState(false);
+  const acting = useRef(false);
   const [note, setNote] = useState("");
   const act = async (what: "start" | "ignore" | "delete") => {
+    if (acting.current) return;
+    acting.current = true;
     setBusy(true);
     setNote("");
     try {
@@ -88,7 +91,7 @@ function WaitingActions({ c, botId, r, onDeleted }: { c: Controller; botId: stri
       }
     } catch (e) {
       setNote(e instanceof Error ? e.message : String(e));
-    } finally { setBusy(false); }
+    } finally { acting.current = false; setBusy(false); }
   };
   const what = r.subject ? `“${r.subject}”` : `the mail from ${r.from}`;
   return (

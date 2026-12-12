@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
-import { CHECKPOINT_PREFIX, MAX_CHECKPOINTS, SNAPSHOT_PREFIX, contentHash, type Checkpoint } from "../src/core";
+import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, RECENT_KEY, SNAPSHOT_PREFIX, contentHash, type Checkpoint } from "../src/core";
 import { fakeCtx } from "./fake-ctx";
 
 function deferred() {
@@ -9,6 +9,78 @@ function deferred() {
   const promise = new Promise<void>((done) => { resolve = done; });
   return { promise, resolve };
 }
+
+function withUnavailableRecent(initial: Record<string, string>, refuse: "get" | "set") {
+  const f = fakeCtx(initial);
+  const base = f.ctx.cap.bind(f.ctx);
+  const tried = vi.fn();
+  f.ctx.cap = async <T>(capability: string, op: string, args?: unknown) => {
+    if (capability === "storage.kv" && op === refuse && (args as { key?: string })?.key === RECENT_KEY) {
+      tried(op);
+      throw new Error("Recent history unavailable");
+    }
+    return base<T>(capability, op, args);
+  };
+  return { ...f, tried };
+}
+
+it("can reopen and continue editing a valid file with a literal replacement character", async () => {
+  const { ctx, unreadable } = fakeCtx({ "draft.txt": "Before", "malformed.txt": "Fixture with invalid bytes" });
+  unreadable.add("malformed.txt");
+  const next = "A literal \uFFFD in the document";
+  await expect(worker["files.write.v1"]({ path: "draft.txt", content: next, expectedRevision: contentHash("Before") }, ctx))
+    .resolves.toMatchObject({ revision: contentHash(next) });
+  await expect(worker["files.read.v1"]({ path: "draft.txt" }, ctx))
+    .resolves.toMatchObject({ preview: { kind: "text", content: next }, revision: contentHash(next) });
+  const updated = `${next} again`;
+  await expect(worker["files.write.v1"]({ path: "draft.txt", content: updated, expectedRevision: contentHash(next) }, ctx))
+    .resolves.toMatchObject({ revision: contentHash(updated) });
+  const failure = await worker["files.read.v1"]({ path: "malformed.txt" }, ctx);
+  expect(failure.preview.kind).toBe("binary");
+  expect(failure).not.toHaveProperty("revision");
+});
+
+describe("Files when Recent history is unavailable", () => {
+  it.each(["get", "set"] as const)("opens readable text and PDFs when the Recent %s fails", async op => {
+    const { ctx, tried } = withUnavailableRecent({ "a.txt": "Fixture text", "b.pdf": "pdf" }, op);
+    await expect(worker["files.read.v1"]({ path: "a.txt" }, ctx)).resolves.toMatchObject({
+      preview: { kind: "text", content: "Fixture text" }, revision: contentHash("Fixture text"),
+    });
+    await expect(worker["files.read.v1"]({ path: "b.pdf" }, ctx)).resolves.toMatchObject({ preview: { kind: "pdf" } });
+    expect(tried).toHaveBeenCalledTimes(2);
+  });
+
+  it("confirms the exact saved revision and its Undo, without replaying the write when Recent fails", async () => {
+    const path = "notes.txt";
+    const { ctx, files, calls, tried } = withUnavailableRecent({ [path]: "before" }, "set");
+    const saved = await worker["files.write.v1"]({ path, content: "after", expectedRevision: contentHash("before") }, ctx);
+    expect(saved).toMatchObject({
+      revision: contentHash("after"),
+      checkpointId: expect.any(String),
+      undo: { action: "files.checkpoint.restore.v1", input: { review: { path, currentHash: contentHash("after") } } },
+    });
+    expect(files.get(path)?.content).toBe("after");
+    expect(calls.filter(c => c.capability === "host.fs" && c.op === "write")).toHaveLength(1);
+    expect(tried).toHaveBeenCalledOnce();
+  });
+
+  it("confirms a completed restore and the safety copy keeping the replaced text when Recent fails", async () => {
+    const path = "notes.txt";
+    const { ctx, files, calls, tried } = withUnavailableRecent({ [path]: "old checkpoint text" }, "get");
+    const { checkpoint } = await worker["files.checkpoint.create.v1"]({ path }, ctx);
+    files.set(path, { content: "keep this edit", kind: "file", mtime: 102 });
+    const diff = await worker["files.checkpoint.diff.v1"]({ id: checkpoint.id }, ctx);
+    const restored = await worker["files.checkpoint.restore.v1"]({ id: checkpoint.id, review: diff.review }, ctx);
+    expect(restored).toMatchObject({
+      restored: true, path, safetyCheckpointId: expect.any(String),
+      undo: { action: "files.checkpoint.restore.v1", input: { id: restored.safetyCheckpointId } },
+    });
+    expect((await worker["files.checkpoint.diff.v1"]({ id: restored.safetyCheckpointId ?? "missing" }, ctx)).diff).toContain("-keep this edit");
+    expect(files.get(path)?.content).toBe("old checkpoint text");
+    expect(calls.filter(c => c.capability === "host.fs" && c.op === "write")).toHaveLength(1);
+    expect(tried).toHaveBeenCalledOnce();
+  });
+});
 
 describe("worker and manifest", () => {
   it("implements all and only the declared worker actions with accurate side effects", () => {
@@ -39,6 +111,26 @@ describe("Files actions", () => {
     await expect(worker["files.read.v1"]({ path: ".env.local" }, ctx)).rejects.toThrow(/blocked/);
     await expect(worker["files.write.v1"]({ path: "keys/id.key", content: "x" }, ctx)).rejects.toThrow(/blocked/);
   });
+  it("does not offer a literal backslash filename that would open a different file", async () => {
+    const literal = "reports\\annual.txt";
+    const nested = "reports/annual.txt";
+    const { ctx } = fakeCtx({ [literal]: "Top-level fixture", [nested]: "Different nested fixture" });
+    const listed = await worker["files.list.v1"]({}, ctx);
+    expect(listed.entries.find(e => e.path === literal)).toMatchObject({
+      blocked: true, blockReason: expect.stringMatching(/backslash/),
+    });
+    expect((await worker["files.list.v1"]({ path: "reports" }, ctx)).entries).toMatchObject([{ path: nested, blocked: false }]);
+    expect(await worker["files.read.v1"]({ path: nested }, ctx)).toMatchObject({ preview: { content: "Different nested fixture" } });
+  });
+
+  it("omits unopenable backslash filenames from name and content matches, without hiding normal nested matches", async () => {
+    const { ctx } = fakeCtx({ "reports\\annual.txt": "Top-level fixture", "reports/annual.txt": "Nested fixture" });
+    const byName = await worker["files.search.v1"]({ query: "annual.txt" }, ctx);
+    const byText = await worker["files.search.v1"]({ query: "Top-level fixture" }, ctx);
+    expect(byName).toMatchObject({ results: [{ path: "reports/annual.txt", match: "name" }], truncated: true });
+    expect(byText).toMatchObject({ results: [], truncated: true });
+  });
+
   it("searches file names and bounded text recursively", async () => {
     const { ctx } = fakeCtx({ "src/needle.ts": "text", "src/app.ts": "safe keyword appears", "other.txt": "unrelated" });
     const found = await worker["files.search.v1"]({ query: "needle" }, ctx);
@@ -111,6 +203,14 @@ describe("Files actions", () => {
     expect((await worker["files.read.v1"]({ path: "rows.csv" }, ctx)).preview).toMatchObject({ kind: "csv", rows: [["a", "b"], ["1", "2"]] });
     expect((await worker["files.read.v1"]({ path: "large.txt", maxBytes: 2 }, ctx)).preview.kind).toBe("oversize");
   });
+  it.each(["docs.v1/pdf", "png", "json", "csv"])("opens an extensionless text file named %s as editable text", async (path) => {
+    const content = "My plain-text notes";
+    const { ctx } = fakeCtx({ [path]: content });
+    await expect(worker["files.read.v1"]({ path }, ctx)).resolves.toMatchObject({
+      path, preview: { kind: "text", content }, revision: expect.any(String),
+    });
+  });
+
   it("reports a PDF without reading its bytes as text, and still lists it as recent", async () => {
     const { ctx, calls } = fakeCtx({ "papers/a.pdf": "%PDF-1.7 not really text" });
     const r = await worker["files.read.v1"]({ path: "papers/a.pdf" }, ctx);
@@ -244,12 +344,50 @@ describe("Files actions", () => {
     expect(listed.checkpoints.some((c) => c.id === first.checkpoint.id)).toBe(false);
     expect(store.has(first.checkpoint.contentKey)).toBe(false);
   });
+  it("refuses an additional bookmark at the limit without removing saved folders", async () => {
+    const { ctx, store, calls } = fakeCtx();
+    const initial = Array.from({ length: 30 }, (_, index) => `folder-${index}`);
+    store.set(BOOKMARK_KEY, initial);
+    await expect(worker["files.bookmark.add.v1"]({ path: "one-too-many" }, ctx)).rejects.toMatchObject({
+      code: "invalid_input",
+      message: expect.stringContaining("Remove a bookmark"),
+    });
+    expect(store.get(BOOKMARK_KEY)).toEqual(initial);
+    expect(calls.filter(call => call.op === "set")).toHaveLength(0);
+
+    const first = "folder-0";
+    expect(await worker["files.bookmark.add.v1"]({ path: first }, ctx)).toEqual({ bookmarks: initial });
+    expect(calls.filter(call => call.op === "set")).toHaveLength(0);
+    await worker["files.bookmark.remove.v1"]({ path: first }, ctx);
+    await expect(worker["files.bookmark.add.v1"]({ path: "one-too-many" }, ctx)).resolves.toMatchObject({
+      bookmarks: [...initial.slice(1), "one-too-many"],
+    });
+  });
+
   it("stores and removes safe workspace bookmarks", async () => {
     const { ctx } = fakeCtx({ "src/a.ts": "x" });
     expect((await worker["files.bookmark.add.v1"]({ path: "src" }, ctx)).bookmarks).toEqual(["src"]);
     expect((await worker["files.bookmark.list.v1"](undefined, ctx)).bookmarks).toEqual(["src"]);
     expect((await worker["files.bookmark.remove.v1"]({ path: "src" }, ctx)).bookmarks).toEqual([]);
   });
+  it.each([
+    ["invalid_input", 'file is not valid UTF-8 text; read it with encoding "base64"', true],
+    ["invalid_input", "that path is not a file", false],
+    ["forbidden", "Permission denied", false],
+    ["not_found", "file not found", false],
+  ] as const)("distinguishes host decode refusals from other read failures (%s: %s)", async (code, message, binary) => {
+    const { ctx } = fakeCtx({ "sample.dat": "fixture" });
+    const cap = ctx.cap.bind(ctx);
+    const failure = Object.assign(new Error(message), { code });
+    ctx.cap = async (capability, op, args) => {
+      if (capability === "host.fs" && op === "read") throw failure;
+      return cap(capability, op, args);
+    };
+    const result = worker["files.read.v1"]({ path: "sample.dat" }, ctx);
+    if (binary) await expect(result).resolves.toMatchObject({ preview: { kind: "binary" } });
+    else await expect(result).rejects.toBe(failure);
+  });
+
   it("shows an image whose bytes are not valid text as an image, and other unreadable files as binary", async () => {
     const { ctx, files, unreadable } = fakeCtx();
     files.set("pic.png", { content: "x", kind: "file", mtime: 1 }); unreadable.add("pic.png");
@@ -286,6 +424,19 @@ describe("Files actions", () => {
       expect(files.has("guides/b.md")).toBe(true);
       expect((await worker["files.bookmark.list.v1"](undefined, ctx)).bookmarks).toEqual(["guides"]);
     });
+    it.each(["get", "set"] as const)("returns the confirmed rename when refreshing Recent cannot %s", async op => {
+      const { ctx, store, files, tried } = withUnavailableRecent({ "a.txt": "Keep these bytes" }, op);
+      store.set(RECENT_KEY, [{ path: "a.txt", size: 16, mtime: 100 }]);
+      const result = worker["files.rename.v1"]({ path: "a.txt", name: "b.txt" }, ctx);
+      try {
+        await expect(result).resolves.toEqual({ path: "b.txt", from: "a.txt", trackingIncomplete: true });
+      } finally {
+        expect(files.has("a.txt")).toBe(false);
+        expect(files.get("b.txt")?.content).toBe("Keep these bytes");
+        expect(tried).toHaveBeenCalledExactlyOnceWith(op);
+      }
+    });
+
     it("moves checkpoints and Recent with a renamed file or folder, so a restore lands on the current name", async () => {
       const { ctx, files } = fakeCtx({ "docs/a.md": "one", "docs/sub/b.md": "two", "top.md": "t" });
       const a = await worker["files.checkpoint.create.v1"]({ path: "docs/a.md" }, ctx);
@@ -316,6 +467,33 @@ describe("Files actions", () => {
       expect(files.has("dir/x.txt")).toBe(true);
       expect([...files.keys()].some((k) => k.startsWith(".rename-"))).toBe(false);
     });
+    it.each([false, true])("reports the recovery name only if rollback also fails (destination taken: %s)", async occupied => {
+      const { ctx, files, flags, calls } = fakeCtx({ "docs/a.txt": "Original content" });
+      flags.caseInsensitive = true;
+      const cap = ctx.cap.bind(ctx);
+      ctx.cap = async <T>(capability: string, op: string, args?: unknown) => {
+        const to = (args as { to?: string })?.to;
+        if (capability === "host.fs" && op === "rename" && to?.endsWith("/A.txt")) {
+          if (occupied) files.set("docs/a.txt", { content: "Added while renaming", kind: "file", mtime: 102 });
+          throw new Error("Destination refused the rename");
+        }
+        return cap<T>(capability, op, args);
+      };
+      const rename = worker["files.rename.v1"]({ path: "docs/a.txt", name: "A.txt" }, ctx);
+      if (occupied) {
+        const error = await Promise.resolve(rename).catch((failure: unknown) => failure);
+        const temporary = [...files.keys()].find(path => path.startsWith("docs/.rename-"));
+        if (!(error instanceof Error) || !temporary) throw new Error("Expected a refused rename and a retained temporary file");
+        expect(error.message).toContain(temporary);
+        expect(files.get(temporary)?.content).toBe("Original content");
+        expect(files.get("docs/a.txt")?.content).toBe("Added while renaming");
+        expect(calls.filter(call => call.op === "rename")).toHaveLength(2); // first move and one rollback; no retries
+      } else {
+        await expect(rename).rejects.toThrow("Destination refused the rename");
+        expect([...files]).toMatchObject([["docs/a.txt", { content: "Original content" }]]);
+      }
+    });
+
     it("refuses to create inside a blocked folder with a plain message", async () => {
       const { ctx, files } = fakeCtx({ ".ssh/id": "k" });
       await expect(worker["files.create.v1"]({ path: ".ssh/new.txt" }, ctx)).rejects.toThrow(/blocked|credential|private/i);

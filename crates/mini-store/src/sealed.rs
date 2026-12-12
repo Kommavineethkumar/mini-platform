@@ -440,7 +440,23 @@ impl Store {
                 .split_whitespace()
                 .map(String::from)
                 .collect();
-        let page = if tokens.is_empty() { limit } else { 500 };
+        let sql_filtered = !tokens.is_empty()
+            && self.protection.is_off()
+            && tokens.iter().all(|t| t.is_ascii());
+        if sql_filtered {
+            for t in &tokens {
+                p.push(Box::new(t.clone()));
+                let idx = p.len();
+                sql.push_str(&format!(
+                    " AND (instr(lower(url), ?{idx}) > 0 OR instr(lower(title), ?{idx}) > 0)"
+                ));
+            }
+        }
+        let page = if tokens.is_empty() || sql_filtered {
+            limit
+        } else {
+            500
+        };
         let mut out = Vec::new();
         // Keyset paging on `(visited_at DESC, id DESC)` (index `history_at_id`): each page seeks past the last row
         // instead of re-reading every earlier row with OFFSET.
@@ -503,9 +519,10 @@ impl Store {
                     .protection
                     .open("history", &hist_aad(&id, "title"), &title)?;
                 // A token has no whitespace, so matching title and url separately equals matching "{title} {url}".
-                if !tokens
-                    .iter()
-                    .all(|t| contains_folded(&title, t) || contains_folded(&url, t))
+                if !sql_filtered
+                    && !tokens
+                        .iter()
+                        .all(|t| contains_folded(&title, t) || contains_folded(&url, t))
                 {
                     continue;
                 }
@@ -526,7 +543,7 @@ impl Store {
                 }
             }
             scanned += n;
-            if tokens.is_empty() || n < page || scanned > 100_000 {
+            if tokens.is_empty() || sql_filtered || n < page || scanned > 100_000 {
                 return Ok(out);
             }
         }

@@ -21,10 +21,10 @@ export function LassoSettings(_props: PageProps) {
 
   return (
     <>
-      <SectionHead title="Lasso" sub="Select text, or capture part of a page, and pick a shortcut." />
+      <SectionHead title="Selection shortcuts" sub="Select text, or capture part of a page, and pick a shortcut." />
       <SettingGroup id="lasso-general" title="Selection">
-        <Setting id="lasso-enabled" title="Show Lasso when I select something" sub="A small bar of shortcuts next to what you select."
-          control={<Toggle on={p.enabled} label="Show Lasso when I select something" onChange={(v) => save({ ...p, enabled: v })} />} />
+        <Setting id="lasso-enabled" title="Show shortcuts when I select something" sub="A small bar of shortcuts next to what you select."
+          control={<Toggle on={p.enabled} label="Show shortcuts when I select something" onChange={(v) => save({ ...p, enabled: v })} />} />
         <Setting id="lasso-answer" title="Answers appear" sub="Where a shortcut that asks the Agent shows its answer."
           control={<Select ariaLabel="Answers appear" value={p.answer} width={210} onChange={(v) => save({ ...p, answer: v })}
             options={[{ value: "panel", label: "Next to the selection" }, { value: "agent", label: "In the Agent" }]} />} />

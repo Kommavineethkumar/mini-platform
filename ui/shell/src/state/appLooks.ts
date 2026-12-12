@@ -210,5 +210,19 @@ export function startAppLookBridge(theme: ReadonlySignal<"light" | "dark">): voi
     const t = theme.value;
     for (const ctx of allFrames()) if (ctx.ready) sendTo(ctx, t);
   });
-  onFrameReady((ctx) => { sent.delete(ctx); sendTo(ctx, theme.peek()); });
+  const seedSent = (ctx: FrameCtx, t: "light" | "dark") => {
+    const m = lookMessages(ctx.appId, t);
+    const look = appearanceMessage();
+    sent.set(ctx, {
+      accent: JSON.stringify(m.accent),
+      contrast: JSON.stringify(m.contrast),
+      pack: JSON.stringify(m.pack),
+      appearance: JSON.stringify(look),
+    });
+  };
+  onFrameReady((ctx) => {
+    sent.delete(ctx);
+    if (ctx.bundledInit) seedSent(ctx, theme.peek());
+    else sendTo(ctx, theme.peek());
+  });
 }

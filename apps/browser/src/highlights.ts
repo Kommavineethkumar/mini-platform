@@ -55,8 +55,29 @@ export function loadHighlights(): Promise<void> {
 
 // One change at a time from this view; each starts from what is stored now, so two Browser views do not lose each other's marks.
 let queue: Promise<unknown> = Promise.resolve();
+function enqueue<T>(run: () => Promise<T>): Promise<T> {
+  const p = queue.then(run, run);
+  queue = p.catch(() => {});
+  return p;
+}
+
+/** Reload what is saved before retiring a conflicted editor, even if this view missed storage.changed. */
+export function refreshHighlights(): Promise<boolean> {
+  const workspace = mini.context?.workspace;
+  const sameView = () => mini.context?.workspace === workspace;
+  return enqueue(async () => {
+    if (!sameView()) return false;
+    const before = highlightStore.peek();
+    const saved = readStore(await kv().get<unknown>(KV.highlights));
+    if (!sameView()) return false;
+    // A storage notification can update this view while the read is outstanding.
+    if (highlightStore.peek() === before) highlightStore.value = saved;
+    return true;
+  });
+}
+
 function change(fn: (s: HighlightStore) => HighlightStore | null): Promise<boolean> {
-  const run = async (): Promise<boolean> => {
+  return enqueue(async () => {
     for (let attempt = 0; attempt < 4; attempt++) {
       const raw = await kv().get<unknown>(KV.highlights);
       const next = fn(readStore(raw));
@@ -71,10 +92,7 @@ function change(fn: (s: HighlightStore) => HighlightStore | null): Promise<boole
       return true;
     }
     throw new Error("Highlights kept changing while saving. Try again.");
-  };
-  const p = queue.then(run, run);
-  queue = p.catch(() => {});
-  return p;
+  });
 }
 
 /**

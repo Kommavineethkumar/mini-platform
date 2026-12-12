@@ -87,10 +87,10 @@ export async function startRegionLasso(tabId: string, d: RegionDeps = live): Pro
   const bounds = d.bounds();
   if (!bounds) return false;
   const s = { tabId, url: t.url, bounds };
-  regionLasso.value = { phase: "starting", ...s };
+  const start: RegionState = { phase: "starting", ...s };
+  regionLasso.value = start;
   const page = await d.capture(tabId, bounds).catch(() => null);
-  const now = regionLasso.peek();
-  if (now?.phase !== "starting" || now.tabId !== tabId) return false;
+  if (regionLasso.peek() !== start) return false;
   if (!page || !still(s)) {
     regionLasso.value = null;
     if (!page) d.fail("Couldn't take a picture of this page. Try again once it has loaded.");

@@ -1,16 +1,21 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { normSearch } from "./projectsearch";
 import { ProjectSearch } from "./sections/ProjectSearch";
 import type { Snapshot } from "./types";
 
-const mocks = vi.hoisted(() => ({ projectSearch: vi.fn(), snapshot: vi.fn(), openView: vi.fn() }));
+const mocks = vi.hoisted(() => ({ workspace: { workspace: "fixture-workspace" }, projectSearch: vi.fn(), snapshot: vi.fn(), openView: vi.fn() }));
 vi.mock("./portal", async (original) => ({ ...(await original<typeof import("./portal")>()), ...mocks }));
 vi.mock("./host", async (original) => ({
-  ...(await original<typeof import("./host")>()), mini: { ui: { openView: mocks.openView, toast: vi.fn() } },
+  ...(await original<typeof import("./host")>()), mini: { context: mocks.workspace, ui: { openView: mocks.openView, toast: vi.fn() } },
 }));
+
+beforeEach(() => {
+  mocks.workspace.workspace = "fixture-workspace";
+  for (const mock of [mocks.projectSearch, mocks.snapshot, mocks.openView]) mock.mockReset();
+});
 
 it("only hands project search picks to Agent while their search is open", async () => {
   const root = document.createElement("div");
@@ -52,12 +57,11 @@ it("rechecks only the sources picked when Ask the Agent is clicked before repain
   document.body.append(root);
   const project = { id: "p1", name: "Pilot", workspaceId: "ws1", workspaceName: "Team" };
   const rows = [{ id: "first", title: "Old pick" }, { id: "second", title: "New pick" }];
-  mocks.projectSearch.mockReset().mockResolvedValue(normSearch({ project, results: rows.map(row => ({ ...row, source: "note", projectId: "p1" })) }, "p1"));
-  mocks.snapshot.mockReset().mockImplementation(async (id: string): Promise<Snapshot> => ({
+  mocks.projectSearch.mockResolvedValue(normSearch({ project, results: rows.map(row => ({ ...row, source: "note", projectId: "p1" })) }, "p1"));
+  mocks.snapshot.mockImplementation(async (id: string): Promise<Snapshot> => ({
     id, projectId: "p1", workspaceId: "ws1", title: id === "first" ? "Old pick" : "New pick",
     kind: "note", authorId: "u1", createdAt: 1, body: id === "first" ? "Old fixture source" : "New fixture source",
   }));
-  mocks.openView.mockClear();
   const button = (label: string) => {
     const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
     if (!found) throw new Error(`Missing ${label}`);
@@ -87,9 +91,7 @@ it.each(["click", "receipt"] as const)("does not hand off earlier project search
   const root = document.body.appendChild(document.createElement("div"));
   const project = { id: "p1", name: "Pilot", workspaceId: "ws1", workspaceName: "Team" };
   const snap: Snapshot = { id: "s1", projectId: "p1", workspaceId: "ws1", title: "Fixture note", kind: "note", authorId: "u1", createdAt: 1, body: "Synthetic selected source" };
-  mocks.projectSearch.mockReset().mockResolvedValue(normSearch({ project, results: [{ id: snap.id, source: "note", title: snap.title, projectId: "p1" }] }, "p1"));
-  mocks.snapshot.mockReset();
-  mocks.openView.mockClear();
+  mocks.projectSearch.mockResolvedValue(normSearch({ project, results: [{ id: snap.id, source: "note", title: snap.title, projectId: "p1" }] }, "p1"));
   let release!: (value: Snapshot) => void;
   const held = new Promise<Snapshot>(resolve => { release = resolve; });
   mocks.snapshot.mockResolvedValue(snap);
@@ -134,10 +136,8 @@ it.each([403, 404])("clears Portal project search titles after lost access (%s)"
   const project = { id: "p1", name: "Pilot", workspaceId: "ws1", workspaceName: "Team" };
   const secret = "Old fixture result title";
   const results = (title: string) => normSearch({ project, results: [{ id: "s1", source: "note", title, projectId: "p1", snippet: "Fixture excerpt" }] }, "p1");
-  mocks.projectSearch.mockReset().mockResolvedValueOnce(results(secret))
+  mocks.projectSearch.mockResolvedValueOnce(results(secret))
     .mockRejectedValueOnce({ status }).mockResolvedValueOnce(results("Current fixture note"));
-  mocks.snapshot.mockReset();
-  mocks.openView.mockClear();
   const button = (label: string) => {
     const b = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === label);
     if (!b) throw new Error(`Missing ${label}`);
@@ -174,12 +174,11 @@ it("discards a refused source from both the refreshed search and the Agent draft
     { id: "s1", source: "note", title: "Readable historical note", projectId: "p1", supersededBy: deniedId },
     { id: deniedId, source: "note", title: "Refused fixture title", projectId: "p1", snippet: "Refused fixture snippet" },
   ] }, "p1");
-  mocks.projectSearch.mockReset().mockResolvedValue(results);
-  mocks.snapshot.mockReset().mockImplementation(async (id: string): Promise<Snapshot> => {
+  mocks.projectSearch.mockResolvedValue(results);
+  mocks.snapshot.mockImplementation(async (id: string): Promise<Snapshot> => {
     if (id === deniedId) throw { status: 403 };
     return { id, projectId: "p1", workspaceId: "ws1", title: "Readable historical note", kind: "note", authorId: "u1", createdAt: 1, body: "Readable fixture source" };
   });
-  mocks.openView.mockClear();
   const button = (label: string) => {
     const b = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === label);
     if (!b) throw new Error(`Missing ${label}`);
@@ -201,6 +200,45 @@ it("discards a refused source from both the refreshed search and the Agent draft
     const handoff = JSON.stringify(mocks.openView.mock.calls);
     expect(handoff).not.toContain("Refused fixture title");
     expect(handoff).not.toContain(deniedId);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("does not hand off picked evidence after switching workspaces during recheck", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const project = { id: "p1", name: "Pilot", workspaceId: "ws1", workspaceName: "Team" };
+  const snap: Snapshot = { id: "s1", projectId: "p1", workspaceId: "ws1", title: "Fixture note", kind: "note", authorId: "u1", createdAt: 1, body: "Synthetic selected source" };
+  let release: ((value: Snapshot) => void) | undefined;
+  const pending = new Promise<Snapshot>(resolve => { release = resolve; });
+  mocks.projectSearch.mockResolvedValue(normSearch({ project, results: [{ id: snap.id, source: "note", title: snap.title, projectId: "p1" }] }, "p1"));
+  mocks.snapshot.mockReturnValueOnce(pending).mockResolvedValue(snap);
+  const need = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing ${label}`);
+    return found;
+  };
+  try {
+    await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
+    await act(async () => need("Search").click());
+    const pick = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    if (!pick) throw new Error("Missing pick");
+    await act(() => pick.click());
+    await act(async () => need("Ask the Agent with 1").click());
+    await vi.waitFor(() => expect(mocks.snapshot).toHaveBeenCalledTimes(1));
+    const finish = release;
+    if (!finish) throw new Error("Missing evidence response");
+    await act(async () => {
+      mocks.workspace.workspace = "different-workspace";
+      finish(snap);
+      await pending;
+    });
+    await vi.waitFor(() => expect(need("Ask the Agent with 1").disabled).toBe(false));
+    expect(mocks.openView).not.toHaveBeenCalled();
+    mocks.workspace.workspace = "fixture-workspace";
+    await act(async () => need("Ask the Agent with 1").click());
+    await vi.waitFor(() => expect(mocks.openView).toHaveBeenCalledTimes(1));
   } finally {
     await act(() => render(null, root));
     root.remove();

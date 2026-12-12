@@ -141,7 +141,8 @@ const AUTO = "";
 function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () => void; onSaved: () => Promise<void> }) {
   const s = useSession();
   const directHealth = row.healthFrom === "portal" ? row.health : null;
-  const before = { description: row.description, status: row.status, health: directHealth, targetDate: row.targetDate, leadUserId: row.leadUserId };
+  // Compare edits to what the editor opened with, not a refreshed row another teammate changed.
+  const before = useRef({ description: row.description, status: row.status, health: directHealth, targetDate: row.targetDate, leadUserId: row.leadUserId }).current;
   const [draft, paintDraft] = useState({
     description: row.description ?? "", status: row.status ?? "" as ProjectStatus | "",
     health: directHealth ?? AUTO as ProjectHealth | "", targetDate: row.targetDate ?? "", leadUserId: row.leadUserId ?? "",
@@ -257,9 +258,13 @@ function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promis
 }
 
 function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: () => void; onPosted: () => Promise<void> }) {
-  const [health, setHealth] = useState<ProjectHealth>(row.health);
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
+  const [draft, paintDraft] = useState({ health: row.health, title: "", body: "" });
+  const latestDraft = useRef(draft);
+  const edit = (next: Partial<typeof draft>) => {
+    latestDraft.current = { ...latestDraft.current, ...next };
+    paintDraft(latestDraft.current);
+  };
+  const { health, title, body } = draft;
   const [show, setShow] = useState(false);
   const [secret, setSecret] = useState(false);
   const [busy, wrap] = useBusy();
@@ -288,13 +293,14 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
     if (posting.current || (confirmation && !confirmation.recent)) return;
     setShow(true);
     setSecret(false);
-    if (Object.keys(errors).length) return;
+    const finished = latestDraft.current;
+    if (Object.keys(updateErrors(finished)).length) return;
     posting.current = true;
     setConfirmation(null);
     try {
       await wrap(async () => {
         try {
-          await api.postProjectUpdate(row.projectId!, { health, body: body.trim(), ...(title.trim() ? { title: title.trim() } : {}) });
+          await api.postProjectUpdate(row.projectId!, { health: finished.health, body: finished.body.trim(), ...(finished.title.trim() ? { title: finished.title.trim() } : {}) });
         } catch (e) {
           if (!active.current) return;
           const error = toPortalError(e);
@@ -327,15 +333,15 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
         <legend class="lbl">Health</legend>
         <div class="portal-toolbar" role="radiogroup" aria-label="Health">
           {HEALTH.map((h) => (
-            <button key={h} type="button" role="radio" aria-checked={health === h} class="portal-choice" onClick={() => setHealth(h)}>
+            <button key={h} type="button" role="radio" aria-checked={health === h} class="portal-choice" onClick={() => edit({ health: h })}>
               <Pill kind={HEALTH_KIND[h]} dot>{HEALTH_LABEL[h]}</Pill>
             </button>
           ))}
         </div>
       </fieldset>
-      <Field label="Title" disabled={busy} value={title} onInput={setTitle} placeholder="Optional, for example Beta shipped" error={show ? errors.title : undefined} />
+      <Field label="Title" disabled={busy} value={title} onInput={title => edit({ title })} placeholder="Optional, for example Beta shipped" error={show ? errors.title : undefined} />
       <div>
-        <TextArea label="Update" disabled={busy} rows={7} value={body} onInput={(v) => { setBody(v); setSecret(false); }} placeholder={"What moved this week\nWhat is next\nWhat is in the way"} />
+        <TextArea label="Update" disabled={busy} rows={7} value={body} onInput={(v) => { edit({ body: v }); setSecret(false); }} placeholder={"What moved this week\nWhat is next\nWhat is in the way"} />
         <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
           {secret ? <span role="alert" style={{ color: "var(--danger-ink)" }}>This looks like it contains a password, token or key. Remove it, then post again.</span>
             : show && errors.body ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span>

@@ -9,6 +9,7 @@ Who may call: **S** shell token, **A** app token (own app only), **X** external 
 | Method | Path | Who | Purpose |
 | --- | --- | --- | --- |
 | GET | `/api/v1/status` | any | `{version, api, role, profile, uptimeMs, capabilities:[id], capabilityAvailability:{[id]:{available, reason?}}, portals:[{id,url,status}]}` |
+| GET | `/api/v1/desktop/capabilities` | any | Current `DesktopCapabilities` or JSON `null` when no desktop is attached. Responses use `Cache-Control: no-store`. |
 | GET | `/api/v1/contexts` | S C | Tree: `{ local: [{id,name,folder?}], accounts: [{id, portalUrl, user:{id,email,name}, orgs:[{id,name,role, workspaces:[{id,name,role, projects:[{id,name,role}]}]}]}], active: Context }` |
 | PUT | `/api/v1/contexts/active` | S | Body `Context` `{ account?: string, org?: string, workspace: string, project?: string }`; emits `context.changed` |
 | POST | `/api/v1/local/workspaces` | S | `{name, folder?}` → workspace |
@@ -17,6 +18,21 @@ Who may call: **S** shell token, **A** app token (own app only), **X** external 
 Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 
 `capabilityAvailability` reports support in the current host runtime, independently of the calling app's grant. For example, a headless `server` reports `host.webview` as `{available:false, reason:"headless"}`, while a desktop host reports it available. A `mobile` host reports `host.pty`, `host.process` and `engine.chromium` as unavailable with `reason:"desktop_only"`. Apps can inspect this map with `mini.capabilities()` or call `mini.hasCapability(id)`; a positive result does not grant the app permission to use that capability.
+
+### Desktop session support
+
+Call `await mini.desktopCapabilities()` after the SDK is ready. A headless host or a desktop still starting up returns `null`.
+When connected to another host the reply describes that host. A missing or invalid token returns HTTP 401.
+The standard restrictions on scoped tokens still apply. Read again when support may have changed.
+
+| Field | Meaning |
+| --- | --- |
+| `display` | `x11`, `wayland`, `appKit`, `win32` or `unknown`. GTK reports the backend it opened. |
+| `globalShortcuts` | Boolean or `null` while the backend probe is pending. An individual chord may still be taken. |
+| `notifications` | OS permission state of `authorized`, `denied`, `unknown` or `unavailable`. User and organization settings still apply. |
+| `tray` | Whether the current desktop supports a tray icon. |
+| `screenCapture` | Whole-screen capture support. Currently false. |
+| `browser` | Built-in `engine` (`webKitGtk`, `wkWebView`, `webView2`) and boolean flags `fullPageCapture`, `jpegCapture`, `siteBlocking`, `projectStores`, `clearProjectStore`. |
 
 ## Accounts (portal connections)
 

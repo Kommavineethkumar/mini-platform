@@ -20,6 +20,10 @@ vi.mock("./session", async (orig) => ({
   ...(await orig<typeof import("./session")>()),
   useSession: () => session,
 }));
+vi.mock("@mini/sdk", async original => ({
+  ...await original<typeof import("@mini/sdk")>(),
+  mini: { context: { workspace: "acct/ws_1" } },
+}));
 const session = {
   account: "acct", people: [], isAdmin: true, role: "owner", nav: { section: "projects", params: {} }, me: { user: { id: "u1", name: "Uma", email: "u@x.test" } },
   org: { id: "org_1", name: "Acme", role: "owner", workspaces: [{ id: "ws_1", name: "Engineering", projects: [{ id: "p1", name: "Payments" }, { id: "p2", name: "Search" }] }] },
@@ -133,6 +137,32 @@ it("saves current Portal project fields once and ignores a canceled editor", asy
   expect(spy.patchProject).toHaveBeenCalledExactlyOnceWith("p1", { description: "Latest reviewed scope" });
 });
 
+it("does not overwrite a teammate's updated metadata while saving a project description", async () => {
+  const workspaces: MeWorkspace[] = [{ id: "ws_1", name: "Engineering", role: "admin",
+    projects: [{ id: "p1", name: "Payments", role: "manager" }] }];
+  const row = rollupProjects({ workspaces, tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true })[0];
+  if (!row) throw new Error("Missing project");
+  const show = (current: typeof row) => render(h(ProjectSheet, {
+    row: current, initialTab: "overview", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {},
+  }), root);
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing ${label}`);
+    return found;
+  };
+  await act(() => show({ ...row, status: "planned" }));
+  await act(() => button("Edit project").click());
+  const description = root.querySelector<HTMLTextAreaElement>('textarea[placeholder="What this project delivers and for whom"]');
+  if (!description) throw new Error("Missing project description");
+  await act(() => {
+    description.value = "Current project description";
+    description.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => show({ ...row, status: "active", leadUserId: "teammate" }));
+  await act(async () => button("Save project").click());
+  expect(spy.patchProject).toHaveBeenCalledExactlyOnceWith("p1", { description: "Current project description" });
+});
+
 it("adds only the current milestone draft and honors Cancel", async () => {
   const workspaces: MeWorkspace[] = [{ id: "ws_1", name: "Engineering", role: "admin", projects: [{ id: "p1", name: "Payments", role: "manager" }] }];
   const row = rollupProjects({ workspaces, tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true }).find(row => row.projectId === "p1");
@@ -191,6 +221,33 @@ it("posts a project check-in only once and locks its reviewed contents until the
   } finally { await act(async () => { finish(); await gate; }); }
   await advance(0);
   expect(onChanged).toHaveBeenCalledTimes(1);
+});
+
+it("posts the latest project health and check-in text when changes arrive before repaint", async () => {
+  const row = rollupProjects({ workspaces: [{ id: "eng", name: "Engineering", role: "admin",
+    projects: [{ id: "p1", name: "Release", role: "manager" }] }], tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true })[0];
+  if (!row) throw new Error("Missing Release project");
+  spy.postCheckIn.mockResolvedValue(undefined);
+  await act(() => render(h(ProjectSheet, { row, initialTab: "updates", tasks: [], today: "2026-12-08",
+    onClose: () => {}, onChanged: async () => {} }), root));
+  await advance(0);
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  await act(() => button("Post the first check-in")?.click());
+  const dialog = [...root.querySelectorAll('[role="dialog"]')].at(-1);
+  const title = dialog?.querySelector<HTMLInputElement>('input');
+  const body = dialog?.querySelector<HTMLTextAreaElement>('textarea');
+  const atRisk = [...(dialog?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])].find(b => /at risk/i.test(b.textContent ?? ""));
+  if (!title || !body || !atRisk) throw new Error("Missing check-in controls");
+  const type = (field: HTMLInputElement | HTMLTextAreaElement, text: string) => {
+    field.value = text; field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(() => type(body, "Earlier draft"));
+  const post = [...(dialog?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Post check-in");
+  if (!post || post.disabled || !post.isConnected) throw new Error("Missing enabled check-in button after editing");
+  await act(async () => { atRisk.click(); type(title, "Release review"); type(body, "Current handoff details"); post.click(); });
+  expect(spy.postCheckIn, root.textContent ?? "").toHaveBeenCalledExactlyOnceWith("p1", {
+    health: "at_risk", title: "Release review", body: "Current handoff details",
+  });
 });
 
 it("requires a fresh check-in after the sheet switches to another project", async () => {

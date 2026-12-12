@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 // Baton (labs; src/baton.ts): the strip that says who has the pen and how many of the Agent's edits wait, and the review
 // that lists them once the person stops typing. Nothing here changes the note: every press goes back to App.tsx, which
 // takes an edit through the same path as typing.
@@ -9,12 +9,20 @@ import { holderWords, markerWords, reviewWords, type Holder, type Rebased } from
 const SHOWN_LINES = 6;
 
 function Lines({ lines, label, kind }: { lines: string[]; label: string; kind: "was" | "mine" | "theirs" }) {
-  const shown = lines.length > SHOWN_LINES ? [...lines.slice(0, SHOWN_LINES), "…"] : lines;
-  const text = shown.join("\n");
+  const [expanded, setExpanded] = useState(false);
+  const hidden = lines.length - SHOWN_LINES;
+  const shown = hidden > 0 && !expanded ? [...lines.slice(0, SHOWN_LINES), "…"] : lines;
+  const text = shown.join("\n") || "(empty line)";
+  const toggle = expanded ? "Show fewer lines" : `Show ${hidden} more ${hidden === 1 ? "line" : "lines"}`;
   return (
     <div class={`baton-lines baton-${kind}`}>
       <span class="baton-side">{label}</span>
-      {kind === "was" ? <del>{text || "(empty line)"}</del> : kind === "theirs" ? <ins>{text || "(empty line)"}</ins> : <span class="baton-text">{text || "(empty line)"}</span>}
+      <div style={{ minWidth: 0 }}>
+        {kind === "was" ? <del>{text}</del> : kind === "theirs" ? <ins>{text}</ins> : <span class="baton-text">{text}</span>}
+        {hidden > 0 && (
+          <div><button type="button" class="btn sm ghost" aria-expanded={expanded} aria-label={`${toggle}: ${label}`} onClick={() => setExpanded(!expanded)}>{toggle}</button></div>
+        )}
+      </div>
     </div>
   );
 }

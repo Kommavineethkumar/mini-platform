@@ -13,7 +13,7 @@ const wv = {
   syncCookies: vi.fn(async () => ({})), adopt: vi.fn(async (): Promise<any> => ({ adopted: false })),
   close: vi.fn(async () => ({})), zoom: vi.fn(async () => ({})), find: vi.fn(async () => ({ found: true })),
   eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
-  capture: vi.fn(), list: vi.fn(),
+  capture: vi.fn(), list: vi.fn(), cancelDownload: vi.fn(),
   onEvent: vi.fn((fn: any) => { handler = fn; return () => {}; }),
 };
 
@@ -129,6 +129,83 @@ describe("native webview placement", () => {
     await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("wv1"));
   });
 
+  it.each(["b", "c"])("waits for native hide before showing only the last selected tab %s", async (last) => {
+    for (const [id, view] of [["c", "wv1"], ["b", "wv2"], ["a", "wv3"]]) {
+      await open(id, `https://${id}.example/`);
+      await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith(view));
+    }
+    wv.show.mockClear();
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    wv.hide.mockImplementationOnce(async () => { await pending; return {}; });
+    try {
+      await S.dispatch({ type: "activate", id: "b", now: Date.now() });
+      await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("wv3"));
+      await flush();
+      if (last === "c") await S.dispatch({ type: "activate", id: "c", now: Date.now() });
+      expect(wv.show).not.toHaveBeenCalled();
+    } finally { finish(); }
+    await vi.waitFor(() => expect(wv.show.mock.calls).toEqual([[last === "c" ? "wv1" : "wv2"]]));
+  });
+
+  async function prepareTabSwitch() {
+    await open("b", "https://b.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv2"));
+    wv.show.mockClear();
+    wv.hide.mockClear();
+  }
+
+  it("does not block a reveal on a page that the host already removed", async () => {
+    await prepareTabSwitch();
+    wv.hide.mockRejectedValueOnce(new MiniApiError("not_found", "That page is not open."));
+    await S.dispatch({ type: "activate", id: "b", now: Date.now() });
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+    expect(wv.hide).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["close", "menu", "retry"])("waits for a pending %s hide before revealing the destination", async (reason) => {
+    await prepareTabSwitch();
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    if (reason === "retry") wv.hide.mockRejectedValueOnce(new Error("temporarily unavailable"));
+    wv.hide.mockImplementationOnce(async () => { await pending; return {}; });
+    let release: (() => void) | undefined;
+    try {
+      if (reason === "close") P.hidePageNow("a");
+      if (reason === "menu") {
+        wv.capture.mockResolvedValueOnce(undefined);
+        release = (await import("./shell")).occlude("menu");
+        await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("wv2"));
+        release();
+        release = undefined;
+      }
+      await S.dispatch({ type: "activate", id: "b", now: Date.now() });
+      await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("wv2"));
+      await flush();
+      expect(wv.show).not.toHaveBeenCalled();
+      expect(wv.hide).toHaveBeenCalledTimes(reason === "retry" ? 2 : 1);
+    } finally { finish(); release?.(); }
+    await vi.waitFor(() => expect(wv.show.mock.calls).toEqual([["wv1"]]));
+  });
+
+  it("keeps the next native page hidden after persistent failure and recovers on a later sync", async () => {
+    await prepareTabSwitch();
+    wv.hide.mockRejectedValue(new Error("host offline"));
+    try {
+      await S.dispatch({ type: "activate", id: "b", now: Date.now() });
+      await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("wv2"));
+      await flush();
+      expect(wv.show).not.toHaveBeenCalled();
+      const attempts = wv.hide.mock.calls.length;
+      await flush();
+      expect(wv.hide).toHaveBeenCalledTimes(attempts);
+    } finally { wv.hide.mockResolvedValue({}); }
+    P.scheduleSync();
+    await vi.waitFor(() => expect(wv.show.mock.calls).toEqual([["wv1"]]));
+  });
+
   it("hides when the view is not visible or the app covers the page", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(wv.show).toHaveBeenCalled());
@@ -228,6 +305,35 @@ describe("native webview placement", () => {
 });
 
 describe("webview events", () => {
+  it.each(["private", "agent"])("does not read the colour from %s tabs", async kind => {
+    await open("a", "https://a.example/", { [kind]: true, activate: true });
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    emit({ type: "webview.event", id: "wv1", event: "loaded", url: "https://a.example/" });
+    expect(wv.eval).not.toHaveBeenCalledWith("wv1", expect.stringContaining("theme-color"));
+  });
+
+  it.each(["reload", "other origin"])("drops a late page colour after a change to %s", async (change) => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    const loaded = { type: "webview.event", id: "wv1", event: "loaded", url: "https://a.example/" };
+    let finish!: (value: string) => void;
+    wv.eval.mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve; }));
+    emit(loaded);
+    expect(wv.eval).toHaveBeenCalledWith("wv1", expect.stringContaining("theme-color"));
+    if (change === "reload") {
+      wv.eval.mockResolvedValueOnce("rgb(12, 34, 56)");
+      emit(loaded);
+    } else {
+      emit({ ...loaded, event: "navigated", loading: false, url: "https://b.example/" });
+    }
+    await flush();
+    finish("rgb(1, 2, 3)");
+    await flush();
+    expect(P.pages.value.a.color).toBe(change === "reload" ? "rgb(12, 34, 56)" : undefined);
+    emit({ type: "webview.event", id: "wv1", event: "loading" });
+    expect(P.pages.value.a.color).toBeUndefined();
+  });
+
   it("marks same-address load completion without treating fragment navigation as a completed load", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
@@ -766,6 +872,37 @@ describe("pop-ups, downloads, prompts", () => {
     }
   });
 
+  it.each(["leave on", "turn off"] as const)("does not announce an already closed pop-up after its context arrives (%s)", async setting => {
+    const live = await L();
+    live.toasts.value = [];
+    S.settings.value = { ...S.settings.value, labsAskWhere: true };
+    const found = { kind: "element", box: { x: 4, y: 4, w: 90, h: 24 }, name: "Fixture control", vw: 800, vh: 600 };
+    let finish = (): void => {};
+    const pending = new Promise<typeof found>(resolve => { finish = () => resolve(found); });
+    const anchor = vi.fn(() => pending);
+    const withAnchor = wv as typeof wv & { anchor?: typeof anchor };
+    withAnchor.anchor = anchor;
+    try {
+      await open("a", "https://a.example/");
+      await vi.waitFor(() => expect(handler).toBeTruthy());
+      const url = "https://fixture-popup.example/closed";
+      emit({ type: "webview.event", id: "wv1", event: "newWindow", url });
+      const pop = S.tabs.value.tabs.find(t => t.url === url);
+      if (!pop) throw new Error("Expected the new tab");
+      expect(anchor).toHaveBeenCalledTimes(1);
+      await S.dispatch({ type: "close", id: pop.id });
+      if (setting === "turn off") S.settings.value = { ...S.settings.value, labsAskWhere: false };
+      finish();
+      await pending;
+      await flush();
+      expect(live.toasts.value.map(toast => toast.text).join(" ")).not.toContain("fixture-popup.example");
+    } finally {
+      finish();
+      delete withAnchor.anchor;
+      S.settings.value = { ...S.settings.value, labsAskWhere: false };
+    }
+  });
+
   it("Ask from where it asked on: a pop-up sent on to another site as it opens keeps where it came from", async () => {
     const live = await L();
     const W = await import("./askWhere");
@@ -832,6 +969,26 @@ describe("pop-ups, downloads, prompts", () => {
     live.downloads.value = row(bWvId);
     await P.closePage("b");
     expect(firstDownload().state).toBe("failed");
+  });
+
+  it.each(["before", "after", "refused"])("handles Chromium cancellation with failure event %s the reply", async order => {
+    const live = await L();
+    live.downloads.value = [];
+    live.toasts.value = [];
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(handler).toBeTruthy());
+    const event = { type: "webview.event", id: "wv1", event: "download", downloadId: order, filename: "demo.zip" };
+    emit({ ...event, state: "started" });
+    wv.cancelDownload.mockImplementationOnce(async () => {
+      if (order !== "after") emit({ ...event, state: "failed" });
+      return { ok: order !== "refused" };
+    });
+    const current = live.downloads.peek()[0];
+    if (!current) throw new Error("missing active download");
+    await live.cancelDownload(current.id, order === "after");
+    if (order === "after") emit({ ...event, state: "failed" });
+    expect(live.downloads.peek().map(row => row.state)).toEqual(order === "after" ? [] : [order === "before" ? "cancelled" : "failed"]);
+    expect(live.toasts.peek().map(t => t.text).includes("demo.zip didn't download")).toBe(order === "refused");
   });
 
   it("download events fill the downloads list; private downloads are not stored", async () => {

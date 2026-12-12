@@ -5,6 +5,7 @@ import { asHostRead } from "./test-support/hostJson";
 
 const storage = new Map<string, unknown>();
 let beforeWrite: ((view: string, key: string) => Promise<void>) | undefined;
+const listeners = new Map<string, (payload: unknown) => void>();
 let failGet = false;
 let failSet = false;
 let setCalls: string[] = [];
@@ -17,8 +18,13 @@ async function frame(view: string, cas = true) {
   vi.resetModules();
   vi.doMock("./mini", () => ({
     viewInstance: () => view,
+    viewParams: () => ({}),
+    standalone: false,
+    ready: async () => ({ settings: {} }),
     mini: {
-      on: () => () => {},
+      app: { id: "dev.mini.browser" },
+      context: { workspace: "desk" },
+      on: (name: string, fn: (payload: unknown) => void) => { listeners.set(`${view}:${name}`, fn); return () => {}; },
       kv: {
         get: async (key: string) => {
           if (failGet) throw new Error("storage unavailable");
@@ -49,8 +55,43 @@ type View = Awaited<ReturnType<typeof frame>>;
 const ids = (view: View) => view.tabs.value.tabs.map((t) => t.id).sort();
 const open = (view: View, id: string, now: number, isPrivate = false) => view.dispatch({ type: "open", id, url: `https://${id}.example/`, private: isPrivate, now });
 
-beforeEach(() => { storage.clear(); beforeWrite = undefined; failGet = false; failSet = false; setCalls = []; });
+beforeEach(() => { storage.clear(); listeners.clear(); beforeWrite = undefined; failGet = false; failSet = false; setCalls = []; });
 afterEach(() => { vi.doUnmock("./mini"); vi.restoreAllMocks(); });
+
+it("refreshes bookmarks in an already open peer pane only for matching storage events", async () => {
+  const a = await frame("a"), b = await frame("b");
+  await b.boot({ wipePrivate: false });
+  const item = { id: "saved", title: "Saved", url: "https://saved.example/", at: 1 };
+  await a.mutateBookmarks(s => a.bm.add(s, item));
+  const event = { appId: "dev.mini.browser", workspace: "desk", key: KV.bookmarks };
+  const handle = (payload: unknown) => listeners.get("b:storage.changed")?.(payload);
+  handle({ ...event, workspace: "another" });
+  handle({ ...event, appId: "another" });
+  handle({ ...event, key: KV.history });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(b.bookmarks.value.items).toEqual([]);
+  handle(event);
+  await vi.waitFor(() => expect(b.bookmarks.value.items).toMatchObject([{ id: "saved" }]));
+  await a.mutateBookmarks(s => a.bm.remove(s, item.id));
+  handle(event);
+  await vi.waitFor(() => expect(b.bookmarks.value.items).toEqual([]));
+});
+
+it.each(["refresh", "title save"])("releases a tab snoozed by another pane on %s without taking its selection", async path => {
+  const a = await frame("a"), b = await frame("b");
+  await open(a, "later", 1);
+  await open(b, "other", 2);
+  await b.dispatch({ type: "snooze", id: "later", now: 3, until: 100 });
+  if (path === "refresh") await a.refreshTabs();
+  else await a.dispatch({ type: "update", id: "later", patch: { title: "Late title" } });
+  expect(a.activeTab.value).toBeNull();
+  expect(a.tabs.value.tabs.find(t => t.id === "later")?.snoozedUntil).toBe(100);
+  expect(b.activeTab.value?.id).toBe("other");
+  await a.dispatch({ type: "activate", id: "later", now: 4 });
+  expect(a.activeTab.value).toMatchObject({ id: "later", snoozedUntil: null });
+  await b.refreshTabs();
+  expect(b.activeTab.value?.id).toBe("other");
+});
 
 it.each([false, true])("keeps Peek local through refresh until promotion (private=%s)", async (privateTab) => {
   const a = await frame("a"), b = await frame("b");
@@ -343,6 +384,24 @@ describe("history and bookmark writes", () => {
     failSet = false;
     await view.flushHistory();
     expect(stored_urls()).toEqual(["https://a.example/"]);
+  });
+
+  it.each(["all", "range"])("clears a visit even if its save is still in flight (%s)", async (scope) => {
+    const view = await frame("a");
+    let clearing: Promise<unknown> | undefined;
+    beforeWrite = async (_, key) => {
+      if (key !== KV.history) return;
+      beforeWrite = undefined;
+      clearing = scope === "all" ? view.clearHistory() : view.clearHistorySince(0);
+      // Let any competing clear reach storage before the original write completes.
+      await new Promise(resolve => setTimeout(resolve, 0));
+    };
+    view.noteVisit(tab, "https://a.example/", "A");
+    await view.flushHistory();
+    expect(clearing).toBeDefined();
+    await clearing;
+    expect(storage.get(KV.history)).toEqual([]);
+    expect(view.history.value).toEqual([]);
   });
 
   it.each(["all", "range"])("never retries a visit cleared during a failed write (%s)", async (scope) => {

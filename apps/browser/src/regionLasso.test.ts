@@ -34,6 +34,25 @@ describe("lasso a region, live (BRW-22)", () => {
     expect(R.regionLasso.value).toMatchObject({ phase: "picked", share: "62×34%", picture: cut });
   });
 
+  it.each([page, null])("ignores an earlier capture after Lasso restarts in the same tab (%j)", async (oldPicture) => {
+    let oldReply!: (value: typeof page | null) => void;
+    let newReply!: (value: typeof page | null) => void;
+    deps.capture.mockImplementationOnce(() => new Promise(resolve => { oldReply = resolve; }));
+    deps.capture.mockImplementationOnce(() => new Promise(resolve => { newReply = resolve; }));
+    const old = R.startRegionLasso("t1", deps);
+    R.cancelRegionLasso();
+    const next = R.startRegionLasso("t1", deps);
+    oldReply(oldPicture);
+    const oldResult = await old;
+    const stillStarting = R.regionLasso.value?.phase;
+    newReply(cut);
+    expect(await next).toBe(true);
+    expect(oldResult).toBe(false);
+    expect(stillStarting).toBe("starting");
+    expect(R.regionLasso.value).toMatchObject({ phase: "picking", page: cut });
+    expect(deps.fail).not.toHaveBeenCalled();
+  });
+
   it("Ask hands the Agent the picture as a draft and closes", async () => {
     await R.startRegionLasso("t1", deps);
     await R.finishRegion({ x: 120, y: 308, w: 620, h: 204 }, deps);

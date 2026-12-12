@@ -59,6 +59,11 @@ describe("taskWorkspace", () => {
     expect(taskWorkspace(data, "t2")).toBe("ws-b");
   });
 
+  it("opens the receiving bot’s board when the originating bot has no workspace", () => {
+    const handedOff = { ...data, links: [...data.links, { from: "bot:c", to: "bot:b", latest: { taskId: "t3" } }] } as NetworkData;
+    expect(taskWorkspace(handedOff, "t3")).toBe("ws-b");
+  });
+
   it("has no board for an unknown task or a bot outside a workspace", () => {
     expect(taskWorkspace(data, "nope")).toBeNull();
     expect(taskWorkspace(data, "t3")).toBeNull();

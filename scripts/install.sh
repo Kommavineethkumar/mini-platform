@@ -388,7 +388,6 @@ install_linux() {
   if ! (PATH="$PATH:/sbin:/usr/sbin"; ldconfig -p 2>/dev/null) | grep -q 'libwebkit2gtk-4.1'; then
     say "  - The window needs WebKitGTK 4.1 and GTK 3 and they were not found."
     say "    Debian/Ubuntu: sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0     Fedora: sudo dnf install webkit2gtk4.1 gtk3"
-    say "    Without them 'mini serve' still works and prints an address to open in a browser."
   fi
   say "  - Update: run this script again. Remove: re-run it with --uninstall."
 }

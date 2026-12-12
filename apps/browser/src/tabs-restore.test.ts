@@ -25,6 +25,20 @@ const shown = (S: State) => S.tabs.value.tabs.map((t) => ({ url: t.url, title: t
 beforeEach(() => { localStorage.clear(); });
 
 describe("tabs come back after a restart", () => {
+  it.each(["open", "update"])("keeps the session restorable when a page supplies an oversized title on %s", async source => {
+    const { S, mini } = await start();
+    const prefix = `${"界".repeat(299)}🌏`;
+    const title = prefix + "界".repeat(400_000);
+    await S.dispatch({ type: "open", id: "a", url: "https://alpha.example/", title: "Alpha", now: 1 });
+    await S.dispatch({ type: "open", id: "b", url: "https://beta.example/", title: source === "open" ? title : "", now: 2 });
+    if (source === "update") await S.dispatch({ type: "update", id: "b", patch: { title } });
+    const saved = await mini.kv.get(KV.tabs);
+    expect(new TextEncoder().encode(JSON.stringify(saved)).length).toBeLessThan(MAX_SAVED_TABS_BYTES);
+    const after = await start();
+    expect(shown(after.S)).toEqual([{ url: "https://alpha.example/", title: "Alpha" }, { url: "https://beta.example/", title: prefix }]);
+    expect(after.S.tabs.value.activeId).toBe("b");
+  });
+
   it("restores the tab list in order, each tab's URL and title, and the active tab", async () => {
     const before = await start();
     await before.S.dispatch({ type: "open", id: "a", url: "https://alpha.example/", now: 1 });
@@ -145,6 +159,15 @@ describe("a corrupt or oversized saved value", () => {
     expect(r.groups.map((g) => g.id)).toEqual(["g"]);
   });
 
+  it("accepts exactly one MiB and rejects one extra byte even with mixed-width titles", () => {
+    const record = (title: string) => ({ tabs: [{ ...good, title }], groups: [], activeId: "ok", rev: 1 });
+    const prefix = "🌏世".repeat(100_000);
+    const bytes = new TextEncoder().encode(JSON.stringify(record(prefix))).length;
+    const title = prefix + "a".repeat(MAX_SAVED_TABS_BYTES - bytes);
+    expect(restoreTabs(record(title), "shared").activeId).toBe("ok");
+    expect(restoreTabs(record(`${title}a`), "shared").tabs).toEqual([]);
+  });
+
   it("measures the 1 MB limit in UTF-8 bytes, as the host does, not in characters", () => {
     // 400,000 three-byte characters: 400 K characters (under the limit) but 1.2 MB (over it).
     const wide = { tabs: [{ ...good, title: "世".repeat(400_000) }], groups: [], activeId: "ok", rev: 1 };
@@ -164,5 +187,50 @@ describe("a corrupt or oversized saved value", () => {
     const S = await import("./state");
     await S.boot({ wipePrivate: false });
     expect(S.tabs.value.tabs.map((t) => t.id)).toEqual(["ok"]);
+  });
+});
+
+it("opens the Start page after a restart when the last visible tab was snoozed", async () => {
+  const { S, mini } = await start();
+  const now = Date.now();
+  const until = now + 60_000;
+  await S.dispatch({ type: "open", id: "later", url: "https://fixture.example/later", now });
+  await S.dispatch({ type: "snooze", id: "later", now, until });
+  expect(S.tabs.value.activeId).toBeNull();
+  const saved = await mini.kv.get<{ activeId: string | null }>(KV.tabs);
+  expect(saved?.activeId).toBeNull();
+  const after = await start();
+  expect(after.S.activeTab.value).toBeNull();
+  expect(after.S.tabs.value.tabs).toMatchObject([{ id: "later", snoozedUntil: until }]);
+});
+
+it("does not restore a snoozed tab selected in an older session or focus hint", async () => {
+  const { S, mini } = await start();
+  const now = Date.now();
+  const until = now + 60_000;
+  await S.dispatch({ type: "open", id: "later", url: "https://fixture.example/later", now });
+  await S.dispatch({ type: "snooze", id: "later", now, until });
+  await mini.kv.set(KV.tabs, { ...S.tabs.value, activeId: "later" });
+  await mini.kv.set(KV.focus, { tabId: "later" });
+  const after = await start();
+  expect(after.S.activeTab.value).toBeNull();
+  expect(after.S.tabs.value.tabs).toMatchObject([{ id: "later", snoozedUntil: until }]);
+});
+
+it("keeps remembered pin passages with real epoch timestamps through tab changes and restart", async () => {
+  const { S } = await start();
+  const now = Date.now();
+  const id = "t_pinned";
+  const home = "https://pin.example/original";
+  const away = "https://pin.example/away";
+  const spot = { x: 0, y: 280, sel: "Fixture saved passage", at: now };
+  const second = { x: 0, y: 890, sel: "Another fixture passage", at: now + 1 };
+  await S.dispatch({ type: "open", id, url: home, title: "Original", pinned: true, now });
+  await S.dispatch({ type: "placeSpot", id, spot }, { type: "placeAdd", id, placeId: "second", spot: second });
+  await S.dispatch({ type: "update", id, patch: { url: away, title: "Away" } });
+  const after = await start();
+  expect(after.S.tabs.value.tabs.find(t => t.id === id)).toMatchObject({
+    url: away,
+    home: { url: home, spot, more: [{ id: "second", spot: second }] },
   });
 });

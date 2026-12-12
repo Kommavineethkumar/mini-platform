@@ -147,7 +147,9 @@ async function restore(i: Input, c: WorkerCtx) {
 }
 async function alarm(i: Input, c: WorkerCtx) {
  const s=await get<Session>(c,"focus.session");
- const mine = !!s && s.status === "active" && (i.startedAt === undefined || i.startedAt === s.startedAt);
+ // A resumed block keeps its start identity but gets a new deadline. Only its current alarm should act.
+ const mine = !!s && s.status === "active" && (i.startedAt === undefined || i.startedAt === s.startedAt)
+   && (i.endsAt === undefined || i.endsAt === s.endsAt);
  if (!mine) { if (!s || s.status !== "active") await disarm(c); return {fired:false,completed:false}; }
  if (remaining(s) > 0) { await arm(c,s); return {fired:true,completed:false}; }
  const done=await finish(c,s,{expectedWorkspace:c.context.workspace});

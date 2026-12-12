@@ -74,6 +74,19 @@ describe("the engine boundary", () => {
     expect(a).not.toContain("sparkle");
   });
 
+  it("fits a teammate's linked shapes using their visible bounds under frame clipping", () => {
+    const frame = "peer:1" as ShapeId, partial = "peer:2" as ShapeId, hidden = "peer:3" as ShapeId;
+    const geometry = { x: 0, y: 0, w: 100, h: 100, rot: 0, fill: "accent", stroke: "accent" } as const;
+    const doc: Doc = new Map<ShapeId, Shape>([
+      [frame, { ...geometry, kind: "frame", parent: { id: "root", pos: "V" }, clip: true }],
+      [partial, { ...geometry, kind: "rect", parent: { id: frame, pos: "V" }, x: 90, y: 20, w: 350, h: 40 }],
+      [hidden, { ...geometry, kind: "rect", parent: { id: frame, pos: "W" }, x: 500, y: 20 }],
+    ]);
+    const layout = new Layout(doc);
+    expect(engine.boundsOfAll(layout, [partial, hidden])).toEqual({ x: 90, y: 20, w: 10, h: 40 });
+    expect(engine.boundsOfAll(layout, [hidden])).toBeNull();
+  });
+
   it("exportScene and drawnBounds are DOM-free and agree on bounds", () => {
     const scene = engine.exportScene(allKindsDocWithOpaque(), { kind: "board" }, FIXED_MEASURE);
     if (!scene) throw new Error("no scene");

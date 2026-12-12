@@ -64,12 +64,16 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
   const initialDraft = useRef(draft);
   const currentDraft = useRef(draft);
   const edit = (patch: Partial<typeof draft>) => {
+    if (!active.current || !canWrite || operation.current) return;
     currentDraft.current = { ...currentDraft.current, ...patch };
     setDraft(currentDraft.current);
   };
   const composing = useRef(false);
   const [isComposing, showComposing] = useState(false);
-  const startComposition = () => { composing.current = true; showComposing(true); };
+  const startComposition = () => {
+    if (!active.current || !canWrite || operation.current) return;
+    composing.current = true; showComposing(true);
+  };
   const finishComposition = (field: "title" | "description", value: string) => {
     edit({ [field]: value });
     composing.current = false;
@@ -81,10 +85,26 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
   const operation = useRef<symbol | "write">();
   const active = useRef(true);
   useLayoutEffect(() => () => { active.current = false; }, []);
+  const [discard, setDiscard] = useState<{ token: symbol; then: () => void }>();
   const leave = (then: () => void) => {
-    if (!active.current || operation.current) return;
+    if (!active.current || operation.current || composing.current) return;
+    if (Object.keys(changes(currentDraft.current)).length) {
+      const token = Symbol();
+      operation.current = token;
+      setDiscard({ token, then });
+      return;
+    }
     active.current = false;
     then();
+  };
+  const settleDiscard = (leaveNow: boolean) => {
+    if (!active.current || !discard || operation.current !== discard.token) return;
+    operation.current = undefined;
+    setDiscard(undefined);
+    if (leaveNow) {
+      active.current = false;
+      discard.then();
+    }
   };
   const deleteReview = (m: Milestone) => JSON.stringify([m.id, m.title, m.description ?? "", m.dueDate ?? null, m.status]);
   const openDelete = () => {
@@ -131,6 +151,7 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
     ].filter(Boolean);
   };
   const canSave = (value: typeof draft) => !!value.title.trim() && (!milestone || Object.keys(changes(value)).length > 0);
+  const fieldsLocked = !canWrite || saving || !!confirmDelete || !!discard;
   const ready = canSave(draft) && !saving && !isComposing;
 
   const save = async () => {
@@ -169,27 +190,27 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
         sub={p ? <ProgressMark done={p.done} total={p.total} /> : undefined}
         footer={
           <>
-            {milestone && canWrite && <Button kind="danger" icon="trash" onClick={openDelete} disabled={saving}>Delete</Button>}
+            {milestone && canWrite && <Button kind="danger" icon="trash" onClick={openDelete} disabled={saving || !!discard}>Delete</Button>}
             <span class="grow" />
-            <Button onClick={() => leave(onBack)} disabled={saving}>Back</Button>
-            {canWrite && <Button kind="primary" onClick={() => void save()} disabled={!ready || !!confirmDelete}>{saving ? "Saving…" : milestone ? "Save" : "Add milestone"}</Button>}
+            <Button onClick={() => leave(onBack)} disabled={saving || !!discard}>Back</Button>
+            {canWrite && <Button kind="primary" onClick={() => void save()} disabled={!ready || !!confirmDelete || !!discard}>{saving ? "Saving…" : milestone ? "Save" : "Add milestone"}</Button>}
           </>
         }>
         <div class="sheet-body">
           <div class="kv">
             <label for="ms-title">Title</label>
-            <input id="ms-title" class="inp" value={title} maxLength={120} readOnly={!canWrite} placeholder="Release 1.4" ref={milestone ? undefined : focusOnMount}
+            <input id="ms-title" class="inp" value={title} maxLength={120} readOnly={fieldsLocked} placeholder="Release 1.4" ref={milestone ? undefined : focusOnMount}
               onInput={(e) => edit({ title: e.currentTarget.value })} onCompositionStart={startComposition}
               onCompositionEnd={(e) => finishComposition("title", e.currentTarget.value)} />
             <span class="k">Target date</span>
             <div class="due-row">
-              <DateField ariaLabel="Target date" value={due} disabled={!canWrite} min="1970-01-01" max="2200-12-31" onInput={due => edit({ due })} />
-              {due && canWrite && <button type="button" class="btn ghost sm" onClick={() => edit({ due: "" })}>Clear</button>}
+              <DateField ariaLabel="Target date" value={due} disabled={fieldsLocked} min="1970-01-01" max="2200-12-31" onInput={due => edit({ due })} />
+              {due && canWrite && <button type="button" class="btn ghost sm" disabled={fieldsLocked} onClick={() => edit({ due: "" })}>Clear</button>}
             </div>
             {milestone && (
               <>
                 <label for="ms-status">Status</label>
-                <select id="ms-status" class="inp" value={status} disabled={!canWrite} onChange={(e) => edit({ status: e.currentTarget.value === "closed" ? "closed" : "open" })}>
+                <select id="ms-status" class="inp" value={status} disabled={fieldsLocked} onChange={(e) => edit({ status: e.currentTarget.value === "closed" ? "closed" : "open" })}>
                   <option value="open">Open</option>
                   <option value="closed">Closed</option>
                 </select>
@@ -198,7 +219,7 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
           </div>
           <div>
             <label class="lbl" for="ms-desc">Description</label>
-            <textarea id="ms-desc" class="inp notes" rows={3} value={description} readOnly={!canWrite} maxLength={2000} placeholder={canWrite ? "What this milestone is for" : "No description"}
+            <textarea id="ms-desc" class="inp notes" rows={3} value={description} readOnly={fieldsLocked} maxLength={2000} placeholder={canWrite ? "What this milestone is for" : "No description"}
               onInput={(e) => edit({ description: e.currentTarget.value })} onCompositionStart={startComposition}
               onCompositionEnd={(e) => finishComposition("description", e.currentTarget.value)} />
           </div>
@@ -208,12 +229,19 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
               <div class="cap">Tasks on this board · {mine.length}</div>
               {mine.length === 0 && <EmptyPanel size="compact" icon={null} title="No task on this board counts towards it yet." body="Set the milestone in a task to add it." />}
               <ul class="ms-tasks">{mine.map((t) => (
-                <li key={t.id}><button type="button" class={`ms-task${t.column === doneColumn ? " done" : ""}`} onClick={() => onOpenTask(t)}>{t.title}</button></li>
+                <li key={t.id}><button type="button" class={`ms-task${t.column === doneColumn ? " done" : ""}`}
+                  disabled={saving || !!confirmDelete || !!discard} onClick={() => leave(() => onOpenTask(t))}>{t.title}</button></li>
               ))}</ul>
             </div>
           )}
         </div>
       </Sheet>
+      {discard && (
+        <Dialog title="Discard milestone changes?" width={380} onClose={() => settleDiscard(false)}
+          footer={<><Button onClick={() => settleDiscard(false)}>Keep editing</Button><Button kind="danger" onClick={() => settleDiscard(true)}>Discard changes</Button></>}>
+          <span class="muted">Your milestone draft has not been saved.</span>
+        </Dialog>
+      )}
       {confirmDelete && milestone && (
         <Dialog title="Delete this milestone?" sub={confirmDelete.title} width={380} onClose={cancelDelete}
           footer={<><Button onClick={cancelDelete}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void remove()}>Delete</Button></>}>

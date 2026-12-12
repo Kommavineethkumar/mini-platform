@@ -17,7 +17,9 @@ pub mod app_update; // Mini's own update check: a notice and a link
 pub mod app_update_stage; // a newer Mini fetched, checked against the release key and held ready (the swap is the desktop's)
 pub mod apps;
 mod assets;
+pub mod bundled;
 pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --licenses`
+pub use bundled::{register_bundled_assets, BundledAssets, ShellFileRef};
 pub mod auth;
 pub mod background;
 pub mod biometric; // Touch ID as an extra confirmation (macOS); the desktop installs the gate
@@ -164,11 +166,16 @@ impl HostBuilder {
     pub fn new(profile_dir: impl Into<PathBuf>) -> Self {
         let ui_dir = std::env::var("MINI_DEV_UI").ok().filter(|v| !v.is_empty()).map(|v| {
             if v == "1" {
-                #[cfg(debug_assertions)]
-                let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/shell/dist");
-                #[cfg(not(debug_assertions))]
-                let path = "ui/shell/dist";
-                PathBuf::from(path)
+                let cwd_dist = PathBuf::from("ui/shell/dist");
+                if cwd_dist.is_dir() {
+                    cwd_dist
+                } else {
+                    #[cfg(debug_assertions)]
+                    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/shell/dist");
+                    #[cfg(not(debug_assertions))]
+                    let path = "ui/shell/dist";
+                    PathBuf::from(path)
+                }
             } else {
                 PathBuf::from(v)
             }
@@ -366,6 +373,7 @@ impl HostBuilder {
             app_file_grants: Default::default(),
             dev: self.dev,
             role: self.role.clone(),
+            desktop_capabilities: Default::default(),
             started: Instant::now(),
             events,
             frames,
@@ -751,6 +759,17 @@ fn reopen_windows_and_tabs(state: &state::HostState) -> mini_contract::MiniResul
 }
 
 impl RunningHost {
+    /// Attach after the window exists. The provider can hold host handles, so never retain it strongly.
+    pub fn attach_desktop_capabilities<T: mini_contract::desktop_capabilities::Provider + 'static>(
+        &self,
+        provider: &Arc<T>,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(self.state.role == "desktop", "Only a desktop host can attach a window.");
+        let weak = Arc::downgrade(provider);
+        self.state.desktop_capabilities.set(weak)
+            .map_err(|_| anyhow::anyhow!("The desktop is already attached."))
+    }
+
     /// The page engines (the desktop tells them when the app comes to the foreground and asks for a warm start).
     pub fn engines(&self) -> engines::WebviewRouter {
         engines::WebviewRouter(self.engines.clone())

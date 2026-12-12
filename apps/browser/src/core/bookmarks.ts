@@ -1,9 +1,35 @@
 import type { Bookmark, BookmarksState } from "./types";
-import { urlKey } from "./url";
+import { parseUrl } from "./url";
 
 export const emptyBookmarks = (): BookmarksState => ({ folders: [], items: [] });
 
-export const findBookmark = (s: BookmarksState, url: string) => s.items.find((b) => urlKey(b.url) === urlKey(url));
+/** Hosts ignore case; path, query and fragment identify the bookmark's specific destination. */
+export function bookmarkUrlKey(url: string): string {
+  const u = parseUrl(url);
+  if (!u) return url.toLowerCase();
+  const hash = u.href.indexOf("#");
+  const fragment = hash >= 0 && hash < u.href.length - 1 ? u.href.slice(hash) : "";
+  return u.host.toLowerCase().replace(/^www\./, "") + u.pathname.replace(/\/$/, "") + u.search + fragment;
+}
+
+const bookmarkIndexCache = new WeakMap<readonly Bookmark[], Map<string, Bookmark>>();
+
+function indexOfBookmarks(items: readonly Bookmark[]): Map<string, Bookmark> {
+  let map = bookmarkIndexCache.get(items);
+  if (!map) {
+    map = new Map<string, Bookmark>();
+    for (const b of items) {
+      const k = bookmarkUrlKey(b.url);
+      if (!map.has(k)) map.set(k, b);
+    }
+    bookmarkIndexCache.set(items, map);
+  }
+  return map;
+}
+
+export const findBookmark = (s: BookmarksState, url: string) => {
+  return indexOfBookmarks(s.items).get(bookmarkUrlKey(url));
+};
 
 /**
  * Save a bookmark, or update the one already saved for the address. `private` says it was saved from a private tab: a new

@@ -66,7 +66,7 @@ export class CommitUncertainError extends Error { constructor() { super(COMMIT_U
 
 /** App KV through the host (`storage.kv`), as the Agent's store uses it. */
 export const hostKv: AtomicKv = {
-  get: (key) => mini.kv.get(key),
+  get: (key) => mini.kv.get(key, mini.context?.workspace),
   async compareExchange(key, expected, replacement) {
     const wrap = (v: unknown) => (v === undefined ? { present: false } : { present: true, value: v });
     let r: { swapped?: unknown } | undefined;

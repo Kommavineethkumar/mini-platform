@@ -24,7 +24,7 @@ import {
 } from "../state/layout";
 import {
   appById, apps as appList, detentCaught, dragging, firstRunShown, recents, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, launchable, layout, layoutHistory, maxPanes,
-  moveItem, openBeside, openCore, openView, peerWindows, phoneMode, sendViews, setLayout, sidebarShown, slotsOf, soloPane, tabletMode, tearOff, titles, winH, islands,
+  moveItem, openBeside, openCore, openView, peerWindows, phoneMode, sendViews, setLayout, sidebarShown, slotsOf, soloPane, tabletMode, tearOff, titles, winH, winW, islands,
 } from "../state/store";
 import { tabletSplit } from "../state/tabletRooms";
 import { phoneStepsFor, shownStep } from "../state/phoneShell";
@@ -612,10 +612,11 @@ export function Panes() {
       if (ended) return;
       ended = true;
       resize.current = null;
-      grip.removeEventListener("pointermove", move);
-      grip.removeEventListener("pointerup", up);
-      grip.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", cancel, true);
       grip.removeEventListener("lostpointercapture", cancel);
+      window.removeEventListener("blur", blur);
       if (commit) frames.flush(); else frames.cancel();
       // The drag's one layout write. A drag that lost its pointer keeps what it had drawn (only the queued move is dropped).
       const next = draft.next?.(layout.peek());
@@ -627,11 +628,14 @@ export function Panes() {
     const move = (ev: PointerEvent) => { if (ev.pointerId === e.pointerId) frames.push(ev); };
     const up = (ev: PointerEvent) => { if (ev.pointerId === e.pointerId) finish(true); };
     const cancel = (ev?: PointerEvent) => { if (!ev || ev.pointerId === e.pointerId) finish(false); };
+    const blur = () => finish(false);
     resize.current = { grip, cancel };
-    grip.addEventListener("pointermove", move);
-    grip.addEventListener("pointerup", up);
-    grip.addEventListener("pointercancel", cancel);
+    // Capture can fail or the pointer can leave the divider before WebKit grants it.
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", cancel, true);
     grip.addEventListener("lostpointercapture", cancel);
+    window.addEventListener("blur", blur);
   };
 
   // ---- column grip
@@ -729,15 +733,17 @@ export function Panes() {
   const names = NAMES[n]!;
   const nameOf = (i: number) => (slots[i] ? itemTitle(slots[i]!).app : names[i]!);
 
-  /** `aria-value*` of a column grip: the leading pane's share of the pair. */
+  /** `aria-value*` of a column grip: the leading pane's share of the pair (computed from layout ratios without forcing sync layout during render). */
+  const estStageW = Math.max(MIN_PANE * Math.max(1, vis), winW.value - (sidebarShown.value ? 260 : 0));
+  const colSum = colW.reduce((acc, w) => acc + (w || 1), 0) || 1;
   const colValue = (i: number) => {
     const a = colW[i] ?? 1, b = colW[i + 1] ?? 1, now = pct(a / (a + b || 1));
-    const w = measureCols(), total = (w[i] ?? 0) + (w[i + 1] ?? 0);
+    const total = ((a + b) / colSum) * estStageW;
     const min = total > 2 * MIN_PANE ? pct(MIN_PANE / total) : 0;
     return { now, min, max: 100 - min, text: `${nameOf(i)} ${now} percent, ${nameOf(i + 1)} ${100 - now} percent` };
   };
   const dockValue = () => {
-    const total = areaHeight() || 1;
+    const total = Math.max(1, winH.value - 58);
     return { now: pct(dockH / total), min: pct(MIN_DOCK / total), max: pct(clampDock(total, total) / total), text: `${dock ? itemTitle(dock).app : "Dock"} ${pct(dockH / total)} percent of the height` };
   };
 

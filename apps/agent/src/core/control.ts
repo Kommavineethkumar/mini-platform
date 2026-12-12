@@ -112,23 +112,26 @@ export const MAX_REMOTE_STEERS = 10;
 
 const steerKey = (s: RemoteSteer) => s.id ?? `${s.at ?? 0}:${s.text}`;
 
-/** The steering messages a `ctl:<run>` record carries, oldest first. */
+/** The distinct steering messages a `ctl:<run>` record carries, oldest first, including old records with retries. */
 export function remoteSteers(c: RemoteCommand | undefined): RemoteSteer[] {
   if (!c || typeof c !== "object") return [];
-  const out: RemoteSteer[] = [];
-  if (Array.isArray(c.steers)) for (const s of c.steers) if (s && typeof s.text === "string" && s.text.trim()) out.push(s);
-  if (c.cmd === "steer" && typeof c.text === "string" && c.text.trim() && !out.some((s) => steerKey(s) === steerKey(c as RemoteSteer))) out.push({ text: c.text, ...(c.id ? { id: c.id } : {}), ...(c.at !== undefined ? { at: c.at } : {}) });
-  return out;
+  const out = new Map<string, RemoteSteer>();
+  const keepFirst = (s: RemoteSteer) => {
+    const key = steerKey(s);
+    if (!out.has(key)) out.set(key, s);
+  };
+  if (Array.isArray(c.steers)) for (const s of c.steers) if (s && typeof s.text === "string" && s.text.trim()) keepFirst(s);
+  if (c.cmd === "steer" && typeof c.text === "string" && c.text.trim()) keepFirst({ text: c.text, ...(c.id ? { id: c.id } : {}), ...(c.at !== undefined ? { at: c.at } : {}) });
+  return [...out.values()];
 }
 
-/**
- * The `ctl:<run>` record with one more steer queued. A pending pause / resume / takeover / handback stays as it is (its
- * `at` too, so it is applied once); otherwise the record becomes the steer command itself.
- */
+/** Keep pending controls and append only a new message. A same-id retry must not use a slot or replace its first text. */
 export function withRemoteSteer(current: RemoteCommand | undefined, s: RemoteSteer): RemoteCommand {
+  const steers = remoteSteers(current);
+  if (current && steers.some(item => steerKey(item) === steerKey(s))) return current;
   const keep = current && typeof current === "object" && current.cmd && current.cmd !== "steer" && current.cmd !== "steered";
   const head: RemoteCommand = keep ? { cmd: current!.cmd, ...(current!.at !== undefined ? { at: current!.at } : {}) } : { cmd: "steer", ...(s.at !== undefined ? { at: s.at } : {}), text: s.text, ...(s.id ? { id: s.id } : {}) };
-  return { ...head, steers: [...remoteSteers(current), s].slice(-MAX_REMOTE_STEERS) };
+  return { ...head, steers: [...steers, s].slice(-MAX_REMOTE_STEERS) };
 }
 
 /** The `ctl:<run>` record once its steers were taken: the other command (and its `at`) stays, the steers go. */

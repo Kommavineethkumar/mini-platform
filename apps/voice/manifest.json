@@ -261,7 +261,7 @@
     {
       "key": "provider",
       "type": "string",
-      "title": "Transcription provider",
+      "title": "Speech recognition",
       "description": "A provider id from Settings › Models, \"browser\" for the browser's speech recognition, or empty for automatic.",
       "default": ""
     },

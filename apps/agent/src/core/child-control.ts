@@ -13,7 +13,7 @@ export class ChildControl extends HeadlessControl {
   private live = false;
   // Each bind starts a new chain; a poll from an older chain that finishes later does not re-arm.
   private chain = 0;
-  private polling = false;
+  private polling?: Promise<void>;
   readonly signal: AbortSignal;
   constructor(store: KvStore, private parent?: RunControl, parentSignal?: AbortSignal, parentRunId?: string) {
     let stop = () => {};
@@ -45,10 +45,13 @@ export class ChildControl extends HeadlessControl {
   }
   override get paused() { return super.paused || !!this.parent?.paused; }
   override get takenOver() { return super.takenOver || !!this.parent?.takenOver; }
-  override async poll() {
-    if (this.polling) return;
-    this.polling = true;
-    try { await this.parent?.poll?.(); await super.poll(); } finally { this.polling = false; }
+  override poll() {
+    // A run checkpoint must wait for the same Stop/Pause read if the timer started it first.
+    this.polling ??= (async () => {
+      await this.parent?.poll?.();
+      await super.poll();
+    })().finally(() => { this.polling = undefined; });
+    return this.polling;
   }
   cancel() { this.aborter.abort(); this.dispose(); }
   dispose() { this.live = false; clearTimeout(this.timer); this.linked.dispose(); }

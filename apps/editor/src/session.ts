@@ -48,11 +48,15 @@ export function readSession(raw: unknown): OpenSession | null {
   return s;
 }
 
+type SessionRead = { latest?: OpenSession | null };
+
 export interface SessionStoreOptions { delayMs?: number; log?: (msg: string, err: unknown) => void }
 
 export class SessionStore {
   private pending = new Map<string, OpenSession | null>();
   private writes = new Map<string, Promise<void>>();
+  private failed = new Set<string>();
+  private reads = new Map<string, Set<SessionRead>>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private delay: number;
   private log: (msg: string, err: unknown) => void;
@@ -66,6 +70,8 @@ export class SessionStore {
   /** Remember `s` for `workspace` (null forgets). Replaces any write still waiting for that workspace; sent after the delay. */
   save(workspace: string, s: OpenSession | null): void {
     if (!this.kv) return;
+    // A get can answer after this state has already been written and left both write queues.
+    for (const read of this.reads.get(workspace) ?? []) read.latest = s;
     this.pending.set(workspace, s);
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => this.flush(), this.delay);
@@ -80,15 +86,37 @@ export class SessionStore {
     this.pending.clear();
     for (const [ws, s] of batch) {
       const key = sessionKey(ws);
-      // One write at a time per workspace, so an older write never lands after a newer one.
-      // With none in flight it is issued synchronously, so a flush on the way out reaches the host before the page does.
-      const run = () => (s ? kv.set(key, s, ws) : kv.delete(key, ws));
-      const prev = this.writes.get(ws);
-      const next: Promise<void> = (prev ? prev.then(run) : (async () => run())())
-        .catch((e) => this.log(`could not save the open tabs of ${ws}`, e))
-        .finally(() => { if (this.writes.get(ws) === next) this.writes.delete(ws); });
-      this.writes.set(ws, next);
+      // An explicit empty state also supersedes the old fallback. Remove only the legacy entry it saw.
+      const legacy = s ? null : this.readLegacy(key);
+      this.queueWrite(ws, async () => {
+        await (s ? kv.set(key, s, ws) : kv.delete(key, ws));
+        if (legacy !== null && this.readLegacy(key) === legacy) this.dropLegacy(key);
+      }, `could not save the open tabs of ${ws}`);
     }
+  }
+
+  async confirmed(workspace: string, required: readonly string[] = []): Promise<boolean> {
+    this.flush();
+    while (this.writes.has(workspace)) await this.writes.get(workspace);
+    if (!this.kv || this.failed.has(workspace) || this.pending.has(workspace)) return false;
+    // A different pane can replace the workspace tab list. A draft that cannot be
+    // found on reopen is insufficient evidence for discarding the dirty view.
+    if (!required.length) return true;
+    try {
+      const session = readSession(await this.kv.get(sessionKey(workspace), workspace));
+      return !!session && required.every(path => session.paths.includes(path));
+    } catch { return false; }
+  }
+
+  /** Writes for one workspace land in sequence, including an older session's migration. */
+  private queueWrite(ws: string, run: () => Promise<void>, message: string): Promise<void> {
+    // With nothing in flight, issue the write synchronously so a closing view reaches the host.
+    const prev = this.writes.get(ws);
+    const next: Promise<void> = (prev ? prev.then(run) : (async () => run())())
+      .then(() => { this.failed.delete(ws); }, (e) => { this.failed.add(ws); this.log(message, e); })
+      .finally(() => { if (this.writes.get(ws) === next) this.writes.delete(ws); });
+    this.writes.set(ws, next);
+    return next;
   }
 
   /**
@@ -99,22 +127,41 @@ export class SessionStore {
   async load(workspace: string, reopen = true): Promise<OpenSession | null> {
     const kv = this.kv;
     if (!kv || !reopen) return null;
+    const active = this.reads.get(workspace) ?? new Set<SessionRead>();
+    const read: SessionRead = {};
+    active.add(read);
+    this.reads.set(workspace, active);
+    try {
+      return await this.loadReading(kv, workspace, read);
+    } finally {
+      active.delete(read);
+      if (!active.size) this.reads.delete(workspace);
+    }
+  }
+
+  private async loadReading(kv: SessionKv, workspace: string, read: SessionRead): Promise<OpenSession | null> {
     const key = sessionKey(workspace);
     await this.writes.get(workspace); // never read behind our own in-flight write
+    if (read.latest !== undefined) return read.latest;
     if (this.pending.has(workspace)) return this.pending.get(workspace) ?? null; // newer than anything stored
     let stored: unknown;
-    try { stored = await kv.get(key, workspace); } catch (e) { this.log(`could not read the open tabs of ${workspace}`, e); return null; }
+    try { stored = await kv.get(key, workspace); } catch (e) { this.log(`could not read the open tabs of ${workspace}`, e); return read.latest ?? null; }
+    if (read.latest !== undefined) return read.latest; // even a completed save must beat the old read
     if (stored !== undefined && stored !== null) { this.dropLegacy(key); return readSession(stored); }
-    let raw: string | null = null;
-    try { raw = this.legacy?.getItem(key) ?? null; } catch { /* storage refused: nothing to migrate */ }
+    const raw = this.readLegacy(key);
     if (raw === null) return null;
     let old: OpenSession | null = null;
     try { old = readSession(JSON.parse(raw)); } catch { /* malformed: dropped below */ }
-    if (old) {
-      try { await kv.set(key, old, workspace); } catch (e) { this.log(`could not move the open tabs of ${workspace} to kv`, e); return old; }
-    }
-    this.dropLegacy(key);
-    return old;
+    if (!old) { this.dropLegacy(key); return null; }
+    await this.queueWrite(workspace, async () => {
+      await kv.set(key, old, workspace);
+      this.dropLegacy(key);
+    }, `could not move the open tabs of ${workspace} to kv`);
+    return read.latest !== undefined ? read.latest : old;
+  }
+
+  private readLegacy(key: string): string | null {
+    try { return this.legacy?.getItem(key) ?? null; } catch { return null; }
   }
 
   private dropLegacy(key: string): void {

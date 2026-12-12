@@ -386,8 +386,13 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
           setHold("Check whether the plan was sent. Mini will not send it again.");
           return;
         }
-        const card = await readReviewed(mini, ref, current);
+        const card = await readReviewed(mini, ref, current).catch(error => {
+          // Portal authorizes historical private results separately from new work on the current assignment.
+          if (!saved?.planSave) throw error;
+          return undefined;
+        });
         if (!current()) return;
+        if (!card) { setPending(saved); return; }
         if (saved) {
           setState({ card }); setPending(saved);
           setHold(saved.planSave ? "Check the saved plan without generating it again." : "A saved start can be checked, but it will not run again.");
@@ -639,6 +644,14 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
   </>;
   if (!state.card && pending?.reviewSend) return <div class="ag-main" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
     <Section title="Plan review receipt">{hold && <p role="status">{hold}</p>}{receiptAction}{sentStatus}</Section>
+  </div>;
+  if (!state.card && pending?.planSave) return <div class="ag-main" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
+    <Section title="Recover saved private plan">
+      <p>Read-only. Mini could not verify the current assignment. Reopen the card from Team Board to draft or share a plan.</p>
+      {hold && <p role="alert">{hold}</p>}
+      {result && <div role="status" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{result}</div>}
+      {!savedPlan && <Button disabled={busy} onClick={() => void checkPlan()}>{busy ? "Checking…" : "Check saved plan"}</Button>}
+    </Section>
   </div>;
   if (state.error) return <Empty icon="agent" title="Assignment unavailable" sub={state.error} />;
   if (!state.card) return <div role="status"><Spinner size={16} /> Checking the reviewed assignment…</div>;

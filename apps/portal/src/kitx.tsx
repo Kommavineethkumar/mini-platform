@@ -242,13 +242,14 @@ export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChi
   return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25 }}>{name}{sub && <span class="muted" style={{ fontSize: textPx(11.5), display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
 }
 
+const STATUS_PILL_MAP: Record<string, ["ok" | "warn" | "danger" | "progress" | "neutral", string]> = {
+  active: ["ok", "Active"], approved: ["ok", "Approved"], allowed: ["ok", "Allowed"], pending: ["warn", "Pending"], offboarding: ["warn", "Offboarding"],
+  rejected: ["danger", "Sent back"], blocked: ["danger", "Blocked"], denied: ["danger", "Denied"], revoked: ["danger", "Revoked"], removed: ["neutral", "Removed"],
+  withdrawn: ["neutral", "Withdrawn"], expired: ["neutral", "Expired"], accepted: ["ok", "Accepted"], required: ["progress", "Required"], available: ["neutral", "Suggested"],
+};
+
 export function StatusPill({ status }: { status: string }) {
-  const map: Record<string, ["ok" | "warn" | "danger" | "progress" | "neutral", string]> = {
-    active: ["ok", "Active"], approved: ["ok", "Approved"], allowed: ["ok", "Allowed"], pending: ["warn", "Pending"], offboarding: ["warn", "Offboarding"],
-    rejected: ["danger", "Sent back"], blocked: ["danger", "Blocked"], denied: ["danger", "Denied"], revoked: ["danger", "Revoked"], removed: ["neutral", "Removed"],
-    withdrawn: ["neutral", "Withdrawn"], expired: ["neutral", "Expired"], accepted: ["ok", "Accepted"], required: ["progress", "Required"], available: ["neutral", "Suggested"],
-  };
-  const [kind, label] = map[status] ?? ["neutral", status.charAt(0).toUpperCase() + status.slice(1)];
+  const [kind, label] = STATUS_PILL_MAP[status] ?? ["neutral", status.charAt(0).toUpperCase() + status.slice(1)];
   return <Pill kind={kind} dot>{label}</Pill>;
 }
 
@@ -288,20 +289,32 @@ export function Page({ children }: { children?: ComponentChildren }) {
   return <div class="portal-page">{children}</div>;
 }
 
-/** Width of an element, kept current with a ResizeObserver (0 until measured). */
+/** Width of an element, kept current with a rAF-coalesced ResizeObserver (0 until measured). */
 export function useWidth<T extends HTMLElement>(): [(el: T | null) => void, number] {
   const [w, setW] = useState(0);
   const obs = useRef<ResizeObserver | null>(null);
+  const raf = useRef(0);
   const ref = useCallback((el: T | null) => {
     obs.current?.disconnect();
     obs.current = null;
+    if (raf.current) { cancelAnimationFrame(raf.current); raf.current = 0; }
     if (!el) return;
-    setW(el.getBoundingClientRect().width);
+    setW(Math.round(el.getBoundingClientRect().width));
     if (typeof ResizeObserver === "undefined") return;
-    obs.current = new ResizeObserver((entries) => { const e = entries[0]; if (e) setW(Math.round(e.contentRect.width)); });
+    let pending = 0;
+    obs.current = new ResizeObserver((entries) => {
+      const e = entries[0];
+      if (!e) return;
+      pending = Math.round(e.contentRect.width);
+      if (raf.current) return;
+      raf.current = requestAnimationFrame(() => {
+        raf.current = 0;
+        setW(pending);
+      });
+    });
     obs.current.observe(el);
   }, []);
-  useEffect(() => () => obs.current?.disconnect(), []);
+  useEffect(() => () => { obs.current?.disconnect(); if (raf.current) cancelAnimationFrame(raf.current); }, []);
   return [ref, w];
 }
 

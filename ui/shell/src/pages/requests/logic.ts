@@ -135,6 +135,21 @@ export function buildLimits(c: LimitChoice): Record<string, unknown> | undefined
   return Object.keys(out).length ? out : undefined;
 }
 
+/** The limits a decision carried, in words for the person (never raw JSON): "15 minutes · only shop.example". */
+export function limitsText(l: unknown): string {
+  if (!l || typeof l !== "object") return "";
+  const parts: string[] = [];
+  for (const [k, v] of Object.entries(l as Record<string, unknown>)) {
+    if (k === "expiresInMs" && typeof v === "number") parts.push(v === 15 * 60_000 ? "15 minutes" : v === 3_600_000 ? "1 hour" : v === 86_400_000 ? "24 hours" : `${Math.max(1, Math.round(v / 60_000))} minutes`);
+    else if (k === "expiresAt" && typeof v === "number") parts.push(`until ${new Date(v).toLocaleString()}`);
+    else if (k === "where" && v === "site") parts.push("only this site");
+    else if (k === "where" && v === "any") parts.push("any site");
+    else if ((k === "where" || k === "whereValue") && typeof v === "string") parts.push(`only ${v}`);
+    else if (v !== undefined && v !== null && v !== "") parts.push(`${k.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`);
+  }
+  return parts.join(" · ");
+}
+
 /** Whether the request names a site or host the person can narrow the grant to. */
 export function siteOf(r: ApprovalRequest): string | undefined {
   const d = (r.detail ?? {}) as Record<string, any>;

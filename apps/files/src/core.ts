@@ -1,6 +1,7 @@
 import { pathSafety } from "./policy";
 
 export const MAX_PREVIEW_BYTES = 1_000_000;
+const MAX_TABLE_PREVIEW_ROWS = 250;
 export const MAX_FILE_BYTES = 2_000_000;
 export const MAX_CHECKPOINT_TOTAL = 20_000_000;
 export const MAX_CHECKPOINTS = 100;
@@ -15,7 +16,11 @@ export type Preview = { kind: "text" | "markdown" | "code" | "json" | "csv" | "h
 
 const imageExt = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp"]);
 const codeExt = new Set(["js", "jsx", "ts", "tsx", "rs", "py", "go", "c", "h", "cpp", "java", "css", "sh", "toml", "yaml", "yml"]);
-const ext = (path: string) => path.split("/").at(-1)?.split(".").at(-1)?.toLowerCase() ?? "";
+const ext = (path: string) => {
+  const name = path.split("/").at(-1) ?? "";
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
+};
 export const isPdf = (path: string) => ext(path) === "pdf";
 export const isImage = (path: string) => imageExt.has(ext(path));
 
@@ -27,8 +32,16 @@ export function previewOf(path: string, text: string, size = new TextEncoder().e
   // A PDF is not text: never decode it here (no 1 MB limit, no "binary" dead end). The Reader app reads it.
   if (extension === "pdf") return { kind: "pdf", size, summary: `PDF document · ${formatBytes(size)}`, hint: "Read it with the Reader app: reader.text.v1 or reader.outline.v1 with this path." };
   if (size > max) return { kind: "oversize", size, summary: `Preview limited to ${formatBytes(max)}.` };
-  if (text.includes("\0") || text.includes("\uFFFD")) return { kind: "binary", size, summary: `Binary file · ${formatBytes(size)}` };
-  if (["csv", "tsv"].includes(extension)) return { kind: "csv", size, rows: parseDelimited(text, extension === "tsv" ? "\t" : ",").slice(0, 250) };
+  // The host rejects malformed UTF-8; a literal U+FFFD is valid text, not a decode failure.
+  if (text.includes("\0")) return { kind: "binary", size, summary: `Binary file · ${formatBytes(size)}` };
+  if (["csv", "tsv"].includes(extension)) {
+    const rows = parseDelimited(text, extension === "tsv" ? "\t" : ",");
+    const limited = rows.length > MAX_TABLE_PREVIEW_ROWS;
+    return {
+      kind: "csv", size, rows: rows.slice(0, MAX_TABLE_PREVIEW_ROWS),
+      ...(limited ? { summary: `Showing the first ${MAX_TABLE_PREVIEW_ROWS} rows. More rows are in the file.` } : {}),
+    };
+  }
   if (["md", "markdown"].includes(extension)) return { kind: "markdown", size, content: text, outline: text.split("\n").filter((line) => /^#{1,6}\s/.test(line)).map((line) => line.replace(/^#{1,6}\s*/, "")).slice(0, 80) };
   if (extension === "json" || extension === "jsonc") {
     try { const tree = JSON.parse(text); return { kind: "json", size, tree, content: JSON.stringify(tree, null, 2), source: text }; }
@@ -41,7 +54,7 @@ export function previewOf(path: string, text: string, size = new TextEncoder().e
 export function parseDelimited(text: string, delimiter: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [], cell = "", quoted = false;
-  for (let i = 0; i < text.length && rows.length < 251; i++) {
+  for (let i = 0; i < text.length && rows.length <= MAX_TABLE_PREVIEW_ROWS; i++) {
     const c = text[i]!;
     if (quoted && c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
     else if (c === '"') quoted = !quoted;
@@ -66,8 +79,8 @@ export function contentHash(text: string): string {
 /** Bounded line diff for checkpoint review. It emits a unified-style, context-light patch. */
 export function unifiedDiff(before: string, after: string, maxLines = 600): string {
   if (before.length + after.length > 200_000) return "Diff too large to display safely.";
-  const a = before.split("\n").slice(0, maxLines), b = after.split("\n").slice(0, maxLines);
-  if (a.length * b.length >= 360_000) return "Diff too large to display safely.";
+  const a = before.split("\n", maxLines + 1), b = after.split("\n", maxLines + 1);
+  if (a.length > maxLines || b.length > maxLines || a.length * b.length >= 360_000) return "Diff too large to display safely.";
   const table = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
   for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) table[i]![j] = a[i] === b[j] ? table[i + 1]![j + 1]! + 1 : Math.max(table[i + 1]![j]!, table[i]![j + 1]!);
   const out = ["--- checkpoint", "+++ current"];
@@ -98,16 +111,21 @@ export const fileTone = (entry: Pick<FileEntry, "kind" | "name">): FileTone => {
 /** The outcome of `mini.intents.send` that matters here (the SDK's `IntentResult`, narrowed). */
 export interface SendResult { ok: boolean; status?: string }
 
+type PdfHandoffOutcome = "opened" | "cancelled" | "pending" | "denied" | "unavailable";
+
+function handledIntent(result: SendResult | null): Exclude<PdfHandoffOutcome, "unavailable"> | undefined {
+  if (result?.ok) return "opened";
+  const status = result?.status;
+  return status === "cancelled" || status === "pending" || status === "denied" ? status : undefined;
+}
+
 /**
  * Hand a PDF to whichever app opens it. The standard `open.file` intent (`{ path, mime }`) comes first; if the host has no
- * handler for it (or does not know the intent yet) the older `open.pdf` is tried, which the Reader also answers. A person who
- * cancelled the chooser is not asked again. Files never names or requires the Reader.
+ * handler for it (or does not know the intent yet) the older `open.pdf` is tried. Cancellation, pending approval and refusal
+ * are outcomes of the first attempt, not permission to ask another handler.
  */
-export async function handOffPdf(send: (req: { intent: string; data: Record<string, unknown> }) => Promise<SendResult | null>, hostPath: string): Promise<"opened" | "cancelled" | "unavailable"> {
-  const first = await send({ intent: "open.file", data: { path: hostPath, mime: "application/pdf" } });
-  if (first?.ok) return "opened";
-  if (first?.status === "cancelled") return "cancelled";
-  const second = await send({ intent: "open.pdf", data: { path: hostPath } });
-  if (second?.ok) return "opened";
-  return second?.status === "cancelled" ? "cancelled" : "unavailable";
+export async function handOffPdf(send: (req: { intent: string; data: Record<string, unknown> }) => Promise<SendResult | null>, hostPath: string): Promise<PdfHandoffOutcome> {
+  const first = handledIntent(await send({ intent: "open.file", data: { path: hostPath, mime: "application/pdf" } }));
+  if (first) return first;
+  return handledIntent(await send({ intent: "open.pdf", data: { path: hostPath } })) ?? "unavailable";
 }

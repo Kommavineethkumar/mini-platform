@@ -14,7 +14,7 @@ import { chapterAt, citation, searchModel, type SearchHit } from "./reading/quer
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
 import { ReaderSession } from "./session";
-import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerPlace, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
+import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerCite, readerPlace, SEAM_CITE, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
 import { usePlaces } from "./usePlaces";
 import { gravityLab } from "./placeLight";
 import { useGravityPlace } from "./placePane";
@@ -104,7 +104,10 @@ export function App() {
   // The bar's percent as PageScroller last measured it (box.scale / CSS_PER_PT), tagged with the document generation it was
   // measured in. Display only: the zoom itself lives in prefs.
   const [measuredZoom, setMeasuredZoom] = useState<{ gen: number; zoom: number } | null>(null);
-  const [recent, setRecent] = useState<DocRecord[]>([]);
+  const recentRequest = useRef<{ context: ReturnType<typeof activeContext> } | null>(null);
+  const [recentRead, setRecent] = useState<{ request: NonNullable<typeof recentRequest.current>; documents: DocRecord[] }>();
+  const currentRecent = () => recentRead && recentRead.request === recentRequest.current && sameWorkspace(recentRead.request.context, activeContext());
+  const recent = currentRecent() ? recentRead?.documents ?? [] : [];
   const [notice, setNotice] = useState("");
   const agentPending = useRef<number>();
   const notesPending = useRef<number>();
@@ -140,6 +143,8 @@ export function App() {
   const hideTimer = useRef<ReturnType<typeof setTimeout>>();
   const blockTarget = useRef<string | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout>>();
+  const initialPrefEdits = useRef<Partial<Prefs> | null>({});
+  const pendingPrefEdits = useRef<Partial<Prefs>>({});
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
 
@@ -234,11 +239,19 @@ export function App() {
   /** Changes compose against the latest value (not the last render), so a held key or a fast double press never drops a step. */
   const change = useCallback((patch: Partial<Prefs> | ((p: Prefs) => Partial<Prefs>)) => {
     const base = prefsRef.current;
-    const next = cleanPrefs(typeof patch === "function" ? patch(base) : patch, base);
+    const edits = typeof patch === "function" ? patch(base) : patch;
+    const next = cleanPrefs(edits, base);
+    const delta = Object.fromEntries((Object.keys(edits) as Array<keyof Prefs>).map(key => [key, next[key]]));
     prefsRef.current = next;
     setPrefs(next);
+    if (initialPrefEdits.current) Object.assign(initialPrefEdits.current, delta);
+    Object.assign(pendingPrefEdits.current, delta);
     clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => { void api.savePrefs(next).catch(() => {}); }, 400);
+    saveTimer.current = setTimeout(() => {
+      const toSave = pendingPrefEdits.current;
+      pendingPrefEdits.current = {};
+      void api.savePrefs(toSave).catch(() => {});
+    }, 400);
   }, []);
 
   // ---- chrome that gets out of the way while reading --------------------------------------------------------
@@ -268,12 +281,43 @@ export function App() {
     const page = at?.page ?? st.page;
     return readerPlace({ path: st.path, page, block: blockOrdinal(st.model ?? st.preview, at?.blockId, page) }, docRefs.current, activeContext());
   }), []);
+  // Living seams (round seventy-two): on the person's press of "Quote into ..." the shell asks which paper and page a quote
+  // from here comes from (`seam.cite { place }`), so it lands as "Deep-sea vents, p. 12" rather than "From Reader". Only
+  // the shell sends it, only with the lab on; the answer is read from the PDF open here and nothing changes.
+  useEffect(() => mini.handle(SEAM_CITE, (input: unknown) => readerCite(input, docRefs.current, activeContext(), sameWorkspace, session.state)), []);
   useEffect(() => {
-    void api.prefs().then((r) => setPrefs(cleanPrefs(r.prefs))).catch(() => {});
-    void api.library().then((r) => setRecent(r.documents)).catch(() => {});
+    let live = true;
+    void api.prefs().then(({ prefs: stored }) => {
+      if (!live) return;
+      // Restore untouched settings without replacing preferences the person just changed.
+      const next = cleanPrefs(initialPrefEdits.current, cleanPrefs(stored));
+      initialPrefEdits.current = null;
+      prefsRef.current = next;
+      setPrefs(next);
+    }).catch(() => { if (live) initialPrefEdits.current = null; });
+    const loadRecent = (context: ReturnType<typeof activeContext>) => {
+      const request = { context };
+      recentRequest.current = request;
+      setRecent(undefined);
+      void api.library(undefined, context).then(({ documents }) => {
+        if (recentRequest.current === request && sameWorkspace(context, activeContext())) setRecent({ request, documents });
+      }).catch(() => {});
+    };
+    loadRecent(activeContext());
     const offTheme = mini.on("theme", (t) => setMiniTheme(t === "dark" ? "dark" : "light"));
-    const offContext = mini.on("context", () => refreshReviewContext(n => n + 1));
-    const ro = new ResizeObserver(([e]) => { setWidth(Math.round(e?.contentRect.width ?? 0)); setHeight(Math.round(e?.contentRect.height ?? 0)); });
+    const offContext = mini.on("context", () => {
+      refreshReviewContext(n => n + 1);
+      const context = activeContext();
+      if (!sameWorkspace(recentRequest.current?.context, context)) loadRecent(context);
+    });
+    let roRaf = 0;
+    let nextW = 0, nextH = 0;
+    const ro = new ResizeObserver(([e]) => {
+      nextW = Math.round(e?.contentRect.width ?? 0);
+      nextH = Math.round(e?.contentRect.height ?? 0);
+      if (roRaf) return;
+      roRaf = requestAnimationFrame(() => { roRaf = 0; setWidth(nextW); setHeight(nextH); });
+    });
     if (rootRef.current) ro.observe(rootRef.current);
     const openParams = (p: unknown) => {
       // Living seams (labs): "Go to where it came from" hands back the place a copy here was lifted from, `{ docRef, page }`.
@@ -302,7 +346,7 @@ export function App() {
     if (initial) openParams({ intent: initial.intent, data: initial.data, from: initial.from });
     const offIntent = mini.on("intent", (d) => openParams({ intent: d.intent, data: d.data, from: d.from }));
     const offCmd = mini.on("command", ({ name, args }) => { if (name === "view.params") openParams(args); });
-    return () => { pendingReview.current = null; offTheme(); offContext(); ro.disconnect(); offIntent(); offCmd(); };
+    return () => { live = false; pendingReview.current = null; recentRequest.current = null; offTheme(); offContext(); if (roRaf) cancelAnimationFrame(roRaf); ro.disconnect(); offIntent(); offCmd(); };
   }, []);
 
   // ---- the agent's actions ---------------------------------------------------------------------------------
@@ -463,8 +507,10 @@ export function App() {
       await opening;
       if (!current()) return;
       setReview({ view, revision: ref.revision, pages: rev.pages, textLayer: rev.textLayer, inexact: null, generation, account, workspace });
+      const openedPage = session.state.page;
       const model = await session.ensureModel();
-      if (!current()) return;
+      // The PDF is already readable in page view. Don't return someone who moved on to the original review page.
+      if (!current() || session.state.page !== openedPage) return;
       const at = locate(model, ref);
       if (at.blockId) blockTarget.current = at.blockId;
       session.goto(at.page);
@@ -511,10 +557,23 @@ export function App() {
 
   // ---- find --------------------------------------------------------------------------------------------------
   const [findText, setFindText] = useState("");
+  const [findComposing, setFindComposing] = useState(false);
+  const findComposition = useRef(false);
+  const markFindComposition = (on: boolean) => { findComposition.current = on; setFindComposing(on); };
   const typedFind = findText.trim();
-  const findPending = !!typedFind && typedFind !== settledFind;
-  const query = findOpen && typedFind === settledFind ? settledFind : "";
-  useEffect(() => { const t = setTimeout(() => setQuery(findText.trim()), 160); return () => clearTimeout(t); }, [findText]);
+  const findPending = !findComposing && !!typedFind && typedFind !== settledFind;
+  const query = findOpen && !findComposing && typedFind === settledFind ? settledFind : "";
+  useEffect(() => {
+    if (findComposing) return;
+    const t = setTimeout(() => { if (!findComposition.current) setQuery(typedFind); }, 160);
+    return () => clearTimeout(t);
+  }, [typedFind, findComposing]);
+  useEffect(() => {
+    if ((!findOpen || presenting) && findComposition.current) {
+      markFindComposition(false);
+      setFindText("");
+    }
+  }, [findOpen, presenting]);
   const found = useMemo(() => (model && query ? searchModel(model, query, 200) : { hits: [] as SearchHit[], total: 0, truncated: false }), [model, query]);
   const [cursor, setCursor] = useState(0);
   const liveCursor = useRef(0);
@@ -528,7 +587,7 @@ export function App() {
     say(`Match ${next + 1} of ${found.total}, page ${found.hits[next]!.label}`);
   };
   // Another document starts with no query.
-  useEffect(() => { setFindText(""); setQuery(""); }, [s.generation]);
+  useEffect(() => { markFindComposition(false); setFindText(""); setQuery(""); }, [s.generation]);
 
   // Page view finds in the pages' own text as they are read, and marks the hits on the pages. Its options are not saved.
   const [matchCase, setMatchCase] = useState(false);
@@ -549,7 +608,7 @@ export function App() {
     observePage(g.page);
   }, [pf.go]);
   const stepFind = (dir: 1 | -1) => {
-    if (!query || (findRef.current && findRef.current.value.trim() !== query)) return;
+    if (findComposition.current || !query || (findRef.current && findRef.current.value.trim() !== query)) return;
     if (view !== "page") { stepHit(dir); return; }
     const r = pf.step(dir);
     if (r) say(`Match ${r.n} of ${r.of}${r.atLeast ? "+" : ""}, page ${r.hit.page}`);
@@ -588,7 +647,11 @@ export function App() {
     if (!isPdfPath(file.name) && file.type !== "application/pdf") { setNotice(`${file.name} is not a PDF.`); return; }
     setNotice(""); setFindText(""); await session.openFile(file);
   };
-  const openByPath = async (path: string) => { setNotice(""); try { await session.openPath(path); } catch (e) { setNotice(explain(e)); } };
+  const openByPath = async (path: string) => {
+    if (!currentRecent()) return;
+    setNotice("");
+    try { await session.openPath(path); } catch (e) { if (currentRecent()) setNotice(explain(e)); }
+  };
 
   const currentMenuPage = () => menuVisit.current === reviewedMenuVisit && s.generation === session.state.generation && s.page === session.state.page;
   const sendToAgent = async () => {
@@ -703,7 +766,7 @@ export function App() {
   keyCommands.current = commands;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing || e.keyCode === 229) return;
+      if (e.isComposing || e.keyCode === 229 || (findComposition.current && e.target === findRef.current)) return;
       // The Properties and Keyboard shortcuts sheets are modal: the reader's keys do nothing under them. A sheet's own focus
       // scope takes Escape (and stops it before it gets here), so one press closes the sheet and nothing under it.
       if (layers.current.print) {
@@ -776,10 +839,18 @@ export function App() {
   const stageBody = () => {
     if (s.status === "idle") return <Empty recent={recent} notice={notice} onPick={() => fileInput.current?.click()} onOpen={openByPath} onShortcuts={openShortcuts} />;
     if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
-    if (s.status === "error") return <div class="center err" role="alert"><Icon name="warn" size={22} /><p>{s.error}</p><Button onClick={() => session.close()}>Back</Button></div>;
+    if (s.status === "error") return <div class="center err" role="alert">
+      <Icon name="warn" size={22} /><p>{s.error}</p>
+      {session.canRetryWorkspaceRead(s.generation) && <Button onClick={() => void session.retryWorkspaceRead(s.generation)}>Retry opening PDF</Button>}
+      <Button onClick={() => session.close()}>Back</Button>
+    </div>;
     if (s.status === "password") return <PasswordForm name={s.name} retry={s.passwordRetry} onSubmit={(pw) => void session.submitPassword(pw)} onCancel={() => session.close()} />;
     if (view === "reflow") {
-      if (reflowModel) return <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} />;
+      if (reflowModel) return <>
+        {s.textFailed && <div class="notice"><span role="status">Reader could prepare only part of the text.</span><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>}
+        <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} incomplete={s.textFailed} />
+      </>;
+      if (s.textFailed) return <div class="center"><Icon name="doc" size={22} /><p role="status">Reader couldn't prepare the text for this PDF.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
       if (s.textless) return <div class="center"><Icon name="doc" size={22} /><p><b>No selectable text.</b> This PDF looks like a scan, and the Reader does not run OCR, so there is nothing to reflow.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
       return <div class="center" role="status"><Spinner size={18} /><p>{progress || "Preparing readable text…"}</p></div>;
     }
@@ -809,9 +880,20 @@ export function App() {
           <div class="lg-body">
             <Icon name="search" size={14} />
             <input ref={findRef} value={findText} placeholder={model || view === "page" ? "Find in PDF" : progress || "Preparing text…"} aria-label="Find in PDF" disabled={view !== "page" && !model && !s.textless}
+              onCompositionStart={() => markFindComposition(true)}
+              onCompositionEnd={(e) => {
+                if (!findComposition.current) return;
+                setFindText(e.currentTarget.value);
+                markFindComposition(false);
+              }}
+              onBlur={() => {
+                if (!findComposition.current) return;
+                setFindText(settledFind);
+                markFindComposition(false);
+              }}
               onInput={(e) => setFindText((e.currentTarget as HTMLInputElement).value)}
               onKeyDown={(e) => {
-                if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+                if (e.key !== "Enter" || findComposition.current || e.isComposing || e.keyCode === 229) return;
                 e.preventDefault();
                 if (!e.repeat) stepFind(e.shiftKey ? -1 : 1);
               }} />

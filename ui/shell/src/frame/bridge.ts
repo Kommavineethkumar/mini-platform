@@ -13,6 +13,8 @@ export interface FrameCtx {
   context?: Context;
   /** True once the app said `hello` and got `init`. */
   ready: boolean;
+  /** True when the app advertised `bundle: 1` on `hello` and already received look/appearance/state inside `init`. */
+  bundledInit?: boolean;
   /** Called for every validated message except `commandResult` (handled here). */
   handler: (msg: AppMessage) => void;
   readyWaiters: (() => void)[];

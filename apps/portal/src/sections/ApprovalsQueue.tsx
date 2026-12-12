@@ -1,6 +1,6 @@
 // PTL-37: the kinds of request the Approvals queue gathers beside agent requests — listings, devices, joint runs and
 // project access — as chips with counts, the rows under each, and the decision for a listing. Each kind is decided
-// through the endpoint its own page already uses; joint runs open on the Joint runs page, which holds the money check.
+// through the endpoint its own page already uses; joint runs open on the Runs with partners page, which holds the money check.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Field, ListRow, ago } from "@mini/kit";
 import * as api from "../portal";
@@ -25,7 +25,7 @@ export function QueueChips({ counts, kind, onPick }: { counts: QueueCounts; kind
 const EMPTY: Record<Exclude<QueueKind, "agent">, string> = {
   listings: "Requests to list an app where you approve appear here.",
   devices: "New devices waiting for an admin appear here.",
-  joint: "Joint runs waiting for you as sponsor appear here.",
+  joint: "Runs with partners waiting for you as sponsor appear here.",
   project: "People asking to be let back into a project you manage appear here.",
 };
 
@@ -51,17 +51,24 @@ export function ListingRows({ list, selected, onSelect }: { list: Listing[]; sel
 export function ListingDecision({ listing, onDecided }: { listing: Listing; onDecided: () => unknown }) {
   const s = useSession();
   const [reason, setReason] = useState("");
+  const currentReason = useRef("");
+  const deciding = useRef(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, wrap] = useBusy();
   const title = listingTitle(listing);
   const own = ownSubmissionNote(listing, s.me?.user.id);
-  const decide = (d: "approve" | "sendBack") => {
-    const e = reasonError(d, reason);
+  const decide = async (d: "approve" | "sendBack") => {
+    if (deciding.current) return;
+    const text = currentReason.current;
+    const e = reasonError(d, text);
     setErr(e);
     if (e) return;
-    const note = reason.trim() || undefined;
-    return wrap(() => run({ done: d === "approve" ? `${title} approved` : `${title} sent back` },
-      () => api.decideListing(listing.id, { decision: d === "approve" ? "approve" : "reject", note }), onDecided));
+    const note = text.trim() || undefined;
+    deciding.current = true;
+    try {
+      await wrap(() => run({ done: d === "approve" ? `${title} approved` : `${title} sent back` },
+        () => api.decideListing(listing.id, { decision: d === "approve" ? "approve" : "reject", note }), onDecided));
+    } finally { deciding.current = false; }
   };
   return (
     <div class="pt-queue-detail">
@@ -72,7 +79,7 @@ export function ListingDecision({ listing, onDecided }: { listing: Listing; onDe
       </div>
       <ChangesCard listing={listing} />
       {own && <Note icon="user">{own}</Note>}
-      <Field label="Reason" value={reason} onInput={(v) => { setReason(v); if (err) setErr(null); }} placeholder="Required when sending back" error={err ?? undefined} />
+      <Field label="Reason" value={reason} disabled={busy} onInput={(v) => { if (!deciding.current) { currentReason.current = v; setReason(v); if (err) setErr(null); } }} placeholder="Required when sending back" error={err ?? undefined} />
       <div class="pt-queue-acts">
         <span class="muted pt-queue-hint">They see your reason when you send it back</span>
         <Button disabled={busy} onClick={() => void decide("sendBack")}>Send back</Button>
@@ -104,10 +111,10 @@ export function JointRows({ list }: { list: JointRun[] }) {
   const s = useSession();
   if (!list.length) return <QueueEmpty kind="joint" />;
   return (
-    <ul class="pt-queue-list" role="list" aria-label="Joint runs">
+    <ul class="pt-queue-list" role="list" aria-label="Runs with partners">
       {list.map((r) => (
         <li key={r.id}>
-          <ListRow icon="layers" title={jointTitle(r)} sub={sponsorLine(r)} onClick={() => s.go("jointruns")} tip="Decide on the Joint runs page" />
+          <ListRow icon="layers" title={jointTitle(r)} sub={sponsorLine(r)} onClick={() => s.go("jointruns")} tip="Decide on the Runs with partners page" />
         </li>
       ))}
     </ul>

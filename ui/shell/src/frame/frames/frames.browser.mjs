@@ -3697,15 +3697,15 @@ async function fullScreenReleasesRoom(page, pack) {
 }
 
 /**
- * Where macOS draws the window buttons (crates/mini-desktop/src/macos.rs place_traffic_lights: three 14px buttons from x 16,
- * 20px apart, centred 25px down), so the rect 16..70 × 18..32 at the window's top-left. Under the lab's mac=1, in each state
+ * Where macOS draws the window buttons (crates/mini-desktop/src/macos.rs place_traffic_lights: three 14px buttons from x 20,
+ * 20px apart, centred 25px down), so the rect 20..74 × 18..32 at the window's top-left. Under the lab's mac=1, in each state
  * that moves the stage or the chrome next to that corner (the window wide and narrow, Tint's side panel hidden, the
  * "Restored N panes" strip shown), nothing the page paints may meet it: no visible text, and no pixel that differs from the
  * ground the corner shows (a rule, an icon, a field), which catches lines drawn by pseudo-elements and box-shadows. And the
  * strip left of the buttons (x 6, y 25) must be bare: chrome that drags the window, or the window's own ground; never a
  * control (Ruler's disclosure once covered its whole column, so the column could not drag the window).
  */
-const LIGHTS = { x: 16, y: 18, w: 54, h: 14 };
+const LIGHTS = { x: 20, y: 18, w: 54, h: 14 };
 async function cornerProblems(page, label) {
   const problems = [];
   await twoFrames(page);

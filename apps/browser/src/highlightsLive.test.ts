@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { signal } from "@preact/signals";
 
-const h = vi.hoisted(() => ({ marks: [] as [string, unknown][], loads: 0, take: null as string | null, delayedTake: undefined as Promise<string | null> | undefined, jumps: [] as [string, string][] }));
+const h = vi.hoisted(() => ({ marks: [] as [string, unknown][], loads: 0, failSend: false, take: null as string | null, delayedTake: undefined as Promise<string | null> | undefined, jumps: [] as [string, string][] }));
 vi.mock("./highlights", async () => {
   const { signal, computed } = await import("@preact/signals");
   const gathered = signal(false);
@@ -18,7 +18,7 @@ vi.mock("./state", async () => {
   return { tabs, activeTab: computed(() => tabs.value.tabs.find((t) => t.id === tabs.value.activeId) ?? null) };
 });
 vi.mock("./pages", async () => ({ pages: (await import("@preact/signals")).signal({}) }));
-vi.mock("./webview", () => ({ wv: { marks: async (id: string, a: { take?: true }) => { if (a.take) return { key: h.delayedTake ? await h.delayedTake : h.take }; h.marks.push([id, a]); return {}; } } }));
+vi.mock("./webview", () => ({ wv: { marks: async (id: string, a: { take?: true }) => { if (a.take) return { key: h.delayedTake ? await h.delayedTake : h.take }; h.marks.push([id, a]); if (h.failSend) { h.failSend = false; throw new Error("Temporary renderer reply failure"); } return {}; } } }));
 
 type Sig<T> = ReturnType<typeof signal<T>>;
 const { onMarkPressed, startHighlightsLive } = await import("./highlightsLive");
@@ -58,6 +58,31 @@ describe("Gathered highlights on the live page", () => {
     hl.__gathered.value = false;
     expect(h.marks).toEqual([["w1", { clear: true }]]);
   });
+  it.each(["draw", "clear"] as const)("retries a refused %s on the same document at the next page update", async operation => {
+    const url = "https://fixture.example/p";
+    hl.__gathered.value = false;
+    hl.highlightStore.value = { [url]: { url, title: "Page", items: [item("h1", "Review this")], updatedAt: 1 } };
+    tabs.value = { tabs: [tab("fixture", url)] };
+    const page = { wvId: "fixture-page", loading: false, loadCompletion: 8 };
+    pages.value = { fixture: page };
+    startHighlightsLive();
+    if (operation === "clear") hl.__gathered.value = true;
+    h.marks.length = 0;
+    h.failSend = true;
+    try {
+      hl.__gathered.value = operation === "draw";
+      expect(h.marks).toHaveLength(1);
+      await Promise.resolve();
+      expect(h.marks).toHaveLength(1); // no retry loop when nothing changes
+      pages.value = { fixture: { ...page, canBack: true } };
+      expect(h.marks).toHaveLength(2);
+      expect(h.marks[1]).toEqual(h.marks[0]);
+      await Promise.resolve();
+      pages.value = { fixture: { ...page, canForward: true } };
+      expect(h.marks).toHaveLength(2);
+    } finally { h.failSend = false; hl.__gathered.value = false; }
+  });
+
   it("a click on a mark opens Reader at its passage, only for the tab in front, its own highlight, and with the switch on", async () => {
     hl.highlightStore.value = { "https://a.test/p": { url: "https://a.test/p", title: "A", items: [item("h1", "Ring buffers")], updatedAt: 1 } };
     tabs.value = { tabs: [tab("t1", "https://a.test/p"), tab("t2", "https://a.test/p", { private: true })], activeId: "t1" };

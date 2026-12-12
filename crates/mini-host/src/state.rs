@@ -49,12 +49,24 @@ pub(crate) const FRAME_EVENT: &str = "webview.frame";
 /// revocation watch) would deep-copy each picture only to drop it. Only the owning app's tokens ever see a frame.
 pub struct Frame {
     pub app_id: String,
-    /// The event as a text socket sends it.
-    pub text: axum::extract::ws::Utf8Bytes,
+    /// The event as a text socket sends it. Serialised lazily on first text read when `binary` is present,
+    /// so binary-only viewers skip the per-frame JSON serialisation of the base64 picture.
+    text: std::sync::OnceLock<Option<axum::extract::ws::Utf8Bytes>>,
+    /// Kept only when `text` was deferred (moved by value from `send_frame`, zero clone).
+    event: Option<Event>,
     /// The same frame in the binary form of [`frame_wire`](crate::engines::chromium::frame_wire), encoded once and shared
     /// by every socket that asked for binary frames (ws.rs, `?frames=binary`). `None` when no such socket was open as
     /// the frame was sent, or when the binary form cannot carry it; those sockets then get `text`, which they also read.
     pub binary: Option<bytes::Bytes>,
+}
+
+impl Frame {
+    /// The event serialised as JSON text, computed at most once and shared across text sockets.
+    pub fn text(&self) -> Option<axum::extract::ws::Utf8Bytes> {
+        self.text
+            .get_or_init(|| self.event.as_ref().and_then(|ev| serde_json::to_string(ev).ok()).map(Into::into))
+            .clone()
+    }
 }
 
 /// Held by an event socket that takes `webview.frame` as binary messages, for as long as it wants frames. While any is
@@ -77,15 +89,86 @@ type CachedRules = Option<(u64, Arc<Vec<Rule>>, Option<i64>)>;
 pub struct CachedAppFile {
     pub bytes: axum::body::Bytes,
     pub etag: Arc<str>,
+    pub ctype: Arc<str>,
     pub gz: Option<axum::body::Bytes>,
+    pub last_used: u64,
 }
 
-/// Bounded in-memory cache of immutable app asset files (cleared on eviction once over budget).
+impl CachedAppFile {
+    pub fn mem_bytes(&self) -> usize {
+        self.bytes.len().saturating_add(self.gz.as_ref().map_or(0, |g| g.len()))
+    }
+}
+
+/// Bounded in-memory LRU cache of immutable app asset files (evicts least-recently-used entries when over budget).
 #[derive(Default)]
 pub struct AppFileCache {
     pub rev: u64,
+    pub tick: u64,
     pub total_bytes: usize,
     pub entries: HashMap<(String, String, String), CachedAppFile>,
+}
+
+impl AppFileCache {
+    pub fn next_tick(&mut self) -> u64 {
+        self.tick = self.tick.wrapping_add(1);
+        self.tick
+    }
+
+    pub fn insert_lru(&mut self, rev: u64, key: (String, String, String), mut entry: CachedAppFile) {
+        if self.rev != rev {
+            self.rev = rev;
+            self.total_bytes = 0;
+            self.entries.clear();
+        }
+        if let Some(old) = self.entries.remove(&key) {
+            self.total_bytes = self.total_bytes.saturating_sub(old.mem_bytes());
+        }
+        let add = entry.mem_bytes();
+        while self.total_bytes.saturating_add(add) > APP_FILE_CACHE_MAX_BYTES && !self.entries.is_empty() {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, v)| v.last_used)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&oldest) {
+                self.total_bytes = self.total_bytes.saturating_sub(removed.mem_bytes());
+            }
+        }
+        entry.last_used = self.next_tick();
+        self.total_bytes = self.total_bytes.saturating_add(add);
+        self.entries.insert(key, entry);
+    }
+
+    pub fn attach_gz(&mut self, rev: u64, key: &(String, String, String), gz: axum::body::Bytes) {
+        if self.rev != rev {
+            return;
+        }
+        if let Some(slot) = self.entries.get_mut(key) {
+            if slot.gz.is_none() {
+                let gz_len = gz.len();
+                slot.gz = Some(gz);
+                self.total_bytes = self.total_bytes.saturating_add(gz_len);
+            }
+        }
+        while self.total_bytes > APP_FILE_CACHE_MAX_BYTES && self.entries.len() > 1 {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .filter(|(k, _)| *k != key)
+                .min_by_key(|(_, v)| v.last_used)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&oldest) {
+                self.total_bytes = self.total_bytes.saturating_sub(removed.mem_bytes());
+            }
+        }
+    }
 }
 
 pub const APP_FILE_CACHE_MAX_BYTES: usize = 32 * 1024 * 1024;
@@ -176,7 +259,9 @@ pub struct HostCaches {
     pub data_versions: RwLock<(u64, HashMap<String, u32>)>,
     pub app_settings: RwLock<(u64, HashMap<String, Arc<Value>>)>,
     #[allow(clippy::type_complexity)]
-    pub icons: RwLock<(u64, HashMap<String, (Arc<String>, Arc<String>)>)>,
+    pub icons: RwLock<(u64, HashMap<String, (axum::body::Bytes, Arc<str>)>)>,
+    /// Per-(app_id, workspace) in-memory sidebar entries cache with coalesced SQLite write-behind.
+    pub sidebar: Mutex<HashMap<(String, String), crate::sidebar::SidebarBucket>>,
     /// This host's id on bot claims (`botwork::host_id`): made once, never changed.
     pub bot_host_id: std::sync::OnceLock<String>,
 }
@@ -203,6 +288,7 @@ pub struct HostState {
     pub(crate) app_file_grants: Mutex<crate::grants::Grants<()>>,
     pub dev: bool,
     pub role: String,
+    pub(crate) desktop_capabilities: std::sync::OnceLock<std::sync::Weak<dyn mini_contract::desktop_capabilities::Provider>>,
     pub started: Instant,
     /// Host events, each wrapped once by [`HostState::emit`]: a subscriber's receive bumps a count instead of copying the event.
     pub events: broadcast::Sender<Arc<Event>>,
@@ -264,6 +350,12 @@ pub struct HostState {
     pub caches: HostCaches,
 }
 
+impl Drop for HostState {
+    fn drop(&mut self) {
+        crate::sidebar::flush_all_dirty(self);
+    }
+}
+
 pub fn random_token(prefix: &str) -> String {
     let mut b = [0u8; 32];
     rand::rng().fill_bytes(&mut b);
@@ -294,7 +386,7 @@ impl HostState {
 
     pub fn emit(&self, event: Event) {
         if event.kind == FRAME_EVENT {
-            self.send_frame(&event);
+            self.send_frame(event);
             return;
         }
         if matches!(
@@ -308,20 +400,39 @@ impl HostState {
         let _ = self.events.send(event);
     }
 
-    /// Send a `webview.frame` to its app's event sockets: the frame as sent, `None` when it went nowhere.
-    pub(crate) fn send_frame(&self, event: &Event) -> Option<Arc<Frame>> {
+    /// Encode a `webview.frame` event outside any page-table lock so base64 decoding and wire packing never block other tabs.
+    pub(crate) fn encode_frame(&self, event: Event) -> Option<Arc<Frame>> {
         // Nobody is listening: not even the serialisation is needed. A frame without an owner has no app to go to.
         if self.frames.receiver_count() == 0 {
             return None;
         }
-        let (Some(app_id), Ok(text)) = (event.app_id.clone(), serde_json::to_string(event)) else { return None };
+        let app_id = event.app_id.clone()?;
         // Encoded once here, for every binary socket of the app to share; skipped while there is none.
         let binary = (self.binary_frame_sockets.load(Ordering::Relaxed) > 0)
             .then(|| crate::engines::chromium::frame_wire::encode_fields(&event.payload))
             .flatten()
             .map(bytes::Bytes::from);
-        let frame = Arc::new(Frame { app_id, text: text.into(), binary });
+        let text = std::sync::OnceLock::new();
+        let kept_event = if binary.is_some() {
+            // Defer JSON serialisation until a text socket actually asks for it.
+            Some(event)
+        } else {
+            let Ok(s) = serde_json::to_string(&event) else { return None };
+            let _ = text.set(Some(s.into()));
+            None
+        };
+        Some(Arc::new(Frame { app_id, text, event: kept_event, binary }))
+    }
+
+    /// Publish an already-encoded frame onto the broadcast channel (fast O(1) send safe inside a short critical section).
+    pub(crate) fn publish_frame(&self, frame: Arc<Frame>) -> Option<Arc<Frame>> {
         self.frames.send(frame.clone()).ok().map(|_| frame)
+    }
+
+    /// Send a `webview.frame` to its app's event sockets: the frame as sent, `None` when it went nowhere.
+    pub(crate) fn send_frame(&self, event: Event) -> Option<Arc<Frame>> {
+        let frame = self.encode_frame(event)?;
+        self.publish_frame(frame)
     }
 
     /// Count an event socket that takes frames as binary messages until the returned guard is dropped.

@@ -220,7 +220,11 @@ function Results({ org, term, tick, now, labels, onOpen }: { org: string; term: 
 }
 
 function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; path: string; tick: number; now: number; onBack: () => void; onFolder: () => void }) {
-  const res = useResource(() => api.knowledgeEntry(org, path), [org, path, tick]);
+  const res = useResource(async () => {
+    const result = await api.knowledgeEntry(org, path);
+    if (result.entry && result.entry.path !== path) throw new Error("Portal did not return the selected Knowledge entry.");
+    return result;
+  }, [org, path, tick]);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div><Button icon="left" size="sm" kind="ghost" onClick={onBack}>Back</Button></div>

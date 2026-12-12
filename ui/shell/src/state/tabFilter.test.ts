@@ -80,6 +80,13 @@ describe("filterLens", () => {
     const f = filterLens({ rows, earlier: [], sunk: [] }, "example", of);
     expect(f.hits.map((r) => r.title)).toEqual(["Docs", "Mail"]);
   });
+  it("prefers exact Browser titles over words split across a title and site while preserving ties", () => {
+    const group = ["Team 2", "Téam 1", "Team 10", "Team 1"].map(name => tab(name, "https://127.0.0.1"));
+    const tabs = { rows: group, earlier: [], sunk: [] };
+    const query = " team   1 ";
+    expect(filterLens(tabs, query, of, true).hits.map(r => r.title)).toEqual(["Téam 1", "Team 1", "Team 2", "Team 10"]);
+    expect(filterLens(tabs, query, of).hits.map(r => r.title)).toEqual(["Team 2", "Téam 1", "Team 10", "Team 1"]);
+  });
   it("says plainly when nothing matches", () => {
     const f = filterLens({ rows, earlier, sunk }, "zzz", of);
     expect(f.shown).toBe(0);

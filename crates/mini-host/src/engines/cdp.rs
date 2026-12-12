@@ -60,29 +60,32 @@ impl Cdp {
             let closed = closed.clone();
             tokio::spawn(async move {
                 while let Some(m) = rx.next().await {
-                    let text = match m {
-                        Ok(Message::Text(t)) => t.to_string(),
-                        Ok(Message::Binary(b)) => String::from_utf8_lossy(&b).into_owned(),
+                    let parsed = match m {
+                        Ok(Message::Text(t)) => serde_json::from_str::<Value>(&t),
+                        Ok(Message::Binary(b)) => serde_json::from_slice::<Value>(&b),
                         Ok(Message::Close(_)) | Err(_) => break,
                         Ok(_) => continue,
                     };
-                    let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
-                    if let Some(id) = v.get("id").and_then(Value::as_u64) {
+                    let Ok(Value::Object(mut obj)) = parsed else { continue };
+                    if let Some(id) = obj.get("id").and_then(Value::as_u64) {
                         if let Some(tx) = pending.lock().unwrap().remove(&id) {
-                            let r = match v.get("error") {
+                            let r = match obj.remove("error") {
                                 Some(e) => Err(e.get("message").and_then(Value::as_str).unwrap_or("CDP error").to_string()),
-                                None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
+                                None => Ok(obj.remove("result").unwrap_or(Value::Null)),
                             };
                             let _ = tx.send(r);
                         }
                         continue;
                     }
-                    if let Some(method) = v.get("method").and_then(Value::as_str) {
+                    if let Some(Value::String(method)) = obj.remove("method") {
                         let ev = CdpEvent {
                             received_at: std::time::Instant::now(),
-                            method: method.to_string(),
-                            params: v.get("params").cloned().unwrap_or(Value::Null),
-                            session_id: v.get("sessionId").and_then(Value::as_str).map(String::from),
+                            method,
+                            params: obj.remove("params").unwrap_or(Value::Null),
+                            session_id: match obj.remove("sessionId") {
+                                Some(Value::String(s)) => Some(s),
+                                _ => None,
+                            },
                         };
                         if ev_tx.send(ev).is_err() {
                             break;

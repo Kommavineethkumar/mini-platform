@@ -124,8 +124,19 @@ export function Menu({ name, label, opener, focusFirst = false, children }: { na
   return <Glass root={root} class={name === "more" ? "pop more" : `pop more ${name}`} role="menu" aria-label={label} onKeyDown={onMenuKey}>{children}</Glass>;
 }
 
+// Arabic-Indic, Extended Arabic-Indic, Devanagari, and fullwidth decimal input from keyboards and IMEs.
+const PAGE_ZEROES = [0x660, 0x6f0, 0x966, 0xff10];
+function pageDigits(text: string): string {
+  return text.replace(/[^0-9]/gu, (digit) => {
+    const n = digit.codePointAt(0) ?? 0;
+    const zero = PAGE_ZEROES.find((base) => n >= base && n < base + 10);
+    return zero === undefined ? digit : String(n - zero);
+  });
+}
+
 export function Bar(p: BarProps) {
   const [draft, setDraft] = useState<string | null>(null);
+  const [invalidPage, setInvalidPage] = useState(false);
   const composingPage = useRef(false);
   const sizeLabel = p.view === "reflow" ? "text size" : "zoom";
   // Fit, zoom and rotation belong to the page view: their controls are off in the reading view, and their menus closed.
@@ -148,18 +159,23 @@ export function Bar(p: BarProps) {
         <Tool icon="up" label="Previous page" onClick={step(-1)} disabled={p.stepTo(-1) === p.page} command="prev" />
         <label class="pageno">
           <span class="sr">Page number</span>
-          <input ref={p.pageInput} inputMode="numeric" value={draft ?? String(p.page)} aria-label={`Page, of ${p.pages}`}
+          <input ref={p.pageInput} inputMode="numeric" value={draft ?? String(p.page)} aria-label={`Page, of ${p.pages}`} aria-invalid={invalidPage || undefined}
             onFocus={(e) => e.currentTarget.select()}
             onCompositionStart={() => { composingPage.current = true; }}
-            onCompositionEnd={(e) => { composingPage.current = false; setDraft(e.currentTarget.value.replace(/\D/g, "")); }}
-            onInput={(e) => setDraft(composingPage.current ? e.currentTarget.value : e.currentTarget.value.replace(/\D/g, ""))}
-            onBlur={() => { composingPage.current = false; setDraft(null); }}
+            onCompositionEnd={(e) => { composingPage.current = false; setInvalidPage(false); setDraft(pageDigits(e.currentTarget.value)); }}
+            onInput={(e) => { setInvalidPage(false); setDraft(composingPage.current ? e.currentTarget.value : pageDigits(e.currentTarget.value)); }}
+            onBlur={() => { composingPage.current = false; setInvalidPage(false); setDraft(null); }}
             onKeyDown={(e) => {
               e.stopPropagation();
               if (composingPage.current || e.isComposing || e.keyCode === 229 || e.repeat) return;
               if (e.key === "Enter") {
-                const page = Number(e.currentTarget.value.replace(/\D/g, ""));
-                if (Number.isFinite(page) && page >= 1) p.onPage(Math.min(p.pages, page));
+                const digits = pageDigits(e.currentTarget.value).trim();
+                const page = Number(digits);
+                if (!/^[0-9]+$/.test(digits) || !Number.isSafeInteger(page) || page < 1) {
+                  setInvalidPage(true);
+                  return;
+                }
+                p.onPage(Math.min(p.pages, page));
                 e.currentTarget.blur();
               } else if (e.key === "Escape") e.currentTarget.blur();
             }} />

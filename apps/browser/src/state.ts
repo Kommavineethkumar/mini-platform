@@ -1,13 +1,13 @@
 // App state: signals backed by storage.kv, shared between the Browser's views (main, sidebar) through kv polling.
 import { computed, signal } from "@preact/signals";
 import { addBookmark, addFolder, emptyBookmarks, removeBookmark, removeFolder, moveBookmark, renameBookmark, renameFolder } from "./core/bookmarks";
-import { historyScope, historyTitle, historyWindow, recordVisit, restoreEntries, updateTitle } from "./core/history";
+import { historyScope, historyTitle, historyUrlKey, historyWindow, recordVisit, restoreEntries, updateTitle } from "./core/history";
 import { fromHost, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { emptyTabs, restoreTabs, splitPrivate, tabsReducer, type TabAction } from "./core/tabs";
 import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Settings, type Tab, type TabsState } from "./core/types";
-import { INTERNAL_SCHEME, urlKey } from "./core/url";
+import { INTERNAL_SCHEME } from "./core/url";
 import { loadIcons } from "./icons";
 import { loadAskedFrom, loadDownloads, loadSitePerms } from "./live";
 import { mini, ready as miniReady, standalone, viewInstance, viewParams } from "./mini";
@@ -59,15 +59,44 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
 
 // ---------------------------------------------------------------- tabs persistence
 
-const writeTabs = tabWriter(async (cap, op, args) => mini.cap?.(cap, op, args), (key, value) => mini.kv.set(key, value));
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+function workspaceWriter(workspace: string | undefined) {
+  return tabWriter(
+    (cap, op, args) => mini.cap?.(cap, op, { ...args, expectedWorkspace: workspace }),
+    (key, value) => mini.kv.set(key, value, workspace),
+  );
+}
+
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!same(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const ao = a as Record<string, unknown>;
+  const bo = b as Record<string, unknown>;
+  let ak = 0;
+  for (const k in ao) {
+    if (ao[k] === undefined) continue;
+    ak++;
+    if (!same(ao[k], bo[k])) return false;
+  }
+  let bk = 0;
+  for (const k in bo) if (bo[k] !== undefined) bk++;
+  return ak === bk;
+}
 
 /**
  * The saved tabs (shared and private), checked by restoreTabs: a corrupt or oversized saved value reads as no tabs, never a throw.
  * `rawShared` and `rawPriv` are the values as stored: the compare-and-swap write needs those as its expected value, not the checked copy.
  */
 async function readSavedTabs(withPrivate: boolean) {
-  const [rawShared, rawPriv] = await Promise.all([mini.kv.get<unknown>(KV.tabs), withPrivate ? mini.kv.get<unknown>(KV.private) : null]);
+  // Each compare-and-swap attempt needs a fresh host read, including writes from another pane.
+  const workspace = mini.context?.workspace;
+  const [rawShared, rawPriv] = await Promise.all([mini.kv.get<unknown>(KV.tabs, workspace), withPrivate ? mini.kv.get<unknown>(KV.private, workspace) : null]);
+  if (workspace !== mini.context?.workspace) throw new Error("The tabs workspace changed.");
   const shared = restoreTabs(rawShared, "shared");
   const priv = restoreTabs(rawPriv, "private");
   return { rawShared, rawPriv, shared, priv, all: [...shared.tabs, ...priv.tabs] };
@@ -82,13 +111,16 @@ function combineTabs(shared: TabsState, priv: SavedPrivate, local: TabsState): T
     const source = all.findIndex(t => t.id === tab.parentId);
     all.splice(source < 0 ? all.length : source + 1, 0, tab);
   }
-  const keep = local.activeId && all.some((t) => t.id === local.activeId) ? local.activeId : null;
+  const keep = local.activeId && all.some((t) => t.id === local.activeId && !t.snoozedUntil) ? local.activeId : null;
   return { tabs: all, groups: shared.groups, activeId: keep, rev: Math.max(shared.rev, priv.rev, local.rev) };
 }
 
 async function saveTabs(actions: TabAction[], local: TabsState): Promise<TabsState> {
+  const workspace = mini.context?.workspace;
+  const writeTabs = workspaceWriter(workspace);
   let sharedCommitted: { before: TabsState } | undefined;
   for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
+    if (workspace !== mini.context?.workspace) throw new Error("The tabs workspace changed.");
     const { rawShared, rawPriv, shared, priv } = await readSavedTabs(true);
     // A private conflict replays against the pre-write public state. A mixed batch's public changes commit only once.
     const base = combineTabs(sharedCommitted ? sharedCommitted.before : shared, priv, local);
@@ -100,9 +132,10 @@ async function saveTabs(actions: TabAction[], local: TabsState): Promise<TabsSta
       const { tabs: publicTabs, groups } = split.shared;
       const storedActive = shared.activeId;
       const selected = next.activeId !== base.activeId || actions.some((a) => a.type === "activate" && a.id === next.activeId);
-      const activeId = (selected ? split.shared.activeId : null)
-        ?? (publicTabs.some((t) => t.id === storedActive) ? storedActive : null)
-        ?? [...publicTabs].sort((a, b) => b.lastActive - a.lastActive)[0]?.id ?? null;
+      const available = publicTabs.filter(t => !t.snoozedUntil);
+      const activeId = (selected && available.some(t => t.id === split.shared.activeId) ? split.shared.activeId : null)
+        ?? (available.some(t => t.id === storedActive) ? storedActive : null)
+        ?? available.sort((a, b) => b.lastActive - a.lastActive)[0]?.id ?? null;
       if (!same(publicTabs, shared.tabs) || !same(groups, shared.groups) || activeId !== storedActive) {
         savedShared = { tabs: publicTabs, groups, activeId, rev };
         if (!await writeTabs(KV.tabs, rawShared, savedShared)) continue;
@@ -123,6 +156,12 @@ let queue: Promise<unknown> = Promise.resolve();
 const enqueue = <T>(fn: () => Promise<T>): Promise<T> => {
   const p = queue.then(fn, fn);
   queue = p.catch(() => {});
+  return p;
+};
+let historyQueue: Promise<unknown> = Promise.resolve();
+const enqueueHistory = <T>(fn: () => Promise<T>): Promise<T> => {
+  const p = historyQueue.then(fn, fn);
+  historyQueue = p.catch(() => {});
   return p;
 };
 
@@ -209,9 +248,26 @@ let pendingVisits: PendingVisit[] = [];
 let pendingTitles: PendingTitle[] = [];
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
+// A delayed save must never replay the previous workspace's URLs or titles into the new one.
+let pendingWorkspace: string | undefined;
+function historyWorkspace() {
+  const workspace = mini.context?.workspace;
+  if (workspace !== pendingWorkspace) {
+    pendingWorkspace = workspace;
+    unsavedVisits = [];
+    pendingVisits = [];
+    pendingTitles = [];
+    flushDelay = FLUSH_MS;
+    if (flushTimer) clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  return workspace;
+}
+
 /** Record a visit. Private tabs are dropped here and nowhere else gets to see them (not the Browser's list, not the host's). */
 export function noteVisit(tab: Tab, url: string, title?: string) {
   if (tab.private || tab.peek) return;
+  historyWorkspace();
   const v: PendingVisit = { url, title: title && historyTitle(title), at: Date.now(), ...visitOwner(tab) };
   unsavedVisits.push(v); pendingVisits.push(v);
   // One immediate save per burst. Otherwise a failed batch retries once per visit before backoff starts.
@@ -223,6 +279,7 @@ export function noteVisit(tab: Tab, url: string, title?: string) {
 }
 export function noteTitle(tab: Tab, url: string, title: string) {
   if (tab.private || tab.peek || !title) return;
+  historyWorkspace();
   // Include an early title in the visit's first write. Keep the patch in case the write is already in flight.
   const last = unsavedVisits.at(-1);
   const patch = { url, title: historyTitle(title), scope: historyScope(visitOwner(tab)) };
@@ -267,16 +324,26 @@ function readBookmarks(raw: unknown): BookmarksState {
 function saveVisits(): Promise<void> {
   visitSaveQueued = false;
   if (!unsavedVisits.length) return Promise.resolve();
-  return enqueue(async () => {
+  return enqueueHistory(async () => {
+    const workspace = historyWorkspace();
     // Keep in-flight visits visible to clearHistory. Failed writes must never resurrect a deleted visit.
     if (!unsavedVisits.length) return;
     const visits = new Set(unsavedVisits);
-    // A failed read says nothing about what is stored (another view may have written since this one loaded), so it never becomes a write.
     let list: HistoryEntry[];
-    try { list = readHistory(await mini.kv.get<unknown>(KV.history)); } catch { unsavedVisits = requeue(unsavedVisits); return; }
-    for (const v of visits) list = recordVisit(list, v, v);
-    list = historyWindow(list);
-    try { await mini.kv.set(KV.history, list); } catch (e) { console.warn("history not saved", e); unsavedVisits = requeue(unsavedVisits); return; }
+    try {
+      list = readHistory(await mini.kv.get<unknown>(KV.history, workspace));
+      if (workspace !== historyWorkspace()) return;
+      for (const v of visits) list = recordVisit(list, v, v);
+      list = historyWindow(list);
+      await mini.kv.set(KV.history, list, workspace);
+    } catch (e) {
+      if (workspace === historyWorkspace()) {
+        console.warn("history not saved", e);
+        unsavedVisits = requeue(unsavedVisits);
+      }
+      return;
+    }
+    if (workspace !== historyWorkspace()) return;
     unsavedVisits = unsavedVisits.filter((v) => !visits.has(v));
     flushDelay = FLUSH_MS;
     history.value = list;
@@ -284,28 +351,34 @@ function saveVisits(): Promise<void> {
 }
 
 export async function flushHistory(): Promise<void> {
+  const workspace = historyWorkspace();
   await saveVisits();
+  if (workspace !== historyWorkspace()) return;
   if (!pendingVisits.length && !pendingTitles.length) return;
   const visits = pendingVisits, titles = pendingTitles;
   pendingVisits = []; pendingTitles = [];
-  await enqueue(async () => {
+  await enqueueHistory(async () => {
+    if (workspace !== historyWorkspace()) return;
     if (titles.length) {
       let list: HistoryEntry[] | undefined;
-      try { list = readHistory(await mini.kv.get<unknown>(KV.history)); } catch { /* retried below */ }
+      try { list = readHistory(await mini.kv.get<unknown>(KV.history, workspace)); } catch { /* retried below */ }
+      if (workspace !== historyWorkspace()) return;
       if (list) {
-        // updateTitle matches by URL key and preserves the reference when nothing changed.
+        // Use the same case-sensitive history key as updateTitle when combining several queued title updates.
         const stored = list;
-        const latest = new Map(titles.map(t => [t.scope + urlKey(t.url), t]));
+        const latest = new Map(titles.map(t => [t.scope + historyUrlKey(t.url), t]));
         for (const t of latest.values()) list = updateTitle(list, t.url, t.title, t.scope);
         try {
           if (list !== stored) {
             list = historyWindow(list);
-            await mini.kv.set(KV.history, list);
+            await mini.kv.set(KV.history, list, workspace);
+            if (workspace !== historyWorkspace()) return;
             flushDelay = FLUSH_MS;
           }
           history.value = list;
         } catch (e) { console.warn("history not saved", e); list = undefined; }
       }
+      if (workspace !== historyWorkspace()) return;
       if (!list) pendingTitles = requeue([...titles, ...pendingTitles]);
     }
     await mirrorToHost(visits, titles);
@@ -315,12 +388,14 @@ export async function flushHistory(): Promise<void> {
 /** Tell the host about each visit, so its history (sealed, with who opened it) is complete. Failures are not the Browser's problem. */
 async function mirrorToHost(visits: PendingVisit[], titles: PendingTitle[]) {
   if (!visits.length) return;
+  const workspace = mini.context?.workspace;
   const latestTitle = new Map(titles.map((t) => [t.scope + t.url, t.title] as const));
   const posted: HistoryEntry[] = [];
   for (const v of visits) {
     try {
       const title = latestTitle.size ? latestTitle.get(historyScope(v) + v.url) ?? v.title : v.title;
       const r = await mini.request<{ recorded?: boolean; entry?: HostHistoryRow }>("POST", "/api/v1/history", toHostBody({ ...v, title }));
+      if (workspace !== mini.context?.workspace) return;
       if (r?.recorded && r.entry) posted.push(fromHost(r.entry));
     } catch { return; /* no host, locked, or an older host: the Browser's own list still has it */ }
   }
@@ -335,20 +410,30 @@ if (typeof window !== "undefined") {
 }
 
 export async function loadHistory() {
-  history.value = readHistory(await mini.kv.get<unknown>(KV.history));
-  await loadHostHistory();
+  const workspace = historyWorkspace();
+  await enqueueHistory(async () => {
+    if (workspace !== mini.context?.workspace) return;
+    const rows = await mini.kv.get<unknown>(KV.history, workspace);
+    if (workspace === mini.context?.workspace) history.value = readHistory(rows);
+  });
+  if (workspace === mini.context?.workspace) await loadHostHistory();
 }
 
 let hostHistoryRead = 0;
 
 /** The host's list, newest 400 (what the page can list). Left as it was when the host cannot answer. */
 export async function loadHostHistory() {
+  const workspace = mini.context?.workspace;
   const read = ++hostHistoryRead;
   try {
     const r = await mini.request<{ entries?: HostHistoryRow[] }>("GET", `/api/v1/history?limit=${HOST_HISTORY_LIMIT}`);
-    if (read !== hostHistoryRead) return;
+    if (read !== hostHistoryRead || workspace !== mini.context?.workspace) return;
     hostHistory.value = (r?.entries ?? []).map(fromHost).sort((a, b) => a.visitedAt - b.visitedAt).slice(-HOST_HISTORY_LIMIT);
   } catch { /* standalone, locked or an older host */ }
+}
+
+function requireHistoryWorkspace(workspace: string | undefined) {
+  if (mini.context?.workspace !== workspace) throw new Error("The History workspace changed.");
 }
 
 /**
@@ -356,20 +441,25 @@ export async function loadHostHistory() {
  * data, Delete Browsing Data); with one, the matching entries of the Browser's own list and the host's rows with those ids.
  */
 export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
+  const workspace = historyWorkspace();
   // Visits still waiting locally must not be sent to the host after the deletion.
   const keep = ({ at, title, ...visit }: PendingVisit) =>
     !!pred && !pred({ ...visit, title: title ?? "", visitedAt: at });
   unsavedVisits = unsavedVisits.filter(keep);
   pendingVisits = pendingVisits.filter(keep);
   if (!pred) pendingTitles = [];
-  return enqueue(async () => {
-    const cur = readHistory(await mini.kv.get<unknown>(KV.history));
+  return enqueueHistory(async () => {
+    requireHistoryWorkspace(workspace);
+    const cur = readHistory(await mini.kv.get<unknown>(KV.history, workspace));
+    requireHistoryWorkspace(workspace);
     const next = pred ? cur.filter((h) => !pred(h)) : [];
-    await mini.kv.set(KV.history, next);
+    await mini.kv.set(KV.history, next, workspace);
+    requireHistoryWorkspace(workspace);
     history.value = next;
     if (!pred) {
       try {
         await mini.request("POST", "/api/v1/data/clear-browsing", {});
+        requireHistoryWorkspace(workspace);
         hostHistoryRead++;
         hostHistory.value = [];
         return true;
@@ -380,6 +470,7 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
       if (!g.id) continue;
       try {
         await mini.request("DELETE", `/api/v1/history?id=${encodeURIComponent(g.id)}`);
+        requireHistoryWorkspace(workspace);
         hostHistoryRead++;
         hostHistory.value = hostHistory.value.filter(h => h.id !== g.id);
       } catch { return false; }
@@ -403,17 +494,22 @@ export interface RangeClear {
  * saved or mirrored in that range go too.
  */
 export function clearHistorySince(since: number): Promise<RangeClear> {
+  const workspace = historyWorkspace();
   const keep = (v: PendingVisit) => v.at < since;
   unsavedVisits = unsavedVisits.filter(keep);
   pendingVisits = pendingVisits.filter(keep);
-  return enqueue(async () => {
-    const cur = readHistory(await mini.kv.get<unknown>(KV.history));
+  return enqueueHistory(async () => {
+    requireHistoryWorkspace(workspace);
+    const cur = readHistory(await mini.kv.get<unknown>(KV.history, workspace));
+    requireHistoryWorkspace(workspace);
     const removed = cur.filter((h) => h.visitedAt >= since);
     const next = removed.length ? cur.filter((h) => h.visitedAt < since) : cur;
-    if (removed.length) await mini.kv.set(KV.history, next);
+    if (removed.length) await mini.kv.set(KV.history, next, workspace);
+    requireHistoryWorkspace(workspace);
     history.value = next;
     try {
       const r = await mini.request<{ host?: unknown }>("POST", "/api/v1/data/clear-browsing", { since });
+      requireHistoryWorkspace(workspace);
       hostHistoryRead++;
       hostHistory.value = hostHistory.value.filter((h) => h.visitedAt < since);
       return { ok: true, removed, host: typeof r?.host === "number" ? r.host : null };
@@ -422,29 +518,43 @@ export function clearHistorySince(since: number): Promise<RangeClear> {
 }
 
 /** Undo of a range deletion that touched only the Browser's own list: those entries go back where they were. */
-export function restoreHistory(back: HistoryEntry[]): Promise<void> {
-  return enqueue(async () => {
-    const cur = readHistory(await mini.kv.get<unknown>(KV.history));
+export function restoreHistory(back: HistoryEntry[], workspace = mini.context?.workspace): Promise<void> {
+  return enqueueHistory(async () => {
+    requireHistoryWorkspace(workspace);
+    const cur = readHistory(await mini.kv.get<unknown>(KV.history, workspace));
+    requireHistoryWorkspace(workspace);
     const next = historyWindow(restoreEntries(cur, back));
-    await mini.kv.set(KV.history, next);
-    history.value = next;
+    await mini.kv.set(KV.history, next, workspace);
+    if (mini.context?.workspace === workspace) history.value = next;
   });
 }
 
 // ---------------------------------------------------------------- bookmarks
 
-export async function loadBookmarks() {
-  bookmarks.value = readBookmarks(await mini.kv.get<unknown>(KV.bookmarks));
+export function loadBookmarks() {
+  const workspace = mini.context?.workspace;
+  return enqueue(async () => {
+    if (mini.context?.workspace !== workspace) return;
+    const raw = await mini.kv.get<unknown>(KV.bookmarks, workspace);
+    if (mini.context?.workspace === workspace) bookmarks.value = readBookmarks(raw);
+  });
 }
 
 export function mutateBookmarks(fn: (s: BookmarksState) => BookmarksState) {
+  const workspace = mini.context?.workspace;
+  const requireWorkspace = () => {
+    if (workspace !== mini.context?.workspace) throw new Error("The bookmarks workspace changed.");
+  };
   return enqueue(async () => {
-    const write = tabWriter((cap, op, args) => mini.cap?.(cap, op, args), (key, value) => mini.kv.set(key, value));
+    const write = workspaceWriter(workspace);
     for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
-      const stored = await mini.kv.get<BookmarksState>(KV.bookmarks);
+      requireWorkspace();
+      const stored = await mini.kv.get<BookmarksState>(KV.bookmarks, workspace);
+      requireWorkspace();
       const cur = readBookmarks(stored);
       const next = fn(cur);
       if (next !== cur && !await write(KV.bookmarks, stored, next)) continue;
+      requireWorkspace();
       bookmarks.value = next;
       return next;
     }
@@ -468,6 +578,11 @@ export async function boot(opts: { wipePrivate: boolean }) {
   if (!settingsWired) {
     settingsWired = true;
     mini.on("settings", (s: Record<string, unknown>) => { settings.value = readSettings(s); });
+    mini.on("storage.changed", (event) => {
+      if (event.appId === mini.app?.id && event.workspace === mini.context?.workspace && event.key === KV.bookmarks) {
+        void loadBookmarks().catch(() => {});
+      }
+    });
   }
   if (opts.wipePrivate) {
     // A fresh Browser session never restores private tabs (their webview data is gone).
@@ -477,7 +592,7 @@ export async function boot(opts: { wipePrivate: boolean }) {
   const wanted = viewParams().tabId as string | undefined;
   // The focus hint only picks which tab is active; without it the saved active tab is used.
   const focus = await mini.kv.get<{ tabId?: unknown }>(KV.focus).catch(() => undefined);
-  const active = [wanted, shared.activeId, focus?.tabId].find((id) => id && all.some((t) => t.id === id)) as string | undefined ?? null;
+  const active = [wanted, shared.activeId, focus?.tabId].find((id) => id && all.some((t) => t.id === id && !t.snoozedUntil)) as string | undefined ?? null;
   tabs.value = { tabs: all, groups: shared.groups, activeId: active, rev: shared.rev };
   await Promise.all([loadHistory().catch(() => {}), loadBookmarks().catch(() => {}), loadIcons(), loadThumbs(), loadDownloads(), loadSitePerms(), loadAskedFrom()]);
   noteSnoozed();

@@ -214,3 +214,61 @@ it.each([true, false])("keeps a delayed device result out of a new Portal accoun
     request.mockReset();
   }
 });
+
+it("does not confirm device revocation through a different active Portal account", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const row = { id: "machine", name: "Fixture laptop", ownerName: "Teammate", userId: "member", os: "macOS", miniVersion: "1", status: "approved" };
+  request.mockImplementation(async (_account, method) => method === "GET" ? { devices: [row] } : {});
+  const button = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label);
+  const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
+  setAccount("fixture");
+  try {
+    await act(() => render(<><Devices /><ConfirmHost /></>, root));
+    await vi.waitFor(() => expect(button("Revoke")).toBeTruthy());
+    await act(() => button("Revoke")?.click());
+    await vi.waitFor(() => expect(button("Revoke device")).toBeTruthy());
+    await act(async () => { setAccount("different-account"); button("Revoke device")?.click(); });
+    expect(posts()).toEqual([]);
+
+    setAccount("fixture");
+    await act(() => button("Revoke")?.click());
+    await vi.waitFor(() => expect(button("Revoke device")).toBeTruthy());
+    await act(async () => button("Revoke device")?.click());
+    expect(posts()).toEqual([["fixture", "POST", "/orgs/org/devices/machine/revoke", undefined]]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove(); setAccount(""); request.mockReset();
+  }
+});
+
+it("distinguishes an unavailable device approval queue from a confirmed empty queue", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let release = (): void => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  request.mockImplementationOnce(async () => { await held; throw new Error("Fixture unavailable"); })
+    .mockResolvedValue({ devices: [] });
+  setAccount("fixture");
+  try {
+    await act(() => render(<Devices />, root));
+    expect(root.textContent).not.toContain("No devices are waiting.");
+    expect(root.textContent).toContain("Checking device approvals…");
+    await act(async () => { release(); await held; });
+    await vi.waitFor(() => expect(root.textContent).toContain("Mini couldn’t check waiting devices."));
+    expect(root.textContent).not.toContain("No devices are waiting.");
+    const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry device check");
+    if (!retry) throw new Error("Missing device retry");
+    await act(() => retry.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("No devices are waiting."));
+    expect(root.textContent).not.toContain("Mini couldn’t check waiting devices.");
+    expect(request.mock.calls).toEqual([
+      ["fixture", "GET", "/orgs/org/devices", undefined],
+      ["fixture", "GET", "/orgs/org/devices", undefined],
+    ]);
+  } finally {
+    release();
+    await act(() => render(null, root));
+    root.remove();
+    setAccount("");
+    request.mockReset();
+  }
+});

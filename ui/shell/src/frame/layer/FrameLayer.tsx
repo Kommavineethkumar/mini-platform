@@ -12,6 +12,7 @@ import { h, render } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { effectiveLook } from "../../state/glass";
 import type { ViewItem } from "../../state/layout";
+import { isFrameVisible } from "../../state/frameVisibility";
 import { discarding, markShown, mountedFrames, startFrameLifecycle, visibleFrames } from "../../state/frames";
 import { occluded } from "../../state/occlusion";
 import { lockedPanes } from "../../state/paneLocks";
@@ -313,7 +314,8 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     for (const id of toNotify) notifyPlaced(id);
     const prev = visibleFrames.peek();
     if (prev.size !== vis.size || [...vis].some((id) => !prev.has(id))) visibleFrames.value = vis;
-    const busy = drag !== null || !!document.querySelector(".shell.is-resizing, .shell.is-dragging");
+    const shellEl = layerEl.closest(".shell") ?? document.querySelector(".shell");
+    const busy = drag !== null || (!!shellEl && (shellEl.classList.contains("is-resizing") || shellEl.classList.contains("is-dragging")));
     if (toNotify.length > 0) steadyFrames = 0;
     else steadyFrames++;
     if (busy || (performance.now() < followUntil && steadyFrames < 3)) raf = requestAnimationFrame(place);
@@ -344,7 +346,9 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     // The look reshapes the stage (Liquid Glass insets and rounds it) without always resizing a slot: re-read the corners.
     effect(() => { effectiveLook.value; requestPlace(200); }),
   ];
+  const LAYOUT_PROPS = new Set(["width", "height", "transform", "left", "right", "top", "bottom", "margin", "margin-left", "margin-right", "padding", "flex", "flex-basis", "grid-template-columns", "grid-template-rows", "border-radius", "inset", "all"]);
   const movesSlots = (e: Event) => {
+    if ("propertyName" in e && typeof (e as TransitionEvent).propertyName === "string" && !LAYOUT_PROPS.has((e as TransitionEvent).propertyName)) return;
     const t = e.target;
     if (!(t instanceof Element) || t.closest(".fl-host")) return;
     if (t.closest(".fl-slot") || t.querySelector(".fl-slot")) requestPlace(200);
@@ -368,7 +372,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     const frame = id ? hosts.get(id)?.div.querySelector("iframe") : null;
     // Focus the embedding element while the shell still owns activation, before the app handles visibility.
     // Native browser pages keep their own keyboard owner; parked or covered frames must never take it.
-    if (frame && !frame.hasAttribute("data-native") && !frame.closest("[inert]") && frame.checkVisibility({ visibilityProperty: true })) frame.focus({ preventScroll: true });
+    if (frame && !frame.hasAttribute("data-native") && !frame.closest("[inert]") && isFrameVisible(frame)) frame.focus({ preventScroll: true });
   });
 
   return () => {

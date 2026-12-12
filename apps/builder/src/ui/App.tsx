@@ -97,6 +97,8 @@ export interface Host {
   /** Hosted in Mini's shell, whose header already shows the app's icon and name and the title set here. */
   embedded?: boolean;
   actions?: InstalledAction[];
+  /** Non-blocking loader for installed actions (only needed in Visual studio) so Builder's first frame never waits on GET /actions. */
+  actionsPromise?: Promise<InstalledAction[]>;
   /** The team's private workshop: this project's Portal listing, or a local catalog kept in this profile. */
   workshop?: WorkshopStore;
   /** Lazy loader for the workshop store so initial boot doesn't block on or bundle Workshop. */
@@ -117,6 +119,14 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const [file, setFile] = useState<FileKey>("view");
   const [theme, setTheme] = useState<"light" | "dark">(host.theme());
   const [fsState, setFsState] = useState<FsState>("probing");
+  const [loadedActions, setLoadedActions] = useState<InstalledAction[] | undefined>(host.actions);
+  useEffect(() => {
+    if (host.actions) { setLoadedActions(host.actions); return; }
+    if (!host.actionsPromise) return;
+    let live = true;
+    void host.actionsPromise.then((list) => { if (live) setLoadedActions(list); }, () => {});
+    return () => { live = false; };
+  }, [host.actions, host.actionsPromise]);
   const [firstLook, setFirstLook] = useState(() => { try { return host.settings?.()?.labsFirstLook === true; } catch { return false; } });
   const [storage, setStorage] = useState(() => ({
     durable: host.store.durable,
@@ -395,7 +405,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
             </p>
           )}
 
-          {pane === "visual" && <VisualStudio draft={draft} set={update} store={host.store} actions={host.actions} onPreview={() => setPane("code")} />}
+          {pane === "visual" && <VisualStudio draft={draft} set={update} store={host.store} actions={loadedActions} onPreview={() => setPane("code")} />}
 
           {pane === "workshop" && hasWorkshop && (
             workshopMod && workshopStore

@@ -49,8 +49,10 @@ export function workedWhen(at: number | null | undefined, now = Date.now()): str
   if (!at) return "Has not worked yet";
   const day = (ms: number) => new Date(ms).toDateString();
   if (day(at) === day(now)) return "Last worked today";
-  if (day(at) === day(now - 86_400_000)) return "Last worked yesterday";
-  return `Last worked ${relTime(at)}`;
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (day(at) === yesterday.toDateString()) return "Last worked yesterday";
+  return `Last worked ${relTime(at, now)}`;
 }
 
 /** The level line under the score: how far to the next rank, as words and as a 0–1 share of the step. */

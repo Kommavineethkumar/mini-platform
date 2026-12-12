@@ -91,3 +91,11 @@ describe("taking records out of the ring from the sidebar", () => {
     expect(takeClosedById(list, ["closed:nope"])).toEqual({ taken: [], rest: list });
   });
 });
+
+it("keeps a visible closed-tab row bound to its original profile when another close has the same URL and timestamp", () => {
+  const first: ClosedTab = { url: "https://docs.example/start", title: "Project A", closedAt: 100, tabId: "project_a", profile: "project-a" };
+  const second: ClosedTab = { ...first, title: "Project B", tabId: "project_b", profile: "project-b" };
+  const [shown] = closedIds([first]);
+  if (!shown) throw new Error("Missing closed-tab row ID");
+  expect(takeClosedById([second, first], [shown])).toEqual({ taken: [first], rest: [second] });
+});

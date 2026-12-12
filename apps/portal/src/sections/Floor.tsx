@@ -49,7 +49,7 @@ export function forgetGlanceView(): void { lastView = "plan"; }
 /**
  * Load what the plan draws with the same calls the Portal's own sections make, each only where the viewer's role may make it:
  * every workspace for admins (their own otherwise), the directory unless a guest, pending requests (an approver's queue, or
- * the viewer's own), team bots, the Run desk's runs, compute pools unless a guest, and the AI Gateway only for admins. A
+ * the viewer's own), team bots, the Agent runs's runs, compute pools unless a guest, and the AI Gateway only for admins. A
  * part that fails to load is left off the plan; only the teams themselves are required.
  */
 export function useFloorData(s: Session): { floor?: Floor; error: ReturnType<typeof useResource>["error"]; reload: () => void } {
@@ -220,6 +220,11 @@ export function FloorList({ floor, onOpen }: { floor: Floor; onOpen: (t: FloorTa
  */
 export function OrgAtAGlance({ view, evaluate }: { view: FloorView; evaluate?: TeamDryRunEvaluator }) {
   const s = useSession();
+  const scope = JSON.stringify([s.account, s.me.user.id, bare(s.org.id), s.role, s.isOperator]);
+  return <ScopedGlance key={scope} session={s} view={view} evaluate={evaluate} />;
+}
+
+function ScopedGlance({ session: s, view, evaluate }: { session: Session; view: FloorView; evaluate?: TeamDryRunEvaluator }) {
   const { floor, error, reload } = useFloorData(s);
   const [dryRun, setDryRun] = useState<TeamDryRun | null>(null);
   if (error) return <ErrorState error={error} onRetry={reload} />;

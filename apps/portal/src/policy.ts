@@ -3,20 +3,30 @@
 
 export type PolicyArea = "agent" | "browser" | "data" | "models" | "devices" | "publishing" | "dashboard" | "background" | "topbar" | "services" | "notifications" | "apps";
 
-export const AREAS: { id: PolicyArea; label: string; blurb: string }[] = [
-  { id: "agent", label: "Agent", blurb: "Which agent modes members may use, who decides high-risk actions, and where agents may act." },
-  { id: "browser", label: "Browser", blurb: "Rules for the Browser app on members' devices." },
-  { id: "data", label: "Data and sync", blurb: "Retention, export and sync for organisation data." },
-  { id: "models", label: "Models", blurb: "Which model providers members may use in organisation workspaces." },
-  { id: "devices", label: "Devices", blurb: "Minimum version, encryption and approval of new devices." },
-  { id: "publishing", label: "Publishing", blurb: "Who may publish apps and who may approve organisation-wide listings. The portal enforces this one itself." },
-  { id: "dashboard", label: "Dashboard", blurb: "Where members land and whether the Dashboard may show approvals inline." },
-  { id: "background", label: "Background", blurb: "Whether Mini may keep running with no window open and start when members sign in to their computer." },
-  { id: "topbar", label: "Top bar", blurb: "Whether apps may show alerts in the top bar when something happens (a command finished, a routine failed). Members can still mute any app or turn on Do Not Disturb." },
-  { id: "services", label: "Services", blurb: "Whether services and background work from outside Mini's own apps may run on members' devices." },
-  { id: "notifications", label: "Notifications", blurb: "What native notifications on members' computers may show. They show only the app and a short line unless a member turns on details." },
-  { id: "apps", label: "Apps", blurb: "How apps on members' devices update, and which version of an app to stay on." },
+export type PolicyGroup = "ai" | "apps" | "devices" | "look";
+
+export const AREAS: { id: PolicyArea; label: string; group: PolicyGroup; blurb: string }[] = [
+  { id: "agent", label: "Agent", group: "ai", blurb: "Which agent modes members may use, who decides high-risk actions, and where agents may act." },
+  { id: "browser", label: "Browser", group: "apps", blurb: "Rules for the Browser app on members' devices." },
+  { id: "data", label: "Data and sync", group: "devices", blurb: "Retention, export and sync for organisation data." },
+  { id: "models", label: "Models", group: "ai", blurb: "Which model providers members may use in organisation workspaces." },
+  { id: "devices", label: "Devices", group: "devices", blurb: "Minimum version, encryption and approval of new devices." },
+  { id: "publishing", label: "Publishing", group: "apps", blurb: "Who may publish apps and who may approve organisation-wide listings. The portal enforces this one itself." },
+  { id: "dashboard", label: "Dashboard", group: "look", blurb: "Where members land and whether the Dashboard may show approvals inline." },
+  { id: "background", label: "Background", group: "devices", blurb: "Whether Mini may keep running with no window open and start when members sign in to their computer." },
+  { id: "topbar", label: "Top bar", group: "look", blurb: "Whether apps may show alerts in the top bar when something happens (a command finished, a routine failed). Members can still mute any app or turn on Do Not Disturb." },
+  { id: "services", label: "Services", group: "ai", blurb: "Whether services and background work from outside Mini's own apps may run on members' devices." },
+  { id: "notifications", label: "Notifications", group: "look", blurb: "What native notifications on members' computers may show. They show only the app and a short line unless a member turns on details." },
+  { id: "apps", label: "Apps", group: "apps", blurb: "How apps on members' devices update, and which version of an app to stay on." },
 ];
+
+/** The policy areas under four plain headings, for the list beside the editor. Every area is in exactly one group (a test checks). */
+export const AREA_GROUPS: { id: PolicyGroup; label: string; areas: typeof AREAS }[] = ([
+  { id: "ai", label: "Agent and AI" },
+  { id: "apps", label: "Apps and publishing" },
+  { id: "devices", label: "Devices and data" },
+  { id: "look", label: "Look and alerts" },
+] as const).map((g) => ({ ...g, areas: AREAS.filter((a) => a.group === g.id) }));
 
 /** Who acts on a key. `none` is shown as "Not enforced yet". Mirrors `ENFORCEMENT` in crates/mini-host/src/policy.rs (a test compares them). */
 export type Enforcer = "host" | "app" | "portal" | "warn" | "none";

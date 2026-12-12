@@ -16,7 +16,7 @@ use crate::perm::{self, Perm, Target};
 use crate::service;
 use crate::store::{Store, Tx};
 use axum::body::Bytes;
-use mini_contract::{now_ms, MiniError, MiniResult};
+use mini_contract::{now_ms, MiniResult};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -83,9 +83,6 @@ pub struct Event {
     pub ephemeral: bool,
     /// Lazily pre-encoded complete SSE wire frame (`Bytes` is Arc-backed: 0-copy clone across 100k+ streams).
     sse_frame: std::sync::OnceLock<Bytes>,
-    /// A message event's readers, read once by the first stream that delivers it and shared by the rest; tagged with
-    /// the permission version it was read at (see [`MessageReaders`]).
-    readers: tokio::sync::OnceCell<(u64, Option<Arc<MessageReaders>>)>,
 }
 
 /// Who may read one message, as the database said at one permission version: the conversation's scope, and for each
@@ -93,6 +90,7 @@ pub struct Event {
 /// when they have a floor below it and see the scope — exactly `service::messages::can_read_seq`, but read once per
 /// message instead of once per stream. Every membership change bumps the permission version, so a stream that finds a
 /// different version than the snapshot's asks the database itself.
+#[cfg(test)]
 #[derive(Debug)]
 pub struct MessageReaders {
     scope: Audience,
@@ -203,15 +201,1148 @@ struct Draft {
     data: Value,
 }
 
-/// Per-org event log and broadcast channel. Sequence assignment, replay buffering, broadcast send,
-/// and subscribe/replay snapshots share this per-org mutex so:
-/// - live subscribers always receive events in strict `seq` order (no concurrent publish inversion),
-/// - `subscribe` captures `head`, `replay`, and the broadcast receiver at one atomic boundary, and
-/// - the global `EventHub.logs` map lock is never held during per-org updates or fan-out.
+/// One user's accessible scopes in an org at stream-open time, read in one batched DB transaction.
+#[derive(Debug, Clone, Default)]
+pub struct StreamScopes {
+    pub active: bool,
+    pub is_admin: bool,
+    pub is_approver: bool,
+    pub workspaces: Vec<String>,
+    /// `(project_id, workspace_id)` pairs so project fan-out also knows the parent workspace.
+    pub projects: Vec<(String, String)>,
+    /// `(conversation_id, min_from_seq)` pairs for conversations the user answers for.
+    pub conversations: Vec<(String, i64)>,
+}
+
+/// Granular membership mutation emitted by a committed write transaction so `EventHub` can
+/// update live topic indices synchronously in O(1) without invalidating other users.
+#[derive(Debug, Clone)]
+pub enum MembershipDelta {
+    OrgMember {
+        org_id: String,
+        user_id: String,
+        is_admin: bool,
+        is_approver: bool,
+        active: bool,
+    },
+    ScopeAdd {
+        scope: MemberScope,
+        scope_id: String,
+        user_id: String,
+    },
+    ScopeRemove {
+        scope: MemberScope,
+        scope_id: String,
+        user_id: String,
+    },
+    RemoveUserFromOrgScopes {
+        org_id: String,
+        user_id: String,
+    },
+    ConvAdd {
+        conv_id: String,
+        user_id: String,
+        from_seq: i64,
+    },
+    ConvSetFloor {
+        conv_id: String,
+        user_id: String,
+        floor: Option<i64>,
+    },
+    ProjectCreated {
+        org_id: String,
+        project_id: String,
+        workspace_id: String,
+    },
+}
+
+/// Number of staggered keepalive phase buckets across all live streams (1 shared timer task total).
+const KEEPALIVE_PHASES: usize = 64;
+/// Bounded per-stream push queue capacity; slower readers mark `lagged` and resume from replay.
+const CONN_QUEUE_CAPACITY: usize = 64;
+
+#[inline]
+pub(crate) fn hex_to_digest(hex_str: &str) -> Option<[u8; 32]> {
+    let b = hex_str.as_bytes();
+    if b.len() != 64 {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for i in 0..32 {
+        let hi = hex_nibble(b[i * 2])?;
+        let lo = hex_nibble(b[i * 2 + 1])?;
+        out[i] = (hi << 4) | lo;
+    }
+    Some(out)
+}
+
+#[inline]
+fn hex_nibble(c: u8) -> Option<u8> {
+    match c {
+        b'0'..=b'9' => Some(c - b'0'),
+        b'a'..=b'f' => Some(c - b'a' + 10),
+        b'A'..=b'F' => Some(c - b'A' + 10),
+        _ => None,
+    }
+}
+
+#[inline]
+pub(crate) fn sha256_digest(raw: &str) -> [u8; 32] {
+    use sha2::Digest;
+    sha2::Sha256::digest(raw.as_bytes()).into()
+}
+
+/// Compact zero-dependency O(1) slab indexed by `u32` (saves RAM vs `HashMap<u32, _>` at 1M connections).
+struct Slab<T> {
+    entries: Vec<Option<T>>,
+    free: Vec<u32>,
+    len: usize,
+}
+
+impl<T> Default for Slab<T> {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            free: Vec::new(),
+            len: 0,
+        }
+    }
+}
+
+impl<T> Slab<T> {
+    fn insert(&mut self, val: T) -> u32 {
+        self.len += 1;
+        if let Some(idx) = self.free.pop() {
+            self.entries[idx as usize] = Some(val);
+            idx
+        } else {
+            let idx = self.entries.len() as u32;
+            self.entries.push(Some(val));
+            idx
+        }
+    }
+
+    #[inline]
+    fn get(&self, idx: u32) -> Option<&T> {
+        self.entries.get(idx as usize).and_then(Option::as_ref)
+    }
+
+    #[inline]
+    fn get_mut(&mut self, idx: u32) -> Option<&mut T> {
+        self.entries.get_mut(idx as usize).and_then(Option::as_mut)
+    }
+
+    fn remove(&mut self, idx: u32) -> Option<T> {
+        let slot = self.entries.get_mut(idx as usize)?;
+        let prev = slot.take()?;
+        self.len -= 1;
+        self.free.push(idx);
+        Some(prev)
+    }
+
+    #[inline]
+    fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+}
+
+struct QueuedFrame {
+    seq: u64,
+    ephemeral: bool,
+    bytes: Bytes,
+}
+
+struct ConnQueue {
+    frames: VecDeque<QueuedFrame>,
+    lagged: bool,
+    last_pushed_seq: u64,
+    last_pushed_ephemeral: u64,
+    waker: Option<std::task::Waker>,
+}
+
+const FLAG_REVOKED: u8 = 1 << 0;
+const FLAG_SCOPES_DIRTY: u8 = 1 << 1;
+const FLAG_ADMIN: u8 = 1 << 2;
+const FLAG_APPROVER: u8 = 1 << 3;
+
+#[inline]
+fn token_key(digest: &[u8; 32]) -> u64 {
+    u64::from_le_bytes([
+        digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
+    ])
+}
+
+/// A single connection stays inline in both the user and token indexes.
+enum ConnIds {
+    One(u32),
+    #[expect(
+        clippy::box_collection,
+        reason = "Keep the common entry small while retaining spare capacity for multi-tab users"
+    )]
+    Many(Box<Vec<u32>>),
+}
+
+const _: () = assert!(std::mem::size_of::<ConnIds>() <= 16);
+
+impl ConnIds {
+    #[inline]
+    fn as_slice(&self) -> &[u32] {
+        match self {
+            Self::One(id) => std::slice::from_ref(id),
+            Self::Many(v) => v.as_slice(),
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, id: u32) {
+        match self {
+            Self::One(first) => {
+                if *first != id {
+                    *self = Self::Many(Box::new(vec![*first, id]));
+                }
+            }
+            Self::Many(v) => {
+                if !v.contains(&id) {
+                    v.push(id);
+                }
+            }
+        }
+    }
+
+    /// Removes `id`; returns `true` if the collection is now empty.
+    #[inline]
+    fn remove(&mut self, id: u32) -> bool {
+        match self {
+            Self::One(first) => *first == id,
+            Self::Many(v) => {
+                vec_remove_u32(v, id);
+                if v.is_empty() {
+                    true
+                } else {
+                    if v.len() == 1 {
+                        *self = Self::One(v[0]);
+                    }
+                    false
+                }
+            }
+        }
+    }
+
+    fn to_vec(&self) -> Vec<u32> {
+        self.as_slice().to_vec()
+    }
+}
+
+fn map_insert_conn_id<K: Eq + std::hash::Hash>(map: &mut HashMap<K, ConnIds>, key: K, id: u32) {
+    match map.entry(key) {
+        std::collections::hash_map::Entry::Vacant(e) => {
+            e.insert(ConnIds::One(id));
+        }
+        std::collections::hash_map::Entry::Occupied(mut e) => {
+            e.get_mut().push(id);
+        }
+    }
+}
+
+fn map_remove_conn_id<K, Q>(map: &mut HashMap<K, ConnIds>, key: &Q, id: u32)
+where
+    K: Eq + std::hash::Hash + std::borrow::Borrow<Q>,
+    Q: Eq + std::hash::Hash + ?Sized,
+{
+    let empty = match map.get_mut(key) {
+        Some(ids) => ids.remove(id),
+        None => false,
+    };
+    if empty {
+        map.remove(key);
+    }
+}
+
+/// Slim per-connection push mailbox (~128 bytes; zero heap allocation while idle).
+struct StreamConn {
+    user_id: Arc<str>,
+    token_digest: [u8; 32],
+    phase: u8,
+    flags: std::sync::atomic::AtomicU8,
+    queue: Mutex<ConnQueue>,
+}
+
+impl StreamConn {
+    fn new(user_id: Arc<str>, token_digest: [u8; 32], phase: u8, head: u64, is_admin: bool, is_approver: bool) -> Self {
+        let mut f = 0u8;
+        if is_admin {
+            f |= FLAG_ADMIN;
+        }
+        if is_approver {
+            f |= FLAG_APPROVER;
+        }
+        Self {
+            user_id,
+            token_digest,
+            phase,
+            flags: std::sync::atomic::AtomicU8::new(f),
+            queue: Mutex::new(ConnQueue {
+                frames: VecDeque::new(),
+                lagged: false,
+                last_pushed_seq: head,
+                last_pushed_ephemeral: 0,
+                waker: None,
+            }),
+        }
+    }
+
+    #[inline]
+    fn is_revoked(&self) -> bool {
+        (self.flags.load(Ordering::Acquire) & FLAG_REVOKED) != 0
+    }
+
+    #[inline]
+    fn set_revoked(&self) {
+        self.flags.fetch_or(FLAG_REVOKED, Ordering::Release);
+    }
+
+    #[inline]
+    fn set_scopes_dirty(&self) {
+        self.flags.fetch_or(FLAG_SCOPES_DIRTY, Ordering::Release);
+    }
+
+    #[inline]
+    fn take_scopes_dirty(&self) -> bool {
+        (self.flags.fetch_and(!FLAG_SCOPES_DIRTY, Ordering::AcqRel) & FLAG_SCOPES_DIRTY) != 0
+    }
+
+    #[inline]
+    fn is_admin(&self) -> bool {
+        (self.flags.load(Ordering::Acquire) & FLAG_ADMIN) != 0
+    }
+
+    #[inline]
+    fn is_approver(&self) -> bool {
+        (self.flags.load(Ordering::Acquire) & FLAG_APPROVER) != 0
+    }
+
+    #[inline]
+    fn set_roles(&self, admin: bool, approver: bool) {
+        let mut cur = self.flags.load(Ordering::Relaxed);
+        loop {
+            let mut next = cur & !(FLAG_ADMIN | FLAG_APPROVER);
+            if admin {
+                next |= FLAG_ADMIN;
+            }
+            if approver {
+                next |= FLAG_APPROVER;
+            }
+            match self.flags.compare_exchange_weak(cur, next, Ordering::Release, Ordering::Relaxed) {
+                Ok(_) => break,
+                Err(a) => cur = a,
+            }
+        }
+    }
+
+    #[inline]
+    fn wake(&self) {
+        let w = self.queue.lock().unwrap_or_else(|e| e.into_inner()).waker.take();
+        if let Some(w) = w {
+            w.wake();
+        }
+    }
+
+    /// Push a pre-encoded SSE frame; deduplicates in O(1) across overlapping topic sets.
+    #[inline]
+    fn push_frame(&self, seq: u64, ephemeral_id: u64, bytes: &Bytes) {
+        let waker = {
+            let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+            if q.lagged {
+                return;
+            }
+            if ephemeral_id != 0 {
+                if q.last_pushed_ephemeral == ephemeral_id {
+                    return;
+                }
+                q.last_pushed_ephemeral = ephemeral_id;
+            } else {
+                if seq <= q.last_pushed_seq {
+                    return;
+                }
+                q.last_pushed_seq = seq;
+            }
+            if q.frames.len() >= CONN_QUEUE_CAPACITY {
+                q.lagged = true;
+                q.frames.clear();
+            } else {
+                q.frames.push_back(QueuedFrame {
+                    seq,
+                    ephemeral: ephemeral_id != 0,
+                    bytes: bytes.clone(),
+                });
+            }
+            q.waker.take()
+        };
+        if let Some(w) = waker {
+            w.wake();
+        }
+    }
+}
+
+type ScopeIds = Vec<Arc<str>>;
+
+#[derive(Default)]
+struct ExtraScopes {
+    workspaces: ScopeIds,
+    projects: ScopeIds,
+    conversations: ScopeIds,
+}
+
+/// Compact per-connection membership record (32 bytes inline, zero extra heap allocation for single-workspace users).
+struct ConnEntry {
+    conn: Arc<StreamConn>,
+    primary_ws: Option<Arc<str>>,
+    extra: Option<Box<ExtraScopes>>,
+}
+
+impl ConnEntry {
+    #[inline]
+    fn has_workspace(&self, w: &str) -> bool {
+        if self.primary_ws.as_deref() == Some(w) {
+            return true;
+        }
+        self.extra
+            .as_deref()
+            .is_some_and(|e| e.workspaces.iter().any(|x| x.as_ref() == w))
+    }
+
+    #[inline]
+    fn has_project(&self, p: &str) -> bool {
+        self.extra
+            .as_deref()
+            .is_some_and(|e| e.projects.iter().any(|x| x.as_ref() == p))
+    }
+
+    fn add_workspace(&mut self, w: Arc<str>) {
+        if self.has_workspace(w.as_ref()) {
+            return;
+        }
+        if self.primary_ws.is_none() {
+            self.primary_ws = Some(w);
+        } else {
+            self.extra.get_or_insert_with(Default::default).workspaces.push(w);
+        }
+    }
+
+    fn remove_workspace(&mut self, w: &str) {
+        if self.primary_ws.as_deref() == Some(w) {
+            self.primary_ws = self.extra.as_deref_mut().and_then(|e| e.workspaces.pop());
+        } else if let Some(e) = self.extra.as_deref_mut() {
+            e.workspaces.retain(|x| x.as_ref() != w);
+        }
+    }
+
+    fn add_project(&mut self, p: Arc<str>) {
+        if !self.has_project(p.as_ref()) {
+            self.extra.get_or_insert_with(Default::default).projects.push(p);
+        }
+    }
+
+    fn remove_project(&mut self, p: &str) {
+        if let Some(e) = self.extra.as_deref_mut() {
+            e.projects.retain(|x| x.as_ref() != p);
+        }
+    }
+
+    fn add_conversation(&mut self, c: Arc<str>) {
+        let e = self.extra.get_or_insert_with(Default::default);
+        if !e.conversations.contains(&c) {
+            e.conversations.push(c);
+        }
+    }
+
+    fn remove_conversation(&mut self, c: &str) {
+        if let Some(e) = self.extra.as_deref_mut() {
+            e.conversations.retain(|x| x.as_ref() != c);
+        }
+    }
+
+    fn take_ws_and_proj(&mut self) -> (ScopeIds, ScopeIds) {
+        let mut ws = Vec::new();
+        if let Some(w) = self.primary_ws.take() {
+            ws.push(w);
+        }
+        let mut proj = Vec::new();
+        if let Some(e) = self.extra.as_deref_mut() {
+            ws.append(&mut e.workspaces);
+            proj = std::mem::take(&mut e.projects);
+        }
+        (ws, proj)
+    }
+
+    fn take_all_scopes(&mut self) -> (ScopeIds, ScopeIds, ScopeIds) {
+        let mut ws = Vec::new();
+        if let Some(w) = self.primary_ws.take() {
+            ws.push(w);
+        }
+        if let Some(e) = self.extra.take() {
+            ws.extend(e.workspaces);
+            (ws, e.projects, e.conversations)
+        } else {
+            (ws, Vec::new(), Vec::new())
+        }
+    }
+}
+
+struct OrgTopics {
+    conns: Slab<ConnEntry>,
+    by_user: HashMap<Arc<str>, ConnIds>,
+    /// Keyed by 64-bit token digest prefix (full 256-bit digest verified on `StreamConn`).
+    by_token: HashMap<u64, ConnIds>,
+    /// All active connections partitioned across the 64 keepalive wheel phases (64x less wake CPU, 0 extra RAM).
+    phases: [Vec<u32>; KEEPALIVE_PHASES],
+    org_admins: Vec<u32>,
+    org_approvers: Vec<u32>,
+    workspaces: HashMap<Arc<str>, Vec<u32>>,
+    projects: HashMap<Arc<str>, Vec<u32>>,
+    conversations: HashMap<Arc<str>, Vec<(u32, i64)>>,
+    /// Project -> parent workspace id, so project events reach workspace members even when `ev.workspace_id` is `None`.
+    project_parent_ws: HashMap<Arc<str>, Arc<str>>,
+    /// Intern pool for workspace/project/conversation IDs inside this org to save RAM across 1M connections.
+    intern: HashMap<Arc<str>, ()>,
+}
+
+impl Default for OrgTopics {
+    fn default() -> Self {
+        Self {
+            conns: Slab::default(),
+            by_user: HashMap::new(),
+            by_token: HashMap::new(),
+            phases: std::array::from_fn(|_| Vec::new()),
+            org_admins: Vec::new(),
+            org_approvers: Vec::new(),
+            workspaces: HashMap::new(),
+            projects: HashMap::new(),
+            conversations: HashMap::new(),
+            project_parent_ws: HashMap::new(),
+            intern: HashMap::new(),
+        }
+    }
+}
+
+fn vec_remove_u32(v: &mut Vec<u32>, id: u32) {
+    if let Some(pos) = v.iter().position(|&x| x == id) {
+        v.swap_remove(pos);
+    }
+}
+
+fn vec_push_unique_u32(v: &mut Vec<u32>, id: u32) {
+    if !v.contains(&id) {
+        v.push(id);
+    }
+}
+
+impl OrgTopics {
+    fn intern_str(&mut self, s: &str) -> Arc<str> {
+        if let Some((existing, _)) = self.intern.get_key_value(s) {
+            return existing.clone();
+        }
+        let arc: Arc<str> = Arc::from(s);
+        self.intern.insert(arc.clone(), ());
+        arc
+    }
+
+    fn register(&mut self, conn: Arc<StreamConn>, scopes: &StreamScopes) -> u32 {
+        let mut primary_ws = None;
+        let mut extra_ws = Vec::new();
+        for (i, w) in scopes.workspaces.iter().enumerate() {
+            let arc = self.intern_str(w);
+            if i == 0 {
+                primary_ws = Some(arc);
+            } else {
+                extra_ws.push(arc);
+            }
+        }
+        let mut proj_arcs = Vec::with_capacity(scopes.projects.len());
+        for (p, parent_w) in &scopes.projects {
+            let p_arc = self.intern_str(p);
+            let w_arc = self.intern_str(parent_w);
+            self.project_parent_ws.entry(p_arc.clone()).or_insert(w_arc);
+            proj_arcs.push(p_arc);
+        }
+        let mut conv_arcs = Vec::with_capacity(scopes.conversations.len());
+        for (c, _) in &scopes.conversations {
+            conv_arcs.push(self.intern_str(c));
+        }
+        let user_id = conn.user_id.clone();
+        let tkey = token_key(&conn.token_digest);
+        let phase = (conn.phase as usize) & (KEEPALIVE_PHASES - 1);
+        let is_admin = conn.is_admin();
+        let is_approver = conn.is_approver();
+
+        // Populate topic indices before moving arcs into ConnEntry (zero redundant Vec clones!).
+        let extra = if extra_ws.is_empty() && proj_arcs.is_empty() && conv_arcs.is_empty() {
+            None
+        } else {
+            Some(Box::new(ExtraScopes {
+                workspaces: extra_ws.clone(),
+                projects: proj_arcs.clone(),
+                conversations: conv_arcs.clone(),
+            }))
+        };
+        let primary_ws_clone = primary_ws.clone();
+        let id = self.conns.insert(ConnEntry {
+            conn,
+            primary_ws,
+            extra,
+        });
+        map_insert_conn_id(&mut self.by_user, user_id, id);
+        map_insert_conn_id(&mut self.by_token, tkey, id);
+        self.phases[phase].push(id);
+        if is_admin {
+            self.org_admins.push(id);
+        }
+        if is_approver {
+            self.org_approvers.push(id);
+        }
+        if let Some(w) = primary_ws_clone {
+            self.workspaces.entry(w).or_default().push(id);
+        }
+        for w in extra_ws {
+            self.workspaces.entry(w).or_default().push(id);
+        }
+        for p in proj_arcs {
+            self.projects.entry(p).or_default().push(id);
+        }
+        for (c, &(_, floor)) in conv_arcs.into_iter().zip(&scopes.conversations) {
+            self.conversations.entry(c).or_default().push((id, floor));
+        }
+        id
+    }
+
+    fn unregister(&mut self, id: u32) {
+        let Some(mut entry) = self.conns.remove(id) else { return };
+        map_remove_conn_id(&mut self.by_user, entry.conn.user_id.as_ref(), id);
+        map_remove_conn_id(&mut self.by_token, &token_key(&entry.conn.token_digest), id);
+        let phase = (entry.conn.phase as usize) & (KEEPALIVE_PHASES - 1);
+        vec_remove_u32(&mut self.phases[phase], id);
+        vec_remove_u32(&mut self.org_admins, id);
+        vec_remove_u32(&mut self.org_approvers, id);
+        let (ws, projs, convs) = entry.take_all_scopes();
+        for w in ws {
+            if let Some(v) = self.workspaces.get_mut(&w) {
+                vec_remove_u32(v, id);
+                if v.is_empty() {
+                    self.workspaces.remove(&w);
+                }
+            }
+        }
+        for p in projs {
+            if let Some(v) = self.projects.get_mut(&p) {
+                vec_remove_u32(v, id);
+                if v.is_empty() {
+                    self.projects.remove(&p);
+                }
+            }
+        }
+        for c in convs {
+            if let Some(v) = self.conversations.get_mut(&c) {
+                if let Some(pos) = v.iter().position(|(cid, _)| *cid == id) {
+                    v.swap_remove(pos);
+                }
+                if v.is_empty() {
+                    self.conversations.remove(&c);
+                }
+            }
+        }
+        if self.conns.is_empty() {
+            self.intern.clear();
+            self.project_parent_ws.clear();
+        }
+    }
+
+    fn replace_scopes(&mut self, id: u32, scopes: &StreamScopes) {
+        if !scopes.active {
+            if let Some(entry) = self.conns.get(id) {
+                entry.conn.set_revoked();
+                entry.conn.wake();
+            }
+            return;
+        }
+        let Some(old) = self.conns.get_mut(id) else { return };
+        old.conn.set_roles(scopes.is_admin, scopes.is_approver);
+        let (old_ws, old_proj, old_conv) = old.take_all_scopes();
+
+        if scopes.is_admin {
+            vec_push_unique_u32(&mut self.org_admins, id);
+        } else {
+            vec_remove_u32(&mut self.org_admins, id);
+        }
+        if scopes.is_approver {
+            vec_push_unique_u32(&mut self.org_approvers, id);
+        } else {
+            vec_remove_u32(&mut self.org_approvers, id);
+        }
+        for w in old_ws {
+            if let Some(v) = self.workspaces.get_mut(&w) {
+                vec_remove_u32(v, id);
+                if v.is_empty() {
+                    self.workspaces.remove(&w);
+                }
+            }
+        }
+        for p in old_proj {
+            if let Some(v) = self.projects.get_mut(&p) {
+                vec_remove_u32(v, id);
+                if v.is_empty() {
+                    self.projects.remove(&p);
+                }
+            }
+        }
+        for c in old_conv {
+            if let Some(v) = self.conversations.get_mut(&c) {
+                if let Some(pos) = v.iter().position(|(cid, _)| *cid == id) {
+                    v.swap_remove(pos);
+                }
+                if v.is_empty() {
+                    self.conversations.remove(&c);
+                }
+            }
+        }
+
+        let mut primary_ws = None;
+        let mut extra_ws = Vec::new();
+        for (i, w) in scopes.workspaces.iter().enumerate() {
+            let arc = self.intern_str(w);
+            vec_push_unique_u32(self.workspaces.entry(arc.clone()).or_default(), id);
+            if i == 0 {
+                primary_ws = Some(arc);
+            } else {
+                extra_ws.push(arc);
+            }
+        }
+        let mut new_proj = Vec::with_capacity(scopes.projects.len());
+        for (p, parent_w) in &scopes.projects {
+            let p_arc = self.intern_str(p);
+            let w_arc = self.intern_str(parent_w);
+            self.project_parent_ws.entry(p_arc.clone()).or_insert(w_arc);
+            vec_push_unique_u32(self.projects.entry(p_arc.clone()).or_default(), id);
+            new_proj.push(p_arc);
+        }
+        let mut new_conv = Vec::with_capacity(scopes.conversations.len());
+        for (c, floor) in &scopes.conversations {
+            let c_arc = self.intern_str(c);
+            self.conversations.entry(c_arc.clone()).or_default().push((id, *floor));
+            new_conv.push(c_arc);
+        }
+        if let Some(entry) = self.conns.get_mut(id) {
+            entry.primary_ws = primary_ws;
+            entry.extra = if extra_ws.is_empty() && new_proj.is_empty() && new_conv.is_empty() {
+                None
+            } else {
+                Some(Box::new(ExtraScopes {
+                    workspaces: extra_ws,
+                    projects: new_proj,
+                    conversations: new_conv,
+                }))
+            };
+        }
+    }
+
+    #[inline]
+    fn conn_sees_scope(&self, entry: &ConnEntry, ws: Option<&str>, proj: Option<&str>) -> bool {
+        if entry.conn.is_admin() {
+            return true;
+        }
+        match (proj, ws) {
+            (Some(p), w_opt) => {
+                if entry.has_project(p) {
+                    return true;
+                }
+                let parent_w = w_opt.or_else(|| self.project_parent_ws.get(p).map(Arc::as_ref));
+                parent_w.is_some_and(|w| entry.has_workspace(w))
+            }
+            (None, Some(w)) => entry.has_workspace(w),
+            (None, None) => true,
+        }
+    }
+
+    #[inline]
+    fn conn_sees_audience(&self, id: u32, audience: &Audience, ev: &Event) -> bool {
+        let Some(entry) = self.conns.get(id) else { return false };
+        match audience {
+            Audience::Org => true,
+            Audience::OrgAdmin => entry.conn.is_admin(),
+            Audience::Workspace(w) => entry.conn.is_admin() || entry.has_workspace(w.as_str()),
+            Audience::Project(p) => {
+                self.conn_sees_scope(entry, ev.workspace_id.as_deref(), Some(p.as_str()))
+            }
+            Audience::AgentRequest { routed_to, requester } => {
+                if entry.conn.user_id.as_ref() == requester.as_str() {
+                    true
+                } else if routed_to == "approver" {
+                    entry.conn.is_approver()
+                } else {
+                    entry.conn.is_admin()
+                }
+            }
+            Audience::Conversation(cid) => {
+                self.conversations
+                    .get(cid.as_str())
+                    .is_some_and(|list| list.iter().any(|(c, _)| *c == id))
+                    && self.conn_sees_scope(entry, ev.workspace_id.as_deref(), ev.project_id.as_deref())
+            }
+            Audience::Message(cid, msg_seq) => {
+                self.conversations
+                    .get(cid.as_str())
+                    .is_some_and(|list| list.iter().any(|(c, floor)| *c == id && *msg_seq > *floor))
+                    && self.conn_sees_scope(entry, ev.workspace_id.as_deref(), ev.project_id.as_deref())
+            }
+            Audience::Owner { scope, owner } => {
+                entry.conn.user_id.as_ref() == owner.as_str() && self.conn_sees_audience(id, scope, ev)
+            }
+            Audience::NotOwner { scope, owner } => {
+                entry.conn.user_id.as_ref() != owner.as_str() && self.conn_sees_audience(id, scope, ev)
+            }
+        }
+    }
+
+    /// Push `ev` ONLY to the live connections matching `ev.audience`. Zero wakeups for non-members!
+    fn dispatch(&self, ev: &Event, ephemeral_id: u64) {
+        if self.conns.is_empty() {
+            return;
+        }
+        self.dispatch_audience(ev, &ev.audience, ephemeral_id, None);
+    }
+
+    fn dispatch_audience(&self, ev: &Event, audience: &Audience, ephemeral_id: u64, skip_user: Option<&str>) {
+        let mut frame: Option<Bytes> = None;
+        let mut push_id = |cid: u32| {
+            let Some(entry) = self.conns.get(cid) else { return };
+            if entry.conn.is_revoked() {
+                return;
+            }
+            if let Some(skip) = skip_user {
+                if entry.conn.user_id.as_ref() == skip {
+                    return;
+                }
+            }
+            let bytes = frame.get_or_insert_with(|| ev.to_sse_bytes());
+            entry.conn.push_frame(ev.seq, ephemeral_id, bytes);
+        };
+        match audience {
+            Audience::Org => {
+                for bucket in &self.phases {
+                    for &cid in bucket {
+                        push_id(cid);
+                    }
+                }
+            }
+            Audience::OrgAdmin => {
+                for &cid in &self.org_admins {
+                    push_id(cid);
+                }
+            }
+            Audience::Workspace(ws) => {
+                if let Some(list) = self.workspaces.get(ws.as_str()) {
+                    for &cid in list {
+                        push_id(cid);
+                    }
+                }
+                for &cid in &self.org_admins {
+                    push_id(cid);
+                }
+            }
+            Audience::Project(p) => {
+                if let Some(list) = self.projects.get(p.as_str()) {
+                    for &cid in list {
+                        push_id(cid);
+                    }
+                }
+                let parent_ws = ev
+                    .workspace_id
+                    .as_deref()
+                    .or_else(|| self.project_parent_ws.get(p.as_str()).map(Arc::as_ref));
+                if let Some(ws) = parent_ws {
+                    if let Some(list) = self.workspaces.get(ws) {
+                        for &cid in list {
+                            push_id(cid);
+                        }
+                    }
+                }
+                for &cid in &self.org_admins {
+                    push_id(cid);
+                }
+            }
+            Audience::AgentRequest { routed_to, requester } => {
+                let reviewers = if routed_to == "approver" {
+                    &self.org_approvers
+                } else {
+                    &self.org_admins
+                };
+                for &cid in reviewers {
+                    push_id(cid);
+                }
+                if let Some(list) = self.by_user.get(requester.as_str()) {
+                    for &cid in list.as_slice() {
+                        push_id(cid);
+                    }
+                }
+            }
+            Audience::Conversation(cid) => {
+                if let Some(list) = self.conversations.get(cid.as_str()) {
+                    for &(conn_id, _) in list {
+                        if let Some(entry) = self.conns.get(conn_id) {
+                            if self.conn_sees_scope(entry, ev.workspace_id.as_deref(), ev.project_id.as_deref()) {
+                                push_id(conn_id);
+                            }
+                        }
+                    }
+                }
+            }
+            Audience::Message(cid, msg_seq) => {
+                if let Some(list) = self.conversations.get(cid.as_str()) {
+                    for &(conn_id, floor) in list {
+                        if *msg_seq > floor {
+                            if let Some(entry) = self.conns.get(conn_id) {
+                                if self.conn_sees_scope(entry, ev.workspace_id.as_deref(), ev.project_id.as_deref()) {
+                                    push_id(conn_id);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Audience::Owner { scope, owner } => {
+                if let Some(list) = self.by_user.get(owner.as_str()) {
+                    for &cid in list.as_slice() {
+                        if self.conn_sees_audience(cid, scope, ev) {
+                            push_id(cid);
+                        }
+                    }
+                }
+            }
+            Audience::NotOwner { scope, owner } => {
+                self.dispatch_audience(ev, scope, ephemeral_id, Some(owner.as_str()));
+            }
+        }
+    }
+
+    fn apply_delta(&mut self, org_id: &str, delta: &MembershipDelta) {
+        match delta {
+            MembershipDelta::OrgMember { org_id: target_org, user_id, is_admin, is_approver, active } => {
+                if target_org != org_id {
+                    return;
+                }
+                let Some(cids) = self.by_user.get(user_id.as_str()).map(ConnIds::to_vec) else { return };
+                for cid in cids {
+                    if !active {
+                        if let Some(entry) = self.conns.get(cid) {
+                            entry.conn.set_revoked();
+                            entry.conn.wake();
+                        }
+                    } else if let Some(entry) = self.conns.get(cid) {
+                        entry.conn.set_roles(*is_admin, *is_approver);
+                        if *is_admin {
+                            vec_push_unique_u32(&mut self.org_admins, cid);
+                        } else {
+                            vec_remove_u32(&mut self.org_admins, cid);
+                        }
+                        if *is_approver {
+                            vec_push_unique_u32(&mut self.org_approvers, cid);
+                        } else {
+                            vec_remove_u32(&mut self.org_approvers, cid);
+                        }
+                    }
+                }
+            }
+            MembershipDelta::ScopeAdd { scope, scope_id, user_id } => {
+                let Some(cids) = self.by_user.get(user_id.as_str()).map(ConnIds::to_vec) else { return };
+                let s_arc = self.intern_str(scope_id);
+                for cid in cids {
+                    match scope {
+                        MemberScope::Workspace => {
+                            vec_push_unique_u32(self.workspaces.entry(s_arc.clone()).or_default(), cid);
+                            if let Some(entry) = self.conns.get_mut(cid) {
+                                entry.add_workspace(s_arc.clone());
+                            }
+                        }
+                        MemberScope::Project => {
+                            vec_push_unique_u32(self.projects.entry(s_arc.clone()).or_default(), cid);
+                            if let Some(entry) = self.conns.get_mut(cid) {
+                                entry.add_project(s_arc.clone());
+                            }
+                        }
+                    }
+                }
+            }
+            MembershipDelta::ScopeRemove { scope, scope_id, user_id } => {
+                let Some(cids) = self.by_user.get(user_id.as_str()).map(ConnIds::to_vec) else { return };
+                for cid in cids {
+                    match scope {
+                        MemberScope::Workspace => {
+                            if let Some(v) = self.workspaces.get_mut(scope_id.as_str()) {
+                                vec_remove_u32(v, cid);
+                                if v.is_empty() {
+                                    self.workspaces.remove(scope_id.as_str());
+                                }
+                            }
+                            if let Some(entry) = self.conns.get_mut(cid) {
+                                entry.remove_workspace(scope_id.as_str());
+                            }
+                        }
+                        MemberScope::Project => {
+                            if let Some(v) = self.projects.get_mut(scope_id.as_str()) {
+                                vec_remove_u32(v, cid);
+                                if v.is_empty() {
+                                    self.projects.remove(scope_id.as_str());
+                                }
+                            }
+                            if let Some(entry) = self.conns.get_mut(cid) {
+                                entry.remove_project(scope_id.as_str());
+                            }
+                        }
+                    }
+                }
+            }
+            MembershipDelta::RemoveUserFromOrgScopes { org_id: target_org, user_id } => {
+                if target_org != org_id {
+                    return;
+                }
+                let Some(cids) = self.by_user.get(user_id.as_str()).map(ConnIds::to_vec) else { return };
+                for cid in cids {
+                    let (old_ws, old_proj) = match self.conns.get_mut(cid) {
+                        Some(entry) => entry.take_ws_and_proj(),
+                        None => continue,
+                    };
+                    for w in old_ws {
+                        if let Some(v) = self.workspaces.get_mut(&w) {
+                            vec_remove_u32(v, cid);
+                            if v.is_empty() {
+                                self.workspaces.remove(&w);
+                            }
+                        }
+                    }
+                    for p in old_proj {
+                        if let Some(v) = self.projects.get_mut(&p) {
+                            vec_remove_u32(v, cid);
+                            if v.is_empty() {
+                                self.projects.remove(&p);
+                            }
+                        }
+                    }
+                }
+            }
+            MembershipDelta::ConvAdd { conv_id, user_id, from_seq } => {
+                let Some(cids) = self.by_user.get(user_id.as_str()).map(ConnIds::to_vec) else { return };
+                let c_arc = self.intern_str(conv_id);
+                let list = self.conversations.entry(c_arc.clone()).or_default();
+                for cid in cids {
+                    if let Some(slot) = list.iter_mut().find(|(id, _)| *id == cid) {
+                        slot.1 = slot.1.min(*from_seq);
+                    } else {
+                        list.push((cid, *from_seq));
+                    }
+                    if let Some(entry) = self.conns.get_mut(cid) {
+                        entry.add_conversation(c_arc.clone());
+                    }
+                }
+            }
+            MembershipDelta::ConvSetFloor { conv_id, user_id, floor } => {
+                let Some(cids) = self.by_user.get(user_id.as_str()).map(ConnIds::to_vec) else { return };
+                match floor {
+                    Some(f) => {
+                        let c_arc = self.intern_str(conv_id);
+                        let list = self.conversations.entry(c_arc.clone()).or_default();
+                        for cid in cids {
+                            if let Some(slot) = list.iter_mut().find(|(id, _)| *id == cid) {
+                                slot.1 = *f;
+                            } else {
+                                list.push((cid, *f));
+                            }
+                            if let Some(entry) = self.conns.get_mut(cid) {
+                                entry.add_conversation(c_arc.clone());
+                            }
+                        }
+                    }
+                    None => {
+                        for cid in cids {
+                            if let Some(list) = self.conversations.get_mut(conv_id.as_str()) {
+                                if let Some(pos) = list.iter().position(|(id, _)| *id == cid) {
+                                    list.swap_remove(pos);
+                                }
+                                if list.is_empty() {
+                                    self.conversations.remove(conv_id.as_str());
+                                }
+                            }
+                            if let Some(entry) = self.conns.get_mut(cid) {
+                                entry.remove_conversation(conv_id.as_str());
+                            }
+                        }
+                    }
+                }
+            }
+            MembershipDelta::ProjectCreated { org_id: target_org, project_id, workspace_id } => {
+                if target_org != org_id || self.conns.is_empty() {
+                    return;
+                }
+                let p_arc = self.intern_str(project_id);
+                let w_arc = self.intern_str(workspace_id);
+                self.project_parent_ws.insert(p_arc, w_arc);
+            }
+        }
+    }
+
+    fn revoke_tokens(&self, digests: &[[u8; 32]]) {
+        for d in digests {
+            if let Some(cids) = self.by_token.get(&token_key(d)) {
+                for &cid in cids.as_slice() {
+                    if let Some(entry) = self.conns.get(cid) {
+                        if entry.conn.token_digest == *d {
+                            entry.conn.set_revoked();
+                            entry.conn.wake();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn mark_all_scopes_dirty(&self) {
+        for bucket in &self.phases {
+            for &cid in bucket {
+                if let Some(entry) = self.conns.get(cid) {
+                    entry.conn.set_scopes_dirty();
+                    entry.conn.wake();
+                }
+            }
+        }
+    }
+
+    fn wake_phase(&self, phase: u8, all: bool) {
+        if all {
+            self.wake_all();
+            return;
+        }
+        for &cid in &self.phases[(phase as usize) & (KEEPALIVE_PHASES - 1)] {
+            if let Some(entry) = self.conns.get(cid) {
+                entry.conn.wake();
+            }
+        }
+    }
+
+    fn wake_all(&self) {
+        for bucket in &self.phases {
+            for &cid in bucket {
+                if let Some(entry) = self.conns.get(cid) {
+                    entry.conn.wake();
+                }
+            }
+        }
+    }
+}
+
+/// Per-org event log, legacy broadcast channel, and 1M-scale topic-routed push registry.
 struct OrgLog {
     next: u64,
     buf: VecDeque<Arc<Event>>,
-    tx: broadcast::Sender<Arc<Event>>,
+    // Legacy broadcast ring: only created when `EventHub::subscribe()` is called directly (unit tests).
+    tx: Option<broadcast::Sender<Arc<Event>>>,
     /// When the log was made or last got an event (`now_ms`), for [`EventHub::prune_idle`].
     last_active: i64,
 }
@@ -222,7 +1353,7 @@ impl OrgLog {
         Self {
             next: head + 1,
             buf: VecDeque::new(),
-            tx: broadcast::channel(CHANNEL_CAPACITY).0,
+            tx: None,
             last_active: now_ms(),
         }
     }
@@ -232,19 +1363,33 @@ impl OrgLog {
     }
 }
 
+struct OrgBus {
+    log: Mutex<OrgLog>,
+    topics: RwLock<OrgTopics>,
+}
+
+impl OrgBus {
+    fn resuming(head: u64) -> Self {
+        Self {
+            log: Mutex::new(OrgLog::resuming(head)),
+            topics: RwLock::new(OrgTopics::default()),
+        }
+    }
+}
+
 /// An org's place in the hub: its live log or, once pruned, only the head that log reached. Keeping the head means
 /// `seq` never restarts within a run, so a cursor from before the prune is still told to resync and never mistaken
 /// for one in the new log.
 #[derive(Clone)]
 enum OrgSlot {
-    Live(Arc<Mutex<OrgLog>>),
+    Live(Arc<OrgBus>),
     Pruned(u64),
 }
 
 /// What the hub holds at one moment ([`EventHub::stats`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct HubStats {
-    /// Orgs with a broadcast channel and replay buffer.
+    /// Orgs with a live log, including those with no stream subscribers.
     pub live_orgs: usize,
     /// Orgs pruned down to their head.
     pub pruned_orgs: usize,
@@ -270,6 +1415,14 @@ pub struct EventHub {
     capacity: usize,
     keepalive_ms: AtomicU64,
     closed: watch::Sender<bool>,
+    ephemeral_seq: AtomicU64,
+    phase_cursor: AtomicU64,
+    keepalive_gens: [AtomicU64; KEEPALIVE_PHASES],
+    keepalive_started: std::sync::atomic::AtomicBool,
+    keepalive_changed: tokio::sync::Notify,
+    planetary: std::sync::OnceLock<Arc<crate::planetary::PlanetaryHub>>,
+    global: std::sync::OnceLock<Arc<crate::global_scale::GlobalHub>>,
+    hyper: std::sync::OnceLock<Arc<crate::hyper_scale::HyperHub>>,
 }
 
 impl Default for EventHub {
@@ -290,24 +1443,151 @@ impl EventHub {
             capacity: capacity.max(1),
             keepalive_ms: AtomicU64::new(DEFAULT_KEEPALIVE.as_millis() as u64),
             closed: watch::channel(false).0,
+            ephemeral_seq: AtomicU64::new(1),
+            phase_cursor: AtomicU64::new(0),
+            keepalive_gens: std::array::from_fn(|_| AtomicU64::new(0)),
+            keepalive_started: std::sync::atomic::AtomicBool::new(false),
+            keepalive_changed: tokio::sync::Notify::new(),
+            planetary: std::sync::OnceLock::new(),
+            global: std::sync::OnceLock::new(),
+            hyper: std::sync::OnceLock::new(),
         }
     }
 
-    /// The org's live log, made (or remade after a prune, carrying on from its head) when it has none.
-    fn org_log(&self, org_id: &str) -> Arc<Mutex<OrgLog>> {
+    /// Attaches a [`crate::planetary::PlanetaryHub`] for hierarchical 1B-user regional fanout.
+    /// Zero overhead when unattached (single relaxed pointer check on publish).
+    pub fn attach_planetary(
+        &self,
+        hub: Arc<crate::planetary::PlanetaryHub>,
+    ) -> Result<(), Arc<crate::planetary::PlanetaryHub>> {
+        self.planetary.set(hub)
+    }
+
+    pub fn planetary(&self) -> Option<&Arc<crate::planetary::PlanetaryHub>> {
+        self.planetary.get()
+    }
+
+    /// Attaches a [`crate::global_scale::GlobalHub`] for 3-tier 10B-user super-regional fanout.
+    /// Zero overhead when unattached (single relaxed pointer check on publish).
+    pub fn attach_global(
+        &self,
+        hub: Arc<crate::global_scale::GlobalHub>,
+    ) -> Result<(), Arc<crate::global_scale::GlobalHub>> {
+        self.global.set(hub)
+    }
+
+    pub fn global(&self) -> Option<&Arc<crate::global_scale::GlobalHub>> {
+        self.global.get()
+    }
+
+    /// Attaches a [`crate::hyper_scale::HyperHub`] for 4-tier 100B-user hyper-regional fanout.
+    /// Zero overhead when unattached (single relaxed pointer check on publish).
+    pub fn attach_hyper(
+        &self,
+        hub: Arc<crate::hyper_scale::HyperHub>,
+    ) -> Result<(), Arc<crate::hyper_scale::HyperHub>> {
+        self.hyper.set(hub)
+    }
+
+    pub fn hyper(&self) -> Option<&Arc<crate::hyper_scale::HyperHub>> {
+        self.hyper.get()
+    }
+
+    /// Starts the single shared keepalive wheel task for this hub (1 timer task for 1M+ streams).
+    fn ensure_keepalive_task(self: &Arc<Self>) {
+        if self
+            .keepalive_started
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return;
+        }
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            self.keepalive_started.store(false, Ordering::Release);
+            return;
+        };
+        let weak = Arc::downgrade(self);
+        handle.spawn(async move {
+            let mut phase: usize = 0;
+            loop {
+                let Some(hub) = weak.upgrade() else { break };
+                if hub.is_closed() {
+                    break;
+                }
+                let ka_ms = hub.keepalive_ms.load(Ordering::Relaxed).max(10);
+                // Short test intervals (<1s) tick all phases together promptly; production intervals stagger across 64 phases.
+                let all_together = ka_ms < 1_000;
+                let step = if all_together {
+                    Duration::from_millis(ka_ms)
+                } else {
+                    Duration::from_millis((ka_ms / KEEPALIVE_PHASES as u64).max(10))
+                };
+                let mut closed = hub.closed_signal();
+                let changed = hub.keepalive_changed.notified();
+                tokio::pin!(changed);
+                let sleep = tokio::time::sleep(step);
+                tokio::pin!(sleep);
+                let ticked = tokio::select! {
+                    biased;
+                    _ = closed.changed() => break,
+                    _ = &mut changed => false,
+                    _ = &mut sleep => true,
+                };
+                if !ticked {
+                    continue;
+                }
+                if hub.is_closed() {
+                    break;
+                }
+                let cur_phase = phase as u8;
+                if all_together {
+                    for g in &hub.keepalive_gens {
+                        g.fetch_add(1, Ordering::Release);
+                    }
+                } else {
+                    hub.keepalive_gens[phase].fetch_add(1, Ordering::Release);
+                    phase = (phase + 1) % KEEPALIVE_PHASES;
+                }
+                let buses: Vec<Arc<OrgBus>> = {
+                    let logs = hub.logs.read().unwrap_or_else(|e| e.into_inner());
+                    logs.values()
+                        .filter_map(|s| match s {
+                            OrgSlot::Live(b) => Some(b.clone()),
+                            OrgSlot::Pruned(_) => None,
+                        })
+                        .collect()
+                };
+                for bus in buses {
+                    if let Ok(topics) = bus.topics.read() {
+                        if !topics.conns.is_empty() {
+                            topics.wake_phase(cur_phase, all_together);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    #[inline]
+    fn keepalive_gen(&self, phase: u8) -> u64 {
+        self.keepalive_gens[(phase as usize) % KEEPALIVE_PHASES].load(Ordering::Acquire)
+    }
+
+    /// The org's live bus, made (or remade after a prune, carrying on from its head) when it has none.
+    fn org_log(&self, org_id: &str) -> Arc<OrgBus> {
         if let Ok(logs) = self.logs.read() {
-            if let Some(OrgSlot::Live(log)) = logs.get(org_id) {
-                return log.clone();
+            if let Some(OrgSlot::Live(bus)) = logs.get(org_id) {
+                return bus.clone();
             }
         }
         let mut logs = self.logs.write().unwrap_or_else(|e| e.into_inner());
         let slot = logs.entry(org_id.to_string()).or_insert(OrgSlot::Pruned(0));
         match slot {
-            OrgSlot::Live(log) => log.clone(),
+            OrgSlot::Live(bus) => bus.clone(),
             OrgSlot::Pruned(head) => {
-                let log = Arc::new(Mutex::new(OrgLog::resuming(*head)));
-                *slot = OrgSlot::Live(log.clone());
-                log
+                let bus = Arc::new(OrgBus::resuming(*head));
+                *slot = OrgSlot::Live(bus.clone());
+                bus
             }
         }
     }
@@ -326,17 +1606,24 @@ impl EventHub {
         let mut dropped = Vec::new();
         let mut logs = self.logs.write().unwrap_or_else(|e| e.into_inner());
         logs.retain(|_, slot| {
-            let OrgSlot::Live(log) = slot else {
+            let OrgSlot::Live(bus) = slot else {
                 return true;
             };
             // someone holds it: a publish or subscribe is under way (the map lock keeps new ones from starting)
-            if Arc::strong_count(log) > 1 {
+            if Arc::strong_count(bus) > 1 {
                 return true;
             }
-            let Ok(l) = log.try_lock() else {
+            let Ok(topics) = bus.topics.try_read() else {
                 return true;
             };
-            if l.tx.receiver_count() > 0 || now - l.last_active < IDLE_LOG_TTL_MS {
+            if !topics.conns.is_empty() {
+                return true;
+            }
+            drop(topics);
+            let Ok(l) = bus.log.try_lock() else {
+                return true;
+            };
+            if l.tx.as_ref().is_some_and(|tx| tx.receiver_count() > 0) || now - l.last_active < IDLE_LOG_TTL_MS {
                 return true;
             }
             let head = l.head();
@@ -355,9 +1642,9 @@ impl EventHub {
         let mut s = HubStats::default();
         for slot in logs.values() {
             match slot {
-                OrgSlot::Live(log) => {
+                OrgSlot::Live(bus) => {
                     s.live_orgs += 1;
-                    s.buffered_events += log.lock().unwrap_or_else(|e| e.into_inner()).buf.len();
+                    s.buffered_events += bus.log.lock().unwrap_or_else(|e| e.into_inner()).buf.len();
                 }
                 OrgSlot::Pruned(_) => s.pruned_orgs += 1,
             }
@@ -374,15 +1661,31 @@ impl EventHub {
         Duration::from_millis(self.keepalive_ms.load(Ordering::Relaxed))
     }
 
-    /// Changes the SSE keepalive / re-check interval (streams opened afterwards use it).
+    /// Changes the SSE keepalive / re-check interval (wakes the shared keepalive wheel immediately).
     pub fn set_keepalive(&self, every: Duration) {
         self.keepalive_ms
             .store((every.as_millis() as u64).max(10), Ordering::Relaxed);
+        self.keepalive_changed.notify_one();
     }
 
     /// Ends every open stream and refuses new ones. Called on server shutdown.
     pub fn shutdown(&self) {
         self.closed.send_replace(true);
+        self.keepalive_changed.notify_waiters();
+        let buses: Vec<Arc<OrgBus>> = {
+            let logs = self.logs.read().unwrap_or_else(|e| e.into_inner());
+            logs.values()
+                .filter_map(|s| match s {
+                    OrgSlot::Live(b) => Some(b.clone()),
+                    OrgSlot::Pruned(_) => None,
+                })
+                .collect()
+        };
+        for bus in buses {
+            if let Ok(topics) = bus.topics.read() {
+                topics.wake_all();
+            }
+        }
     }
 
     pub fn is_closed(&self) -> bool {
@@ -393,10 +1696,66 @@ impl EventHub {
         self.closed.subscribe()
     }
 
+    /// Immediately revokes and wakes any live streams authenticated with the given token SHA-256 digests.
+    pub(crate) fn revoke_tokens(&self, digests: &[[u8; 32]]) {
+        if digests.is_empty() {
+            return;
+        }
+        let buses: Vec<Arc<OrgBus>> = {
+            let logs = self.logs.read().unwrap_or_else(|e| e.into_inner());
+            logs.values()
+                .filter_map(|s| match s {
+                    OrgSlot::Live(b) => Some(b.clone()),
+                    OrgSlot::Pruned(_) => None,
+                })
+                .collect()
+        };
+        for bus in buses {
+            if let Ok(topics) = bus.topics.read() {
+                if !topics.conns.is_empty() {
+                    topics.revoke_tokens(digests);
+                }
+            }
+        }
+    }
+
+    /// Synchronously updates live topic subscriptions after a committed write transaction.
+    pub(crate) fn apply_membership_deltas(&self, deltas: &[MembershipDelta], global_perm_dirty: bool) {
+        if deltas.is_empty() && !global_perm_dirty {
+            return;
+        }
+        let buses: Vec<(String, Arc<OrgBus>)> = {
+            let logs = self.logs.read().unwrap_or_else(|e| e.into_inner());
+            logs.iter()
+                .filter_map(|(org_id, s)| match s {
+                    OrgSlot::Live(b) => Some((org_id.clone(), b.clone())),
+                    OrgSlot::Pruned(_) => None,
+                })
+                .collect()
+        };
+        for (org_id, bus) in buses {
+            if global_perm_dirty {
+                if let Ok(topics) = bus.topics.read() {
+                    if !topics.conns.is_empty() {
+                        topics.mark_all_scopes_dirty();
+                    }
+                }
+            }
+            if !deltas.is_empty() {
+                let mut topics = bus.topics.write().unwrap_or_else(|e| e.into_inner());
+                if !topics.conns.is_empty() {
+                    for d in deltas {
+                        topics.apply_delta(&org_id, d);
+                    }
+                }
+            }
+        }
+    }
+
     /// Latest `seq` of the org (0 when nothing happened yet in this run).
     pub fn head(&self, org_id: &str) -> u64 {
         match self.slot(org_id) {
-            OrgSlot::Live(log) => log.lock().unwrap_or_else(|e| e.into_inner()).head(),
+            OrgSlot::Live(bus) => bus.log.lock().unwrap_or_else(|e| e.into_inner()).head(),
             OrgSlot::Pruned(head) => head,
         }
     }
@@ -450,14 +1809,154 @@ impl EventHub {
         });
     }
 
+    /// Routes an event into the attached [`crate::planetary::PlanetaryHub`] (zero cost when unattached).
+    #[inline]
+    fn forward_to_planetary(&self, ev: &Event) {
+        let Some(p) = self.planetary.get() else {
+            return;
+        };
+        Self::forward_audience_to_planetary(p, ev, &ev.audience);
+    }
+
+    fn forward_audience_to_planetary(p: &crate::planetary::PlanetaryHub, ev: &Event, audience: &Audience) {
+        match audience {
+            Audience::Org => {
+                let frame = ev.to_sse_bytes();
+                p.broadcast_all(ev.seq, &frame);
+            }
+            Audience::Workspace(w) => {
+                let key = format!("{}:ws:{w}", ev.org_id);
+                p.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::Project(pr) => {
+                let key = format!("{}:proj:{pr}", ev.org_id);
+                p.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::Conversation(c) | Audience::Message(c, _) => {
+                let key = format!("{}:conv:{c}", ev.org_id);
+                p.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::OrgAdmin => {
+                let key = format!("{}:admin", ev.org_id);
+                p.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::AgentRequest { .. } => {
+                let key = format!("{}:requests", ev.org_id);
+                p.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::Owner { scope, .. } | Audience::NotOwner { scope, .. } => {
+                Self::forward_audience_to_planetary(p, ev, scope);
+            }
+        }
+    }
+
+    /// Routes an event into the attached [`crate::global_scale::GlobalHub`] (zero cost when unattached).
+    #[inline]
+    fn forward_to_global(&self, ev: &Event) {
+        let Some(g) = self.global.get() else {
+            return;
+        };
+        Self::forward_audience_to_global(g, ev, &ev.audience);
+    }
+
+    fn forward_audience_to_global(g: &crate::global_scale::GlobalHub, ev: &Event, audience: &Audience) {
+        match audience {
+            Audience::Org => {
+                let frame = ev.to_sse_bytes();
+                g.broadcast_all(ev.seq, &frame);
+            }
+            Audience::Workspace(w) => {
+                let key = format!("{}:ws:{w}", ev.org_id);
+                g.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::Project(pr) => {
+                let key = format!("{}:proj:{pr}", ev.org_id);
+                g.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::Conversation(c) | Audience::Message(c, _) => {
+                let key = format!("{}:conv:{c}", ev.org_id);
+                g.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::OrgAdmin => {
+                let key = format!("{}:admin", ev.org_id);
+                g.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::AgentRequest { .. } => {
+                let key = format!("{}:requests", ev.org_id);
+                g.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::Owner { scope, .. } | Audience::NotOwner { scope, .. } => {
+                Self::forward_audience_to_global(g, ev, scope);
+            }
+        }
+    }
+
+    /// Routes an event into the attached [`crate::hyper_scale::HyperHub`] (zero cost when unattached).
+    #[inline]
+    fn forward_to_hyper(&self, ev: &Event) {
+        let Some(h) = self.hyper.get() else {
+            return;
+        };
+        Self::forward_audience_to_hyper(h, ev, &ev.audience);
+    }
+
+    fn forward_audience_to_hyper(h: &crate::hyper_scale::HyperHub, ev: &Event, audience: &Audience) {
+        match audience {
+            Audience::Org => {
+                let frame = ev.to_sse_bytes();
+                h.broadcast_all(ev.seq, &frame);
+            }
+            Audience::Workspace(w) => {
+                let key = format!("{}:ws:{w}", ev.org_id);
+                h.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::Project(pr) => {
+                let key = format!("{}:proj:{pr}", ev.org_id);
+                h.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::Conversation(c) | Audience::Message(c, _) => {
+                let key = format!("{}:conv:{c}", ev.org_id);
+                h.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::OrgAdmin => {
+                let key = format!("{}:admin", ev.org_id);
+                h.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::AgentRequest { .. } => {
+                let key = format!("{}:requests", ev.org_id);
+                h.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::Owner { scope, .. } | Audience::NotOwner { scope, .. } => {
+                Self::forward_audience_to_hyper(h, ev, scope);
+            }
+        }
+    }
+
     /// `collab.presence`: sent to the open streams only. It gets no sequence number and is not kept, so
     /// heartbeats cannot flush the replay buffer.
     pub fn publish_collab_presence(&self, d: CollabDraft) {
+        let has_planetary = self.planetary.get().is_some();
+        let has_global = self.global.get().is_some();
+        let has_hyper = self.hyper.get().is_some();
+        let live_bus = match self.slot(&d.org_id) {
+            OrgSlot::Live(bus) => Some(bus),
+            OrgSlot::Pruned(_) => None,
+        };
+        let (head, has_topics, has_legacy) = if let Some(bus) = &live_bus {
+            let has_topics = bus.topics.read().map(|t| !t.conns.is_empty()).unwrap_or(false);
+            let (head, has_legacy) = {
+                let log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
+                (log.head(), log.tx.is_some())
+            };
+            (head, has_topics, has_legacy)
+        } else {
+            (0, false, false)
+        };
+        if !has_topics && !has_legacy && !has_planetary && !has_global && !has_hyper {
+            return;
+        }
         let d = d.into_draft("collab.presence");
-        let bus = self.org_log(&d.org_id);
-        let log = bus.lock().unwrap_or_else(|e| e.into_inner());
-        let head = log.head();
-        let _ = log.tx.send(Arc::new(Event {
+        let ev = Arc::new(Event {
             seq: head,
             org_id: d.org_id,
             kind: d.kind.to_string(),
@@ -471,47 +1970,181 @@ impl EventHub {
             audience: d.audience,
             ephemeral: true,
             sse_frame: std::sync::OnceLock::new(),
-            readers: tokio::sync::OnceCell::new(),
-        }));
+        });
+        if has_planetary {
+            self.forward_to_planetary(&ev);
+        }
+        if has_global {
+            self.forward_to_global(&ev);
+        }
+        if has_hyper {
+            self.forward_to_hyper(&ev);
+        }
+        if let Some(bus) = live_bus {
+            if has_topics {
+                let eph_id = self.ephemeral_seq.fetch_add(1, Ordering::Relaxed);
+                if let Ok(topics) = bus.topics.read() {
+                    topics.dispatch(&ev, eph_id);
+                }
+            }
+            if has_legacy {
+                let log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(tx) = &log.tx {
+                    let _ = tx.send(ev);
+                }
+            }
+        }
     }
 
     fn publish(&self, d: Draft) {
         let bus = self.org_log(&d.org_id);
-        let mut log = bus.lock().unwrap_or_else(|e| e.into_inner());
-        let ev = Arc::new(Event {
-            ephemeral: false,
-            seq: log.next,
-            org_id: d.org_id,
-            kind: d.kind.to_string(),
-            at: d.at,
-            actor_id: d.actor_id,
-            target_kind: d.target_kind,
-            target_id: d.target_id,
-            workspace_id: d.workspace_id,
-            project_id: d.project_id,
-            data: d.data,
-            audience: d.audience,
-            sse_frame: std::sync::OnceLock::new(),
-            readers: tokio::sync::OnceCell::new(),
-        });
-        log.next += 1;
-        log.last_active = now_ms();
-        log.buf.push_back(ev.clone());
-        while log.buf.len() > self.capacity {
-            log.buf.pop_front();
+        let ev = {
+            let mut log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
+            let ev = Arc::new(Event {
+                ephemeral: false,
+                seq: log.next,
+                org_id: d.org_id,
+                kind: d.kind.to_string(),
+                at: d.at,
+                actor_id: d.actor_id,
+                target_kind: d.target_kind,
+                target_id: d.target_id,
+                workspace_id: d.workspace_id,
+                project_id: d.project_id,
+                data: d.data,
+                audience: d.audience,
+                sse_frame: std::sync::OnceLock::new(),
+            });
+            log.next += 1;
+            log.last_active = now_ms();
+            log.buf.push_back(ev.clone());
+            while log.buf.len() > self.capacity {
+                log.buf.pop_front();
+            }
+            // Push to topic-routed live streams under the per-org log lock so live order strictly matches `seq`
+            // and `register_stream` captures an atomic replay/live boundary.
+            if let Ok(topics) = bus.topics.read() {
+                if !topics.conns.is_empty() {
+                    topics.dispatch(&ev, 0);
+                }
+            }
+            if let Some(tx) = &log.tx {
+                if tx.send(ev.clone()).is_err() {
+                    log.tx = None;
+                }
+            }
+            ev
+        };
+        if self.planetary.get().is_some() {
+            self.forward_to_planetary(&ev);
         }
-        // Broadcast under the per-org lock (never the global `EventHub.logs` lock) so live order
-        // matches `seq` and `subscribe()` observes an atomic replay/live boundary.
-        let _ = log.tx.send(ev);
+        if self.global.get().is_some() {
+            self.forward_to_global(&ev);
+        }
+        if self.hyper.get().is_some() {
+            self.forward_to_hyper(&ev);
+        }
+    }
+
+    /// Registers a topic-routed live stream atomically with its replay slice and head sequence.
+    fn register_stream(
+        &self,
+        org_id: &str,
+        user_id: Arc<str>,
+        token_digest: [u8; 32],
+        scopes: &StreamScopes,
+        since: Option<u64>,
+    ) -> (u32, Arc<StreamConn>, Vec<Arc<Event>>, u64, bool) {
+        let bus = self.org_log(org_id);
+        let log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
+        let head = log.head();
+        let phase = (self.phase_cursor.fetch_add(1, Ordering::Relaxed) as usize % KEEPALIVE_PHASES) as u8;
+        let conn = Arc::new(StreamConn::new(
+            user_id,
+            token_digest,
+            phase,
+            head,
+            scopes.is_admin,
+            scopes.is_approver,
+        ));
+        let conn_id = {
+            let mut topics = bus.topics.write().unwrap_or_else(|e| e.into_inner());
+            topics.register(conn.clone(), scopes)
+        };
+        let Some(since) = since else {
+            return (conn_id, conn, Vec::new(), head, false);
+        };
+        let oldest = log.buf.front().map(|e| e.seq).unwrap_or(head + 1);
+        let resync = since > head || since + 1 < oldest;
+        let replay = if resync {
+            Vec::new()
+        } else {
+            log.buf.iter().filter(|e| e.seq > since).cloned().collect()
+        };
+        (conn_id, conn, replay, head, resync)
+    }
+
+    fn unregister_stream(&self, org_id: &str, conn_id: u32) {
+        if let OrgSlot::Live(bus) = self.slot(org_id) {
+            let mut topics = bus.topics.write().unwrap_or_else(|e| e.into_inner());
+            topics.unregister(conn_id);
+        }
+    }
+
+    fn update_stream_scopes(&self, org_id: &str, conn_id: u32, scopes: &StreamScopes) {
+        if let OrgSlot::Live(bus) = self.slot(org_id) {
+            let mut topics = bus.topics.write().unwrap_or_else(|e| e.into_inner());
+            topics.replace_scopes(conn_id, scopes);
+        }
+    }
+
+    /// Test-only direct connection registration for 10L (1,000,000) connection memory & latency benchmarks.
+    #[cfg(test)]
+    pub(crate) fn bench_register_and_drain(
+        &self,
+        org_id: &str,
+        user_id: Arc<str>,
+        token_digest: [u8; 32],
+        scopes: &StreamScopes,
+    ) -> (u32, Box<dyn Fn() -> usize + Send + Sync>) {
+        let (cid, conn, _, _, _) = self.register_stream(org_id, user_id, token_digest, scopes, None);
+        let drain = Box::new(move || {
+            let mut q = conn.queue.lock().unwrap_or_else(|e| e.into_inner());
+            let n = q.frames.len();
+            q.frames.clear();
+            n
+        });
+        (cid, drain)
+    }
+
+    /// Captures replay events after `since` while resetting a lagged connection's push watermark atomically.
+    fn catch_up_stream(&self, org_id: &str, conn: &StreamConn, since: u64) -> (Vec<Arc<Event>>, u64, bool) {
+        let bus = self.org_log(org_id);
+        let log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
+        let head = log.head();
+        {
+            let mut q = conn.queue.lock().unwrap_or_else(|e| e.into_inner());
+            q.lagged = false;
+            q.frames.clear();
+            q.last_pushed_seq = head;
+        }
+        let oldest = log.buf.front().map(|e| e.seq).unwrap_or(head + 1);
+        let resync = since > head || since + 1 < oldest;
+        let replay = if resync {
+            Vec::new()
+        } else {
+            log.buf.iter().filter(|e| e.seq > since).cloned().collect()
+        };
+        (replay, head, resync)
     }
 
     /// Subscribes to the org. With `since`, also returns the buffered events after that cursor; replay and
     /// receiver are taken under one lock, so nothing is missed or delivered twice.
     pub fn subscribe(&self, org_id: &str, since: Option<u64>) -> Subscription {
         let bus = self.org_log(org_id);
-        let log = bus.lock().unwrap_or_else(|e| e.into_inner());
+        let mut log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
         let head = log.head();
-        let rx = log.tx.subscribe();
+        let rx = log.tx.get_or_insert_with(|| broadcast::channel(CHANNEL_CAPACITY).0).subscribe();
         let Some(since) = since else {
             return Subscription {
                 replay: Vec::new(),
@@ -545,11 +2178,11 @@ impl EventHub {
         limit: usize,
     ) -> (Vec<Arc<Event>>, u64, bool, bool) {
         let bus = match self.slot(org_id) {
-            OrgSlot::Live(log) => log,
+            OrgSlot::Live(bus) => bus,
             // nothing is kept: only a cursor at the head (0 for an org with nothing yet) is still whole
             OrgSlot::Pruned(head) => return (Vec::new(), head, since != head, false),
         };
-        let log = bus.lock().unwrap_or_else(|e| e.into_inner());
+        let log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
         let head = log.head();
         let oldest = log.buf.front().map(|e| e.seq).unwrap_or(head + 1);
         let resync = since > head || since + 1 < oldest;
@@ -982,6 +2615,7 @@ fn visible_in(tx: &mut dyn Tx, user: &User, ev: &Event, scope: &Audience) -> Min
 /// Only an answer the database gave is remembered. A read that fails (a busy database, a pool that could not hand out
 /// a connection) is returned as the error it is and leaves the cache untouched: stored as `false`, it would hide the
 /// audience's events from someone allowed to see them until the next permission change anywhere on the portal.
+#[cfg(test)]
 async fn cached_visibility<F>(
     store: &Store,
     org_id: &str,
@@ -1013,12 +2647,19 @@ where
     T: Send + 'static,
     F: FnOnce(&mut dyn Tx) -> MiniResult<T> + Send + Clone + 'static,
 {
-    let mut wait = Duration::from_millis(50);
+    retry_busy_read(|| store.read(f.clone())).await
+}
+
+// A logout invalidates the shared authentication cache. Spread simultaneous
+// session rechecks over the retry window without ever serving unchecked data.
+async fn retry_busy_read<T, F: std::future::Future<Output = MiniResult<T>>>(read: impl Fn() -> F) -> MiniResult<T> {
+    let mut wait_ms = 50;
     loop {
-        match store.read(f.clone()).await {
-            Err(e) if e.code == mini_contract::ErrorCode::RateLimited && wait <= Duration::from_millis(800) => {
-                tokio::time::sleep(wait).await;
-                wait *= 2;
+        match read().await {
+            Err(e) if e.code == mini_contract::ErrorCode::RateLimited && wait_ms <= 800 => {
+                let delay = wait_ms / 2 + rand::random::<u64>() % (wait_ms / 2);
+                tokio::time::sleep(Duration::from_millis(delay)).await;
+                wait_ms *= 2;
             }
             other => return other,
         }
@@ -1026,6 +2667,7 @@ where
 }
 
 /// The readers of message `seq` of `conversation`: `None` when the conversation is gone.
+#[cfg(test)]
 fn message_readers(tx: &mut dyn Tx, conversation: &str) -> MiniResult<Option<Arc<MessageReaders>>> {
     let Some(c) = tx.conversation_by_id(conversation)? else {
         return Ok(None);
@@ -1060,7 +2702,6 @@ pub(crate) fn message_event_for_test(conversation: &str, seq: i64) -> Event {
         audience: Audience::Message(conversation.into(), seq),
         ephemeral: false,
         sse_frame: std::sync::OnceLock::new(),
-        readers: tokio::sync::OnceCell::new(),
     }
 }
 
@@ -1074,16 +2715,16 @@ pub(crate) fn snapshot_visible_for_test(tx: &mut dyn Tx, user: &User, ev: &Event
     Ok(r.floors.get(&user.id).is_some_and(|f| seq > f) && visible_in(tx, user, ev, &r.scope)?)
 }
 
-/// Keeps the events `user` may see.
-pub fn filter_visible(tx: &mut dyn Tx, user: &User, events: &[Arc<Event>]) -> Vec<Arc<Event>> {
+/// Keeps the events `user` may see. A failed check must not advance the caller's cursor.
+pub fn filter_visible(tx: &mut dyn Tx, user: &User, events: &[Arc<Event>]) -> MiniResult<Vec<Arc<Event>>> {
     let mut cache: HashMap<(&str, &Audience), bool> = HashMap::new();
-    let mut out = Vec::with_capacity(events.len());
+    let mut out = Vec::new();
     for e in events {
         let key = (e.org_id.as_str(), &e.audience);
         let ok = if let Some(&cached) = cache.get(&key) {
             cached
         } else {
-            let v = visible_to(tx, user, e);
+            let v = try_visible_to(tx, user, e)?;
             cache.insert(key, v);
             v
         };
@@ -1091,7 +2732,7 @@ pub fn filter_visible(tx: &mut dyn Tx, user: &User, events: &[Arc<Event>]) -> Ve
             out.push(e.clone());
         }
     }
-    out
+    Ok(out)
 }
 
 // ---------------------------------------------------------------- poll
@@ -1118,7 +2759,7 @@ pub async fn poll(
         page.last().map(|e| e.seq).unwrap_or(since.min(head))
     };
     let events = store
-        .read(move |tx| Ok(filter_visible(tx, &user, &page)))
+        .read(move |tx| filter_visible(tx, &user, &page))
         .await?;
     Ok(json!({
         "events": events.iter().map(|e| e.to_json()).collect::<Vec<_>>(),
@@ -1133,25 +2774,6 @@ pub async fn poll(
 // ---------------------------------------------------------------- server-sent events
 
 const KEEPALIVE_FRAME: Bytes = Bytes::from_static(b": keepalive\n\n");
-
-/// Slim per-connection stream state sized for 100k+ concurrent SSE clients:
-/// - No plaintext bearer token in memory (stores SHA-256 hex digest only)
-/// - No per-connection visibility HashMap (uses `Store`'s shared sharded `perm_version`-gated cache)
-/// - Zero-copy pre-encoded `Bytes` SSE frames
-struct StreamState {
-    store: Store,
-    hub: Arc<EventHub>,
-    user_id: Arc<str>,
-    org_id: Arc<str>,
-    token_hash: Arc<str>,
-    rx: broadcast::Receiver<Arc<Event>>,
-    out: VecDeque<Bytes>,
-    last: u64,
-    tick: tokio::time::Interval,
-    closed: watch::Receiver<bool>,
-    /// Tells the health board when this stream ends, however it ends (including the client just leaving).
-    _live: LiveStream,
-}
 
 /// Counts one open event stream on the health board for as long as it lives.
 struct LiveStream(Arc<crate::health::HealthBoard>);
@@ -1169,101 +2791,339 @@ impl Drop for LiveStream {
     }
 }
 
-impl StreamState {
-    /// Is the token still good and the user still in the org?
-    /// Fast-path hits `Store`'s sharded `auth_version` + `perm_version` caches (0 SQLite queries, 0ms revocation lag).
-    async fn still_authorized(&self) -> bool {
-        let Ok((caller, _, _)) = self.store.authenticate_hash_cached(&self.token_hash).await else {
-            return false;
-        };
-        if caller.device_pending() || caller.user.id.as_str() != &*self.user_id {
-            return false;
-        }
-        let org = self.org_id.to_string();
-        let user = caller.user;
-        // A read that fails ends this stream (the client reconnects from its cursor) and is not remembered.
-        cached_visibility(&self.store, &self.org_id, &self.user_id, &Audience::Org, true, move |tx| {
-            perm::can(tx, &user, Perm::ReadOrg, &Target::Org(org))
-        })
-        .await
-        .unwrap_or(false)
+/// Replay state boxed out of [`EventStream`] so idle live connections pay 0 bytes for replay.
+struct ReplayState {
+    iter: std::vec::IntoIter<Arc<Event>>,
+    perm_ver: u64,
+    user_perm_ver: u64,
+    conv_vers: HashMap<String, u64>,
+}
+
+enum PendingResult {
+    /// Stream must close (revoked, removed from org, or unrecoverable read error).
+    Close,
+    /// Emit an optional frame and continue.
+    Frame(Option<Bytes>),
+    /// Catch-up finished with optional resync frame or filtered replay events.
+    CaughtUp {
+        head: u64,
+        resync_frame: Option<Bytes>,
+        replay: Option<Box<ReplayState>>,
+    },
+    /// Scopes refreshed (or revoked -> `active == false`).
+    ScopesRefreshed(bool),
+}
+
+type PendingFut = std::pin::Pin<Box<dyn std::future::Future<Output = PendingResult> + Send>>;
+
+/// Ultra-compact per-connection SSE stream (~160 bytes idle; zero per-stream timers or broadcast rings).
+struct EventStream {
+    store: Store,
+    hub: Arc<EventHub>,
+    org_id: Arc<str>,
+    user: User,
+    conn_id: u32,
+    conn: Arc<StreamConn>,
+    out: VecDeque<Bytes>,
+    replay: Option<Box<ReplayState>>,
+    pending: Option<PendingFut>,
+    last: u64,
+    seen_keepalive_gen: u64,
+    auth_ver: u64,
+    token_expires_at: i64,
+    _live: LiveStream,
+}
+
+impl Drop for EventStream {
+    fn drop(&mut self) {
+        self.hub.unregister_stream(&self.org_id, self.conn_id);
+    }
+}
+
+impl EventStream {
+    fn start_catch_up(&mut self) {
+        let store = self.store.clone();
+        let hub = self.hub.clone();
+        let org_id = self.org_id.clone();
+        let user = self.user.clone();
+        let conn = self.conn.clone();
+        let since = self.last;
+        let digest = self.conn.token_digest;
+        self.pending = Some(Box::pin(async move {
+            let (replay_raw, head, resync) = hub.catch_up_stream(&org_id, &conn, since);
+            if conn.is_revoked() {
+                return PendingResult::Close;
+            }
+            if retry_busy_read(|| store.authenticate_digest_cached(&digest))
+                .await
+                .ok()
+                .filter(|(c, _, _)| !c.device_pending() && c.user.id == user.id)
+                .is_none()
+            {
+                return PendingResult::Close;
+            }
+            if resync {
+                return PendingResult::CaughtUp {
+                    head,
+                    resync_frame: Some(resync_frame(head, "lagged", hub.epoch())),
+                    replay: None,
+                };
+            }
+            let perm_ver = store.perm_version();
+            let user_perm_ver = store.user_perm_version(&user.id);
+            let mut conv_vers = HashMap::new();
+            for ev in &replay_raw {
+                if let Audience::Message(cid, _) | Audience::Conversation(cid) = &ev.audience {
+                    conv_vers
+                        .entry(cid.clone())
+                        .or_insert_with(|| store.conv_perm_version(cid));
+                }
+            }
+            let replay_arc = Arc::new(replay_raw);
+            let u = user.clone();
+            let Ok(visible) = read_patiently(&store, move |tx| filter_visible(tx, &u, &replay_arc)).await else {
+                return PendingResult::Close;
+            };
+            let replay = if visible.is_empty() {
+                None
+            } else {
+                Some(Box::new(ReplayState {
+                    iter: visible.into_iter(),
+                    perm_ver,
+                    user_perm_ver,
+                    conv_vers,
+                }))
+            };
+            PendingResult::CaughtUp {
+                head,
+                resync_frame: None,
+                replay,
+            }
+        }));
     }
 
-    /// One live event: authorised and visible?
-    async fn deliverable(&self, ev: &Arc<Event>) -> Option<bool> {
-        let Ok((caller, _, _)) = self.store.authenticate_hash_cached(&self.token_hash).await else {
-            return None;
-        };
-        if caller.device_pending() || caller.user.id.as_str() != &*self.user_id {
-            return None;
-        }
-        if let Audience::Message(conversation, seq) = &ev.audience {
-            return self.message_deliverable(ev, conversation, *seq, caller.user).await;
-        }
-        let user = caller.user;
-        let ev_clone = ev.clone();
-        // `None` (the stream ends, the client resumes from its cursor) rather than `Some(false)`, which would step
-        // past an event this person may be allowed to see.
-        cached_visibility(&self.store, &ev.org_id, &self.user_id, &ev.audience, true, move |tx| {
-            try_visible_to(tx, &user, &ev_clone)
-        })
-        .await
-        .ok()
+    fn start_replay_recheck(&mut self, ev: Arc<Event>) {
+        let store = self.store.clone();
+        let user = self.user.clone();
+        let digest = self.conn.token_digest;
+        self.pending = Some(Box::pin(async move {
+            if retry_busy_read(|| store.authenticate_digest_cached(&digest))
+                .await
+                .ok()
+                .filter(|(c, _, _)| !c.device_pending() && c.user.id == user.id)
+                .is_none()
+            {
+                return PendingResult::Close;
+            }
+            let ev_check = ev.clone();
+            let u = user.clone();
+            match read_patiently(&store, move |tx| try_visible_to(tx, &u, &ev_check)).await {
+                Ok(true) => PendingResult::Frame(Some(ev.to_sse_bytes())),
+                Ok(false) => PendingResult::Frame(None),
+                Err(_) => PendingResult::Close,
+            }
+        }));
     }
 
-    /// [`Self::deliverable`] for a message: the readers are read once for all streams, and the scope check is the
-    /// cached answer for the conversation's scope, so a message costs one database read however many streams are open.
-    async fn message_deliverable(&self, ev: &Arc<Event>, conversation: &str, seq: i64, user: User) -> Option<bool> {
-        let (ver, readers) = ev
-            .readers
-            .get_or_try_init(|| {
-                let id = conversation.to_string();
-                let ver = self.store.perm_version();
-                async move { Ok::<_, MiniError>((ver, read_patiently(&self.store, move |tx| message_readers(tx, &id)).await?)) }
-            })
-            .await
-            .ok()?;
-        if *ver != self.store.perm_version() {
-            // Memberships or permissions changed since the readers were read: ask the database, as before.
-            let ev = ev.clone();
-            return read_patiently(&self.store, move |tx| try_visible_to(tx, &user, &ev)).await.ok();
-        }
-        let Some(r) = readers else {
-            return Some(false);
-        };
-        if !r.floors.get(&*self.user_id).is_some_and(|floor| seq > *floor) {
-            return Some(false);
-        }
-        let (event, scope) = (ev.clone(), r.scope.clone());
-        cached_visibility(&self.store, &ev.org_id, &self.user_id, &r.scope, true, move |tx| visible_in(tx, &user, &event, &scope))
-            .await
-            .ok()
+    fn start_keepalive_recheck(&mut self) {
+        let store = self.store.clone();
+        let hub = self.hub.clone();
+        let org_id = self.org_id.clone();
+        let user = self.user.clone();
+        let conn_id = self.conn_id;
+        let digest = self.conn.token_digest;
+        self.pending = Some(Box::pin(async move {
+            let Ok((caller, _, _)) = retry_busy_read(|| store.authenticate_digest_cached(&digest)).await else {
+                return PendingResult::Close;
+            };
+            if caller.device_pending() || caller.user.id != user.id {
+                return PendingResult::Close;
+            }
+            let org = org_id.to_string();
+            let uid = user.id.clone();
+            let is_op = user.is_operator;
+            let Ok(scopes) = read_patiently(&store, move |tx| tx.user_stream_scopes(&org, &uid, is_op)).await else {
+                return PendingResult::Close;
+            };
+            if !scopes.active {
+                return PendingResult::Close;
+            }
+            hub.update_stream_scopes(&org_id, conn_id, &scopes);
+            PendingResult::Frame(Some(KEEPALIVE_FRAME.clone()))
+        }));
     }
 
-    /// Re-attaches after the receiver fell behind: whatever is still buffered after `last` is replayed.
-    async fn catch_up(&mut self) {
-        let sub = self.hub.subscribe(&self.org_id, Some(self.last));
-        self.rx = sub.rx;
-        if sub.resync {
-            self.out.push_back(resync_frame(sub.head, "lagged", self.hub.epoch()));
-            self.last = sub.head;
-            return;
+    fn start_scopes_refresh(&mut self) {
+        let store = self.store.clone();
+        let hub = self.hub.clone();
+        let org_id = self.org_id.clone();
+        let uid = self.user.id.clone();
+        let is_op = self.user.is_operator;
+        let conn_id = self.conn_id;
+        self.pending = Some(Box::pin(async move {
+            let org = org_id.to_string();
+            let Ok(scopes) = read_patiently(&store, move |tx| tx.user_stream_scopes(&org, &uid, is_op)).await else {
+                return PendingResult::Close;
+            };
+            hub.update_stream_scopes(&org_id, conn_id, &scopes);
+            PendingResult::ScopesRefreshed(scopes.active)
+        }));
+    }
+}
+
+impl futures_util::Stream for EventStream {
+    type Item = Result<Bytes, std::convert::Infallible>;
+
+    fn poll_next(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        use std::task::Poll;
+        let this = self.get_mut();
+        loop {
+            if let Some(frame) = this.out.pop_front() {
+                if this.out.is_empty() && this.out.capacity() > 8 {
+                    this.out.shrink_to_fit();
+                }
+                return Poll::Ready(Some(Ok(frame)));
+            }
+            if this.hub.is_closed() || this.conn.is_revoked() {
+                return Poll::Ready(None);
+            }
+            if let Some(fut) = this.pending.as_mut() {
+                match fut.as_mut().poll(cx) {
+                    Poll::Pending => return Poll::Pending,
+                    Poll::Ready(res) => {
+                        this.pending = None;
+                        match res {
+                            PendingResult::Close => return Poll::Ready(None),
+                            PendingResult::Frame(Some(bytes)) => {
+                                this._live.0.stream_alive(now_ms());
+                                return Poll::Ready(Some(Ok(bytes)));
+                            }
+                            PendingResult::Frame(None) => continue,
+                            PendingResult::CaughtUp {
+                                head,
+                                resync_frame,
+                                replay,
+                            } => {
+                                this.last = this.last.max(head);
+                                if let Some(f) = resync_frame {
+                                    this.out.push_back(f);
+                                }
+                                this.replay = replay;
+                                continue;
+                            }
+                            PendingResult::ScopesRefreshed(active) => {
+                                if !active {
+                                    return Poll::Ready(None);
+                                }
+                                this.start_catch_up();
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(rep) = this.replay.as_mut() {
+                if let Some(ev) = rep.iter.next() {
+                    let unchanged = this.store.perm_version() == rep.perm_ver
+                        && this.store.user_perm_version(&this.user.id) == rep.user_perm_ver
+                        && match &ev.audience {
+                            Audience::Message(cid, _) | Audience::Conversation(cid) => {
+                                rep.conv_vers.get(cid).copied() == Some(this.store.conv_perm_version(cid))
+                            }
+                            _ => true,
+                        };
+                    if rep.iter.len() == 0 {
+                        this.replay = None;
+                    }
+                    if unchanged {
+                        if this.conn.is_revoked() {
+                            return Poll::Ready(None);
+                        }
+                        return Poll::Ready(Some(Ok(ev.to_sse_bytes())));
+                    }
+                    this.start_replay_recheck(ev);
+                    continue;
+                } else {
+                    this.replay = None;
+                }
+            }
+            if this.conn.take_scopes_dirty() {
+                {
+                    let mut q = this.conn.queue.lock().unwrap_or_else(|e| e.into_inner());
+                    q.frames.clear();
+                    q.lagged = false;
+                }
+                this.start_scopes_refresh();
+                continue;
+            }
+            // Check live push queue (O(1), zero allocations, zero SQLite queries).
+            let live_action = {
+                let mut q = this.conn.queue.lock().unwrap_or_else(|e| e.into_inner());
+                if q.lagged {
+                    q.lagged = false;
+                    q.frames.clear();
+                    Some(Err(()))
+                } else if let Some(item) = q.frames.pop_front() {
+                    if q.frames.is_empty() && q.frames.capacity() > 8 {
+                        q.frames.shrink_to_fit();
+                    }
+                    Some(Ok(item))
+                } else {
+                    // Register waker before checking keepalive/shutdown/revocation to prevent lost wakeups.
+                    q.waker = Some(cx.waker().clone());
+                    None
+                }
+            };
+            match live_action {
+                Some(Ok(item)) => {
+                    if !item.ephemeral {
+                        if item.seq <= this.last {
+                            continue;
+                        }
+                        this.last = item.seq;
+                    }
+                    this._live.0.stream_alive(now_ms());
+                    return Poll::Ready(Some(Ok(item.bytes)));
+                }
+                Some(Err(())) => {
+                    this._live.0.stream_lagged(now_ms());
+                    this.start_catch_up();
+                    continue;
+                }
+                None => {}
+            }
+            if this.hub.is_closed() || this.conn.is_revoked() {
+                return Poll::Ready(None);
+            }
+            if this.conn.take_scopes_dirty() {
+                {
+                    let mut q = this.conn.queue.lock().unwrap_or_else(|e| e.into_inner());
+                    q.frames.clear();
+                    q.lagged = false;
+                }
+                this.start_scopes_refresh();
+                continue;
+            }
+            let gen = this.hub.keepalive_gen(this.conn.phase);
+            if gen != this.seen_keepalive_gen {
+                this.seen_keepalive_gen = gen;
+                let now = now_ms();
+                let auth_ok = this.store.global_auth_version() == this.auth_ver
+                    && now < this.token_expires_at
+                    && this.store.is_digest_live_fast(&this.conn.token_digest, now);
+                if auth_ok {
+                    this._live.0.stream_alive(now);
+                    return Poll::Ready(Some(Ok(KEEPALIVE_FRAME.clone())));
+                }
+                this.auth_ver = this.store.global_auth_version();
+                this.start_keepalive_recheck();
+                continue;
+            }
+            return Poll::Pending;
         }
-        let Ok((caller, _, _)) = self.store.authenticate_hash_cached(&self.token_hash).await else {
-            return;
-        };
-        let user = caller.user;
-        let replay = sub.replay;
-        let visible = self
-            .store
-            .read(move |tx| Ok(filter_visible(tx, &user, &replay)))
-            .await
-            .unwrap_or_default();
-        for ev in visible {
-            self.out.push_back(ev.to_sse_bytes());
-        }
-        // Advance past every replayed event (visible or not), matching `stream()` and `poll()`.
-        self.last = self.last.max(sub.head);
     }
 }
 
@@ -1286,111 +3146,148 @@ pub async fn stream(
     since: Option<u64>,
 ) -> impl futures_util::Stream<Item = Result<Bytes, std::convert::Infallible>> {
     let hub = store.events().clone();
-    let sub = hub.subscribe(&org_id, since);
-    let mut out = VecDeque::new();
-    let last = sub.head;
-    let ready_data = json!({"orgId": org_id, "epoch": hub.epoch(), "head": sub.head, "resync": sub.resync}).to_string();
+    hub.ensure_keepalive_task();
+    let token_digest = sha256_digest(&token);
+    let auth_ver = store.global_auth_version();
+    let cached_exp = store.peek_digest_expires(&token_digest);
+    let hash_for_read = if cached_exp.is_none() {
+        Some(hex::encode(token_digest))
+    } else {
+        None
+    };
+
+    // Peek replay events before our single read so auth, scopes, and replay visibility all execute in 1 DB read.
+    let (peek_events, peek_head, peek_resync) = match since {
+        Some(s) => {
+            let (page, head, resync, _) = hub.after(&org_id, s, REPLAY_CAPACITY);
+            (page, head, resync)
+        }
+        None => (Vec::new(), 0, false),
+    };
+    let perm_ver_before = store.perm_version();
+    let user_perm_ver_before = store.user_perm_version(&user.id);
+    let mut conv_vers = HashMap::new();
+    for ev in &peek_events {
+        if let Audience::Message(cid, _) | Audience::Conversation(cid) = &ev.audience {
+            conv_vers
+                .entry(cid.clone())
+                .or_insert_with(|| store.conv_perm_version(cid));
+        }
+    }
+
+    let (o_read, u_read, u_full, peek_arc) = (
+        org_id.clone(),
+        user.id.clone(),
+        user.clone(),
+        Arc::new(peek_events),
+    );
+    let init_res = read_patiently(&store, move |tx| {
+        let exp = match &hash_for_read {
+            Some(h) => match crate::service::authenticate_hash(tx, h) {
+                Ok((_, _, expires_at, _)) => expires_at,
+                Err(_) => 0,
+            },
+            None => 0,
+        };
+        let scopes = tx.user_stream_scopes(&o_read, &u_read, u_full.is_operator)?;
+        let visible = if peek_arc.is_empty() {
+            Vec::new()
+        } else {
+            filter_visible(tx, &u_full, &peek_arc)?
+        };
+        Ok((exp, scopes, visible))
+    })
+    .await;
+
+    let (token_expires_at, scopes, mut visible_res) = match init_res {
+        Ok((exp, scopes, vis)) => (cached_exp.unwrap_or(exp), scopes, Ok(vis)),
+        Err(e) => (cached_exp.unwrap_or(0), StreamScopes::default(), Err(e)),
+    };
+
+    let org_arc: Arc<str> = Arc::from(org_id.as_str());
+    let user_arc: Arc<str> = Arc::from(user.id.as_str());
+    // Register atomically at `Some(peek_head)` when we already filtered up to `peek_head`, or `since` if resync/None.
+    let reg_since = match since {
+        Some(_) if !peek_resync => Some(peek_head),
+        other => other,
+    };
+    let (conn_id, conn, delta_raw, head, delta_resync) =
+        hub.register_stream(&org_id, user_arc, token_digest, &scopes, reg_since);
+    if !scopes.active && visible_res.is_ok() {
+        conn.set_revoked();
+    }
+
+    let replay_perm_ver = store.perm_version();
+    let replay_user_perm_ver = store.user_perm_version(&user.id);
+    // If a permission/membership change raced with initial registration, refresh scopes once.
+    if replay_perm_ver != perm_ver_before || replay_user_perm_ver != user_perm_ver_before {
+        let (o2, u2, op2) = (org_id.clone(), user.id.clone(), user.is_operator);
+        if let Ok(fresh) = read_patiently(&store, move |tx| tx.user_stream_scopes(&o2, &u2, op2)).await {
+            hub.update_stream_scopes(&org_id, conn_id, &fresh);
+        }
+    }
+
+    if !delta_raw.is_empty() && visible_res.is_ok() {
+        for ev in &delta_raw {
+            if let Audience::Message(cid, _) | Audience::Conversation(cid) = &ev.audience {
+                conv_vers
+                    .entry(cid.clone())
+                    .or_insert_with(|| store.conv_perm_version(cid));
+            }
+        }
+        let (u, delta_arc) = (user.clone(), Arc::new(delta_raw));
+        match read_patiently(&store, move |tx| filter_visible(tx, &u, &delta_arc)).await {
+            Ok(mut extra) => {
+                if let Ok(ref mut v) = visible_res {
+                    v.append(&mut extra);
+                }
+            }
+            Err(e) => visible_res = Err(e),
+        }
+    }
+    let sub_resync = peek_resync || delta_resync;
+    let visible = if since.is_some() {
+        visible_res
+    } else {
+        Ok(Vec::new())
+    };
+    let resync = sub_resync || visible.is_err();
+    let mut out = VecDeque::with_capacity(2);
+    let ready_data = json!({"orgId": org_id, "epoch": hub.epoch(), "head": head, "resync": resync}).to_string();
     out.push_back(Bytes::from(format!(
         "event: ready\nretry: 3000\ndata: {ready_data}\n\n"
     )));
-    if sub.resync {
-        out.push_back(resync_frame(sub.head, "cursor", hub.epoch()));
-    } else if since.is_some() {
-        let (u, replay) = (user.clone(), sub.replay);
-        let visible = store
-            .read(move |tx| Ok(filter_visible(tx, &u, &replay)))
-            .await
-            .unwrap_or_default();
-        // Everything up to the head at subscribe time is covered by the replay (the receiver only gets newer ones).
-        for ev in visible {
-            out.push_back(ev.to_sse_bytes());
-        }
+    if resync {
+        let reason = if sub_resync { "cursor" } else { "replay" };
+        out.push_back(resync_frame(head, reason, hub.epoch()));
     }
-    let keepalive = hub.keepalive();
-    // Spread initial keepalive phase slightly (up to 25% of interval for >=1s intervals) so 100k
-    // simultaneously connected clients don't flush heartbeats in lockstep, while short test intervals stay prompt.
-    let jitter_ms = if keepalive >= Duration::from_secs(1) {
-        let max_j = (keepalive.as_millis() as u64 / 4).max(1);
-        rand::random::<u64>() % max_j
-    } else {
-        0
+    let replay = match visible {
+        Ok(list) if !list.is_empty() => Some(Box::new(ReplayState {
+            iter: list.into_iter(),
+            perm_ver: replay_perm_ver,
+            user_perm_ver: replay_user_perm_ver,
+            conv_vers,
+        })),
+        _ => None,
     };
-    let mut tick = tokio::time::interval_at(
-        tokio::time::Instant::now() + keepalive + Duration::from_millis(jitter_ms),
-        keepalive,
-    );
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let seen_keepalive_gen = hub.keepalive_gen(conn.phase);
     let live = LiveStream::open(store.health().clone());
-    let token_hash: Arc<str> = Arc::from(service::hash_token(&token));
-    let st = StreamState {
-        closed: hub.closed_signal(),
+    EventStream {
         store,
         hub,
-        user_id: Arc::from(user.id),
-        org_id: Arc::from(org_id),
-        token_hash,
-        rx: sub.rx,
+        org_id: org_arc,
+        user,
+        conn_id,
+        conn,
         out,
-        last,
-        tick,
+        replay,
+        pending: None,
+        last: head,
+        seen_keepalive_gen,
+        auth_ver,
+        token_expires_at,
         _live: live,
-    };
-    futures_util::stream::unfold(st, |mut st| async move {
-        loop {
-            if let Some(e) = st.out.pop_front() {
-                if st.out.is_empty() && st.out.capacity() > 8 {
-                    st.out.shrink_to_fit();
-                }
-                return Some((Ok(e), st));
-            }
-            if *st.closed.borrow() {
-                return None;
-            }
-            tokio::select! {
-                _ = st.closed.changed() => return None,
-                _ = st.tick.tick() => {
-                    if !st.still_authorized().await {
-                        return None;
-                    }
-                    st.out.push_back(KEEPALIVE_FRAME.clone());
-                    st._live.0.stream_alive(mini_contract::now_ms());
-                }
-                got = st.rx.recv() => match got {
-                    Ok(ev) => {
-                        if ev.ephemeral {
-                            match st.deliverable(&ev).await {
-                                None => return None,
-                                Some(true) => {
-                                    st.out.push_back(ev.to_sse_bytes());
-                                    st._live.0.stream_alive(mini_contract::now_ms());
-                                }
-                                Some(false) => {}
-                            }
-                            continue;
-                        }
-                        if ev.seq <= st.last {
-                            continue;
-                        }
-                        match st.deliverable(&ev).await {
-                            None => return None,
-                            Some(visible) => {
-                                st.last = ev.seq;
-                                if visible {
-                                    st.out.push_back(ev.to_sse_bytes());
-                                    st._live.0.stream_alive(mini_contract::now_ms());
-                                }
-                            }
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Lagged(_)) => {
-                        st._live.0.stream_lagged(mini_contract::now_ms());
-                        st.catch_up().await
-                    }
-                    Err(broadcast::error::RecvError::Closed) => return None,
-                }
-            }
-        }
-    })
+    }
 }
 
 #[cfg(test)]
@@ -1427,6 +3324,25 @@ mod tests {
         let sub = hub.subscribe("a", Some(0));
         assert_eq!(sub.replay.iter().map(|e| e.seq).collect::<Vec<_>>(), [1, 2]);
         assert!(!sub.resync);
+    }
+
+    #[test]
+    fn broadcast_storage_follows_live_readers_without_losing_history() {
+        let hub = EventHub::new();
+        hub.publish_audit(&[task_row("a", 1)]);
+        let bus = hub.org_log("a");
+        assert!(bus.log.lock().unwrap().tx.is_none());
+        let mut sub = hub.subscribe("a", Some(0));
+        assert_eq!(sub.replay[0].seq, 1);
+        hub.publish_audit(&[task_row("a", 2)]);
+        assert_eq!(sub.rx.try_recv().unwrap().seq, 2);
+        drop(sub);
+        hub.publish_audit(&[task_row("a", 3)]);
+        assert!(bus.log.lock().unwrap().tx.is_none());
+        let mut resumed = hub.subscribe("a", Some(2));
+        assert_eq!(resumed.replay[0].seq, 3);
+        hub.publish_audit(&[task_row("a", 4)]);
+        assert_eq!(resumed.rx.try_recv().unwrap().seq, 4);
     }
 
     #[test]
@@ -1844,5 +3760,178 @@ mod tests {
             assert_eq!(store.get_vis_cached("o", "u", &Audience::Org), Some(true), "an answer is remembered");
             assert!(cached_visibility(&store, "o", "u", &Audience::Org, true, org_check(&user)).await.unwrap());
         });
+    }
+
+    #[test]
+    fn planetary_bridge_forwards_published_and_ephemeral_events() {
+        use crate::planetary::{PlanetaryHub, NUM_REGIONS};
+        let hub = EventHub::new();
+        let planetary = Arc::new(PlanetaryHub::new(100_000, 1024));
+        hub.attach_planetary(planetary.clone()).ok().unwrap();
+
+        let ws_scope = planetary.intern_scope("o:ws:ws_alpha").unwrap();
+        planetary.subscribe_scope_region(ws_scope, 7);
+        planetary.subscribe_scope_region(ws_scope, 200);
+
+        let conv_scope = planetary.intern_scope("o:conv:c_9").unwrap();
+        planetary.subscribe_scope_region(conv_scope, 19);
+
+        // 1. Ephemeral collab.presence routes strictly to regions 7 & 200 (even with 0 local SSE streams).
+        hub.publish_collab_presence(CollabDraft {
+            org_id: "o".into(),
+            actor_id: "u1".into(),
+            workspace_id: "ws_alpha".into(),
+            project_id: None,
+            target_id: "dev.mini.canvas/main".into(),
+            data: json!({"x": 42, "y": 99}),
+        });
+        assert_eq!(planetary.region_channel(7).delivered_count(), 1);
+        assert_eq!(planetary.region_channel(200).delivered_count(), 1);
+        assert_eq!(planetary.region_channel(19).delivered_count(), 0);
+        assert_eq!(planetary.region_channel(0).delivered_count(), 0);
+
+        // 2. Numbered message.created routes strictly to region 19.
+        hub.publish_message_created(MessageDraft {
+            org_id: "o".into(),
+            actor_id: "u1".into(),
+            conversation_id: "c_9".into(),
+            seq: 1,
+            workspace_id: None,
+            project_id: None,
+            data: json!({"body": "hello planetary"}),
+        });
+        assert_eq!(planetary.region_channel(19).delivered_count(), 1);
+        assert_eq!(planetary.region_channel(7).delivered_count(), 1);
+        let msg_frames = planetary.region_channel(19).drain_all();
+        assert_eq!(msg_frames.len(), 1);
+        assert!(msg_frames[0].bytes.starts_with(b"event: message.created"));
+
+        // 3. Org-wide broadcast reaches all 256 Regional Hubs in one pass.
+        hub.publish(Draft {
+            org_id: "o".into(),
+            kind: "org.updated",
+            audience: Audience::Org,
+            at: now_ms(),
+            actor_id: Some("u1".into()),
+            target_kind: "org".into(),
+            target_id: "o".into(),
+            workspace_id: None,
+            project_id: None,
+            data: json!({"name": "Acme Global"}),
+        });
+        let total_delivered: u64 = (0..NUM_REGIONS)
+            .map(|r| planetary.region_channel(r as u8).delivered_count())
+            .sum();
+        assert_eq!(total_delivered, 2 + 1 + NUM_REGIONS as u64);
+    }
+
+    #[test]
+    fn global_bridge_forwards_published_and_ephemeral_events() {
+        use crate::global_scale::{GlobalHub, NUM_SUPER_REGIONS};
+        let hub = EventHub::new();
+        let global = Arc::new(GlobalHub::new(10_000_000_000, 1024));
+        hub.attach_global(global.clone()).ok().unwrap();
+
+        let ws_scope = global.intern_scope("o:ws:ws_earth").unwrap();
+        global.subscribe_scope_super_region(ws_scope, 5);
+        global.subscribe_scope_super_region(ws_scope, 180);
+
+        let conv_scope = global.intern_scope("o:conv:c_global").unwrap();
+        global.subscribe_scope_super_region(conv_scope, 44);
+
+        hub.publish_collab_presence(CollabDraft {
+            org_id: "o".into(),
+            actor_id: "u9999999999".into(),
+            workspace_id: "ws_earth".into(),
+            project_id: None,
+            target_id: "dev.mini.canvas/main".into(),
+            data: json!({"x": 10, "y": 20}),
+        });
+        assert_eq!(global.super_region(5).delivered_count(), 1);
+        assert_eq!(global.super_region(180).delivered_count(), 1);
+        assert_eq!(global.super_region(44).delivered_count(), 0);
+
+        hub.publish_message_created(MessageDraft {
+            org_id: "o".into(),
+            actor_id: "u1".into(),
+            conversation_id: "c_global".into(),
+            seq: 1,
+            workspace_id: None,
+            project_id: None,
+            data: json!({"body": "hello 10B"}),
+        });
+        assert_eq!(global.super_region(44).delivered_count(), 1);
+
+        hub.publish(Draft {
+            org_id: "o".into(),
+            kind: "org.updated",
+            audience: Audience::Org,
+            at: now_ms(),
+            actor_id: Some("u1".into()),
+            target_kind: "org".into(),
+            target_id: "o".into(),
+            workspace_id: None,
+            project_id: None,
+            data: json!({"name": "Acme Earth"}),
+        });
+        let total_delivered: u64 = (0..NUM_SUPER_REGIONS)
+            .map(|r| global.super_region(r as u8).delivered_count())
+            .sum();
+        assert_eq!(total_delivered, 2 + 1 + NUM_SUPER_REGIONS as u64);
+    }
+
+    #[test]
+    fn hyper_bridge_forwards_published_and_ephemeral_events() {
+        use crate::hyper_scale::{HyperHub, NUM_HYPER_REGIONS};
+        let hub = EventHub::new();
+        let hyper = Arc::new(HyperHub::new(100_000_000_000, 1024));
+        hub.attach_hyper(hyper.clone()).ok().unwrap();
+
+        let ws_scope = hyper.intern_scope("o:ws:ws_hyper").unwrap();
+        hyper.subscribe_scope_hyper_region(ws_scope, 9);
+        hyper.subscribe_scope_hyper_region(ws_scope, 211);
+
+        let conv_scope = hyper.intern_scope("o:conv:c_hyper").unwrap();
+        hyper.subscribe_scope_hyper_region(conv_scope, 63);
+
+        hub.publish_collab_presence(CollabDraft {
+            org_id: "o".into(),
+            actor_id: "u99999999999".into(),
+            workspace_id: "ws_hyper".into(),
+            project_id: None,
+            target_id: "dev.mini.canvas/main".into(),
+            data: json!({"x": 7, "y": 8}),
+        });
+        assert_eq!(hyper.hyper_region(9).delivered_count(), 1);
+        assert_eq!(hyper.hyper_region(211).delivered_count(), 1);
+        assert_eq!(hyper.hyper_region(63).delivered_count(), 0);
+
+        hub.publish_message_created(MessageDraft {
+            org_id: "o".into(),
+            actor_id: "u1".into(),
+            conversation_id: "c_hyper".into(),
+            seq: 1,
+            workspace_id: None,
+            project_id: None,
+            data: json!({"body": "hello 100B"}),
+        });
+        assert_eq!(hyper.hyper_region(63).delivered_count(), 1);
+
+        hub.publish(Draft {
+            org_id: "o".into(),
+            kind: "org.updated",
+            audience: Audience::Org,
+            at: now_ms(),
+            actor_id: Some("u1".into()),
+            target_kind: "org".into(),
+            target_id: "o".into(),
+            workspace_id: None,
+            project_id: None,
+            data: json!({"name": "Acme Hyper"}),
+        });
+        let total_delivered: u64 = (0..NUM_HYPER_REGIONS)
+            .map(|r| hyper.hyper_region(r as u8).delivered_count())
+            .sum();
+        assert_eq!(total_delivered, 2 + 1 + NUM_HYPER_REGIONS as u64);
     }
 }

@@ -20,7 +20,7 @@ export function OrgChart({ roots, q, meId, onOpen }: { roots: ChartNode[]; q: st
     return (
       <li key={p.userId}>
         <div class="portal-chart-node">
-          {n.reports.length > 0
+          {!shown && n.reports.length > 0
             ? <IconButton icon={open ? "down" : "right"} size={14} expanded={open} label={`${open ? "Hide" : "Show"} the ${plural(n.below, "person", "people")} under ${p.name}`} onClick={() => toggle(p.userId)} />
             : <span class="portal-chart-spacer" aria-hidden="true" />}
           {/* In a narrow pane the lead pill and the count wrap under the name instead of squeezing it. */}

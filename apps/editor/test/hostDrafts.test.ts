@@ -1,0 +1,103 @@
+import { expect, it } from "vitest";
+import { DraftSaver, DraftStore } from "../src/drafts";
+import { baseRevision, HostDraftStore, fileDraftKey } from "../src/hostDrafts";
+import { SessionStore } from "../src/session";
+
+function host() {
+  const data = new Map<string, unknown>();
+  const problems: (string | null)[] = [];
+  let ws = "one";
+  const key = (k: string, expected?: string) => {
+    if (expected !== ws) throw new Error("workspace changed");
+    return `${ws}/${k}`;
+  };
+  const kv = {
+    get: async (k: string, expected?: string) => data.get(key(k, expected)),
+    set: async (k: string, v: unknown, expected?: string) => { data.set(key(k, expected), v); },
+    delete: async (k: string, expected?: string) => { data.delete(key(k, expected)); },
+    compareExchange: async (k: string, old: unknown, next: unknown, expected?: string): Promise<boolean | undefined> => {
+      await Promise.resolve();
+      const id = key(k, expected);
+      if (JSON.stringify(data.get(id)) !== JSON.stringify(old)) return false;
+      if (next === undefined) data.delete(id); else data.set(id, next);
+      return true;
+    },
+  };
+  const view = () => new HostDraftStore(kv, new DraftStore(null), (_ws, _path, problem) => problems.push(problem));
+  return { view, data, problems, kv, switchTo: (name: string) => { ws = name; } };
+}
+
+it("checkpoints the last edit synchronously on hide and confirms it once durable, without localStorage", async () => {
+  const h = host(), v = h.view(), saver = new DraftSaver(v);
+  await v.load("one", "a");
+  saver.schedule("one", "a", () => ({ text: "first", mtime: 1 }));
+  saver.schedule("one", "a", () => ({ text: "latest", mtime: 1, external: true }));
+  saver.flush();
+  expect(await v.confirmed("one", "a", "latest")).toBe(true);
+  const copy = await h.view().load("one", "a");
+  expect(copy?.text).toBe("latest");
+  expect(copy?.external).toBe(true);
+  h.switchTo("two");
+  expect(await h.view().load("two", "a")).toBe(null);
+});
+
+it("serializes writes and clears and refuses an obsolete view's discard", async () => {
+  const h = host(), a = h.view(), b = h.view();
+  await a.load("one", "x");
+  a.save("one", "x", "1", 1);
+  a.save("one", "x", "2", 1);
+  await a.settled("one", "x");
+  expect((await b.load("one", "x"))?.text).toBe("2");
+  b.save("one", "x", "3", 1);
+  await b.settled("one", "x");
+  expect(await a.confirmed("one", "x", "2")).toBe(false);
+  expect(await a.hasDraft("one", "x")).toBe(true);
+  a.clear("one", "x");
+  await a.settled("one", "x");
+  expect(!!h.problems.at(-1)).toBe(true);
+  expect((await h.view().load("one", "x"))?.text).toBe("3");
+  b.save("one", "x", "4", 1);
+  b.clear("one", "x");
+  await b.settled("one", "x");
+  expect(h.data.size).toBe(0);
+});
+
+it("never replaces an unreadable draft or writes across a workspace change", async () => {
+  const h = host(), v = h.view();
+  h.data.set(`one/${fileDraftKey("x")}`, "unknown format");
+  await v.load("one", "x");
+  v.save("one", "x", "edited", 1);
+  expect(await v.confirmed("one", "x", "edited")).toBe(false);
+  expect(await v.hasDraft("one", "x")).toBe(true);
+  await v.load("one", "y");
+  v.save("one", "y", "edited", 1);
+  h.switchTo("two");
+  expect(await v.confirmed("one", "y", "edited")).toBe(false);
+  expect([...h.data.values()]).toEqual(["unknown format"]);
+});
+
+it("keeps the view if the host cannot confirm the draft or the session", async () => {
+  const h = host(), v = h.view();
+  await v.load("one", "x");
+  h.kv.compareExchange = async () => undefined;
+  v.save("one", "x", "cannot confirm", 1);
+  expect(await v.confirmed("one", "x", "cannot confirm")).toBe(false);
+  const tabs = new SessionStore(h.kv, null, { log: () => {} });
+  tabs.save("one", { paths: ["x"], active: "x" });
+  h.switchTo("two");
+  expect(await tabs.confirmed("one")).toBe(false);
+});
+
+it("detects base content changes at identical timestamps and normalizes line endings", () => {
+  expect(baseRevision("one\r\ntwo")).toBe(baseRevision("one\ntwo"));
+  expect(baseRevision("one")).not.toBe(baseRevision("two"));
+});
+
+it("refuses eviction when another pane displaced the dirty file from the session", async () => {
+  const h = host(), tabs = new SessionStore(h.kv), other = new SessionStore(h.kv);
+  tabs.save("one", { paths: ["x"], active: "x" });
+  expect(await tabs.confirmed("one", ["x"])).toBe(true);
+  other.save("one", { paths: ["y"], active: "y" });
+  expect(await other.confirmed("one", ["y"])).toBe(true);
+  expect(await tabs.confirmed("one", ["x"])).toBe(false);
+});

@@ -624,6 +624,25 @@ if (process.env.MINI_P89_REPORT_PORTAL) it("reports an unsupported workflow as a
   expect(posts).toBe(1);
 });
 
+it("does not promote a rollout from a confirmation canceled before repaint", async () => {
+  fx.request.mockImplementation(async (_account, method, path) => {
+    if (method === "POST") return { rollout: { id: "fixture", orgId: "org-1", stage: "broad", toVersion: "2.0.0" } };
+    if (path !== "/orgs/org-1/rollouts") return { listings: [] };
+    return { rollouts: [{ id: "fixture", orgId: "org-1", subject: { id: "fixture.app" }, toVersion: "2.0.0",
+      stage: "pilot", readyToPromote: true, promotionReview: "reviewed", pilots: [] }] };
+  });
+  await mount();
+  await vi.waitFor(() => expect(button("Review promotion…")?.disabled).toBe(false));
+  await act(() => button("Review promotion…").click());
+  const stale = button("Release to the rest", dialog());
+  const cancel = button("Cancel", dialog());
+  const reopen = button("Review promotion…");
+  await act(async () => { cancel.click(); stale.click(); reopen.click(); stale.click(); });
+  expect(posts()).toHaveLength(0);
+  await act(async () => button("Release to the rest", dialog()).click());
+  expect(posts()).toHaveLength(1);
+});
+
 it("requires a fresh promotion review when a pilot replaces even a passing report", async () => {
   let review = "first";
   let promoted = false;

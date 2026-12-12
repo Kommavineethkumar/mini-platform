@@ -1,0 +1,147 @@
+// @vitest-environment happy-dom
+// Look again (Labs) in the site panel: what Mini kept of the page in front, with Forget this page (asked once more) and Never keep
+// this site. Hidden with the switch off, in a private or Agent tab, and for a page with no copy in this tab's profile.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { signal } from "@preact/signals";
+import { DEFAULT_SETTINGS, type Settings, type Tab, type TabsState } from "../core/types";
+import type { SnapshotKv } from "../core/lookAgain";
+
+const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
+const tabs = signal<TabsState>({ tabs: [], groups: [], activeId: null, rev: 0 });
+const ready = signal(true);
+vi.mock("../state", () => ({ settings, tabs, ready }));
+vi.mock("../mini", () => ({ mini: { kv: {} } }));
+
+const { LookAgainPage } = await import("./LookAgainPage");
+const L = await import("../lookAgain");
+
+function memKv() {
+  const m = new Map<string, unknown>();
+  const kv: SnapshotKv & { m: Map<string, unknown> } = {
+    m,
+    async get<T>(k: string) { return (m.has(k) ? JSON.parse(JSON.stringify(m.get(k))) : undefined) as T | undefined; },
+    async set(k, v) { m.set(k, JSON.parse(JSON.stringify(v))); },
+    async delete(k) { m.delete(k); },
+    async list(prefix = "") { return [...m.keys()].filter((k) => k.startsWith(prefix)); },
+  };
+  return kv;
+}
+
+const URL1 = "https://news.example/story";
+const tab = (over: Partial<Tab> = {}): Tab => ({ id: "t1", url: URL1, title: "Story", private: false, agent: false, ...over } as Tab);
+
+let root: HTMLElement;
+let kv: ReturnType<typeof memKv>;
+const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const show = async (t: Tab = tabs.value.tabs[0], onDone?: () => void) => {
+  await act(async () => { render(h(LookAgainPage, { tab: t, ...(onDone ? { onDone } : {}) }), root); });
+  await settle();
+};
+const button = (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === name);
+const press = async (name: string) => {
+  const b = button(name);
+  if (!b) throw new Error(`no button ${name}`);
+  await act(async () => { b.click(); });
+  await settle();
+};
+
+beforeEach(() => {
+  root = document.createElement("div"); document.body.appendChild(root);
+  kv = memKv();
+  L.resetSnapshotsForTests(kv);
+  settings.value = { ...DEFAULT_SETTINGS, labsLookAgain: true };
+  tabs.value = { tabs: [tab()], groups: [], activeId: "t1", rev: 1 };
+});
+afterEach(() => { render(null, root); root.remove(); });
+
+describe("hidden", () => {
+  it("with the switch off, in a private or Agent tab, or with no copy kept", async () => {
+    await L.snapshots().record({ url: URL1, text: "kept" });
+    await show(tab({ private: true }));
+    expect(root.innerHTML).toBe("");
+    await show(tab({ agent: true }));
+    expect(root.innerHTML).toBe("");
+    await show(tab({ profile: "project-work" }));
+    expect(root.innerHTML).toBe("");
+    settings.value = { ...DEFAULT_SETTINGS };
+    await show();
+    expect(root.innerHTML).toBe("");
+  });
+});
+
+describe("a kept page", () => {
+  beforeEach(async () => { await L.snapshots().record({ url: URL1, text: "kept" }); });
+
+  it("says what Mini kept and forgets it only after a second press", async () => {
+    await show();
+    expect(root.textContent).toContain("Mini kept this page's text on this device, last read at");
+    await press("Forget this page");
+    expect(root.textContent).toContain("Forget what Mini kept of this page? This can't be undone.");
+    expect(await L.snapshots().read(URL1)).toBeDefined();
+    await press("Cancel");
+    expect(button("Forget this page")).toBeDefined();
+    expect(await L.snapshots().read(URL1)).toBeDefined();
+
+    await press("Forget this page");
+    await press("Forget");
+    expect(await L.snapshots().read(URL1)).toBeUndefined();
+    expect(root.querySelector("[role=status]")?.textContent).toContain("Mini forgot this page's text.");
+    expect(button("Forget this page")).toBeUndefined();
+  });
+
+  it("forgets nothing when the tab moved to another page before the press", async () => {
+    await show();
+    await press("Forget this page");
+    tabs.value = { tabs: [tab({ url: "https://news.example/next" })], groups: [], activeId: "t1", rev: 2 };
+    await press("Forget");
+    expect(await L.snapshots().read(URL1)).toBeDefined();
+  });
+
+  it("keeps the current page panel after forgetting a different page", async () => {
+    const next = tab({ url: "https://other.example/story" });
+    await L.snapshots().record({ url: next.url, text: "other kept page" });
+    const originalForget = L.snapshots().forgetPage;
+    let resume = () => {};
+    const hold = new Promise<void>((resolve) => { resume = resolve; });
+    const forget = vi.spyOn(L.snapshots(), "forgetPage").mockImplementation(async (url, profile) => {
+      await hold;
+      return originalForget(url, profile);
+    });
+    try {
+      await show();
+      await press("Forget this page");
+      await press("Forget");
+      expect(forget).toHaveBeenCalledWith(URL1, undefined);
+      tabs.value = { tabs: [next], groups: [], activeId: "t1", rev: 2 };
+      await show(next);
+      await act(async () => { resume(); await hold; });
+      await settle();
+      expect(await L.snapshots().read(URL1)).toBeUndefined();
+      expect(await L.snapshots().read(next.url)).toBeDefined();
+      expect(root.textContent).not.toContain("Mini forgot this page's text.");
+      expect(button("Forget this page")?.disabled).toBe(false);
+    } finally { resume(); forget.mockRestore(); }
+  });
+
+  it("names the changes not looked at yet in the question", async () => {
+    const words = (s: string) => `${s} ${"lorem ipsum dolor sit amet ".repeat(3)}`.trim();
+    await L.snapshots().record({ url: URL1, text: [words("One"), words("Two")].join("\n\n") });
+    await L.snapshots().record({ url: URL1, text: [words("One"), words("Two"), words("Three is new")].join("\n\n") });
+    await show();
+    await press("Forget this page");
+    // Against the one-line copy kept first, all three paragraphs are new.
+    expect(root.textContent).toContain("The 3 changes you haven't looked at yet will go too.");
+  });
+
+  it("Never keep this site lists the site, forgets it and closes the panel", async () => {
+    const onDone = vi.fn();
+    await show(tabs.value.tabs[0], onDone);
+    await press("Never keep this site");
+    expect(L.ownNeverHosts.value).toContain("news.example");
+    expect(await L.snapshots().read(URL1)).toBeUndefined();
+    expect(L.neverNotice.value).toEqual({ tabId: "t1", host: "news.example" });
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+});

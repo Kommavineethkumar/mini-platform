@@ -83,6 +83,61 @@ it("shows the decision and shared evidence, and accepts the reviewed version exa
   expect(posts()).toEqual([["receipt-fixture", "POST", "/orgs/org/handoffs/handoff/accept", { version: 1, choice: "Casual", continueStep: "next" }]]);
 });
 
+it("keeps a recorded handoff acceptance when the inbox refresh lags behind", async () => {
+  const original = offer;
+  const accepted: RunHandoff = { ...original, status: "accepted", version: 2 };
+  fx.request.mockImplementation(async (_account, method) => {
+    if (method === "POST") return { handoff: accepted };
+    return { received: [original], sent: [] };
+  });
+  await open(); await choose("Release notes");
+  const reads = () => fx.request.mock.calls.filter(([, method]) => method === "GET").length;
+  await click("Accept handoff");
+  await vi.waitFor(() => expect(reads()).toBe(2));
+  await vi.waitFor(() => expect(button("Refresh handoffs")?.disabled).toBe(false));
+  expect(root.textContent).toContain("Accepted");
+  expect(button("Accept handoff")).toBeUndefined();
+  expect(posts()).toHaveLength(1);
+  expect(button("Preview in Agent")?.disabled).toBe(true);
+  expect(button("Shared test log")?.disabled).toBe(true);
+
+  fx.request.mockImplementation(async () => ({ received: [accepted], sent: [] }));
+  await click("Refresh handoffs");
+  await vi.waitFor(() => expect(button("Preview in Agent")?.disabled).toBe(false));
+
+  fx.request.mockImplementation(async () => ({ received: [], sent: [] }));
+  await click("Refresh handoffs");
+  await waitText("No run handoffs");
+  expect(root.textContent).not.toContain("Release notes");
+});
+
+it("blocks another decision when a pending handoff review is reopened and retains its exact receipt", async () => {
+  const original = offer;
+  const accepted: RunHandoff = { ...original, status: "accepted", version: 2 };
+  let settle: (() => void) | undefined;
+  const pending = new Promise(resolve => { settle = () => resolve({ handoff: accepted }); });
+  fx.request.mockImplementation(async (_account, method) => method === "POST" ? pending : { received: [original], sent: [] });
+  await open(); await choose("Release notes");
+  await click("Accept handoff");
+  expect(posts()).toHaveLength(1);
+  await click("Sent");
+  expect(root.textContent).not.toContain("Release notes");
+  await click("Received");
+  await choose("Release notes");
+  await click("Decline handoff");
+  expect(posts()).toHaveLength(1);
+  expect(button("Accept handoff")?.disabled).toBe(true);
+  expect(button("Decline handoff")?.disabled).toBe(true);
+  const finish = settle;
+  if (!finish) throw new Error("Missing exact receipt");
+  await act(async () => { finish(); await pending; });
+  await waitText("Accepted");
+  await choose("Release notes");
+  expect(button("Accept handoff")).toBeUndefined();
+  expect(button("Preview in Agent")?.disabled).toBe(true);
+  expect(posts()).toHaveLength(1);
+});
+
 it("retires an old Portal handoff decision while refreshing its status", async () => {
   let finish!: (result: { received: RunHandoff[]; sent: RunHandoff[] }) => void;
   const pending = new Promise<{ received: RunHandoff[]; sent: RunHandoff[] }>(resolve => { finish = resolve; });

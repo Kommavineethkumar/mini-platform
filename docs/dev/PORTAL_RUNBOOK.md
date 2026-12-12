@@ -16,8 +16,36 @@ Evidence: every step below was run against a disposable portal on port 7434 with
    consumed by the first registration. Lost it? `mini portal setup-code --rotate --data <dir>` (only while there is no operator).
 3. Before a code is used, `/auth/register` answers 403 `setup_code_required` / `setup_code_invalid`.
 4. In Mini: Onboarding → "A portal" → paste the portal URL, then register with the setup code. That account is the operator. A new portal has no organisation and no workspace, so the next screen (the "Set up your team" step) asks for a team name and a first workspace name, creates both, and switches to the workspace. In Settings › Workspaces the same form appears for any signed-in portal that has none.
-5. Check: `GET /health` returns `ok`; `GET /me` with the operator token lists the account. A healthy process alone is not
+5. Check: `GET /portal/v1/health` returns `ok`; `GET /portal/v1/me` with the operator token lists the account. A healthy process alone is not
    enough; step 4 must succeed.
+
+### Check public routes before sending invitations
+
+For a Portal you operate, run this from the repo root using Node.js 20 or newer.
+Run from a network comparable to the invitee's:
+
+```sh
+node tools/portal-drill/portal-public-preflight.mjs https://portal.example.com
+```
+
+The command checks the Portal's public API health and the script and stylesheet
+used by invitation pages. It reports the exact failed path, such as an API-only
+proxy returning 404 for the invite script. It requires HTTPS, does not follow
+redirects, does not use credentials, and does not call any individual invitation URL.
+If health passes but an invitation asset fails, check the reverse proxy's route
+rules, not Portal registration or setup codes. On the **same HTTPS origin**, route
+`/invite/*` (both the invitation page and its script) and `/review/app.css` (the
+shared stylesheet) to the same Portal upstream as `/portal/v1/*`. Preserve the
+paths: do not strip their first segment, put them under a subpath, or send them to
+a frontend's HTML fallback. A 404 suggests a route is missing or rewritten; an
+unexpected content type suggests a fallback page. Check any redirect at the
+reported path rather than following it. Rerun the preflight at that same origin
+before asking a teammate to join.
+
+A passing result does **not** verify invitation links, enrollment, workspace access,
+or app launch. Check those separately with a disposable invitee as described below.
+This command's route handling is covered by simulated responses; no deployed proxy
+was verified by those tests.
 
 ## 2. First organization and first client
 

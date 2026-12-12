@@ -34,7 +34,7 @@ describe("X-ray cut mark in the address field", () => {
   it("counts the sites cut on the page's own site and opens site information", async () => {
     const onOpen = vi.fn();
     await act(() => render(h(CutMark, { tab: tab("https://www.news.test/story"), onOpen }), root));
-    expect(mark()?.getAttribute("aria-label")).toBe("2 sites cut on news.test. Site information");
+    expect(mark()?.getAttribute("aria-label")).toBe("2 sites cut on news.test. Cuts on this page");
     expect(mark()?.textContent).toBe("2");
     mark()?.click();
     expect(onOpen).toHaveBeenCalledWith(mark());
@@ -55,33 +55,33 @@ describe("X-ray cut mark in the address field", () => {
     settings.value = { ...DEFAULT_SETTINGS, labsXray: false };
     await act(() => render(h(CutMark, { tab: tab("https://news.test/"), onOpen: () => {} }), root));
     expect(mark()).toBeNull();
-    expect(cutMarkLabel(1, "a.test")).toBe("1 site cut on a.test. Site information");
+    expect(cutMarkLabel(1, "a.test")).toBe("1 site cut on a.test. Cuts on this page");
   });
 
   it("strikes the shield through while this site's cuts are paused; a private pause shows only in a private tab", async () => {
     paused.value = ["news.test"];
     await act(() => render(h(CutMark, { tab: tab("https://news.test/"), onOpen: () => {} }), root));
-    expect(mark()?.getAttribute("aria-label")).toBe("2 sites cut on news.test, paused. Site information");
+    expect(mark()?.getAttribute("aria-label")).toBe("2 sites cut on news.test, paused. Cuts on this page");
     expect(mark()?.querySelector(".ask-mark-p.no")).not.toBeNull();
     await act(() => { paused.value = []; privatePaused.value = ["news.test"]; });
-    expect(mark()?.getAttribute("aria-label")).toBe("2 sites cut on news.test. Site information");
+    expect(mark()?.getAttribute("aria-label")).toBe("2 sites cut on news.test. Cuts on this page");
     expect(mark()?.querySelector(".ask-mark-p.no")).toBeNull();
     await act(() => render(h(CutMark, { tab: tab("https://news.test/", true), onOpen: () => {} }), root));
-    expect(mark()?.getAttribute("aria-label")).toBe("3 sites cut on news.test, paused. Site information");
+    expect(mark()?.getAttribute("aria-label")).toBe("3 sites cut on news.test, paused. Cuts on this page");
   });
 
   it("counts sites cut on every site on every site where they hold, private ones only in a private tab", async () => {
     everywhere.value = ["doubleclick.net", "ads.test"];
     privateEverywhere.value = ["facebook.net"];
     await act(() => render(h(CutMark, { tab: tab("https://news.test/"), onOpen: () => {} }), root));
-    expect(mark()?.getAttribute("aria-label"), "ads.test is cut both ways and counts once").toBe("3 sites cut on news.test, 2 of them on every site. Site information");
+    expect(mark()?.getAttribute("aria-label"), "ads.test is cut both ways and counts once").toBe("3 sites cut on news.test, 2 of them on every site. Cuts on this page");
     await act(() => render(h(CutMark, { tab: tab("https://shop.test/"), onOpen: () => {} }), root));
     expect(mark()?.textContent, "another site shows the shield too").toBe("2");
     await act(() => render(h(CutMark, { tab: tab("https://www.youtube.com/"), onOpen: () => {} }), root));
     expect(mark()?.textContent, "Google's own pages spare doubleclick.net").toBe("1");
     await act(() => render(h(CutMark, { tab: tab("https://shop.test/", true), onOpen: () => {} }), root));
     expect(mark()?.textContent).toBe("3");
-    expect(cutMarkLabel(1, "a.test", false, 1)).toBe("1 site cut on a.test, on every site. Site information");
+    expect(cutMarkLabel(1, "a.test", false, 1)).toBe("1 site cut on a.test, on every site. Cuts on this page");
     settings.value = { ...DEFAULT_SETTINGS, labsXray: false };
     await act(() => render(h(CutMark, { tab: tab("https://shop.test/"), onOpen: () => {} }), root));
     expect(mark()).toBeNull();
@@ -94,7 +94,7 @@ describe("X-ray cut mark in the address field", () => {
     letThrough.value = { "news.test": ["doubleclick.net"] };
     privateLetThrough.value = { "news.test": ["facebook.net"] };
     await act(() => render(h(CutMark, { tab: tab("https://news.test/"), onOpen: () => {} }), root));
-    expect(mark()?.getAttribute("aria-label")).toBe("1 site cut on news.test, on every site. Site information");
+    expect(mark()?.getAttribute("aria-label")).toBe("1 site cut on news.test, on every site. Cuts on this page");
     await act(() => render(h(CutMark, { tab: tab("https://shop.test/"), onOpen: () => {} }), root));
     expect(mark()?.textContent, "it stays cut on every other site").toBe("2");
     await act(() => render(h(CutMark, { tab: tab("https://news.test/", true), onOpen: () => {} }), root));
@@ -103,14 +103,14 @@ describe("X-ray cut mark in the address field", () => {
   it("says how many of this page's requests to the cut sites didn't go through, only for the page they were counted on", async () => {
     stopped.value = { t1: { page: "news.test", total: 14 } };
     await act(() => render(h(CutMark, { tab: tab("https://news.test/a"), onOpen: () => {} }), root));
-    expect(mark()?.getAttribute("aria-label")).toBe("2 sites cut on news.test, 14 requests to them didn't go through on this page. Site information");
+    expect(mark()?.getAttribute("aria-label")).toBe("2 sites cut on news.test, 14 requests to them didn't go through on this page. Cuts on this page");
     expect(mark()?.textContent, "the shield still counts sites").toBe("2");
     paused.value = ["news.test"];
     await act(() => render(h(CutMark, { tab: tab("https://news.test/a"), onOpen: () => {} }), root));
-    expect(mark()?.getAttribute("aria-label"), "paused: nothing is stopped").toBe("2 sites cut on news.test, paused. Site information");
+    expect(mark()?.getAttribute("aria-label"), "paused: nothing is stopped").toBe("2 sites cut on news.test, paused. Cuts on this page");
     paused.value = [];
     cuts.value = { "news.test": ["ads.test"], "shop.test": ["ads.test"] };
     await act(() => render(h(CutMark, { tab: tab("https://shop.test/"), onOpen: () => {} }), root));
-    expect(mark()?.getAttribute("aria-label"), "a count from another site's page is not shown").toBe("1 site cut on shop.test. Site information");
+    expect(mark()?.getAttribute("aria-label"), "a count from another site's page is not shown").toBe("1 site cut on shop.test. Cuts on this page");
   });
 });

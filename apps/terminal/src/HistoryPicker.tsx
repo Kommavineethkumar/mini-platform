@@ -5,9 +5,22 @@ import { Kbd } from "@mini/kit";
 /** The parts of `text` that match any search term, as [start, end) ranges in order, merged where they touch or overlap. */
 export function matchRanges(text: string, query: string): [number, number][] {
   const hay = text.toLowerCase();
+  // A lowercase expansion (for example İ → i + combining dot) shifts later offsets.
+  const original: [number, number][] = [];
+  if (hay.length !== text.length) {
+    let offset = 0;
+    for (const char of text) {
+      const end = offset + char.length;
+      for (let i = 0; i < char.toLowerCase().length; i++) original.push([offset, end]);
+      offset = end;
+    }
+  }
   const found: [number, number][] = [];
   for (const term of query.toLowerCase().split(/\s+/).filter(Boolean)) {
-    for (let at = hay.indexOf(term); at >= 0; at = hay.indexOf(term, at + term.length)) found.push([at, at + term.length]);
+    for (let at = hay.indexOf(term); at >= 0; at = hay.indexOf(term, at + term.length)) {
+      const end = at + term.length;
+      found.push([original[at]?.[0] ?? at, original[end - 1]?.[1] ?? end]);
+    }
   }
   found.sort((a, b) => a[0] - b[0]);
   const out: [number, number][] = [];
@@ -44,6 +57,7 @@ export function HistoryPicker(props: {
   const selection = useRef(0);
   const setI = (index: number) => { selection.current = index; renderSelection(index); };
   const settled = useRef(false);
+  const composing = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const results = useMemo(() => props.search(q), [q, props.search]);
@@ -54,12 +68,12 @@ export function HistoryPicker(props: {
   const indexOf = (index: number, count = results.length) => Math.max(0, Math.min(index, count - 1));
   const active = indexOf(i);
   const pick = (command: string | undefined) => {
-    if (!command || props.ended || settled.current) return;
+    if (!command || props.ended || settled.current || composing.current) return;
     settled.current = true;
     props.onPick(command);
   };
   const key = (e: KeyboardEvent) => {
-    if (settled.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    if (settled.current || composing.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) { settled.current = true; props.onClose(); } return; }
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Enter") return;
     const query = input.current?.value ?? q;
@@ -77,6 +91,8 @@ export function HistoryPicker(props: {
         ref={input} class="inp histq" type="text" role="combobox" aria-expanded="true" aria-controls="hist-list" aria-autocomplete="list"
         aria-activedescendant={results.length ? `hist-o-${active}` : undefined} aria-label="Search command history" placeholder="Search commands you ran"
         spellcheck={false} autocomplete="off" value={q} onInput={(e) => { setI(0); setQ(e.currentTarget.value); }}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={(e) => { composing.current = false; setI(0); setQ(e.currentTarget.value); }}
       />
       <div class="histn" aria-live="polite">{status}</div>
       <div class="histlist" id="hist-list" ref={list} role="listbox" aria-label="Commands, newest first">

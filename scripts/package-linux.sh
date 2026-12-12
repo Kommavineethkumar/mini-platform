@@ -57,10 +57,9 @@ if [ -z "$skip_build" ]; then
   (cd "$ROOT" && cargo build --release --locked -p mini)
 fi
 [ -f "$exe" ] || die "binary not found: $exe"
-if exe_version=$("$exe" --version 2>/dev/null); then
-  [ "$exe_version" = "mini $version" ] || die "binary says '$exe_version' but Cargo says $version"
-  check_pty_host "$exe"
-fi
+exe_version=$("$exe" --version) || die "cannot run $exe --version; check the target architecture and runtime libraries"
+[ "$exe_version" = "mini $version" ] || die "binary says '$exe_version' but Cargo says $version"
+check_pty_host "$exe"
 
 # One tree of files that the tarball and the AppImage share: <root>/{bin,share}.
 install_tree() {
@@ -163,14 +162,8 @@ if [ -z "$no_ai" ]; then
 #!/bin/sh
 # Thin AppImage: Mini plus its icons. The window uses the WebKitGTK 4.1 and GTK 3 of this computer.
 HERE=$(dirname "$(readlink -f "$0")")
-case "${1:-}" in
-  ""|--profile|--dev)   # these open the window
-    if ! ldconfig -p 2>/dev/null | grep -q 'libwebkit2gtk-4.1'; then
-      echo "Mini needs WebKitGTK 4.1 (Debian/Ubuntu: sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0)." >&2
-      echo "Without it you can still run:  $0 serve   and open the address in a browser." >&2
-      exit 1
-    fi ;;
-esac
+# Let the dynamic loader resolve dependencies. Desktop PATH may omit ldconfig,
+# and its cache does not cover all valid library search paths.
 exec "$HERE/usr/bin/mini" "$@"
 APPRUN
   chmod 755 "$appdir/AppRun"

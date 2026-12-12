@@ -3,7 +3,7 @@
 // is pressed; the standup lists what needs you first; Stop ends every colleague at once; the board is kept on this device.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runTurn } from "../src/core/engine-entry";
 import { BOARD_KEY, readBoard } from "../src/core/nightcrew";
 import { paletteCommands } from "../src/ui/CommandPalette";
@@ -157,6 +157,35 @@ describe("Labs: The night crew view", () => {
     expect(desk.board.night?.n).toBe(1);
     expect(desk.board.night?.stopped).toBeUndefined();
     expect(desk.board.cards.filter((c) => c.kind === "task").map((c) => c.state)).toEqual(["done"]);
+  });
+
+  it("does not start a night after its view closes during the preflight board read", async () => {
+    const { NightCrewDesk } = await import("../src/ui/nightCrewDesk");
+    const p = new FakePlatform({ actions: CATALOG });
+    const runner = vi.fn(async () => runTurn);
+    const desk = new NightCrewDesk({ ...hostFor(p), runTurn: runner });
+    await desk.load();
+    expect(desk.add("Read the fixture")).toBeUndefined();
+    await desk.settled();
+    const read = p.store.get.bind(p.store);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const peek = vi.spyOn(p.store, "get").mockImplementationOnce(async key => {
+      await held;
+      return read(key);
+    });
+    const start = desk.run();
+    try {
+      await vi.waitFor(() => expect(peek).toHaveBeenCalledWith(BOARD_KEY));
+      desk.dispose();
+      release();
+      await start;
+      expect(runner).not.toHaveBeenCalled();
+      expect(p.requests).toEqual([]);
+      const saved = readBoard(await read(BOARD_KEY));
+      expect(saved.night).toBeUndefined();
+      expect(saved.cards.map(c => c.state)).toEqual(["queue"]);
+    } finally { release(); await start; peek.mockRestore(); desk.dispose(); }
   });
 
   it("taking a colleague off duty and setting the budget are saved; the meter shows the share in tokens", async () => {

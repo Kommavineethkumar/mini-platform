@@ -9,6 +9,7 @@ import { board, gather, guardedInvoke, key, makeDraft, type Gathered, milestones
 
 function clientFor(account?: string): Client {
   return {
+    history: (op, args) => mini.cap("storage.kv", op, args),
     get: async <T,>(key: string) => (await mini.cap<{ value?: T }>("storage.kv", "get", { key })).value ?? null,
     set: async (key, value) => { await mini.cap("storage.kv", "set", { key, value }); },
     request: (method, path, body) => mini.portal.request(account ?? "", method, path, body) as Promise<any>,
@@ -42,7 +43,12 @@ export function App() {
   const loadedSigns = useRef<{ key: string; snapshot: Signoff[] | null; entries: Signoff[] } | null>(null);
   const writingSigns = useRef(false);
   const [gatesLoaded, setGatesLoaded] = useState(false), [signsLoaded, setSignsLoaded] = useState(false);
-  const [gathered, setGathered] = useState<Gathered | null>(null), [picked, setPicked] = useState<Set<string>>(new Set()), [moved, setMoved] = useState<Record<string, Bucket>>({}), [healthTouched, setHealthTouched] = useState(false);
+  const [gathered, setGathered] = useState<Gathered | null>(null), [picked, paintPicked] = useState<Set<string>>(new Set()), [moved, setMoved] = useState<Record<string, Bucket>>({}), [healthTouched, setHealthTouched] = useState(false);
+  const currentPicked = useRef(picked);
+  const setPicked = (next: Set<string> | ((current: Set<string>) => Set<string>)) => {
+    currentPicked.current = typeof next === "function" ? next(currentPicked.current) : next;
+    paintPicked(currentPicked.current);
+  };
   const [newItem, paintNewItem] = useState(""), [newMilestone, setNewMilestone] = useState("");
   const currentNewItem = useRef("");
   const composingSignoff = useRef(false);
@@ -59,6 +65,10 @@ export function App() {
   const posting = useRef(false);
   const capturingRelease = useRef(false);
   const seenSent = useRef(new Set<string>()), generation = useRef(0), visible = useRef(true), meCache = useRef<{ account?: string; name: string } | null>(null);
+  const [milestonesLoaded, setMilestonesLoaded] = useState(false);
+  const confirmedMilestonesRead = useRef<number>();
+  const addingMilestone = useRef(false);
+  const confirmedGatesRead = useRef<number>();
   const client = useMemo(() => clientFor(ctx.account), [ctx.account]);
   const reload = useCallback(async () => {
     const seq = ++generation.current;
@@ -79,11 +89,15 @@ export function App() {
     // Lazy-load Release gates data only when `mode === "gates"`; each source loads independently so a missing board
     // does not hide milestones or saved check-ins (Task 10, ruling 23).
     setGatesLoaded(false);
+    setMilestonesLoaded(false);
     const [fm, fb] = await Promise.allSettled([milestones(client, ctx), board(client, ctx)]);
     if (generation.current !== seq) return;
+    confirmedMilestonesRead.current = fm.status === "fulfilled" ? seq : undefined;
+    setMilestonesLoaded(fm.status === "fulfilled");
     if (fm.status === "fulfilled") { const m = fm.value; setList(m); setSelected(s => m.some(x => x.id === s) ? s : m[0]?.id ?? ""); }
     if (fb.status === "fulfilled") { setTasks(fb.value.tasks); setDoneColumn(fb.value.doneColumn); }
     const failed = [fm, fb].find((r): r is PromiseRejectedResult => r.status === "rejected");
+    confirmedGatesRead.current = failed ? undefined : seq;
     setGatesLoaded(!failed);
     setError(failed ? explain(failed.reason) : null);
   }, [client, ctx, mode]);
@@ -99,7 +113,7 @@ export function App() {
       setFeed(null);
       setError(null);
       setNotice("");
-      setHeldCheckin(null); setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); setHealthTouched(false);
+      setHeldCheckin(null); setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setMilestonesLoaded(false); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); setHealthTouched(false);
       setCtx(next);
     });
     const b = mini.on("visibility", v => { visible.current = v; if (v) void reload(); });
@@ -201,7 +215,7 @@ export function App() {
   useLayoutEffect(() => { signView.current = { mode, selected }; }, [mode, selected]);
   const signScope = contextRevision.current;
   const runSigns = (fn: () => Promise<void>) => {
-    if (busy || writingSigns.current || !signsLoaded || loadingSigns) return;
+    if (busy || capturingRelease.current || writingSigns.current || !signsLoaded || loadingSigns) return;
     writingSigns.current = true;
     void run(async () => { try { await fn(); } finally { writingSigns.current = false; } });
   };
@@ -252,6 +266,7 @@ export function App() {
   const chosen = list.find(m => m.id === selected);
   const milestoneTasks = personal(ctx) ? tasks : tasks.filter(t => t.milestoneId === selected);
   const ready = readiness(milestoneTasks, checklist, doneColumn);
+  const reviewedGatesRead = confirmedGatesRead.current;
   const patch = (field: "done" | "next" | "blockers", value: string) => { draftRevision.current++; setForm(f => ({ ...f, [field]: value })); };
   const draftFromTasks = () => {
     const revision = draftRevision.current, scope = contextRevision.current;
@@ -300,7 +315,7 @@ export function App() {
             {picked.has(i.key) ? <Select<Bucket> ariaLabel={`Move ${i.title} to`} value={moved[i.key] ?? i.bucket} onChange={v => setMoved(m => ({ ...m, [i.key]: v }))} options={[{ value: "done", label: "Done" }, { value: "today", label: "Today" }, { value: "blockers", label: "Blockers" }]} /> : null}
           </div>) : <p class="muted">Nothing to include.</p>}
         </div>; })}
-        <div class="actions"><Button disabled={picked.size === 0} onClick={() => { draftRevision.current++; const chosen = gathered.items.filter((i: Candidate) => picked.has(i.key)).map((i: Candidate) => ({ ...i, bucket: moved[i.key] ?? i.bucket })); const d = composeDraft(chosen); setForm(f => ({ ...f, ...mergeDraft(f, d) })); if (!healthTouched) setHealth(d.suggestedHealth); setNotice("Selected items added to your draft."); }}>Build draft from selection</Button></div>
+        <div class="actions"><Button disabled={picked.size === 0} onClick={() => { const chosen = gathered.items.filter((i: Candidate) => currentPicked.current.has(i.key)).map((i: Candidate) => ({ ...i, bucket: moved[i.key] ?? i.bucket })); if (!chosen.length) return; draftRevision.current++; const d = composeDraft(chosen); setForm(f => ({ ...f, ...mergeDraft(f, d) })); if (!healthTouched) setHealth(d.suggestedHealth); setNotice("Selected items added to your draft."); }}>Build draft from selection</Button></div>
       </section> : null}
       {([["done", "Completed"], ["next", "Up next"], ["blockers", "Blockers"]] as const).map(([field, label]) => (
         <div key={field} onCompositionStart={() => { if (activeContext.current === ctx) composingDraft.current.add(field); }}
@@ -367,6 +382,18 @@ export function App() {
                 if (await journal.clear(saved) && isCurrent()) setHeldCheckin(null);
               }
             }
+            if (shareSnapshot && identity && isCurrent()) {
+              try {
+                const activeIdentity = await getScope();
+                if (!isCurrent()) return;
+                if (activeIdentity?.author !== identity.author) {
+                  if (revision === draftRevision.current) setForm(empty);
+                  throw new Error("The signed-in person changed.");
+                }
+              } catch (e) {
+                throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`);
+              }
+            }
             if (isCurrent()) {
               setFeed(f => f?.some(x => x.id === u.id) ? f : [u, ...(f ?? [])]);
               if (revision === draftRevision.current) setForm(empty);
@@ -385,7 +412,20 @@ export function App() {
       <h2>Recent check-ins</h2>{feed?.length === 0 && <p class="muted">No check-ins yet.</p>}{feed === null && !error && <p class="muted" role="status">Loading check-ins…</p>}
       {feed?.map(u => <article class="entry" key={u.id}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong><Pill kind={u.health === "on_track" ? "ok" : u.health === "at_risk" ? "warn" : "danger"}>{healthLabel(u.health)}</Pill></div><time class="muted num">{new Date(u.createdAt).toLocaleString()}</time><p class="body">{u.body}</p></article>)}
     </section> : <section class="stack">
-      {personal(ctx) && <div class="actions"><Field label="Local milestone" value={newMilestone} onInput={setNewMilestone} /><Button disabled={busy || !newMilestone.trim()} onClick={() => void run(async () => { const m = { id: crypto.randomUUID(), title: newMilestone.trim() }; const next = [...list, m]; await client.set(key(ctx, "milestones"), next); setList(next); setSelected(m.id); setNewMilestone(""); })}>Add milestone</Button></div>}
+      {personal(ctx) && <div class="actions"><Field label="Local milestone" value={newMilestone} onInput={setNewMilestone} /><Button disabled={busy || !milestonesLoaded || !newMilestone.trim()} onClick={() => {
+        if (!milestonesLoaded || confirmedMilestonesRead.current !== generation.current || activeContext.current !== ctx || addingMilestone.current) return;
+        addingMilestone.current = true;
+        void run(async () => {
+          const m = { id: crypto.randomUUID(), title: newMilestone.trim() };
+          const next = [...list, m];
+          try {
+            await client.set(key(ctx, "milestones"), next);
+            if (activeContext.current !== ctx) return;
+            setList(next); setSelected(m.id);
+            setNewMilestone(current => current.trim() === m.title ? "" : current);
+          } finally { addingMilestone.current = false; }
+        });
+      }}>Add milestone</Button></div>}
       {list.length ? <Select label="Milestone" value={selected} onChange={value => { setSignsLoaded(false); setSelected(value); }} options={list.map(m => ({ value: m.id, label: m.title }))} /> : <p class="muted">No active milestones. {personal(ctx) ? "Add one above." : "Add one to this project or workspace first."}</p>}
       {chosen && <><h2>Release readiness</h2><Pill kind={gatesLoaded && signsLoaded && !loadingSigns && ready.ready ? "ok" : "warn"}>{loadingSigns ? "Checking sign-offs" : !gatesLoaded || !signsLoaded ? "Readiness not confirmed" : ready.ready ? "Ready for release" : "Not ready"}</Pill>
         {personal(ctx) && <p class="muted">Local milestones use all tasks on your personal board.</p>}
@@ -412,7 +452,11 @@ export function App() {
           }));
         }}>Add sign-off</Button></div>
         {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || loadingSigns || !gatesLoaded || !signsLoaded} onClick={() => {
-          if (capturingRelease.current || activeContext.current !== ctx) return;
+          const signoffs = loadedSigns.current;
+          if (capturingRelease.current || writingSigns.current || activeContext.current !== ctx
+            || !gatesLoaded || reviewedGatesRead !== generation.current
+            || signView.current.mode !== "gates" || signView.current.selected !== selected
+            || signoffs?.key !== key(ctx, `signoffs:${selected}`) || signoffs.entries !== checklist) return;
           capturingRelease.current = true;
           const scope = contextRevision.current;
           const isCurrent = () => scope === contextRevision.current;

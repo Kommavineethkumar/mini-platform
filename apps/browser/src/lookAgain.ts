@@ -216,6 +216,56 @@ export async function keepSiteAgain(host: string): Promise<void> {
   if (neverNotice.peek()?.host === host) neverNotice.value = null;
 }
 
+/**
+ * Loads whose reading the person forgot ("Forget this page"), by tab id: the reading 2.5 s after that load, one under way and the
+ * reading on leaving keep nothing, so what was forgotten does not come straight back. A new load (a reload, the next visit) reads
+ * as usual.
+ */
+const forgottenLoads = new Map<string, number>();
+const loadForgotten = (tabId: string, load: number | undefined): boolean => load !== undefined && forgottenLoads.get(tabId) === load;
+
+/**
+ * "Forget this page" (the site panel, ui/LookAgainPage.tsx): what Mini kept of the tab's page, in the tab's profile only, is
+ * forgotten with its change chips, Look again offer, marks and notes, and nothing more of this visit is kept, in this tab or any
+ * other showing the same page in that profile. The page is kept afresh from its next load. Only on the person's own press; never
+ * for a private or Agent tab or with the switch off. Answers whether a kept copy was forgotten. Reads and deletes only what is on
+ * this device.
+ */
+export async function forgetKeptPage(tabId: string): Promise<boolean> {
+  const tab = current(tabId);
+  if (!lookAgainOn.peek() || !tab || tab.private || tab.agent) return false;
+  return forgetKeptPageAt(tab.url, tab.profile);
+}
+
+/**
+ * Forget what Mini kept of one page in one profile (`profile` undefined or "" is the personal one), with its chips, offer, marks
+ * and notes, and stop the waiting, running and leaving reads of every tab in this view showing that page in that profile, as
+ * `forgetKeptPage` does for the tab in front. For History's per-row forget (src/lookAgainHistory.ts), which acts on a page that
+ * may not be open at all. Only on the person's own press; nothing with the switch off. Answers whether a kept copy was forgotten.
+ */
+export async function forgetKeptPageAt(pageUrl: string, pageProfile?: string): Promise<boolean> {
+  if (!lookAgainOn.peek()) return false;
+  const url = normalisePageUrl(pageUrl);
+  if (!url) return false;
+  const profile = pageProfile || undefined;
+  for (const t of tabs.peek().tabs) {
+    if (t.private || t.agent || normalisePageUrl(t.url) !== url || (t.profile ?? "") !== (profile ?? "")) continue;
+    clearTimeout(timers.get(t.id));
+    timers.delete(t.id);
+    leaveReads.delete(t.id);
+    const load = loadCounts.get(t.id);
+    if (load !== undefined) {
+      forgottenLoads.set(t.id, load);
+      // Whoever waits for this load's reading hears now that nothing was kept; a Look again under way stops saying "reading".
+      settleRead(t.id, { url, kept: false }, load);
+    }
+    if (lookingAgain.peek()?.tabId === t.id) lookingAgain.value = null;
+  }
+  const had = !!(await snapshots().read(url, profile).catch(() => undefined));
+  await snapshots().forgetPage(url, profile);
+  return had;
+}
+
 /** Forgetting a page, or everything, also takes its change chips away. */
 function withNotes(s: SnapshotStore): SnapshotStore {
   return {
@@ -429,6 +479,7 @@ export function resetSnapshotsForTests(kv?: SnapshotKv, now?: () => number) {
   for (const id of [...waiters.keys()]) settleRead(id, { url: null, kept: false });
   loadCounts.clear();
   leaveReads.clear();
+  forgottenLoads.clear();
   front = undefined;
   neverHosts.value = [];
   ownNeverHosts.value = [];
@@ -796,6 +847,7 @@ export function forgetTabRead(tabId: string): void {
   clearTimeout(timers.get(tabId));
   timers.delete(tabId);
   leaveReads.delete(tabId);
+  forgottenLoads.delete(tabId);
   dropNote(tabId, false, true);
   evaluators.delete(tabId);
   setKept(tabId, null);
@@ -821,7 +873,7 @@ async function readPage(tabId: string, url: string, evaluate: Evaluate, cacheRul
   const eligible = () => {
     const tab = current(tabId);
     return !!tab && loadCounts.get(tabId) === load && (tab.profile ?? "") === (before.profile ?? "") &&
-      normalisePageUrl(tab.url) === url && mayKeep(tab, lookAgainOn.peek(), neverHosts.peek());
+      normalisePageUrl(tab.url) === url && mayKeep(tab, lookAgainOn.peek(), neverHosts.peek()) && !loadForgotten(tabId, load);
   };
   await loadNeverList();
   if (!eligible()) return "no";
@@ -842,6 +894,8 @@ async function readPage(tabId: string, url: string, evaluate: Evaluate, cacheRul
   // The visit this reading came from, so a partial clear that deletes it later takes the text too (core/lookAgainHistoryTie.ts).
   const visit = visitFor(await kvNow().get<unknown>(KV.history).catch(() => undefined), url, tab.profile, Date.now());
   const kept = await snapshots().record({ url, profile: tab.profile, text: article.text, format: COMPOSED_FORMAT, ...(r.shadow === true ? { shadow: true } : {}), ...(visit !== undefined ? { visit } : {}) });
+  // Forgotten ("Forget this page") while it was being read: what was just written goes too, and nothing of it shows.
+  if (kept && loadForgotten(tabId, load)) { await snapshots().forgetPage(url, tab.profile); return "no"; }
   if (kept) {
     if (normalisePageUrl(current(tabId)?.url ?? "") === url) setKept(tabId, { url, ...(tab.profile ? { profile: tab.profile } : {}) });
     await noteChanges(tabId, url, tab.profile);
@@ -854,7 +908,7 @@ async function noteChanges(tabId: string, url: string, profile: string | undefin
   const s = await snapshots().read(url, profile);
   const c = pendingChanges(s);
   const tab = current(tabId);
-  if (!c || !s?.prev || !tab || !lookAgainOn.peek() || normalisePageUrl(tab.url) !== url || (tab.profile ?? "") !== (profile ?? "")) return;
+  if (!c || !s?.prev || !tab || !lookAgainOn.peek() || loadForgotten(tabId, loadCounts.get(tabId)) || normalisePageUrl(tab.url) !== url || (tab.profile ?? "") !== (profile ?? "")) return;
   const replaces = c.removed && c.added ? rewritePairs(s.prev.text, s.latest.text, c.entries) : {};
   const gaps = c.removed ? gapStops(s.prev.text, s.latest.text, c.entries, replaces) : [];
   const note: ChangeNote = {
@@ -895,7 +949,7 @@ const inSight = (tabId: string): boolean =>
 
 async function rememberForLeave(tabId: string, url: string, profile: string | undefined, load: number, doc?: string): Promise<void> {
   const s = await snapshots().read(url, profile);
-  if (!s || loadCounts.get(tabId) !== load || !lookAgainOn.peek()) return;
+  if (!s || loadCounts.get(tabId) !== load || !lookAgainOn.peek() || loadForgotten(tabId, load)) return;
   leaveReads.set(tabId, { url, ...(profile ? { profile } : {}), load, at: s.latest.at, last: -Infinity, busy: false, ...(doc ? { doc } : {}) });
 }
 

@@ -63,22 +63,25 @@ function MembershipPanel({ editable }: { editable: boolean }) {
   const [level, setLevel] = useState<"workspace" | "project">("workspace");
   const [project, setProject] = useState("");
   useEffect(() => { if (wsRes.data && !wsRes.data.some((w) => bare(w.id) === ws)) setWs(bare(wsRes.data[0]?.id)); }, [wsRes.data]);
-  const projects = useResource(() => api.projects(ws), [ws], !ws);
-  useEffect(() => { if (projects.data && !projects.data.some((p) => bare(p.id) === project)) setProject(bare(projects.data[0]?.id)); }, [projects.data]);
+  const loaded = useResource(async () => ({ workspace: ws, rows: await api.projects(ws) }), [ws], !ws);
+  const projects = { ...loaded, data: loaded.data?.workspace === ws ? loaded.data : undefined };
+  const rows = projects.data?.rows;
+  const selected = rows?.find(p => bare(p.id) === project);
+  useEffect(() => { if (rows && !selected) setProject(bare(rows[0]?.id)); }, [rows, selected]);
 
   return (
-    <Async res={wsRes} rows={3} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: 12.5 }}>There are no workspaces yet. Create one under Workspaces &amp; projects.</div>}>
+    <Async res={wsRes} rows={3} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: 12.5 }}>There are no workspaces yet. Create one under Workspaces.</div>}>
       {(list) => (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <Select label="Workspace" value={ws} options={list.map((w) => ({ value: bare(w.id), label: w.name }))} onChange={(v) => { setWs(v); setProject(""); }} />
           <Segmented label="Level" value={level} onChange={setLevel} items={[{ value: "workspace", label: "Workspace members" }, { value: "project", label: "Project members" }]} />
           {level === "project" && (
-            <Async res={projects} rows={1} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: 12.5 }}>This workspace has no projects.</div>}>
-              {(ps) => <Select label="Project" value={project} options={ps.map((p) => ({ value: bare(p.id), label: p.name }))} onChange={setProject} />}
+            <Async res={projects} rows={1} isEmpty={({ rows }) => rows.length === 0} empty={<div class="muted" style={{ fontSize: 12.5 }}>This workspace has no projects.</div>}>
+              {({ rows }) => <Select label="Project" value={project} options={rows.map((p) => ({ value: bare(p.id), label: p.name }))} onChange={setProject} />}
             </Async>
           )}
-          {level === "workspace" && ws && <MembershipEditor kind="workspace" id={ws} editable={editable} />}
-          {level === "project" && project && <MembershipEditor kind="project" id={project} editable={editable} />}
+          {level === "workspace" && ws && <MembershipEditor key={ws} kind="workspace" id={ws} editable={editable} />}
+          {level === "project" && selected && <MembershipEditor key={project} kind="project" id={project} editable={editable} />}
         </div>
       )}
     </Async>

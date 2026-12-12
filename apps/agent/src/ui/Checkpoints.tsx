@@ -77,7 +77,16 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
   useLayoutEffect(() => () => { namingOpen.current = false; composingName.current = false; }, [c, conv.id]);
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [otherBusy, setBusy] = useState(false);
+  const scope = useMemo(() => ({}), [c, conv.id]);
+  const active = useRef<object>();
+  const forgetFlight = useRef<object>();
+  const [forgetting, setForgetting] = useState<object>();
+  useLayoutEffect(() => {
+    active.current = scope;
+    return () => { active.current = undefined; };
+  }, [scope]);
+  const busy = otherBusy || forgetting === scope;
   const input = useRef<HTMLInputElement>(null);
   const choose = (next: Target | null) => { shown.current = next; setPick(next); };
   // A pick whose message is gone (a rewind, another branch) or a run starting closes the preview.
@@ -104,11 +113,19 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
     } else setNote(r.error);
   };
   const forget = async (m: ChatMark) => {
-    if (busy || locked) return;
-    setBusy(true);
+    const current = () => active.current === scope && c.state.conv?.id === conv.id;
+    if (!current() || busy || locked || forgetFlight.current === scope ||
+      !c.state.conv?.marks?.some(mark => mark.id === m.id && mark.label === m.label && mark.afterItemId === m.afterItemId)) return;
+    forgetFlight.current = scope;
+    setForgetting(scope);
     const ok = await c.forgetCheckpoint(m.id).catch(() => false);
-    setBusy(false);
-    setNote(ok ? `Checkpoint “${m.label}” forgotten. No file or turn changed.` : "That checkpoint could not be forgotten.");
+    if (forgetFlight.current === scope) {
+      forgetFlight.current = undefined;
+      if (current()) {
+        setForgetting(undefined);
+        setNote(ok ? `Checkpoint “${m.label}” forgotten. No file or turn changed.` : "That checkpoint could not be forgotten.");
+      }
+    }
   };
   const undoIt = async () => {
     if (busy) return;
@@ -126,7 +143,7 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
     else close();
   };
 
-  const close = () => { setNaming(false); onClose(); };
+  const close = () => { active.current = undefined; setNaming(false); onClose(); };
 
   /** The button or mark at the end of a row: Rewind to here, "Later" for a turn a pick sets aside, "Now" at the newest. */
   const end = (t: PickerTurn, target: Omit<Target, "key" | "itemId">, key: string) => {

@@ -16,6 +16,8 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
 }) {
   const startedIn = useRef(scope()).current;
   const alive = useRef(false);
+  const canWrite = useRef(writable);
+  canWrite.current = writable;
   const lock = useRef(false);
   const [items, setItems] = useState<ProposalMeta[]>([]);
   const [{ left, right }, paintPair] = useState({ left: "", right: "" });
@@ -90,7 +92,7 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
   const { resolved, openConflicts } = resolve(choices);
   const canApply = (choice: ProposalApproval["choices"]) => {
     const result = resolve(choice);
-    return writable && supportsReceipts !== undefined && !pending && !openCurrent && !!preview &&
+    return canWrite.current && supportsReceipts !== undefined && !pending && !openCurrent && !!preview &&
       result.openConflicts === 0 && fields.some(key => result.resolved[key] !== undefined);
   };
   const latest = async () => {
@@ -147,7 +149,19 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
       if (current()) setPending(held);
       throw new Error(held ? "Another view is checking a merge for this task." : "Mini could not save a private merge check. Nothing was sent.");
     }
-    if (!current()) { await receiptStore.clear(record); return; }
+    if (!current() || !canWrite.current) {
+      const cleared = await receiptStore.clear(record);
+      if (current()) {
+        reset();
+        if (!cleared) {
+          const held = await receiptStore.read();
+          if (!current()) return;
+          setPending(held);
+        }
+        setNotice("Editing access changed before the merge was sent. Nothing was applied.");
+      }
+      return;
+    }
     setPending(record); setAbsent(false);
     let result: Awaited<ReturnType<typeof tools.apply>>;
     try {
@@ -158,17 +172,26 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
     }
     await capture(record, result.receipt, false);
   });
+  const lookup = async (record: PendingProposal) => {
+    try { return await tools.receipt(id, record.requestId); }
+    catch (e) {
+      const failure = e as { code?: string; message?: string } | undefined;
+      if (failure?.code === "not_found" && failure.message === "No matching task proposal apply has been confirmed.") return null;
+      throw e;
+    }
+  };
   const reconcile = (record: PendingProposal) => run(async () => {
     setAbsent(false);
-    try { await capture(record, await tools.receipt(id, record.requestId), true); }
-    catch (e) {
-      const failure = e as { status?: number; code?: string; message?: string };
-      if (failure?.code === "not_found" && failure.message === "No matching task proposal apply has been confirmed.") {
-        if (current()) { setAbsent(true); setNotice("Portal has not confirmed this merge. Nothing was resent."); }
-      } else throw e;
-    }
+    const receipt = await lookup(record);
+    if (!current()) return;
+    if (receipt === null) { setAbsent(true); setNotice("Portal has not confirmed this merge. Nothing was resent."); }
+    else await capture(record, receipt, true);
   });
   const dismiss = (record: PendingProposal) => run(async () => {
+    // The Portal can finish recording the original merge after the earlier missing reply.
+    const receipt = await lookup(record);
+    if (!current()) return;
+    if (receipt !== null) { setAbsent(false); await capture(record, receipt, true); return; }
     if (!(await receiptStore?.clear(record))) throw new Error("The saved merge check changed. Open the task again.");
     if (current()) { setPending(undefined); setAbsent(false); reset(); setNotice("The local merge check was dismissed. Nothing was resent."); }
   });

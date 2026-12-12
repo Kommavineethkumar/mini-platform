@@ -1,7 +1,7 @@
 // The queue of line review notes in the Changes pane: each note with its quoted line, whether the agent was given it,
 // and sending, editing and clearing. Presentational: the pane owns the queue.
 import { Button, IconButton, Pill } from "@mini/kit";
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { noteCounts, unsentNotes, type ReviewNote } from "./reviewNotes";
 
@@ -18,7 +18,11 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
   onClearSent(): void;
   onClearUnsent(): void;
 }): JSX.Element | null {
-  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  type Edit = { id: string; text: string; token: symbol };
+  const [editing, paintEditing] = useState<Edit | null>(null);
+  const activeEdit = useRef<Edit | null>(null);
+  const setEditing = (next: Edit | null) => { activeEdit.current = next; paintEditing(next); };
+  useLayoutEffect(() => () => { activeEdit.current = null; }, []);
   if (!notes.length) return null;
   const counts = noteCounts(notes);
   const summary = [
@@ -43,8 +47,8 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
             <ul class="ag-notes-list">
               {notes.filter((n) => n.path === path).map((n) => {
                 const where = `${n.side === "old" ? "old " : ""}line ${n.line}`;
-                const draft = editing?.id === n.id ? editing.text : null;
-                const next = draft?.trim() ?? "";
+                const draft = editing?.id === n.id ? editing : null;
+                const next = draft?.text.trim() ?? "";
                 return (
                   <li key={n.id} class="ag-note">
                     <div class="ag-note-head">
@@ -52,16 +56,25 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
                       {n.sentAt !== undefined && <Pill kind="ok">Sent</Pill>}
                       {n.stale && <Pill kind="warn">Stale</Pill>}
                       <span style={{ flex: 1 }} />
-                      <IconButton icon="edit" size={12} label={`Edit comment on ${path} ${where}`} onClick={() => setEditing({ id: n.id, text: n.text })} />
-                      <IconButton icon="trash" size={12} label={`Delete comment on ${path} ${where}`} onClick={() => { if (editing?.id === n.id) setEditing(null); onRemove(n.id); }} />
+                      <IconButton icon="edit" size={12} label={`Edit comment on ${path} ${where}`} onClick={() => setEditing({ id: n.id, text: n.text, token: Symbol() })} />
+                      <IconButton icon="trash" size={12} label={`Delete comment on ${path} ${where}`} onClick={() => { if (activeEdit.current?.id === n.id) setEditing(null); onRemove(n.id); }} />
                     </div>
                     <blockquote class="ag-note-quote">{n.excerpt}</blockquote>
                     {draft === null ? <div class="ag-note-text">{n.text}</div> : (
                       <div class="ag-note-edit">
-                        <textarea class="inp" rows={2} aria-label="Edit comment" value={draft} onInput={(e) => setEditing({ id: n.id, text: e.currentTarget.value })} />
+                        <textarea class="inp" rows={2} aria-label="Edit comment" value={draft.text} onInput={(e) => {
+                          if (activeEdit.current?.token === draft.token) setEditing({ ...draft, text: e.currentTarget.value });
+                        }} />
                         <div class="ag-notes-acts">
-                          <Button size="sm" kind="ghost" onClick={() => setEditing(null)}>Cancel</Button>
-                          <Button size="sm" disabled={!next || next === n.text} onClick={() => { onEdit(n.id, next); setEditing(null); }}>Save</Button>
+                          <Button size="sm" kind="ghost" onClick={() => { if (activeEdit.current?.token === draft.token) setEditing(null); }}>Cancel</Button>
+                          <Button size="sm" disabled={!next || next === n.text} onClick={() => {
+                            const edit = activeEdit.current;
+                            if (edit?.token !== draft.token) return;
+                            const text = edit.text.trim();
+                            if (!text || text === n.text) return;
+                            setEditing(null);
+                            onEdit(n.id, text);
+                          }}>Save</Button>
                         </div>
                       </div>
                     )}

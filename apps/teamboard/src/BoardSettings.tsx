@@ -19,16 +19,20 @@ const SOURCE_WORDS: Record<string, string> = {
 export function BoardSettings({ api, data, today, onClose, onSaved }: { api: BoardApi; data: BoardData; today: string; onClose: () => void; onSaved: () => void }) {
   const { board, can } = data;
   const choices = levelChoices(board, can);
-  const [level, setLevel] = useState<SettingsLevel>(() => defaultLevel(board, can, board.sources?.fields));
+  const [level, paintLevel] = useState<SettingsLevel>(() => defaultLevel(board, can, board.sources?.fields));
+  const selectedLevel = useRef(level);
+  const levelAllowed = choices.some(choice => choice.value === level);
   const [columns, setColumns] = useState<Column[]>(board.columns);
   const [reviewEnabled, setReviewEnabled] = useState(!!board.reviewWorkflow);
   const [exactReviewDraft, setExactReviewDraft] = useState<boolean>();
-  const [reviewRevision] = useState(board.reviewWorkflow?.revision ?? "none");
+  const [originalRule] = useState(board.reviewWorkflow);
+  const reviewRevision = originalRule?.revision ?? "none";
   const [reviewColumn, setReviewColumn] = useState(board.reviewWorkflow?.reviewColumn ?? "");
   const [doneColumn, setDoneColumn] = useState(board.reviewWorkflow?.doneColumn ?? "");
   const [reviewerId, setReviewerId] = useState(board.reviewWorkflow?.reviewerId ?? "");
   const [fields, setFields] = useState<FieldDef[]>(board.fields ?? []);
   const [cardFields, setCardFields] = useState<string[]>(board.cardFields ?? []);
+  const [originalSetup] = useState(() => cleanSetup({ columns: board.columns, fields: board.fields ?? [], cardFields: board.cardFields ?? [] }));
   const [editing, setEditing] = useState<{ index: number; def: FieldDef } | null>(null);
   const [picking, setPicking] = useState(false);
   const [saveTpl, setSaveTpl] = useState(false);
@@ -42,6 +46,11 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   };
   const savingNow = useRef(false);
   const closed = useRef(false);
+  const setLevel = (next: SettingsLevel) => {
+    if (closed.current || savingNow.current) return;
+    selectedLevel.current = next;
+    paintLevel(next);
+  };
   const leave = () => {
     if (closed.current) return;
     closed.current = true;
@@ -53,32 +62,49 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const hasReviewSetting = level === "project" && !!board.project && !board.personal;
   const supportsExactReview = board.exactReviewVersion === 1;
   const savedExactReview = board.reviewWorkflow?.requireExactReview === true;
-  const exactReviewChanged = supportsExactReview && exactReviewDraft !== undefined && exactReviewDraft !== savedExactReview;
-  const ruleChanged = hasReviewSetting && (reviewEnabled !== !!board.reviewWorkflow ||
-    (reviewEnabled && (reviewColumn !== board.reviewWorkflow?.reviewColumn || doneColumn !== board.reviewWorkflow?.doneColumn || reviewerId !== board.reviewWorkflow?.reviewerId || exactReviewChanged)));
-  const reviewInvalid = hasReviewSetting && reviewEnabled && (reviewColumn === doneColumn ||
-    !columns.some((c) => c.id === reviewColumn) || !columns.some((c) => c.id === doneColumn) || !reviewerId);
-  const dirty = ruleChanged || JSON.stringify(cleanSetup(draft)) !== JSON.stringify(cleanSetup({ columns: board.columns, fields: board.fields ?? [], cardFields: board.cardFields ?? [] }));
+  const exactReviewChanged = reviewEnabled && supportsExactReview && exactReviewDraft !== undefined && exactReviewDraft !== savedExactReview;
+  const draftRule = reviewEnabled ? { reviewColumn, doneColumn, reviewerId } : undefined;
+  const sameRule = (a: typeof draftRule | null, b: typeof draftRule | null) => a?.reviewColumn === b?.reviewColumn &&
+    a?.doneColumn === b?.doneColumn && a?.reviewerId === b?.reviewerId && !!a === !!b;
+  const ruleChanged = hasReviewSetting && (exactReviewChanged ||
+    (!sameRule(draftRule, originalRule) && !sameRule(draftRule, board.reviewWorkflow)));
+  const ruleConflict = ruleChanged && (!sameRule(originalRule, board.reviewWorkflow) ||
+    originalRule?.revision !== board.reviewWorkflow?.revision);
+  const effectiveRule = ruleChanged ? draftRule : board.reviewWorkflow;
+  const reviewInvalid = hasReviewSetting && !!effectiveRule && (effectiveRule.reviewColumn === effectiveRule.doneColumn ||
+    !columns.some((c) => c.id === effectiveRule.reviewColumn) || !columns.some((c) => c.id === effectiveRule.doneColumn) || !effectiveRule.reviewerId);
+  const clean = cleanSetup(draft);
+  const latestSetup = cleanSetup({ columns: board.columns, fields: board.fields ?? [], cardFields: board.cardFields ?? [] });
+  const setupKeys = ["columns", "fields", "cardFields"] as const;
+  const different = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
+  const changes = setupKeys.filter(key => different(clean[key], originalSetup[key]) && different(clean[key], latestSetup[key]));
+  const dirty = ruleChanged || changes.length > 0;
   const tasksIn = (id: string) => data.tasks.filter((t) => t.column === id).length;
 
   const save = async () => {
-    if (closed.current || discardReview.current || !dirty || problems.length || reviewInvalid || savingNow.current) return;
+    if (closed.current || !levelAllowed || selectedLevel.current !== level || discardReview.current || !dirty || problems.length || reviewInvalid || savingNow.current) return;
+    if (ruleConflict) {
+      setError("The review workflow changed since you opened settings. Your draft is still here. Reopen settings to review the current workflow before saving.");
+      return;
+    }
+    const conflicting = changes.find(key => different(originalSetup[key], latestSetup[key]));
+    if (conflicting) {
+      const label = { columns: "Columns", fields: "Fields", cardFields: "Card fields" }[conflicting];
+      setError(`${label} changed since you opened settings. Your draft is still here. Reopen settings to review the latest setup before saving.`);
+      return;
+    }
     savingNow.current = true;
     setSaving(true); setError(null);
     try {
-      const clean = cleanSetup(draft);
-      const was = cleanSetup({ columns: board.columns, fields: board.fields ?? [], cardFields: board.cardFields ?? [] });
-      // only what changed is written, so a field edit does not also pin the columns at this level (they keep following the level above)
+      // Write only sections edited here; untouched settings can keep following the level above or a teammate's newer save.
       const values: Record<string, unknown> = { onboarded: true };
-      if (JSON.stringify(clean.columns) !== JSON.stringify(was.columns)) values.columns = clean.columns;
-      if (JSON.stringify(clean.fields) !== JSON.stringify(was.fields)) values.fields = clean.fields;
-      if (JSON.stringify(clean.cardFields) !== JSON.stringify(was.cardFields)) values.cardFields = clean.cardFields;
+      for (const key of changes) values[key] = clean[key];
       if (ruleChanged) {
         values.reviewWorkflow = reviewEnabled ? {
           reviewColumn, doneColumn, reviewerId,
           ...(exactReviewChanged ? { requireExactReview: exactReviewDraft, expectedRevision: reviewRevision } : {}),
         } : null;
-        if (reviewEnabled) values.columns = clean.columns;
+        if (reviewEnabled) values.columns = changes.includes("columns") ? clean.columns : latestSetup.columns;
       }
       await api.putConfig(targetOf(board, level), values);
       mini.ui.toast("Board settings saved");
@@ -117,17 +143,21 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
             {can.levels?.org && <Button kind="ghost" icon="copy" onClick={() => setSaveTpl(true)} disabled={dirty}>Save as template</Button>}
             <span class="grow" />
             <Button onClick={close} disabled={saving}>{dirty ? "Cancel" : "Close"}</Button>
-            <Button kind="primary" onClick={() => void save()} disabled={!dirty || problems.length > 0 || reviewInvalid || saving}>{saving ? "Saving…" : "Save"}</Button>
+            <Button kind="primary" onClick={() => void save()} disabled={!levelAllowed || !dirty || problems.length > 0 || reviewInvalid || saving}>{saving ? "Saving…" : "Save"}</Button>
           </>
         )}>
-        <div class="bs">
+        <fieldset class="bs" disabled={saving} aria-busy={saving} style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
           <section class="bs-sec">
             <div class="bs-row">
               <div class="grow">
                 <div class="bs-h">Save changes for</div>
-                <div class="muted">{level === "org" ? "Every board that has no setup of its own follows this." : level === "workspace" ? "Every board in the workspace that has no setup of its own follows this." : "Only this project's board."}</div>
+                <div class="muted">{!levelAllowed
+                  ? (choices.length ? "You can no longer save at the previous scope. Choose where to save this draft." : "You no longer have permission to save these settings.")
+                  : level === "org" ? "Every board that has no setup of its own follows this." : level === "workspace" ? "Every board in the workspace that has no setup of its own follows this." : "Only this project's board."}</div>
               </div>
-              <Select<SettingsLevel> value={level} onChange={setLevel} options={choices} width={250} />
+              <Select<SettingsLevel | ""> ariaLabel="Save changes for" value={levelAllowed ? level : ""}
+                onChange={value => { if (value) setLevel(value); }} disabled={!choices.length}
+                options={levelAllowed ? choices : [{ value: "", label: "Choose a scope" }, ...choices]} width={250} />
             </div>
             <div class="bs-row">
               <div class="grow"><div class="bs-h">Start from a template</div><div class="muted">Replaces the columns and fields below. Tasks are kept.</div></div>
@@ -144,7 +174,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
               <Select label="Review column" value={reviewColumn} onChange={setReviewColumn} options={[{ value: "", label: "Choose a column" }, ...columns.map((c) => ({ value: c.id, label: c.name }))]} />
               <Select label="Done column" value={doneColumn} onChange={setDoneColumn} options={[{ value: "", label: "Choose a column" }, ...columns.map((c) => ({ value: c.id, label: c.name }))]} />
               <Select label="Reviewer" value={reviewerId} onChange={setReviewerId} options={[{ value: "", label: "Choose a teammate" }, ...data.people.map((p) => ({ value: p.id, label: `${p.name} · ${p.email}` }))]} />
-              {supportsExactReview && <Checkbox checked={exactReviewDraft ?? savedExactReview} onChange={setExactReviewDraft}
+              {supportsExactReview && <Checkbox checked={exactReviewDraft ?? savedExactReview} disabled={saving} onChange={setExactReviewDraft}
                 label="Require review of the exact task version"
                 sub="If the task changes during review, it stays in Review. Older Mini versions cannot mark it Done on this project." />}
             </>}
@@ -217,7 +247,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
 
           {problems.length > 0 && <ul class="bs-problems" role="alert">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
           <ErrorNote error={error} />
-        </div>
+        </fieldset>
       </Sheet>
 
       {editing && (

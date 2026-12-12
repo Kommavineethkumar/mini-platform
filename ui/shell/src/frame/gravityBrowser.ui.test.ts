@@ -26,14 +26,14 @@ describe("the shell tells the Browser whether Gravity is on", () => {
   it("on every change, and to Notes (the note in front, gravityNotes.ui.test.ts) but no other app", () => {
     const browser = recorder(BROWSER_APP);
     const notes = recorder("dev.mini.notes");
-    const agent = recorder("dev.mini.agent");
+    const other = recorder("dev.mini.terminal");
     expect(browser.calls()).toEqual([]);
     labGravity.value = true;
     expect(browser.calls()).toEqual([{ on: true }]);
     labGravity.value = false;
     expect(browser.calls()).toEqual([{ on: true }, { on: false }]);
     expect(notes.calls()).toEqual([{ on: true }, { on: false }]);
-    expect(agent.calls()).toEqual([]);
+    expect(other.calls()).toEqual([]);
   });
 
   it("a new Browser document (or a reload) only while the lab is on", () => {
@@ -44,7 +44,7 @@ describe("the shell tells the Browser whether Gravity is on", () => {
     expect(late.calls()).toEqual([{ on: true }]);
     markReady(late.ctx); // a reload: the new document hears again
     expect(late.calls()).toEqual([{ on: true }, { on: true }]);
-    expect(recorder("dev.mini.agent", "a-1").calls()).toEqual([]);
+    expect(recorder("dev.mini.terminal", "t-1").calls()).toEqual([]);
   });
 
   it("tells the Editor too (the light on a place gone back to), on a change and to a new document while on", () => {
@@ -55,6 +55,16 @@ describe("the shell tells the Browser whether Gravity is on", () => {
     labGravity.value = false;
     expect(editor.calls()).toEqual([{ on: true }, { on: false }]);
     expect(recorder(EDITOR_APP, "e-off").calls()).toEqual([]);
+  });
+
+  it("tells the Agent too (where its pinned chats' spots are, apps/agent/src/core/placeMarks.ts), on a change and to a new document while on", () => {
+    const agent = recorder("dev.mini.agent", "a-1");
+    labGravity.value = true;
+    expect(agent.calls()).toEqual([{ on: true }]);
+    expect(recorder("dev.mini.agent", "a-late").calls()).toEqual([{ on: true }]);
+    labGravity.value = false;
+    expect(agent.calls()).toEqual([{ on: true }, { on: false }]);
+    expect(recorder("dev.mini.agent", "a-off").calls()).toEqual([]);
   });
 
   it("tells the Reader too (the light on a pinned PDF's place), on a change and to a new document while on", () => {

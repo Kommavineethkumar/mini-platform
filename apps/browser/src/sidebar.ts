@@ -20,7 +20,7 @@ import { siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
 import { activeTab, dispatch, noteSnoozed, refreshTabs, tabs, uid } from "./state";
-import { closedList, closeTab, copyAndToast, duplicateTab, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, sleepNow, splitTab, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
+import { closedList, closeTab, copyAndToast, duplicateTab, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, sleepNow, splitTab, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
 import { CLOSED_CAP, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
 import { thumbs } from "./thumbs";
@@ -75,12 +75,12 @@ const pagesShape = computed(() => {
 
 /**
  * What the sidebar is told about each tab's holder. A page held here reports its own live state; a holder that stopped
- * refreshing (closed, crashed) is not believed about loading any more, so its last "loading" cannot spin for good.
+ * refreshing (closed, crashed) is not a source of live loading, audio or agent prompts.
  */
 function entryOwners(now: number) {
   const me = viewInstance();
   const out: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; asking?: string }> = {};
-  for (const [id, o] of Object.entries(owners.value)) out[id] = now - o.at < OWNER_TTL ? o : { ...o, loading: undefined, asking: undefined };
+  for (const [id, o] of Object.entries(owners.value)) out[id] = now - o.at < OWNER_TTL ? o : { ...o, loading: undefined, audible: false, asking: undefined };
   for (const [id, p] of Object.entries(pages.value)) {
     if (!p.wvId) continue;
     const o = owners.value[id];
@@ -111,20 +111,29 @@ export const currentEntries = (now = Date.now()): SidebarEntry[] => {
   return [...live, ...closedEntries(closedList.value, { now, icons: siteIcons.value, room: MAX_ENTRIES - live.length })];
 };
 
-const liveEntries = (now: number): SidebarEntry[] =>
-  buildEntries(tabs.value, {
+const liveEntries = (now: number): SidebarEntry[] => {
+  const pageMap = pages.value;
+  let loading: Set<string> | undefined;
+  for (const id in pageMap) {
+    if (pageMap[id]?.loading) {
+      if (!loading) loading = new Set();
+      loading.add(id);
+    }
+  }
+  return buildEntries(tabs.value, {
     now,
     activeId: activeTab.value?.id ?? null,
     owners: entryOwners(now),
-    loading: new Set(Object.entries(pages.value).filter(([, p]) => p.loading).map(([id]) => id)),
+    loading,
     audible: audible.value,
     icons: siteIcons.value,
     thumbs: thumbs.value,
     engines: engineList.value.length > 1 ? menuCtx(engineOfTab) : undefined,
-    inspect: (id) => !!pages.value[id]?.wvId && !reportsUnsupported(automationOf(engineOfTab(id)), "inspect"),
+    inspect: (id) => !!pageMap[id]?.wvId && !reportsUnsupported(automationOf(engineOfTab(id)), "inspect"),
     mute: tabMuteStatus.value,
     asking: askingLines.value,
   });
+};
 
 /** Send what changed since the last publish. Safe to call often; calls coalesce. */
 export async function publishNow(): Promise<void> {
@@ -223,10 +232,11 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
     case "inspect": await inspectTab(e.id).catch((err) => mini.ui.toastError((err as Error).message)); break;
     case "resume": await resume(e.id); break;
     case "home": {
-      // Pins as places: once the place's page has loaded, bring it back to where the person was (placeSpot.ts).
-      if (e.spot) placeSpots().restoreOnLoad(e.id, e.url, e.spot, e.placeId);
-      // Look again (Labs, off): with an earlier reading of the place, the return says whether it changed since you were here.
-      await returnToPlace(e.id, e.url, () => reopenOrNavigate(e.id, e.url)).went;
+      // Look again may wait for an earlier reading before returning. Only arm the scroll restore if navigation starts.
+      await returnToPlace(e.id, e.url, () => {
+        if (e.spot) placeSpots().restoreOnLoad(e.id, e.url, e.spot, e.placeId);
+        return reopenOrNavigate(e.id, e.url);
+      }).went;
       break;
     }
     case "place": noteAtPlace(e.id); void placeSpots().restore(e.id, e.spot, (s) => evalIn(e.id, s), [0, 700], e.placeId); break;
@@ -260,10 +270,16 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
 }
 
 /** One sidebar command from the shell. Returns what the shell gets back in `commandResult`. */
-export async function handleSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string; kept?: string[] }> {
-  // Another Browser view may have changed the tab list since this one looked.
-  await refreshTabs().catch(() => {});
+export function handleSidebarCommand(name: string, args: unknown) {
+  const command = runSidebarCommand(name, args);
+  return name === "sidebar.close" ? trackSidebarClose(command) : command;
+}
+
+async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string; kept?: string[] }> {
   const a = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
+  // Dispatch activates optimistically. Even a locally known tab may have closed in another view.
+  if (name === "sidebar.activate" && !isClosedId(a.id)) await refreshTabs();
+  else await refreshTabs().catch(() => {});
   // Kin's question before a press: which of these closed tabs Reopen could still bring back. Reads only; publishes nothing.
   if (name === "sidebar.action" && a.action === KIN_KEPT_ACTION) return { ok: true, kept: await keptKinTabs(a.ids) };
   // Kin's "Reopen" names a tab that is closed, so it is not planned against the open tabs.

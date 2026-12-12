@@ -31,7 +31,7 @@ export interface Layers {
   partial: boolean;
 }
 
-const LAYER_NAMES: Record<Purpose, string> = {
+export const LAYER_NAMES: Record<Purpose, string> = {
   ads: "Ads", analytics: "Analytics", tags: "Tag managers", social: "Social", fonts: "Fonts", files: "Files and code",
   video: "Video", recording: "Session recording", errors: "Error reports", chat: "Support chat", payments: "Payments",
   consent: "Cookie banners", comments: "Comments", checks: "Bot checks", marketing: "Marketing", experiments: "Experiments",
@@ -80,7 +80,8 @@ export function layersOf(entries: readonly NetworkEntry[], top: string | null, s
 
 const files = (n: number) => `${n} ${n === 1 ? "script" : "scripts"}`;
 
-function size(bytes: number): string {
+/** "512 bytes", "61 kB", "1.2 MB". */
+export function sizeWords(bytes: number): string {
   if (bytes < 1024) return `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} kB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -88,7 +89,7 @@ function size(bytes: number): string {
 
 /** A layer's or a site's figures: "3 scripts · 410 kB", "2 scripts · over 88 kB", or "1 script" with no size known. */
 export function layerFigures(n: number, bytes: number | null, partial = false): string {
-  return bytes ? `${files(n)} · ${partial ? "over " : ""}${size(bytes)}` : files(n);
+  return bytes ? `${files(n)} · ${partial ? "over " : ""}${sizeWords(bytes)}` : files(n);
 }
 
 /** The line under the title: "14 scripts, 10 of them from other sites, which sent 82% of the script code." */

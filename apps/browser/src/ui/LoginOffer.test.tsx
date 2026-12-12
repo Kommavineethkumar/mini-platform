@@ -52,6 +52,21 @@ describe("saved-login offer (BRW-31)", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("asks Vault to fill only once while the same choice is pending", async () => {
+    let finish!: () => void;
+    list.mockResolvedValue([{ id: "fixture", title: "Example login" }]);
+    fill.mockReturnValue(new Promise<void>(resolve => { finish = resolve; }));
+    const onClose = vi.fn();
+    await act(async () => { render(h(LoginOfferPanel, { offer, x: 0, y: 0, onClose }), root); });
+    await settle();
+    const choice = button("Example login") as HTMLElement;
+    await act(() => { choice.click(); choice.click(); });
+    const attempts = fill.mock.calls.length;
+    await act(async () => { finish(); });
+    expect(attempts).toBe(1);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it("says a fill went through as a sign-in for this tab and site (Look again keeps the site no more), and a failed one does not", async () => {
     const { onSignedIn } = await import("../signIns");
     const heard: [string, string][] = [];

@@ -43,6 +43,7 @@ import { clearLassoSelection, runLassoOn, setLassoSelection, toShellRect } from 
 import { selectionSeamPlace } from "../state/seamQuote";
 import { BROWSER_APP } from "../state/layoutEditSites";
 import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
+import { isTeamFrameReader } from "../state/teamFrameRoute";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
 import { appReloads, wireAppReloads } from "../state/appReloads";
 import { readSettings } from "./settingsPush";
@@ -98,6 +99,65 @@ export function grantedFrameSrc(entryUrl: unknown, appId: string, viewId: string
   return `${hostUrl()}${entryUrl}?view=${enc(viewId)}&instance=${enc(instance)}`;
 }
 
+// Reuse a live file-grant path for the same immutable package (`appId + version + sha256`) within a shell session
+// (TTL 6h < host's 8h GRANT_IDLE_MS). Reopens, split panes and pop-outs then start loading the iframe at t=0ms without
+// waiting for `POST /token` AND hit 100% of the browser's HTTP + V8/JSC bytecode cache instead of a cold random URL.
+const GRANT_CACHE_TTL_MS = 6 * 3600_000;
+const entryUrlCache = new Map<string, { entryUrl: string; at: number }>();
+const entryCacheKey = (app: ShellApp): string | null =>
+  app.source !== "dev" && app.sha256 ? `${hostUrl()}|${app.id}|${app.version}|${app.sha256}` : null;
+
+function cachedEntryUrl(app: ShellApp): string | null {
+  const key = entryCacheKey(app);
+  if (!key) return null;
+  const hit = entryUrlCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at >= GRANT_CACHE_TTL_MS) {
+    entryUrlCache.delete(key);
+    return null;
+  }
+  return hit.entryUrl;
+}
+
+function rememberEntryUrl(app: ShellApp, entryUrl: unknown): void {
+  if (typeof entryUrl !== "string" || !GRANT_PATH.test(entryUrl) || entryUrl.includes("..") || entryUrl.includes("//")) return;
+  if (!entryUrl.includes(`/apps/${app.id}/`)) return;
+  const key = entryCacheKey(app);
+  if (!key) return;
+  if (entryUrlCache.size > 128 && !entryUrlCache.has(key)) {
+    const oldest = entryUrlCache.keys().next().value;
+    if (oldest !== undefined) entryUrlCache.delete(oldest);
+  }
+  entryUrlCache.set(key, { entryUrl, at: Date.now() });
+}
+
+/** Clear cached grant URLs (useful in tests or after host reconnect). */
+export function clearEntryUrlCache(): void {
+  entryUrlCache.clear();
+}
+
+// Short-TTL hover/focus prefetch for app settings so `hello` answers immediately on click without waiting for a GET.
+const SETTINGS_PREFETCH_TTL_MS = 10_000;
+const prefetchedSettings = new Map<string, { at: number; promise: Promise<Record<string, unknown>> }>();
+
+/** Pre-warm an app's settings on sidebar hover/focus so opening it skips the settings fetch wait. */
+export function prefetchAppOpen(appId: string): void {
+  const now = Date.now();
+  const prev = prefetchedSettings.get(appId);
+  if (prev && now - prev.at < SETTINGS_PREFETCH_TTL_MS) return;
+  const promise = readSettings(appId).catch(() => ({}));
+  prefetchedSettings.set(appId, { at: now, promise });
+}
+
+function takePrefetchedSettings(appId: string): Promise<Record<string, unknown>> {
+  const hit = prefetchedSettings.get(appId);
+  if (hit && Date.now() - hit.at < SETTINGS_PREFETCH_TTL_MS) {
+    prefetchedSettings.delete(appId);
+    return hit.promise;
+  }
+  return readSettings(appId).catch(() => ({}));
+}
+
 /**
  * One app view's iframe. `layered`: it lives in the frame layer (frame/layer/), which places it over its slot and
  * tells it when it moved; `hidden` then flips without remounting anything (the iframe keeps running). `handoff`: a pop-out
@@ -114,7 +174,7 @@ export function AppFrame(props: AppFrameProps) {
   if (!layered || mountedFrames.value.get(item.id)?.kind !== "parked") {
     binding.current = { app, context: activeContext.value };
   }
-  if (!binding.current) return null;
+  if (!binding.current || isTeamFrameReader(app.id, item.viewId)) return null;
   const bound = binding.current;
   const key = JSON.stringify([item.id, item.viewId, surface, frameIdentity(bound.context, bound.app)]);
   return <BoundAppFrame key={key} {...props} {...bound} />;
@@ -136,13 +196,21 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   const lastStop = useRef<LastStop | undefined>(undefined);
   // Apps that never say hello (no SDK) still lose the boot placeholder a moment after their page loaded.
   const [loaded, setLoaded] = useState(false);
-  const view = app.manifest.views.find((v) => v.id === item.viewId) ?? app.manifest.views[0];
+  const view = app.manifest.views.find((v) => v.id === item.viewId) ?? app.manifest.views.find(v => !isTeamFrameReader(app.id, v.id));
   const src = view ? frameSrc(app, view.id, item.id) : null;
   // Fixed for this document: a theme change reaches an open frame as messages, and must not navigate it.
   const bootSrc = useMemo(() => (src ? withBoot(src, app.id) : undefined), [src, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
   // Decided once for this frame: wait for the token and open on the grant path it names, or open on `src` at once.
   // (Changing the iframe's `src` attribute later would load the app a second time.)
   const [viaGrant] = useState(expectsEntryUrl);
+  // If we already hold a live grant URL for this exact immutable package (`version~sha256`), open the iframe at t=0ms
+  // without waiting for `POST /token` and hit 100% of the browser's HTTP + V8 bytecode cache.
+  const initialGrantedSrc = useMemo(() => {
+    if (!viaGrant || !view || !src) return undefined;
+    const hit = cachedEntryUrl(app);
+    const granted = hit ? grantedFrameSrc(hit, app.id, view.id, item.id) : null;
+    return granted ? withBoot(granted, app.id) : undefined;
+  }, [viaGrant, src, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
   // Latest props for handlers registered once per frame.
   const live = useRef({ item, app, hidden, handoff });
   live.current = { item, app, hidden, handoff };
@@ -196,8 +264,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     let gone = false;
     faultQuiet.current = false; setFault(null);
     let loadTimer: ReturnType<typeof setTimeout> | undefined;
-    // False while the iframe still waits for its address (`viaGrant`): the empty document's `load` is not the app's.
-    let opened = !viaGrant;
+    // False while the iframe still waits for its address (`viaGrant` without a cached grant): the empty document's `load` is not the app's.
+    let opened = !viaGrant || initialGrantedSrc !== undefined;
     const onLoad = () => {
       clearTimeout(loadTimer);
       // The document's load counts even when its handshake beat it here.
@@ -216,7 +284,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     };
     let renewedToken: string | undefined;
     // Prefetch app settings in parallel with iframe loading and token minting so `hello` answers immediately.
-    let initialSettingsP: ReturnType<typeof readSettings> | null = readSettings(app.id).catch(() => ({}));
+    let initialSettingsP: ReturnType<typeof readSettings> | null = takePrefetchedSettings(app.id);
     // Tokens last 24 h: push a fresh one before the app's expires (`token` message, CONTRACT § 5).
     let renewTimer: ReturnType<typeof setTimeout> | undefined;
     const scheduleRenew = (expiresAt?: number) => {
@@ -236,12 +304,15 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         frameIdentities.set(reg.ctx, frameIdentity(reg.ctx.context, app));
         if (reg.ctx.context) scheduleRenew(issued.expiresAt);
         if (viaGrant) {
-          // The token names the entry's grant path: open there (no 307 from the public name). A host that named none
-          // gets the public name, and the frames after this one stop waiting for their token.
           const granted = grantedFrameSrc(issued.entryUrl, app.id, view.id, item.id);
-          if (!granted) entryUrlMissing();
-          opened = true;
-          iframe.src = withBoot(granted ?? src, app.id);
+          if (granted) rememberEntryUrl(app, issued.entryUrl);
+          else entryUrlMissing();
+          if (!opened) {
+            // The token names the entry's grant path: open there (no 307 from the public name). A host that named none
+            // gets the public name, and the frames after this one stop waiting for their token.
+            opened = true;
+            iframe.src = withBoot(granted ?? src, app.id);
+          }
         }
       }
       return issued;
@@ -320,8 +391,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             const collab = scopes?.scope;
             scopeSent = scopes && !scopes.teamScope ? JSON.stringify(scopes) : "";
             // Where the document stands, read once: `init` carries it (a 1-shot `init`, the SDK's `InitBundle`), so an SDK
-            // that reads the bundle paints its first frame with the final values. The separate messages below still go
-            // out with the same values: an app built with an older SDK reads only those.
+            // that reads the bundle paints its first frame with the final values. When the SDK advertises `bundle: 1`, skip
+            // the redundant separate messages below; older SDKs without `bundle: 1` still receive them.
+            const bundled = msg.bundle === 1;
             const hiddenNow = live.current.hidden;
             const visibleNow = !hiddenNow && document.visibilityState === "visible";
             const connectedNow = connection.value === "online";
@@ -342,9 +414,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
               }),
               ...(msg.id ? { re: msg.id } : {}),
             });
+            reg.ctx.bundledInit = bundled;
             markReady(reg.ctx);
             if (scopes?.teamScope) pushScope();
-            post(reg.ctx, { type: "events.status", connected: connectedNow });
+            if (!bundled) post(reg.ctx, { type: "events.status", connected: connectedNow });
             ho?.ready(reg.ctx);
             setPhase("ready");
             timer.finish(true);
@@ -354,11 +427,13 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             reportStarted(a);
             // A new document always hears where it stands, whatever the last one was told.
             visSent.current = visibleNow;
-            post(reg.ctx, { type: "visibility", visible: visibleNow });
-            post(reg.ctx, { type: "lifecycle", state: lifecycleOf(hiddenNow) });
-            // A frame that loads after the setting or the layout changed still starts from the right values.
-            post(reg.ctx, { type: "motion", motion: motionNow, ...(getMotion() === "off" ? { off: true } : {}) });
-            post(reg.ctx, { type: "sidebar", visible: sidebarNow });
+            if (!bundled) {
+              post(reg.ctx, { type: "visibility", visible: visibleNow });
+              post(reg.ctx, { type: "lifecycle", state: lifecycleOf(hiddenNow) });
+              // A frame that loads after the setting or the layout changed still starts from the right values.
+              post(reg.ctx, { type: "motion", motion: motionNow, ...(getMotion() === "off" ? { off: true } : {}) });
+              post(reg.ctx, { type: "sidebar", visible: sidebarNow });
+            }
             // Glide's chord (lab `labs.glide`) is forwarded by the frame only while the lab is on; nothing is sent with it off.
             // With Copy as call's ring up (frame/PastedHand.tsx) it is also asked to say an Escape or a press on its page.
             if (labGlide.peek() || pastedHandUp()) post(reg.ctx, { type: "shell.chords", glide: labGlide.peek(), ...(pastedHandUp() ? { dismiss: true } : {}) });
@@ -371,7 +446,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             if (tailWatched.peek()) post(reg.ctx, { type: "tail.watch", on: true });
             // Baton (lab `labs.baton`): a Notes frame hears the switch only while the lab is on (state/baton.ts).
             postBatonTo(reg.ctx);
-            post(reg.ctx, { type: "audience", audience: audienceNow });
+            if (!bundled) post(reg.ctx, { type: "audience", audience: audienceNow });
             if (a.id === DASHBOARD_APP) { postToDashboard(); postDashWrite(); void postLibraryToDashboard(); }
           } catch (e) {
             if (gone || thisDoc !== handoffDoc) break;
@@ -643,7 +718,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   return (
     <>
       <iframe
-        key={`${src}:${attempt}`} ref={ref} src={viaGrant ? undefined : bootSrc} data-item={item.id}
+        key={`${src}:${attempt}`} ref={ref} src={viaGrant ? initialGrantedSrc : bootSrc} data-item={item.id}
         data-native={app.manifest.capabilities?.some((c) => c.id === "host.webview") ? "1" : undefined}
         title={`${app.manifest.name}${view.title && view.title !== app.manifest.name ? ` · ${view.title}` : ""}`}
         sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="clipboard-read; clipboard-write; microphone" referrerpolicy="no-referrer"

@@ -115,7 +115,7 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
   const [surface, setSurface] = useState<SurfaceId>("play");
   const [dock, setDock] = useState<DockState>({ panes: [], open: false, grab: null });
   const [size, setSize] = useState({ right: 56, bottom: 45 });
-  const [width, setWidth] = useState(1280);
+  const [layout, setLayout] = useState<DockLayout>(() => layoutFor(1280));
   const [spotter, setSpotter] = useState(false);
   const [message, setMessage] = useState("");
   const [incoming, setIncoming] = useState<{ text: string } | null>(null);
@@ -128,7 +128,7 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
   useEffect(() => {
     const el = root.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(([entry]) => entry && setWidth(entry.contentRect.width));
+    const watch = new ResizeObserver(([entry]) => entry && setLayout(layoutFor(entry.contentRect.width)));
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
@@ -139,7 +139,6 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
     setSurface("notebook");
   }, [open?.seq]);
 
-  const layout = layoutFor(width);
   const shown = dock.open && dock.panes.length > 0;
   const focusSurface = () => root.current?.querySelector<HTMLElement>('[data-region="surface"]')?.focus();
   const go = (id: SurfaceId) => { setSurface(id); setMessage(SURFACES.find((s) => s.id === id)!.label); };

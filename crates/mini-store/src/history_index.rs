@@ -20,6 +20,7 @@
 use super::*;
 use crate::sealed::hist_aad;
 use std::collections::HashMap;
+use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 /// Above this many history rows the index is not built (memory bound) and search falls back to the scan.
 pub(crate) const MAX_ROWS: i64 = 200_000;
@@ -29,30 +30,61 @@ struct Row {
     /// `char::to_lowercase` of each field: a superset prefilter for `contains_folded`, which confirms a hit.
     url_low: String,
     title_low: String,
+    url_ascii: bool,
+    title_ascii: bool,
 }
 
 fn fold(s: &str) -> String {
-    s.chars().flat_map(char::to_lowercase).collect()
+    if s.is_ascii() {
+        s.to_ascii_lowercase()
+    } else {
+        s.chars().flat_map(char::to_lowercase).collect()
+    }
+}
+
+/// 64-bit ASCII byte-presence fingerprint over already-folded text: bit `b & 63` is set for every ASCII byte
+/// `b` in `[0x20, 0x7e]` (excluding whitespace). Since `Row::matches` requires a substring hit in `title_low`
+/// or `url_low`, any query whose mask has a bit absent from a row's union mask cannot match that row.
+#[inline]
+fn ascii_mask(s: &str) -> u64 {
+    let mut m = 0u64;
+    for &b in s.as_bytes() {
+        if b > b' ' && b < 0x7f {
+            m |= 1u64 << (b & 63);
+        }
+    }
+    m
 }
 
 impl Row {
     fn new(e: HistoryEntry) -> Self {
-        Self { url_low: fold(&e.url), title_low: fold(&e.title), e }
+        let url_ascii = e.url.is_ascii();
+        let title_ascii = e.title.is_ascii();
+        let url_low = if url_ascii { e.url.to_ascii_lowercase() } else { fold(&e.url) };
+        let title_low = if title_ascii { e.title.to_ascii_lowercase() } else { fold(&e.title) };
+        Self { url_low, title_low, url_ascii, title_ascii, e }
+    }
+    fn mask(&self) -> u64 {
+        ascii_mask(&self.url_low) | ascii_mask(&self.title_low)
     }
     fn key(&self) -> (i64, &str) {
         (self.e.visited_at, self.e.id.as_str())
     }
     /// The same predicate as the scan (`contains_folded` on title or url), with a cheap substring prefilter first:
     /// every `contains_folded` hit is a substring of the folded text, so the prefilter never drops one.
+    /// When a field is pure ASCII, every char maps 1:1 to its folded byte so `contains` is already exact.
+    #[inline]
     fn matches(&self, t: &str) -> bool {
-        (self.title_low.contains(t) && contains_folded(&self.e.title, t))
-            || (self.url_low.contains(t) && contains_folded(&self.e.url, t))
+        (self.title_low.contains(t) && (self.title_ascii || contains_folded(&self.e.title, t)))
+            || (self.url_low.contains(t) && (self.url_ascii || contains_folded(&self.e.url, t)))
     }
 }
 
 /// Every history row, ascending by `(visited_at, id)` (the scan's order, reversed).
 pub(crate) struct HistoryIndex {
     rows: Vec<Row>,
+    /// Parallel 8-byte ASCII masks so search queries reject non-matches without chasing row string pointers.
+    masks: Vec<u64>,
     at_of: HashMap<String, i64>,
 }
 
@@ -61,8 +93,9 @@ impl HistoryIndex {
         let mut rows: Vec<Row> = entries.into_iter().map(Row::new).collect();
         rows.sort_unstable_by(|a, b| a.key().cmp(&b.key()));
         rows.dedup_by(|a, b| a.e.id == b.e.id);
+        let masks = rows.iter().map(Row::mask).collect();
         let at_of = rows.iter().map(|r| (r.e.id.clone(), r.e.visited_at)).collect();
-        Self { rows, at_of }
+        Self { rows, masks, at_of }
     }
 
     fn find(&self, at: i64, id: &str) -> Result<usize, usize> {
@@ -74,13 +107,17 @@ impl HistoryIndex {
         if let Some(&at) = self.at_of.get(&e.id) {
             if let Ok(i) = self.find(at, &e.id) {
                 self.rows.remove(i);
+                self.masks.remove(i);
             }
         }
         let i = match self.find(e.visited_at, &e.id) {
             Ok(i) | Err(i) => i,
         };
         self.at_of.insert(e.id.clone(), e.visited_at);
-        self.rows.insert(i, Row::new(e));
+        let row = Row::new(e);
+        let mask = row.mask();
+        self.rows.insert(i, row);
+        self.masks.insert(i, mask);
     }
 
     fn set_title(&mut self, id: &str, title: &str) {
@@ -88,7 +125,9 @@ impl HistoryIndex {
         if let Ok(i) = self.find(at, id) {
             let r = &mut self.rows[i];
             r.e.title = title.to_string();
-            r.title_low = fold(title);
+            r.title_ascii = title.is_ascii();
+            r.title_low = if r.title_ascii { title.to_ascii_lowercase() } else { fold(title) };
+            self.masks[i] = r.mask();
         }
     }
 
@@ -108,14 +147,9 @@ impl HistoryIndex {
     /// without the scan's 100,000-row ceiling.
     pub(crate) fn query(&self, q: &HistoryQuery, before_row: Option<(i64, &str)>) -> Vec<HistoryEntry> {
         let limit = if q.limit == 0 { 50 } else { q.limit.min(1000) };
-        let tokens: Vec<String> = q
-            .q
-            .as_deref()
-            .unwrap_or("")
-            .to_lowercase()
-            .split_whitespace()
-            .map(String::from)
-            .collect();
+        let q_low = q.q.as_deref().map(fold).unwrap_or_default();
+        let tokens: Vec<&str> = q_low.split_whitespace().collect();
+        let q_mask: u64 = tokens.iter().fold(0u64, |acc, t| acc | ascii_mask(t));
         let start = q.since.map_or(0, |s| self.rows.partition_point(|r| r.e.visited_at < s));
         let mut end = self.rows.len();
         if let Some(b) = q.before {
@@ -128,7 +162,12 @@ impl HistoryIndex {
         if start >= end {
             return out;
         }
-        for r in self.rows[start..end].iter().rev() {
+        let has_tokens = !tokens.is_empty();
+        for i in (start..end).rev() {
+            if q_mask != 0 && (self.masks[i] & q_mask) != q_mask {
+                continue;
+            }
+            let r = &self.rows[i];
             let a = &r.e.actor;
             if q.actor_kind.as_ref().is_some_and(|k| *k != a.kind)
                 || q.run.as_ref().is_some_and(|run| a.run.as_ref() != Some(run))
@@ -142,7 +181,7 @@ impl HistoryIndex {
                 Some(p) if a.profile.as_deref() != Some(p) => continue,
                 Some(_) => {}
             }
-            if !tokens.iter().all(|t| r.matches(t)) {
+            if has_tokens && !tokens.iter().all(|t| r.matches(t)) {
                 continue;
             }
             out.push(r.e.clone());
@@ -177,18 +216,22 @@ struct Slot {
 
 #[derive(Default)]
 pub(crate) struct HistoryIndexCache {
-    slot: Mutex<Slot>,
+    slot: RwLock<Slot>,
 }
 
 impl HistoryIndexCache {
-    fn lock(&self) -> MutexGuard<'_, Slot> {
-        self.slot.lock().unwrap_or_else(|p| p.into_inner())
+    fn read(&self) -> RwLockReadGuard<'_, Slot> {
+        self.slot.read().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn write(&self) -> RwLockWriteGuard<'_, Slot> {
+        self.slot.write().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Lifecycle change (called by `Protection::set` under the state write lock). Returns the displaced index so
     /// the caller frees it after releasing the lock.
     pub(crate) fn reset(&self) -> Option<HistoryIndex> {
-        let mut s = self.lock();
+        let mut s = self.write();
         if let Some(b) = s.build.as_mut() {
             b.poisoned = true;
         }
@@ -202,7 +245,7 @@ impl HistoryIndexCache {
 
     /// A committed insert or import (call under the write guard).
     pub(crate) fn inserted(&self, e: &HistoryEntry) {
-        let mut s = self.lock();
+        let mut s = self.write();
         if let Some(b) = s.build.as_mut() {
             b.pending.push(Op::Upsert(e.clone()));
         }
@@ -213,7 +256,7 @@ impl HistoryIndexCache {
 
     /// A committed title change (call under the write guard).
     pub(crate) fn titled(&self, id: &str, title: &str) {
-        let mut s = self.lock();
+        let mut s = self.write();
         if let Some(b) = s.build.as_mut() {
             b.pending.push(Op::Title(id.to_string(), title.to_string()));
         }
@@ -223,16 +266,16 @@ impl HistoryIndexCache {
     }
 
     pub(crate) fn query(&self, q: &HistoryQuery, before_row: Option<(i64, &str)>) -> Option<Vec<HistoryEntry>> {
-        self.lock().index.as_ref().map(|ix| ix.query(q, before_row))
+        self.read().index.as_ref().map(|ix| ix.query(q, before_row))
     }
 
     pub(crate) fn is_built(&self) -> bool {
-        self.lock().index.is_some()
+        self.read().index.is_some()
     }
 
     /// Start a build for key generation `epoch`; `None` while another build runs (the caller scans instead).
     fn begin(&self, epoch: u64) -> Option<u64> {
-        let mut s = self.lock();
+        let mut s = self.write();
         if s.build.is_some() || s.index.is_some() {
             return None;
         }
@@ -244,18 +287,22 @@ impl HistoryIndexCache {
 
     /// Install the build when nothing invalidated it and the key generation is still `epoch_now`.
     fn finish(&self, ticket: u64, epoch_now: u64, entries: Option<Vec<HistoryEntry>>) -> bool {
-        let mut s = self.lock();
-        let Some(b) = s.build.take_if(|b| b.ticket == ticket) else { return false };
-        let Some(entries) = entries else { return false };
-        if b.poisoned || b.epoch != epoch_now {
-            return false;
-        }
-        let mut ix = HistoryIndex::from_entries(entries);
-        for op in b.pending {
-            ix.apply(op);
-        }
-        s.index = Some(ix);
-        true
+        // Build the sorted/folded index outside the lock so concurrent readers and writers aren't stalled.
+        let built = entries.map(HistoryIndex::from_entries);
+        let (ok, discard) = {
+            let mut s = self.write();
+            match (s.build.take_if(|b| b.ticket == ticket), built) {
+                (Some(b), Some(mut ix)) if !b.poisoned && b.epoch == epoch_now => {
+                    for op in b.pending {
+                        ix.apply(op);
+                    }
+                    (true, s.index.replace(ix))
+                }
+                (_, leftover) => (false, leftover),
+            }
+        };
+        drop(discard);
+        ok
     }
 }
 
@@ -477,7 +524,7 @@ mod tests {
         assert!(cache.finish(t, epoch, Some(snapshot)), "an insert during the build is replayed, not fatal");
         let late = HistoryQuery { q: Some("late".into()), limit: 10, ..Default::default() };
         assert_eq!(cache.query(&late, None).unwrap().len(), 1);
-        assert_eq!(cache.lock().index.as_ref().unwrap().len(), 5, "4 seeded rows left plus the late one, no duplicate");
+        assert_eq!(cache.read().index.as_ref().unwrap().len(), 5, "4 seeded rows left plus the late one, no duplicate");
 
         cache.invalidate();
         let t = cache.begin(epoch).unwrap();

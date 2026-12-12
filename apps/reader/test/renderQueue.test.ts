@@ -244,6 +244,27 @@ describe('RenderQueue cancel and reset', () => {
     expect(a2.cancels).toBe(0);
   });
 
+  it('waits for a cancelled redraw to settle before starting the same page, without blocking another page', async () => {
+    const q = new RenderQueue(2);
+    const oldPage = probe('page', 1);
+    const replacement = probe('page', 1);
+    const otherPage = probe('other page', 2);
+    q.request(oldPage.job);
+    await tick();
+    q.cancel('page');
+    q.request(replacement.job);
+    q.request(otherPage.job);
+    await tick();
+    expect(replacement.runs).toBe(0);
+    expect(otherPage.runs).toBe(1);
+    oldPage.d.resolve();
+    await tick();
+    expect(replacement.runs).toBe(1);
+    replacement.d.resolve();
+    otherPage.d.resolve();
+    await q.idle();
+  });
+
   it('after reset no pending job run is ever called', async () => {
     const q = new RenderQueue(1);
     const a = probe('a', 1);

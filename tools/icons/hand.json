@@ -1,0 +1,6 @@
+{
+  "lay1": "<rect width=\"18\" height=\"16\" x=\"3\" y=\"4\" rx=\"2\"/>",
+  "lay2": "<rect width=\"18\" height=\"16\" x=\"3\" y=\"4\" rx=\"2\"/><path d=\"M14 4v16\"/>",
+  "lay3": "<rect width=\"18\" height=\"16\" x=\"3\" y=\"4\" rx=\"2\"/><path d=\"M14 4v10M3 14h18\"/>",
+  "lay4": "<rect width=\"18\" height=\"16\" x=\"3\" y=\"4\" rx=\"2\"/><path d=\"M12 4v16M3 12h18\"/>"
+}

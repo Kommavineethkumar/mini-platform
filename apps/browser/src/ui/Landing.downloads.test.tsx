@@ -53,7 +53,7 @@ describe("Downloads land: unhappy paths", () => {
     await act(() => { btn("Take secret.pdf off the shelf").click(); });
     expect(cards()).toHaveLength(0);
     expect(L.shelf.value).toHaveLength(0);
-    expect(storage.get("browser.downloadShelf")).toEqual([]);
+    expect(storage.has("browser.downloadShelf")).toBe(false);
   });
 
   it("keeps a private removal when a saved removal is read back later", async () => {
@@ -64,6 +64,60 @@ describe("Downloads land: unhappy paths", () => {
     await act(() => { L.takeOffShelf(must(live.downloads.value[0]).id); });
     await act(async () => { await L.openShelf(); });
     expect(L.shelf.value).toHaveLength(0);
+  });
+
+  it("does not forget previous shelf removals when a new removal happens before the list loads", async () => {
+    on(false);
+    await finish("old", "old.pdf");
+    await finish("next", "next.pdf");
+    await act(() => { on(true); });
+    await show();
+    const old = must(live.downloads.value.find(d => d.name === "old.pdf")).id;
+    const next = must(live.downloads.value.find(d => d.name === "next.pdf")).id;
+    const key = "browser.downloadShelf";
+    storage.set(key, [old]);
+    let release!: (value: unknown) => void;
+    const held = new Promise(resolve => { release = resolve; });
+    const get = mini.kv.get.bind(mini.kv);
+    let observed = false;
+    const spy = vi.spyOn(mini.kv, "get").mockImplementation((k, workspace) => {
+      if (k === key && !observed) { observed = true; return held as ReturnType<typeof mini.kv.get>; }
+      return get(k, workspace);
+    });
+    const opened = L.openShelf();
+    try {
+      expect(observed).toBe(true);
+      await act(() => { L.takeOffShelf(next); });
+      release([old]);
+      await opened;
+      await vi.waitFor(() => expect(storage.get(key)).toEqual([next, old]));
+      expect(L.shelf.value).toEqual([]);
+    } finally { release([old]); spy.mockRestore(); }
+  });
+
+  it("reloads saved shelf removals on the next open after a temporary read failure", async () => {
+    on(false);
+    await finish("dismissed", "dismissed.pdf");
+    await finish("kept", "kept.pdf");
+    const dismissed = must(live.downloads.value.find(d => d.name === "dismissed.pdf")).id;
+    const key = "browser.downloadShelf";
+    storage.set(key, [dismissed]);
+    const get = mini.kv.get.bind(mini.kv);
+    let reads = 0;
+    const spy = vi.spyOn(mini.kv, "get").mockImplementation((name, workspace) => {
+      if (name === key && ++reads === 1) return Promise.reject(new Error("Temporary storage outage"));
+      return get(name, workspace);
+    });
+    try {
+      on(true);
+      await show();
+      await act(async () => { await L.openShelf(); });
+      expect(reads).toBe(1);
+      await act(() => { L.closeStrip(); });
+      await act(async () => { await L.openShelf(); });
+      expect(L.shelf.value.map(row => row.name)).toEqual(["kept.pdf"]);
+      expect(reads).toBe(2);
+    } finally { spy.mockRestore(); }
   });
 
   it("settles the next card even when the strip was closed with the pointer on it", async () => {

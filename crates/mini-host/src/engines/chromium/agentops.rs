@@ -101,14 +101,24 @@ impl Chromium {
     // ------------------------------------------------------------------------------------- frames
 
     pub(super) async fn collect_frames(&self, t: &Tab, b: &Arc<Browser>) -> MiniResult<Vec<FrameRec>> {
-        let tree = b.cdp.send("Page.getFrameTree", json!({}), Some(&t.session)).await?;
+        let children = t.auto.children();
+        let main_fut = b.cdp.send("Page.getFrameTree", json!({}), Some(&t.session));
+        let child_futs = children.iter().map(|(sess, child)| {
+            let b = b.clone();
+            let sess = sess.clone();
+            let parent = child.parent.clone();
+            async move {
+                b.cdp.send("Page.getFrameTree", json!({}), Some(&sess)).await.ok().map(|tr| (sess, parent, tr))
+            }
+        });
+        let (tree, child_trees) = tokio::join!(main_fut, futures_util::future::join_all(child_futs));
+        let tree = tree?;
         let mut out = flatten_tree(&tree, &t.session, None);
-        for (sess, child) in t.auto.children() {
-            if let Ok(tr) = b.cdp.send("Page.getFrameTree", json!({}), Some(&sess)).await {
-                for f in flatten_tree(&tr, &sess, child.parent.as_deref()) {
-                    if !out.iter().any(|x| x.id == f.id) {
-                        out.push(f);
-                    }
+        let mut seen: std::collections::HashSet<String> = out.iter().map(|f| f.id.clone()).collect();
+        for (sess, parent, tr) in child_trees.into_iter().flatten() {
+            for f in flatten_tree(&tr, &sess, parent.as_deref()) {
+                if seen.insert(f.id.clone()) {
+                    out.push(f);
                 }
             }
         }
@@ -160,14 +170,15 @@ impl Chromium {
         let s = Some(session);
         let r = b.cdp.send("Page.createIsolatedWorld", json!({ "frameId": frame, "worldName": WORLD_NAME, "grantUniveralAccess": false }), s).await?;
         let ctx = r["executionContextId"].as_i64().ok_or_else(|| upstream("The engine did not create a script world."))?;
-        // The `watch` forwarder rides along with the check, so a world never runs the agent without it.
-        let check = format!("{},typeof globalThis.__miniAutomation", autoplan::watch_forwarder_js(&t.auto.watch_bind, &t.auto.watch_event));
-        let has = b.cdp.send("Runtime.evaluate", json!({ "expression": check, "contextId": ctx, "returnByValue": true }), s).await?;
-        if has["result"]["value"].as_str() != Some("object") {
-            let r = b.cdp.send("Runtime.evaluate", json!({ "expression": PAGE_AGENT_JS, "contextId": ctx }), s).await?;
-            if r.get("exceptionDetails").is_some() {
-                return Err(upstream("The page script could not start in this frame."));
-            }
+        // Install the watch forwarder and page agent in a single round-trip when the world does not yet have it.
+        let init = format!(
+            "{};if(typeof globalThis.__miniAutomation!=='object'){{{}}}",
+            autoplan::watch_forwarder_js(&t.auto.watch_bind, &t.auto.watch_event),
+            PAGE_AGENT_JS
+        );
+        let r = b.cdp.send("Runtime.evaluate", json!({ "expression": init, "contextId": ctx }), s).await?;
+        if r.get("exceptionDetails").is_some() {
+            return Err(upstream("The page script could not start in this frame."));
         }
         t.auto.set_world(session, frame, ctx);
         Ok(ctx)
@@ -367,9 +378,10 @@ impl Chromium {
     pub async fn stored_op(&self, id: &str, app: &str) -> MiniResult<Value> {
         let (t, b) = self.owned(id, app)?;
         let (top, hosts) = t.auto.sites_hosts();
-        let cookies = if hosts.is_empty() {
-            Value::Null
-        } else {
+        let cookies_fut = async {
+            if hosts.is_empty() {
+                return Value::Null;
+            }
             let urls: Vec<String> = hosts.iter().flat_map(|h| [format!("https://{h}/"), format!("http://{h}/")]).collect();
             match b.cdp.send("Network.getCookies", json!({ "urls": urls }), Some(&t.session)).await {
                 Ok(r) => {
@@ -381,27 +393,39 @@ impl Chromium {
             }
         };
         // Other site data: what Chromium counts for each host's own origin (`Storage.getUsageAndQuota`), the page's own
-        // host first, at most `MAX_DATA_ORIGINS` of them. The HTTP cache is not counted per origin, so it is not listed.
-        let data = if hosts.is_empty() {
-            Value::Null
-        } else {
+        // host first, at most `MAX_DATA_ORIGINS` of them. Queried concurrently to turn 20 serial round-trips into 1.
+        let data_fut = async {
+            if hosts.is_empty() {
+                return Value::Null;
+            }
+            let futs = hosts.iter().take(MAX_DATA_ORIGINS).map(|h| {
+                let b = b.clone();
+                let sess = t.session.clone();
+                let h = h.clone();
+                async move {
+                    let r = b.cdp.send("Storage.getUsageAndQuota", json!({ "origin": format!("https://{h}") }), Some(&sess)).await.ok()?;
+                    Some((h, r))
+                }
+            });
+            let results = futures_util::future::join_all(futs).await;
             let mut seen: Vec<(String, Vec<String>, Option<u64>)> = Vec::new();
             let mut read_any = false;
-            for h in hosts.iter().take(MAX_DATA_ORIGINS) {
-                if let Ok(r) = b.cdp.send("Storage.getUsageAndQuota", json!({ "origin": format!("https://{h}") }), Some(&t.session)).await {
-                    read_any = true;
-                    let (kinds, bytes) = sites::cdp_usage_kinds(&r);
-                    if !kinds.is_empty() {
-                        seen.push((h.clone(), kinds, bytes));
-                    }
+            for (h, r) in results.into_iter().flatten() {
+                read_any = true;
+                let (kinds, bytes) = sites::cdp_usage_kinds(&r);
+                if !kinds.is_empty() {
+                    seen.push((h, kinds, bytes));
                 }
             }
             if read_any { sites::data_summary(seen, &hosts) } else { Value::Null }
         };
-        let page = match self.collect_frames(&t, &b).await.and_then(|frames| self.main_of(&t, &frames).map(|m| (m.session.clone(), m.id.clone()))) {
-            Ok((session, frame)) => self.agent_call(&t, &b, &session, &frame, "stored", &[]).await.unwrap_or(Value::Null),
-            Err(_) => Value::Null,
+        let page_fut = async {
+            match self.collect_frames(&t, &b).await.and_then(|frames| self.main_of(&t, &frames).map(|m| (m.session.clone(), m.id.clone()))) {
+                Ok((session, frame)) => self.agent_call(&t, &b, &session, &frame, "stored", &[]).await.unwrap_or(Value::Null),
+                Err(_) => Value::Null,
+            }
         };
+        let (cookies, data, page) = tokio::join!(cookies_fut, data_fut, page_fut);
         Ok(json!({ "top": top, "cookies": cookies, "data": data, "local": page.get("local").cloned().unwrap_or(Value::Null), "session": page.get("session").cloned().unwrap_or(Value::Null) }))
     }
 
@@ -684,16 +708,29 @@ impl Chromium {
             return Err(err::dialog_open());
         }
         self.run_cmds(id, app, ticket, cmds).await?;
-        let may_navigate = matches!(a.action, Action::Click | Action::DblClick | Action::Press | Action::Type);
+        let may_navigate = match a.action {
+            Action::Click | Action::DblClick | Action::Press => true,
+            Action::Type => a.text.as_deref().is_some_and(|s| s.contains('\n') || s.contains('\r')),
+            _ => false,
+        };
         let mut navigated = false;
         if may_navigate {
-            let until = Instant::now() + NAV_SETTLE;
-            while Instant::now() < until && !t.auto.dialog_open() {
+            let until = tokio::time::Instant::now() + NAV_SETTLE;
+            loop {
+                let notified = t.auto.signal.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
                 if t.auto.nav_started() > nav0 {
                     navigated = true;
                     break;
                 }
-                tokio::time::sleep(Duration::from_millis(15)).await;
+                if t.auto.dialog_open() || tokio::time::Instant::now() >= until {
+                    break;
+                }
+                tokio::select! {
+                    _ = &mut notified => {}
+                    _ = tokio::time::sleep_until(until) => break,
+                }
             }
             self.later_title(id);
         }

@@ -387,3 +387,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Possible host CR:** let an app's own cancel of a run it started skip "ask" rules. Not proposed now.
 - **Release note:** Notes adds one more exact id to `actions.invoke` (a wider permission, KI2: needs a version bump if 1.5.0 has shipped). Recipes adds an action and an output field, so it needs a version bump past 1.3.2 and `packages/catalog.json` regenerated.
 - **Status:** proposed
+### Desktop runtime capabilities for Mini apps
+
+- **From** desktop, following the Linux compatibility review.
+- **Status** implemented in the host, desktop and SDK. `RunningHost::attach_desktop_capabilities` registers a weak provider after the host starts. The authenticated `GET /api/v1/desktop/capabilities` route and `mini.desktopCapabilities()` return the typed snapshot or null. `Delivery::platform_state` reads the in-memory notification state without loading preferences.

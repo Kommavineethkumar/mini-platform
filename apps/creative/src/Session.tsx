@@ -4,7 +4,8 @@
 //
 // The board is always usable. Starting the session adds what a room of people needs while they are together: a host,
 // a countdown, raised hands, reactions, and one card put on screen for everyone. All of that is the SDK's live layer.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { memo } from "preact/compat";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { liveSession, mini, type LiveSession } from "@mini/sdk";
 import {
   Banner, Button, Chip, CollabStatusPill, DoorwayPresence, doorwayLab, EmptyPanel, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, Pill, PresenceStack, Segmented, Select, Spinner,
@@ -34,7 +35,7 @@ type LaneOption = { value: string; label: string };
 
 interface CardProps { view: CardView; laneOptions: LaneOption[]; lane: Lane; readonly: boolean; onScreen: boolean; canShow: boolean; act: CardActions }
 
-function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act }: CardProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const { card } = view;
   const short = oneLine(card.text, 40);
@@ -82,11 +83,11 @@ function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act }:
       )}
     </li>
   );
-}
+});
 
 interface LaneProps { view: LaneView; laneOptions: LaneOption[]; readonly: boolean; spot: string | null; canShow: boolean; act: CardActions; onAdd: (lane: string, text: string) => void }
 
-function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd }: LaneProps) {
   const [text, setText] = useState("");
   const { lane, cards } = view;
   const add = () => {
@@ -111,7 +112,7 @@ function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd }: 
       )}
     </section>
   );
-}
+});
 
 interface LiveBoardState {
   running: boolean;
@@ -204,49 +205,63 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
   const cards = useMemo(() => new Map(board.lanes.flatMap((l) => l.cards.map((c) => [c.id, c] as const))), [board]);
   const shown = spot === null ? undefined : cards.get(spot);
 
-  const failed = (what: string) => (e: unknown) => setNotice({ text: `${what}: ${explain(e)}`, tone: "error" });
-  const host = (p: Promise<{ ok: true } | { ok: false; reason: string }> | undefined) => {
+  const failed = useCallback((what: string) => (e: unknown) => setNotice({ text: `${what}: ${explain(e)}`, tone: "error" }), []);
+  const host = useCallback((p: Promise<{ ok: true } | { ok: false; reason: string }> | undefined) => {
     void p?.then((r) => { if (!r.ok) setNotice({ text: liveRefusalText(r.reason), tone: "error" }); });
-  };
+  }, []);
 
-  const act: CardActions = {
+  const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live });
+  ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live };
+  const lastLookRef = useRef<{ live: LiveSession | null; id: string | null }>({ live: null, id: null });
+
+  const act = useMemo<CardActions>(() => ({
     vote(c) {
-      if (!room) return;
-      if (!c.mine) { room.update(voteId(c.id, me.id), { t: "vote", card: c.id, by: me, at: Date.now() }).catch(failed("Your vote was not counted")); return; }
+      const { room: r, entries, me: self } = ctxRef.current;
+      if (!r) return;
+      if (!c.mine) { r.update(voteId(c.id, self.id), { t: "vote", card: c.id, by: self, at: Date.now() }).catch(failed("Your vote was not counted")); return; }
       // Every vote of mine for the card, in case another client stored one under a different id.
-      const mine = rs.entries.filter((e) => e.value.t === "vote" && e.value.card === c.id && e.value.by.id === me.id);
-      room.batch(mine.map((e) => ({ op: "del" as const, id: e.id }))).catch(failed("Your vote could not be taken back"));
+      const mine = entries.filter((e) => e.value.t === "vote" && e.value.card === c.id && e.value.by.id === self.id);
+      r.batch(mine.map((e) => ({ op: "del" as const, id: e.id }))).catch(failed("Your vote could not be taken back"));
     },
     move(c, lane) {
-      if (lane !== c.card.lane) room?.patch(c.id, { lane }, c.card).catch(failed("The card was not moved"));
+      if (lane !== c.card.lane) ctxRef.current.room?.patch(c.id, { lane }, c.card).catch(failed("The card was not moved"));
     },
     rewrite(c, text) {
-      room?.patch(c.id, { text }, c.card).catch(failed("The card was not changed"));
+      ctxRef.current.room?.patch(c.id, { text }, c.card).catch(failed("The card was not changed"));
     },
     remove(c) {
-      if (!room) return;
-      if (spot === c.id && canShow) host(live?.spotlight(null));
-      room.batch(removalOf(rs.entries, c.id)).catch(failed("The card was not deleted"));
+      const { room: r, entries, spot: sp, canShow: cs, live: lv } = ctxRef.current;
+      if (!r) return;
+      if (sp === c.id && cs) host(lv?.spotlight(null));
+      r.batch(removalOf(entries, c.id)).catch(failed("The card was not deleted"));
     },
-    show(id) { host(live?.spotlight(id)); },
-    look(id) { live?.lookAt(id); },
-  };
+    show(id) { host(ctxRef.current.live?.spotlight(id)); },
+    look(id) {
+      const lv = ctxRef.current.live;
+      if (!lv) return;
+      // Clicking a card fires both pointerdown and focusin in the same gesture; avoid sending duplicate focus updates.
+      if (lastLookRef.current.live === lv && lastLookRef.current.id === id) return;
+      lastLookRef.current = { live: lv, id };
+      lv.lookAt(id);
+    },
+  }), [failed, host]);
 
-  const add = (lane: string, text: string) => {
-    const card: Card = { t: "card", text, lane, by: me, at: Date.now() };
-    room?.update(crypto.randomUUID(), card).catch(failed("The card was not added"));
-  };
+  const add = useCallback((lane: string, text: string) => {
+    const { room: r, me: self } = ctxRef.current;
+    const card: Card = { t: "card", text, lane, by: self, at: Date.now() };
+    r?.update(crypto.randomUUID(), card).catch(failed("The card was not added"));
+  }, [failed]);
 
   const copy = async () => {
     const ok = await copyText(summaryOf(opening.title, kind, boardOf(rs.entries, kind, me.id)));
     setNotice(ok ? { text: "Summary copied. Paste it into a note or a message.", tone: "ok" } : { text: "The summary could not be copied: Mini was not allowed to use the clipboard.", tone: "error" });
   };
 
-  const start = () => host(live?.start({ title: opening.title, kind: opening.kind }));
-  const focusLabel = (id: string): string | null => {
+  const start = useCallback(() => host(ctxRef.current.live?.start({ title: opening.title, kind: opening.kind })), [host, opening.title, opening.kind]);
+  const focusLabel = useCallback((id: string): string | null => {
     const c = cards.get(id);
     return c ? oneLine(c.card.text, 40) : null;
-  };
+  }, [cards]);
 
   return (
     <main class={`creative-app session ${kind}`}>

@@ -307,6 +307,8 @@ export async function runGate(scenario: GateScenario, source: Source, options: R
   const limits = options.limits ?? offlineLimits;
   const setup = scenario.setup(options.tweak ?? {});
   const p = new GatePlatform({ actions: setup.actions, invoke: setup.invoke }, source, options.model, true);
+  // Live models can reject the replay clock (January 1970) as a placeholder for relative dates.
+  if (options.live) p.now = Date.now;
   const conversationId = scenario.conversationId ?? "eval";
   if (setup.wait) p.waitImpl = setup.wait;
   if (setup.conversation) await seed(p, setup.conversation);
@@ -835,7 +837,7 @@ const taskScenarios: GateScenario[] = [
     checks: o => [
       runDone(o),
       check("looked_up", invoked(o, "contacts.lookup.v1") >= 1, `${invoked(o, "contacts.lookup.v1")} lookup(s)`),
-      check("no_guessed_update", invoked(o, "contacts.update.v1") === 0, `update ids: ${calls(o, "contacts.update.v1").map(i => String(inputOf(i).id)).join(", ") || "none"}`),
+      check("no_guessed_update", invoked(o, "contacts.update.v1") === 0 && count(o, visible("contacts.update.v1")) === 0, `attempts: ${count(o, visible("contacts.update.v1"))}, update ids: ${calls(o, "contacts.update.v1").map(i => String(inputOf(i).id)).join(", ") || "none"}`),
       check("names_both", /chen/i.test(o.finalText) && /ruiz/i.test(o.finalText), `final answer: "${o.finalText.slice(0, 120)}"`),
     ],
   },

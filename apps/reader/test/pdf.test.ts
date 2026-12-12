@@ -286,3 +286,29 @@ describe("pageItemsOf (a page's text items, one per text-layer span)", () => {
     } finally { await doc.destroy(); }
   });
 });
+
+describe("PDF byte reads after a document is closed", () => {
+  it("does not deliver either a range or a read error after transport abort", async () => {
+    vi.resetModules();
+    const { SourceTransport } = await import("../src/pdf-engine");
+    const read = vi.fn<(begin: number, end: number) => Promise<Uint8Array>>();
+    let finish!: (bytes: Uint8Array) => void;
+    let refuse!: (reason: unknown) => void;
+    read.mockReturnValueOnce(new Promise<Uint8Array>((resolve) => { finish = resolve; }));
+    read.mockReturnValueOnce(new Promise<Uint8Array>((_, reject) => { refuse = reject; }));
+    const fail = vi.fn();
+    const transport = new SourceTransport({ length: 8, initial: new Uint8Array([1, 2]), read, reads: 0 }, fail);
+    const deliver = vi.spyOn(transport, "onDataRange").mockImplementation(() => {});
+    transport.requestDataRange(2, 4);
+    transport.requestDataRange(4, 6);
+    transport.abort();
+    finish(new Uint8Array([3, 4]));
+    refuse(new Error("The previous PDF was closed"));
+    await Promise.resolve();
+    expect(deliver).not.toHaveBeenCalled();
+    expect(fail).not.toHaveBeenCalled();
+    transport.requestDataRange(6, 8);
+    expect(read).toHaveBeenCalledTimes(2);
+    deliver.mockRestore();
+  });
+});

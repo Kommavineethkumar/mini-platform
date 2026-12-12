@@ -1,6 +1,23 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { describe, expect, it, vi } from "vitest";
 import { HOME_LIMIT, canPin, isReviewColumn, pinCandidates, projectHome, reviewNeedsMe } from "./projectHome";
 import type { OrgTask, SnapshotMeta } from "./types";
+
+import { ProjectHome } from "./sections/ProjectHome";
+import { rollupProjects } from "./projects";
+
+const { read, pin } = vi.hoisted(() => ({ read: vi.fn(), pin: vi.fn() }));
+vi.mock("./portal", async original => ({
+  ...await original<typeof import("./portal")>(),
+  snapshots: read,
+  pinSnapshot: pin,
+  portfolios: async () => [],
+}));
+vi.mock("./session", () => ({ useSession: () => ({ org: { id: "fixture" }, me: { user: { id: "u_me" } }, go: vi.fn() }) }));
+vi.mock("./sections/DocumentReviews", () => ({ DocumentReviews: () => null }));
+vi.mock("./sections/Projects", () => ({ openBoard: vi.fn() }));
 
 const TODAY = "2026-11-21";
 const ME = "acct/u_me";
@@ -135,4 +152,65 @@ describe("pins", () => {
     expect(canPin(snap({}), ME, false)).toBe(false);
     expect(canPin(snap({}), ME, true)).toBe(true);
   });
+});
+
+it("pins the latest picked evidence once when selection and Pin happen before repaint", async () => {
+  const [row] = rollupProjects({
+    workspaces: [{ id: "ws", name: "Team", role: "admin", projects: [{ id: "p", name: "Project", role: "manager" }] }],
+    tasks: [], meId: ME, today: TODAY, orgAdmin: true,
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  read.mockResolvedValue([snap({ id: "earlier" }), snap({ id: "latest" })]);
+  pin.mockResolvedValue({ changed: true });
+  try {
+    if (!row) throw new Error("Missing project fixture");
+    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY }), root));
+    await vi.waitFor(() => expect(root.querySelector("select")).not.toBeNull());
+    const pick = root.querySelector("select");
+    const submit = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Pin");
+    if (!pick || !submit) throw new Error("Missing evidence picker or Pin button");
+    const choose = (id: string) => { pick.value = id; pick.dispatchEvent(new Event("change", { bubbles: true })); };
+    await act(() => choose("earlier"));
+    await act(() => { choose("latest"); submit.click(); submit.click(); });
+    expect(pin).toHaveBeenCalledExactlyOnceWith("fixture", "latest", true);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    read.mockReset();
+    pin.mockReset();
+  }
+});
+
+it("does not let members change pins until a failed evidence refresh is retried successfully", async () => {
+  const [row] = rollupProjects({
+    workspaces: [{ id: "ws", name: "Team", role: "admin", projects: [{ id: "p", name: "Project", role: "manager" }] }],
+    tasks: [], meId: ME, today: TODAY, orgAdmin: true,
+  });
+  if (!row) throw new Error("Missing project fixture");
+  const root = document.body.appendChild(document.createElement("div"));
+  const list = [snap({ id: "existing-pin", title: "Last verified evidence", authorName: "Fixture reviewer", pinnedAt: 4 }), snap({ id: "candidate" })];
+  read.mockResolvedValue(list);
+  pin.mockResolvedValue({ changed: true });
+  const action = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const refresh = () => act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["snapshots"] } })); });
+  try {
+    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY }), root));
+    await vi.waitFor(() => expect(action("Unpin")).toBeDefined());
+    read.mockRejectedValueOnce(new Error("Evidence refresh failed"));
+    await refresh();
+    await vi.waitFor(() => expect(root.textContent).toContain("Evidence refresh failed"));
+    expect(root.textContent).toContain("Last verified evidence");
+    await act(async () => action("Unpin")?.click());
+    expect(pin).not.toHaveBeenCalled();
+    expect(action("Unpin")).toBeUndefined();
+    expect(action("Pin")).toBeUndefined();
+    await refresh();
+    await vi.waitFor(() => expect(action("Unpin")).toBeDefined());
+    expect(action("Pin")).toBeDefined();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    read.mockReset();
+    pin.mockReset();
+  }
 });

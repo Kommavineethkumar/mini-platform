@@ -24,6 +24,7 @@ import { usableNote } from "./notebook";
 import { findReplaced, relate } from "./slots";
 import { HALLWAY_REFUSAL, inRoom, isHallway, roomTag, sameRoom } from "./rooms";
 import { stopFor, stopOf, wordMatch, type CustomsStop } from "./customs";
+import { PASTE_MIN_WORDS, PasteProbe, matchSources, type PasteMatches, type PasteSource } from "../customs-paste";
 import { Bm25, contentSet, tokenEstimate, tokens } from "./text";
 import { MEMORY_TYPES, type About, type DreamOp, type DreamPlan, type LogEntry, type MemoryContext, type MemoryItem, type MemoryType, type PageScope, type SaveRequest, type SaveResult, type ScopeKind, type Shard, type Source, type Who } from "./types";
 
@@ -676,6 +677,26 @@ export class MemoryEngine {
       if (hit) return hit;
     }
     return undefined;
+  }
+
+  /**
+   * Customs (labs), round seventy-one: compare a paste in the message box with the notes the wall keeps, for the person's
+   * own message box only (no run, tool or action calls this). Returns how many notes a run in `ctx.room` may read match it
+   * and which other Rooms' notes do, by Room only, never a note's words. Nothing while the window has no Room.
+   */
+  async pasteMatches(paste: string, ctx: MemoryContext): Promise<PasteMatches> {
+    const none: PasteMatches = { here: 0, hits: [] };
+    if (!ctx.room) return none;
+    const probe = new PasteProbe(paste);
+    if (probe.words.length < PASTE_MIN_WORDS) return none;
+    const sources: PasteSource[] = [];
+    for (const { shard } of await this.view(ctx)) {
+      for (const i of shard.items) {
+        if ((i.status !== "active" && i.status !== "dormant") || !this.visible(i, ctx)) continue;
+        sources.push({ text: i.detail ? `${i.text}\n${i.detail}` : i.text, ...(i.room ? { room: i.room } : {}), ...(i.roomName ? { roomName: i.roomName } : {}), here: inRoom(i, ctx.room) });
+      }
+    }
+    return matchSources(probe, sources, "note");
   }
 
   /**

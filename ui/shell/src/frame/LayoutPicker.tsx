@@ -21,6 +21,7 @@ import {
 import { toast } from "../state/store";
 import { labIntentTile } from "../state/labSignals";
 import { lazyComponent } from "./lazy";
+import { PaneCountButton } from "./PaneCount";
 
 // Intent tiling (labs.intenttile) loads only once its lab is on and the menu opens.
 const IntentTileField = lazyComponent(() => import("./IntentTile").then((m) => m.IntentTileField));
@@ -182,6 +183,11 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
   return (
     <Popover x={x} y={y} width={328} onClose={onClose} label="Arrange and saved layouts">
       <div class="lp">
+        {/* How many panes: the choice the top band used to show as three buttons (Mod+1, Mod+2, Mod+3). */}
+        <div class="lp-h">Panes</div>
+        <div class="lp-panes">
+          {([1, 2, 3] as const).map((m) => <PaneCountButton key={m} m={m} on={n === m} inMenu />)}
+        </div>
         {/* Intent tiling (labs.intenttile): say what you are doing, see the arrangement and why, then Arrange. */}
         {labIntentTile.value && <IntentTileField glyph={LayoutGlyph} onDone={onClose} />}
         <div class="lp-h">Split &amp; pane arrangements</div>

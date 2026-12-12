@@ -326,8 +326,8 @@ export function hitTest(layout: Layout, px: number, py: number, slop = 0): Shape
 export function boxAtPoint(layout: Layout, px: number, py: number, skip: ShapeId | null = null): ShapeId | null {
   let best: ShapeId | null = null, top = -1;
   for (const id of layout.seen({ x: px, y: py, w: 0, h: 0 })) {
-    const s = boxed(layout.doc.get(id)), m = layout.transform(id), r = layout.tree.rank.get(id) ?? -1;
-    if (s && m && id !== skip && s.kind !== "frame" && r > top && contains(s, m, px, py) && inClips(layout.clipOf(id), { x: px, y: py })) { best = id; top = r; }
+    const s = layout.doc.get(id), m = layout.transform(id), r = layout.tree.rank.get(id) ?? -1;
+    if (isBox(s) && m && id !== skip && s.kind !== "frame" && r > top && contains(s, m, px, py) && inClips(layout.clipOf(id), { x: px, y: py })) { best = id; top = r; }
   }
   return best;
 }

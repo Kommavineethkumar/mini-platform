@@ -198,6 +198,29 @@ function RunSkills({ c, run }: { c: Controller; run: Run }) {
   );
 }
 
+function InterruptedRunActions({ c, runId }: { c: Controller; runId: string }) {
+  const mounted = useRef(true);
+  const inFlight = useRef(false);
+  const [pending, setPending] = useState<"resume" | "discard">();
+  useLayoutEffect(() => () => { mounted.current = false; }, []);
+  const recover = async (choice: "resume" | "discard") => {
+    if (!mounted.current || inFlight.current) return;
+    inFlight.current = true;
+    setPending(choice);
+    try {
+      if (choice === "resume") await c.resumeInterrupted(runId);
+      else await c.discardInterrupted(runId);
+    } finally {
+      inFlight.current = false;
+      if (mounted.current) setPending(undefined);
+    }
+  };
+  return <>
+    <Button icon="play" kind="primary" disabled={!!pending} onClick={() => void recover("resume")}>{pending === "resume" ? "Resuming…" : "Resume"}</Button>
+    <Button disabled={!!pending} onClick={() => void recover("discard")}>{pending === "discard" ? "Discarding…" : "Discard"}</Button>
+  </>;
+}
+
 export function RunView(props: { c: Controller; runId?: string }) {
   return <RunDetails key={props.runId} {...props} />;
 }
@@ -362,7 +385,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
               ? <Button icon="play" kind="primary" onClick={() => void c.requestResume(run.id)}>{pausing ? "Cancel pause" : "Resume"}</Button>
               : <Button icon="pause" onClick={() => void c.requestPause(run.id)}>Pause</Button>)}
           {live && <Button icon="stop" onClick={() => void c.requestStop(run.id)}>Stop</Button>}
-          {run.status === "interrupted" && <><Button icon="play" kind="primary" onClick={() => void c.resumeInterrupted(run.id)}>Resume</Button><Button onClick={() => void c.discardInterrupted(run.id)}>Discard</Button></>}
+          {run.status === "interrupted" && <InterruptedRunActions c={c} runId={run.id} />}
           {reply && <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14} onClick={() => copyText(reply)}>Copy reply</IconSwapButton>}
           <Button onClick={() => openView(c, { view: "main", slot: "full-page", params: { conversationId: chatId } })}>Open chat</Button>
         </div>

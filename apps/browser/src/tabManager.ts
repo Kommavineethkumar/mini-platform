@@ -38,23 +38,38 @@ export const FORM_CHECK_MS = 800;
 /** True when the page has form input that differs from what it loaded with (text, choices, or an edited editable). */
 export const FORM_DIRTY_SCRIPT = `(() => {
   const skip = new Set(["hidden", "submit", "button", "reset", "image", "file", "checkbox", "radio"]);
-  for (const e of document.querySelectorAll("input, textarea")) {
-    if (e.type === "file" && e.files?.length) return true;
-    if (e.type === "checkbox" || e.type === "radio") { if (e.checked !== e.defaultChecked) return true; continue; }
-    if (!skip.has(e.type) && e.value !== e.defaultValue) return true;
-  }
-  for (const s of document.querySelectorAll("select")) {
-    let initial = -1;
-    for (const o of s.options) {
-      const marked = o.hasAttribute("selected");
-      if (s.multiple) {
-        if (o.selected !== marked) return true;
-      } else if (marked || (initial < 0 && (s.size || 1) === 1 && !o.matches(":disabled"))) initial = o.index;
+  const dirty = root => {
+    for (const e of root.querySelectorAll("input, textarea")) {
+      if (e.type === "file" && e.files?.length) return true;
+      if (e.type === "checkbox" || e.type === "radio") { if (e.checked !== e.defaultChecked) return true; continue; }
+      if (!skip.has(e.type) && e.value !== e.defaultValue) return true;
     }
-    if (!s.multiple && s.selectedIndex !== initial) return true;
+    for (const s of root.querySelectorAll("select")) {
+      let initial = -1;
+      for (const o of s.options) {
+        const marked = o.hasAttribute("selected");
+        if (s.multiple) {
+          if (o.selected !== marked) return true;
+        } else if (marked || (initial < 0 && (s.size || 1) === 1 && !o.matches(":disabled"))) initial = o.index;
+      }
+      if (!s.multiple && s.selectedIndex !== initial) return true;
+    }
+    // Editable regions expose no saved baseline; text or an inline image may be an unsent draft, even after blur.
+    const hasDraft = e => e?.isContentEditable && ((e.textContent || "").trim() || e.querySelector("img"));
+    if (hasDraft(root.activeElement)) return true;
+    return Array.from(root.querySelectorAll("[contenteditable]")).some(hasDraft);
+  };
+  const roots = [document];
+  while (roots.length) {
+    const root = roots.pop();
+    if (dirty(root)) return true;
+    // The ordinary selectors above cannot see inputs in Web Components.
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    for (let el = walker.nextNode(); el; el = walker.nextNode()) {
+      if (el.shadowRoot) roots.push(el.shadowRoot);
+    }
   }
-  const a = document.activeElement;
-  return !!(a && a.isContentEditable && (a.textContent || "").trim());
+  return false;
 })()`;
 
 export interface LifeView {

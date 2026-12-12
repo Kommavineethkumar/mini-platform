@@ -19,8 +19,15 @@ const state = vi.hoisted(() => ({
   agentPublished: { allowFull: false } as Record<string, unknown>,
   effective: { dashboard: { version: 3, json: { startPage: "dashboard" } } } as Record<string, unknown>,
   effectiveFails: false,
+  skillsFail: false,
+  skillReads: 0,
+  heldEffective: undefined as Promise<unknown> | undefined,
 }));
 
+vi.mock("./sections/CollaborationInbox", () => ({
+  CollaborationInbox: ({ layout }: { layout: (props: import("./sections/CollaborationInbox").InboxLayoutProps) => ReturnType<typeof h> }) =>
+    h(layout, { needs: () => null, inbox: { data: [], error: null, loading: false, reload: async () => {}, set: () => {} } }),
+}));
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
   return {
@@ -37,6 +44,16 @@ vi.mock("./host", async (orig) => {
         async request(_: string, method: string, path: string, body?: unknown) {
           if (method !== "GET") { state.writes.push({ method, path, body }); return {}; }
           if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "admin", workspaces: [] }] };
+          if (path === "/orgs/acme/policy" && state.heldEffective) {
+            const prior = state.heldEffective;
+            state.heldEffective = undefined;
+            return prior;
+          }
+          if (path === "/orgs/acme/skills") {
+            state.skillReads++;
+            if (state.skillsFail) throw { status: 503, message: "Fixture skills unavailable" };
+            return { skills: [{ id: "summary", name: "Team summary", createdAt: 1 }] };
+          }
           if (path === "/orgs/acme/policy" && state.effectiveFails) throw new Error("offline");
           if (path === "/orgs/acme/policy") return { orgId: "acme", policies: state.effective };
           if (path === "/orgs/acme/policies") return { policies: [{ area: "agent", published: { area: "agent", version: 2, isDraft: false, json: state.agentPublished, publishedAt: 1 }, draft: null }] };
@@ -57,7 +74,7 @@ function Harness() {
   return h(SessionProvider, { session: boot.session }, h(Policies, {}), h(ConfirmHost, {}), h(ToastHost, {}));
 }
 
-beforeEach(() => { state.effectiveFails = false; state.settings = { labsPolicyRead: true }; state.listeners = []; state.writes = []; document.body.append(root); });
+beforeEach(() => { state.effectiveFails = false; state.skillsFail = false; state.skillReads = 0; state.heldEffective = undefined; state.settings = { labsPolicyRead: true }; state.listeners = []; state.writes = []; document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
 
 describe("Policies editor with the lab on", () => {
@@ -85,6 +102,22 @@ describe("Policies editor with the lab on", () => {
 
     await flush();
     expect(state.writes).toEqual([]);
+  });
+
+  it("saves the latest policy choices once when edits and Save draft precede repaint", async () => {
+    render(h(Harness, {}), root);
+    const toggle = (label: string) => root.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${label}"]`);
+    await vi.waitFor(() => expect(panel()).toBeTruthy());
+    await flush();
+    await vi.waitFor(() => expect(toggle("Read mode")?.disabled).toBe(false));
+    await act(() => toggle("Read mode")?.click());
+    const save = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Save draft");
+    if (!save || save.disabled) throw new Error("Missing enabled draft save");
+    await act(async () => { toggle("Full mode")?.click(); save.click(); save.click(); });
+    await flush();
+    expect(state.writes).toEqual([expect.objectContaining({
+      method: "PUT", path: "/orgs/acme/policies/agent", body: { json: expect.objectContaining({ allowRead: false, allowFull: true }) },
+    })]);
   });
 
   it("does not publish after Cancel and uses one current audit note on a fresh confirmation", async () => {
@@ -272,6 +305,21 @@ describe("Home, through the real page", () => {
   }
   const heading = () => [...root.querySelectorAll("*")].find((e) => e.children.length === 0 && e.textContent === "What your organisation sets");
 
+  it("lets a member retry unavailable team skills from Home", async () => {
+    state.skillsFail = true;
+    await act(() => render(h(HomeHarness, {}), root));
+    await vi.waitFor(() => expect(state.skillReads).toBe(1));
+    await vi.waitFor(() => expect(root.textContent).toContain("Mini couldn’t check team skills."));
+    const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry team skills");
+    if (!retry) throw new Error("Missing team skills retry");
+    state.skillsFail = false;
+    await act(() => retry.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Team summary"));
+    expect(root.textContent).not.toContain("Mini couldn’t check team skills.");
+    expect(state.skillReads).toBe(2);
+    expect(state.writes).toEqual([]);
+  });
+
   it("shows the published policy as sentences with the lab on, and nothing with it off or once it is switched off", async () => {
     state.settings = {};
     render(h(HomeHarness, {}), root);
@@ -307,6 +355,28 @@ describe("Home, through the real page", () => {
     expect(state.writes).toEqual([]);
   });
 
+  it("keeps the current failed read and retry visible after an older policy request succeeds", async () => {
+    let finish!: (data: unknown) => void;
+    state.heldEffective = new Promise(resolve => { finish = resolve; });
+    await act(() => render(h(HomeHarness, {}), root));
+    await flush();
+    await vi.waitFor(() => expect(state.heldEffective).toBeUndefined());
+    state.effectiveFails = true;
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["policy"] } })); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Portal could not load what Acme sets"));
+    await act(async () => finish({ orgId: "acme", policies: state.effective }));
+    await flush();
+    expect(root.textContent).toContain("Portal could not load what Acme sets");
+    expect(line("dashboard.startPage")).toBeNull();
+
+    const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Try again");
+    if (!retry) throw new Error("Missing current policy retry");
+    state.effectiveFails = false;
+    await act(() => retry.click());
+    await vi.waitFor(() => expect(line("dashboard.startPage")).toBeTruthy());
+    expect(state.writes).toEqual([]);
+  });
+
   it("shows no failure line with the lab off", async () => {
     state.effectiveFails = true;
     state.settings = {};
@@ -322,5 +392,39 @@ describe("usePolicyReadSwitch", () => {
     const Probe = () => { seen = usePolicyReadSwitch({ get settings(): Record<string, unknown> { throw new Error("not ready"); }, on: () => () => {} }); return null; };
     render(h(Probe, {}), root);
     expect(seen).toBe(false);
+  });
+});
+
+describe("Policies areas", () => {
+  it("lists the areas under plain headings beside the editor, not as a second row of tabs, and opens the one chosen", async () => {
+    render(h(Harness, {}), root);
+    await vi.waitFor(() => expect(root.querySelector('nav[aria-label="Policy areas"]')).toBeTruthy());
+    expect(root.querySelector('[role="tablist"]')).toBeNull();
+    const nav = root.querySelector<HTMLElement>('nav[aria-label="Policy areas"]');
+    const pick = root.querySelector<HTMLSelectElement>(".portal-policy-pick select");
+    if (!nav || !pick) throw new Error("Policy area list or select missing");
+    expect([...nav.querySelectorAll("section")].map((g) => g.querySelector(".cap")?.textContent)).toEqual(["Agent and AI", "Apps and publishing", "Devices and data", "Look and alerts"]);
+    expect(nav.querySelectorAll("button[data-area]")).toHaveLength(12);
+    const current = () => nav.querySelector('button[aria-current="page"]')?.getAttribute("data-area");
+    expect(current()).toBe("agent");
+    await act(() => { nav.querySelector<HTMLButtonElement>('button[data-area="devices"]')?.click(); });
+    expect(current()).toBe("devices");
+    expect(root.querySelector(".portal-policy-title")?.textContent).toBe("Devices");
+    // A narrow pane shows the same choice as one labelled select.
+    expect(root.querySelector(".portal-policy-pick")?.textContent).toContain("Policy area");
+    expect(pick.value).toBe("devices");
+    expect(pick.querySelectorAll("optgroup")).toHaveLength(4);
+    await act(() => { pick.value = "apps"; pick.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(current()).toBe("apps");
+  });
+
+  it("opens the area named in the link", async () => {
+    function Linked() {
+      const { boot } = useBoot("acct", "acme", { section: "policies", params: { area: "notifications" } }, () => {});
+      if (boot.state !== "ready") return null;
+      return h(SessionProvider, { session: boot.session }, h(Policies, {}));
+    }
+    render(h(Linked, {}), root);
+    await vi.waitFor(() => expect(root.querySelector('button[aria-current="page"]')?.getAttribute("data-area")).toBe("notifications"));
   });
 });

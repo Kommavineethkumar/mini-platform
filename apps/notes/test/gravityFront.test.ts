@@ -34,6 +34,17 @@ describe("linkedPages", () => {
     expect(linkedPages(text)).toEqual(["https://elastic.co/guide/bulk", "https://a.example/x_(y)", "https://b.example/p"]);
   });
 
+  it("associates the exact cited tabs when a URL path legitimately ends in Markdown punctuation", () => {
+    const text = "[Build output](https://docs.example/build_) and (https://docs.example/releases/~). See https://docs.example/files/*.";
+    expect(linkedPages(text)).toEqual(["https://docs.example/build_", "https://docs.example/releases/~", "https://docs.example/files/*"]);
+  });
+
+  it("still leaves paired Markdown emphasis around a bare link out of the tab match", () => {
+    expect(linkedPages("**https://docs.example/one** _https://docs.example/two_ ~~https://docs.example/three~~.")).toEqual([
+      "https://docs.example/one", "https://docs.example/two", "https://docs.example/three",
+    ]);
+  });
+
   it("stops at so many pages", () => {
     const text = Array.from({ length: 60 }, (_, i) => `https://e.example/${i}`).join(" ");
     expect(linkedPages(text)).toHaveLength(FRONT_MAX_PAGES);

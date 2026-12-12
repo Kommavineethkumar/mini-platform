@@ -1,5 +1,5 @@
 // Hand-offs into the Agent composer: Browser (B4), Terminal (SA8), the palette. Real Controller and session, stub Mini.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { request as httpRequest } from "node:http";
 import { capturePlaybook, projectPlaybookMethod, publishPlaybook } from "../src/core/playbooks";
 import { MemoryKv } from "../src/core/store";
@@ -2688,6 +2688,93 @@ describe("sends are reserved in storage before they go out, and kept unsent mess
 });
 
 describe("opening run history", () => {
+  it.each(["open", "inspector"].flatMap(source =>
+    [true, false].flatMap(quiet =>
+      ["newer result", "deleted", quiet ? "unchanged" : "append"].map(change => ({ source, change, quiet }))),
+  ))("refreshes background output without overwriting newer runs ($source, $change, quiet=$quiet)", async ({ source, change, quiet }) => {
+    const { c, data, done, mini } = await make();
+    try {
+      await c.send("seed");
+      await c.session.idle();
+      const [seed] = Object.values(c.state.runs);
+      assert(seed);
+      const task = { taskId: "job", runId: seed.id, command: "fixture", state: "running" as const, outputCursor: 0, tail: "" };
+      const run = { ...seed, bgTasks: [task] };
+      const key = `run:${seed.id}`;
+      data.set(key, structuredClone(run));
+      c.set({ runs: { [run.id]: run } });
+      const cap = mini.cap;
+      let reads = 0;
+      let writes = 0;
+      Object.assign(mini, { cap: async (service: string, op: string, args?: { key?: string }) => {
+        if (service === "storage.kv" && args?.key === key && op !== "get") writes++;
+        if (service === "host.process" && op === "status") return { state: "running" };
+        if (service === "host.process" && op === "read") {
+          reads++;
+          if (change === "deleted") data.delete(key);
+          if (change === "newer result") data.set(key, { ...run, title: "Newer result", bgTasks: [{ ...task, state: "exited", tail: "finished", outputCursor: 8 }] });
+          if (quiet) return { data: "", cursor: 0, truncatedBefore: false };
+          return { data: "old", cursor: 3, truncatedBefore: false };
+        }
+        return cap(service, op, args);
+      } });
+      if (source === "open") await c.open(seed.conversationId);
+      else await c.refreshBackgroundTasks(run);
+      expect(reads).toBe(1);
+      expect(writes).toBe(quiet ? 0 : 1);
+      if (change === "deleted") {
+        expect(data.has(key)).toBe(false);
+        expect(c.state.runs[seed.id]).toBeUndefined();
+        return;
+      }
+      const latest = change === "newer result" ? { title: "Newer result", bgTasks: [{ state: "exited", tail: "finished" }] }
+        : { bgTasks: [{ state: "running", tail: change === "append" ? "old" : "" }] };
+      expect(data.get(key)).toMatchObject(latest);
+      expect(c.state.runs[seed.id]).toMatchObject(latest);
+      expect(task.tail).toBe("");
+      if (source === "inspector" && change === "unchanged") {
+        const get = vi.spyOn(mini.kv, "get");
+        const clock = vi.spyOn(performance, "now");
+        try {
+          const current = c.state.runs[seed.id];
+          assert(current);
+          data.delete(key);
+          for (let i = 0; i < 9; i++) await c.refreshBackgroundTasks(current);
+          expect(get.mock.calls.filter(([k]) => k === key)).toHaveLength(0);
+          expect(c.state.runs[seed.id]).toBe(current);
+          clock.mockReturnValue(performance.now() + 10_000);
+          await c.refreshBackgroundTasks(current);
+          expect(get.mock.calls.filter(([k]) => k === key)).toHaveLength(1);
+          expect(c.state.runs[seed.id]).toBeUndefined();
+          expect(writes).toBe(0);
+        } finally { clock.mockRestore(); get.mockRestore(); }
+      }
+    } finally { await done(); }
+  });
+
+  it("opens a chat with the readable runs when one history read rejects", async () => {
+    const { c, data, done, mini } = await make();
+    const toast = vi.fn();
+    Object.assign(mini.ui, { toast });
+    const chat = "history-read";
+    const items = [
+      { kind: "run", id: "broken-item", runId: "broken" },
+      { kind: "run", id: "good-item", runId: "good" },
+    ];
+    data.set(`conv:${chat}`, { id: chat, title: "History", history: [], items, createdAt: 1, updatedAt: 2 });
+    data.set("run:good", { id: "good", conversationId: chat, status: "done", steps: [], segments: [] });
+    const getRun = c.store.getRun.bind(c.store);
+    const read = vi.spyOn(c.store, "getRun").mockImplementation((id) =>
+      id === "broken" ? Promise.reject(new Error("History read failed")) : getRun(id));
+    try {
+      expect(await c.open(chat)).toBe(true);
+      expect(c.state.conv?.id).toBe(chat);
+      expect(c.state.runs.good?.id).toBe("good");
+      expect(toast).toHaveBeenCalledOnce();
+      expect(toast).toHaveBeenCalledWith(expect.stringContaining("Some run history could not be read"));
+    } finally { read.mockRestore(); await done(); }
+  });
+
   it("bounds concurrent reads, drops old chats, and keeps updates made while loading", async () => {
     const { c, data, done } = await make();
     await c.send("seed");
@@ -2779,7 +2866,7 @@ describe("Sending before the model list arrives", () => {
       await dispatched(requests,1);
       await c.session.idle();
       expect(requests).toHaveLength(1);
-      expect(lastUser(requests[0] as CompleteRequest)).toContain(changedText);
+      expect(lastUser(requests[0])).toContain(changedText);
     } finally { release(); await c.session.idle(); await c.dispose(); }
   });
 
@@ -2903,7 +2990,7 @@ describe("Sending before the model list arrives", () => {
       await c.session.idle();
       if (route === "available") {
         expect(requests).toHaveLength(2);
-        expect(lastUser(requests[1] as CompleteRequest)).toContain("Queued with provider A");
+        expect(lastUser(requests[1])).toContain("Queued with provider A");
         expect(requests[1]?.provider).toBe("fixture-a");
         // The actual completion request uses the pinned model's output cap, not the open picker's window.
         expect(requests[0]?.maxTokens).toBe(4096);
@@ -2913,7 +3000,11 @@ describe("Sending before the model list arrives", () => {
         expect(requests[2]).toMatchObject({ provider:"fixture-b", maxTokens:8192 });
       } else {
         expect(requests).toHaveLength(1);
-        const kept = () => c.state.recovered.find(r=>r.text==="Queued with provider A");
+        const kept = () => {
+          const message = c.state.recovered.find(r=>r.text==="Queued with provider A");
+          assert(message, "Missing queued message");
+          return message;
+        };
         await vi.waitFor(() => expect(kept()).toMatchObject({ kind:"failed", attachments:[attachment], reviewedModelRoute:"fixture-a::first" }));
         // A new Controller reads the durable value, not shared view state or the first controller's queued object.
         const reopened = fresh();
@@ -2921,10 +3012,11 @@ describe("Sending before the model list arrives", () => {
           for (const [key,value] of data) reopened.data.set(key,structuredClone(value));
           reopened.mini.model.models = mini.model.models;
           await reopened.c.load({ openLast:false });
-          const saved = reopened.c.state.recovered.find(r => r.id === kept()?.id);
+          const saved = reopened.c.state.recovered.find(r => r.id === kept().id);
+          assert(saved, "Missing persisted queued message");
           expect(saved).toMatchObject({ kind:"failed", reviewedModelRoute:"fixture-a::first", attachments:[attachment] });
           expect(reopened.requests).toEqual([]);
-          await reopened.c.restoreRecovered(saved?.id ?? "");
+          await reopened.c.restoreRecovered(saved.id);
           expect(reopened.c.state.prefill?.text).toBe("Queued with provider A");
           expect(reopened.c.state.attachments).toEqual([attachment]);
           expect(reopened.requests).toEqual([]);
@@ -2936,7 +3028,7 @@ describe("Sending before the model list arrives", () => {
           await reopened.c.session.idle();
           expect(reopened.requests).toEqual([expect.objectContaining({ provider:"fixture-b", maxTokens:8192 })]);
         } finally { await reopened.c.dispose(); }
-        await c.restoreRecovered(kept()?.id ?? "");
+        await c.restoreRecovered(kept().id);
         expect(c.state.prefill?.text).toBe("Queued with provider A");
         expect(c.state.attachments).toEqual([attachment]);
         expect(requests).toHaveLength(1);
@@ -2958,7 +3050,8 @@ describe("Sending before the model list arrives", () => {
       await owner.c.load({ openLast:false });
       await owner.c.send("Start a conversation");
       await owner.c.session.idle();
-      const chat = owner.c.state.conv?.id ?? "";
+      assert(owner.c.state.conv, "Missing owner's conversation");
+      const chat = owner.c.state.conv.id;
       const recovered = { id:"protected-queued", kind:"failed", fromConv:chat, at:Date.now(), text:"Private restored words",
         attachments:[], reviewedModelRoute:"fixture-a::old" };
       owner.data.set(UNSENT_KEY,[recovered]);

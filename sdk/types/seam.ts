@@ -193,3 +193,26 @@ export function parseSeamQuote(raw: unknown): SeamQuote | null {
   const url = quoteSourceUrl(r.url);
   return { text, ...(title ? { title } : {}), ...(url ? { url } : {}), ...(from ? { from } : {}) };
 }
+
+// ---------------------------------------------------------------- name the source of a quote (round seventy-two)
+
+/**
+ * A quote's source in the source app's own words (round seventy-two; the hub's "quoted with its source", for researchers
+ * who quote papers). A quote out of a PDF carried no title or address, so it landed as "From Reader" and the person had to
+ * look up the paper and page again. Now, on the person's press of "Quote into ..." and only with the lab on, when the
+ * selection's app is one that names its sources and the selection carries its seam place, the shell first asks that pane,
+ * and no other, `seam.cite { place }` (the place it gave itself, ids only). The app answers `{ ok: true, title }` with one
+ * plain line, such as "Deep-sea vents, p. 12", or `{ ok: false, reason }`; the shell then uses that line as the quote's
+ * title. The line passes through the shell for that press only and never reaches the seam log. No manifest declares
+ * `seam.cite`, so only the shell sends it.
+ */
+export const SEAM_CITE = "seam.cite";
+
+/** An app's answer to `seam.cite`: its one plain line, at most SEAM_QUOTE_TITLE_MAX characters, or null (refused, too long, none). */
+export function parseSeamCite(raw: unknown): string | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (r.ok !== true || typeof r.title !== "string") return null;
+  const line = r.title.replace(QUOTE_HIDDEN, " ").replace(/\s+/g, " ").trim();
+  return line && line.length <= SEAM_QUOTE_TITLE_MAX ? line : null;
+}

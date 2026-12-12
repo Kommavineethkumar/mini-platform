@@ -49,3 +49,27 @@ export function historyRowTitle(url: string, c: BarChange | undefined, now: numb
 export function historyOpensAtChange(c: BarChange | undefined, mods: { alt?: boolean; meta?: boolean; shift?: boolean }): boolean {
   return !!c && barCount(c) > 0 && !mods.alt && !mods.meta && !mods.shift;
 }
+
+// ---------------------------------------------------------------- forget one row's page (browse.html#look-again, "To forget: this
+// page's Forget button"). The site panel's Forget this page needs the page open, and opening it asks the site for it again; a row
+// here forgets what Mini kept of that page, in the profile it was visited in, without visiting it. The visit stays in History.
+
+/** The row's button name: what it forgets, by the row's title. */
+export function historyForgetLabel(title: string): string {
+  return `Forget what Mini kept of ${title}`;
+}
+
+/** The row button's tooltip. */
+export const HISTORY_FORGET_TIP = "Mini forgets the text it kept of this page. The visit stays in History.";
+
+/** The question before forgetting: the visit stays, unseen changes go too, and it can't be undone. */
+export function historyForgetQuestion(unseen: number): string {
+  const lost = unseen > 0 ? ` The ${unseen === 1 ? "change" : `${unseen} changes`} you haven't looked at yet will go too.` : "";
+  return `Forget the text Mini kept of this page? The visit stays in History.${lost} This can't be undone.`;
+}
+
+/** What the row says once its page was forgotten. */
+export const HISTORY_FORGOT_TEXT = "Mini forgot the text it kept of this page. It keeps a fresh copy the next time you open it.";
+
+/** What the row says when the forget could not be confirmed. */
+export const HISTORY_FORGET_PROBLEM = "Browser couldn't confirm that this page's text was forgotten. Try again.";

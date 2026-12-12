@@ -1,16 +1,16 @@
-// NTF-11: the Mentions inbox says what each row is (a mention, a hand-off of work, a review, bot work), filters by
-// that, and notices a new mention that arrives while it is open. Pure; the section only renders it.
+// NTF-11: Home's "Needs you" list says what each inbox row is (a mention, work handed to you, a review, something from
+// your bots), filters by that, and notices a new mention that arrives while it is open. Pure; the section only renders it.
 import type { OrgNotification } from "@mini/types";
 
 export type InboxKind = "mention" | "handoff" | "review" | "work";
 export type InboxFilter = "all" | InboxKind;
 export const INBOX_FILTERS: readonly InboxFilter[] = ["all", "mention", "handoff", "review", "work"];
-export const FILTER_LABEL: Record<InboxFilter, string> = { all: "All", mention: "Mentions", handoff: "Hand-offs", review: "Reviews", work: "Bot work" };
+export const FILTER_LABEL: Record<InboxFilter, string> = { all: "All", mention: "Mentions", handoff: "Handed to you", review: "Reviews", work: "From your bots" };
 export const KIND_PILL: Record<InboxKind, { label: string; tone: "warn" | "progress" | "agent" | "neutral" }> = {
   mention: { label: "Mention", tone: "warn" },
-  handoff: { label: "Hand-off", tone: "progress" },
+  handoff: { label: "Handed to you", tone: "progress" },
   review: { label: "Review", tone: "agent" },
-  work: { label: "Bot work", tone: "neutral" },
+  work: { label: "From your bots", tone: "neutral" },
 };
 
 /** What a row is: a mention in a comment or message, work handed to the reader, a review to give or read, or bot work. */

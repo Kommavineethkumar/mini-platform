@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { mini } from "../host";
 import { getAccount, readAssignmentOfferReceipt, sendAssignmentOffer, type AssignmentOfferReceipt } from "../portal";
@@ -15,7 +15,9 @@ export function AssignmentOffer({ account, lead, order, workspace, proposal }: P
   const [pending, setPending] = useState<Pending>();
   const [receipt, setReceipt] = useState<AssignmentOfferReceipt>();
   const [error, setError] = useState("");
-  const [attestation, attest] = useState("");
+  const [attestation, paintAttestation] = useState("");
+  const currentAttestation = useRef("");
+  const attest = (basis: string) => { currentAttestation.current = basis; paintAttestation(basis); };
   const active = () => getAccount() === account && mini.context?.workspace === workspace;
   const current = (turn: number) => active() && generation.current === turn;
   const key = async () => {
@@ -51,10 +53,10 @@ export function AssignmentOffer({ account, lead, order, workspace, proposal }: P
     return () => { generation.current++; stop?.(); };
   }, []);
   const basis = proposal ? JSON.stringify([proposal.nomineeId, proposal.binding]) : "";
-  useEffect(() => { attest(""); }, [basis]);
+  useLayoutEffect(() => { attest(""); }, [basis]);
 
   const action = async (send: boolean) => {
-    if (!active() || !ready || writing.current || (send && (!proposal || attestation !== basis || pending || receipt)) || (!send && !pending)) return;
+    if (!active() || !ready || writing.current || (send && (!proposal || currentAttestation.current !== basis || pending || receipt)) || (!send && !pending)) return;
     writing.current = true;
     const turn = generation.current;
     setBusy(true); setError("");
@@ -97,7 +99,7 @@ export function AssignmentOffer({ account, lead, order, workspace, proposal }: P
   return <section aria-label="Work-order handoff offer">
     {error && <p role="alert">{error}</p>}
     {pending && <><p>There’s a saved check for this order. Checking won’t resend the offer.</p>
-      <Button size="sm" disabled={!ready || busy} onClick={() => void action(false)}>Check offer receipt</Button></>}
+      <Button size="sm" disabled={!ready || busy} onClick={() => void action(false)}>Check that the offer was sent</Button></>}
     {receipt && <p role="status">{receipt.state === "offered" ? "Offer saved. The order hasn’t moved."
       : `Portal recorded this offer as ${receipt.state}.`}</p>}
     {ready && !pending && !receipt && proposal && <>

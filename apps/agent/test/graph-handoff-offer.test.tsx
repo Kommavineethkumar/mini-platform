@@ -97,7 +97,7 @@ it("refuses a moved project and never sends text from the original run", async (
   expect(JSON.stringify(body)).not.toMatch(/private/i);
 });
 
-it("shows a manually written preview and sends only after the explicit second step", async () => {
+it.each([false, true])("shows a manually written preview and sends only after explicit review (lost local dispatch reply: %s)", async (loseDispatchReply) => {
   const f = await fixture();
   const view = (g: TaskGraph) => render(<GraphHandoffOffer mini={f.mini} store={f.kv} graph={g} onSaved={view} />, panel);
   await act(async () => { view(f.graph); });
@@ -125,6 +125,26 @@ it("shows a manually written preview and sends only after the explicit second st
   expect(posts(f.request)).toHaveLength(0);
   expect((await f.read()).handoffDraft?.offering).toBeUndefined();
   await click("Review offer");
+  if (loseDispatchReply) {
+    const swap = need(f.kv.compareExchange, "fixture compare-exchange");
+    let lost = false;
+    f.kv.compareExchange = async (key, before, after) => {
+      const saved = await swap(key, before, after);
+      if (!lost && saved && key === K_GRAPH("graph") && (after as TaskGraph).handoffDraft?.offering?.state === "dispatching") {
+        lost = true;
+        throw new Error("Lost local dispatch reply");
+      }
+      return saved;
+    };
+    await click("Send offer");
+    await vi.waitFor(() => expect(panel.querySelector('[role="alert"]')).not.toBeNull());
+    expect(lost).toBe(true);
+    expect(posts(f.request)).toHaveLength(0);
+    expect((await f.read()).handoffDraft?.offering).toBeUndefined();
+    expect(panel.textContent).toContain("Lost local dispatch reply");
+    expect(panel.querySelector<HTMLInputElement>("input")?.value).toBe(copy.task);
+    await click("Review offer");
+  }
   await click("Send offer");
   await vi.waitFor(() => expect(panel.textContent).toContain("Portal: offered"));
   expect(posts(f.request)).toHaveLength(1);
@@ -189,6 +209,47 @@ it("previews the latest teammate offer fields together before repaint", async ()
   expect(posts(f.request)[0]?.[3]).toMatchObject({ toUserId: "recipient", summary: {
     task: latest.task, note: latest.note, decision: { question: latest.question },
   } });
+});
+
+it("waits for composed handoff wording before reviewing or sending it", async () => {
+  const f = await fixture();
+  const view = (g: TaskGraph) => render(<GraphHandoffOffer mini={f.mini} store={f.kv} graph={g} onSaved={view} />, panel);
+  const button = (label: string) => need([...panel.querySelectorAll("button")].find(b => b.textContent === label), label);
+  await act(() => view(f.graph));
+  await act(() => button("Prepare teammate offer").click());
+  await vi.waitFor(() => expect(panel.querySelector("select")).not.toBeNull());
+  const select = need(panel.querySelector("select"), "teammate picker");
+  const [title, , decision] = [...panel.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")];
+  const type = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(() => {
+    select.value = "recipient";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    type(title, "Release review");
+    type(decision, "Original question");
+  });
+  const review = button("Review offer");
+  await act(() => {
+    decision.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    type(decision, "途中");
+    review.click();
+  });
+  expect(panel.textContent).not.toContain("Send offer");
+  expect(review.disabled).toBe(true);
+  expect(posts(f.request)).toEqual([]);
+  const finalDecision = "どの案を選びますか？";
+  await act(() => {
+    decision.value = finalDecision;
+    decision.dispatchEvent(new Event("compositionend", { bubbles: true }));
+  });
+  await act(() => review.click());
+  expect(panel.textContent).toContain(finalDecision);
+  expect(posts(f.request)).toEqual([]);
+  await act(() => button("Send offer").click());
+  await vi.waitFor(() => expect(posts(f.request)).toHaveLength(1));
+  expect(posts(f.request)[0]?.[3]).toMatchObject({ summary: { decision: { question: finalDecision } } });
 });
 
 // Opt-in: exercise the actual offer/receipt service against a disposable closed Portal and real teammate identities.

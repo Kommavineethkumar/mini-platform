@@ -27,17 +27,21 @@ import { ThemePreview, entryPack } from "./ThemeShelf";
 interface VersionRow { version: string; createdAt?: number; sha256?: string; blockedAt?: number }
 
 function useVersions(e: RichEntry) {
-  return useLoad<VersionRow[]>(async () => {
-    if (e.source === "local") return [{ version: e.version }];
+  const key = JSON.stringify([e.source, e.packageId, e.version]);
+  const versions = useLoad<{ key: string; rows: VersionRow[] }>(async () => {
+    const fallback = [{ version: e.version }];
+    if (e.source === "local") return { key, rows: fallback };
     try {
       const v = await api.portal<any>(sourceFrom(e.source), "GET", `/packages/${encodeURIComponent(e.packageId)}/versions`);
       const arr: any[] = Array.isArray(v) ? v : Array.isArray(v?.versions) ? v.versions : [];
       const rows = arr.map((x) => ({ version: String(x.version), createdAt: x.createdAt ?? x.created_at, sha256: x.sha256, blockedAt: typeof x.blockedAt === "number" ? x.blockedAt : undefined })).filter((x) => x.version);
-      return rows.length ? rows : [{ version: e.version }];
+      return { key, rows: rows.length ? rows : fallback };
     } catch {
-      return [{ version: e.version }];
+      return { key, rows: fallback };
     }
-  }, [e.packageId, e.source]);
+  }, [key]);
+  const current = versions.data?.key === key;
+  return { data: current ? versions.data?.rows : undefined, loading: !current || versions.loading };
 }
 
 export function AppDetail(props: {

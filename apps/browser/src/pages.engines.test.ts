@@ -112,6 +112,23 @@ describe("adapter selection", () => {
     expect(O.surfaceOf("wv1")).toBeDefined();
   });
 
+  it("shows an existing off-screen tab while the previous canvas is still hiding", async () => {
+    useEngines(chr.id);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+    await open("b", "https://b.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv2"));
+    wv.show.mockClear();
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    wv.hide.mockImplementationOnce(async () => { await pending; return {}; });
+    try {
+      await S.dispatch({ type: "activate", id: "a", now: Date.now() });
+      await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+      expect(wv.hide).toHaveBeenCalledWith("wv2");
+    } finally { finish(); }
+  });
+
   it("resizes an off-screen page with its scale, and a native page without one", async () => {
     vi.stubGlobal("devicePixelRatio", 2);
     useEngines(chr.id);
@@ -797,6 +814,39 @@ it("does not treat native Started navigated events without loading: false as loa
   expect(tab("a").engine).toBe("system");
 });
 
+it("keeps the original engine if its native page cannot be hidden", async () => {
+  useEngines("system");
+  await open("a", "https://a.example/");
+  await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+  wv.create.mockResolvedValueOnce({ id: "candidate", loading: true, kind: "offscreen" });
+  wv.hide.mockRejectedValue(new Error("host offline"));
+  try {
+    await P.reopenTab("a", { engine: chr.id });
+    expect(wv.close).toHaveBeenCalledWith("candidate");
+    expect(wv.close).not.toHaveBeenCalledWith("wv1");
+    expect(wv.show).not.toHaveBeenCalledWith("candidate");
+    expect(P.pages.value.a).toMatchObject({ wvId: "wv1", engine: "system" });
+  } finally { wv.hide.mockResolvedValue({}); }
+});
+
+it("discards an engine switch if the original tab closes during its hide", async () => {
+  useEngines("system");
+  await open("a", "https://a.example/");
+  await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+  wv.create.mockResolvedValueOnce({ id: "candidate", loading: true, kind: "offscreen" });
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  wv.hide.mockImplementationOnce(async () => { await pending; return {}; });
+  const switching = P.reopenTab("a", { engine: chr.id });
+  try {
+    await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("wv1"));
+    await P.closePage("a");
+  } finally { finish(); }
+  await switching;
+  expect(wv.close).toHaveBeenCalledWith("candidate");
+  expect(P.pages.value.a).toBeUndefined();
+});
+
 it("does not persist destination engine when loadError is queued during hide/mute replay", async () => {
   useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
   await S.dispatch({ type: "update", id: "a", patch: { engine: "system" } });
@@ -939,4 +989,28 @@ describe("mute status across views", () => {
     P.owners.value = { b: { ...holder.b, at: Date.now() - 60_000 } } as never;
     expect(P.tabMuteStatus.value.b).toBeUndefined();
   });
+});
+
+it.each(["still current", "newer navigation"] as const)("only shows a rejected Retry for its own load (%s)", async kind => {
+  const original = "https://fixture.example/first";
+  const next = "https://fixture.example/next";
+  useEngines(chr.id);
+  await open("a", original);
+  await P.ensurePage(tab("a"));
+  const id = P.pages.value.a?.wvId;
+  if (!id || !evHandler) throw new Error("Expected a fixture webview");
+  evHandler({ id, event: "loadError", error: "net::ERR_CONNECTION_REFUSED" });
+
+  let reject = (_reason: Error): void => { throw new Error("Expected a pending retry"); };
+  wv.navigate.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+  const retry = P.retryPage("a");
+  await vi.waitFor(() => expect(wv.navigate).toHaveBeenCalledWith(id, original));
+  if (kind === "newer navigation") {
+    await P.navigate("a", next);
+    expect(tab("a").url).toBe(next);
+  }
+  reject(new Error("The original retry failed"));
+  await retry;
+  if (kind === "still current") expect(P.pages.value.a?.failed).toBe("The original retry failed");
+  else expect(P.pages.value.a).toMatchObject({ wvId: id, failed: undefined, loading: true });
 });

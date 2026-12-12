@@ -85,8 +85,13 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
       throw new Error("The Portal did not confirm the requested service.");
     }
     setOrder(saved); setCanRetry(false);
-    try { await store.exchange(receipt, undefined); }
-    catch { if (current()) setNote("The work order is recorded. Mini could not clear the local receipt yet."); }
+    try {
+      const cleared = await store.exchange(receipt, undefined);
+      if (!cleared && current()) {
+        const remaining = await store.read();
+        if (remaining && current()) setNote("Another local receipt is still saved. Reopen the directory to check it.");
+      }
+    } catch { if (current()) setNote("The work order is recorded. Mini could not clear the local receipt yet."); }
     if (current()) setPending(undefined);
   };
   const checkReceipt = () => run(async () => {

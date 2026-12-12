@@ -8,7 +8,7 @@ import { openPdf, PdfPasswordError, type PageItems, type PdfDocument } from "./p
 import { openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "./ranged";
 import { extractModel, loadInfo, loadOutline } from "./reading/extract";
 import type { ReadingModel } from "./reading/model";
-import { buildOutline, guessTitle, usableTitle, type OutlineItem, type PdfOutlineNode } from "./reading/queries";
+import { buildOutline, guessTitle, usableTitle, type OutlineItem } from "./reading/queries";
 import { basename, hostPath, requirePdfPath } from "./policy";
 import { docProperties, type DocProperties } from "./view/docinfo";
 import { findInItems, type FindOptions } from "./view/find";
@@ -33,6 +33,8 @@ export interface DocState {
   transfer: "whole" | "ranged";
   extracted: number;
   textless: boolean;
+  /** Extraction stopped; the reader may still have a partial, display-only preview. */
+  textFailed?: boolean;
   outline: OutlineItem[];
   error: string;
   passwordRetry: boolean;
@@ -59,7 +61,15 @@ interface FindMemo { generation: number; query: string; matchCase: boolean; whol
 
 /** The longest a new document waits for an old one to close (or an old load to end) before going ahead and saying so. */
 const CLOSE_WAIT_MS = 4000;
-const EMPTY: DocState = { status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, rotation: 0, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, outline: [], error: "", passwordRetry: false, generation: 0 };
+const EMPTY: DocState = { status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, rotation: 0, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, textFailed: false, outline: [], error: "", passwordRetry: false, generation: 0 };
+
+const openPage = (page: number | undefined): number | undefined =>
+  typeof page === "number" && Number.isFinite(page) && page >= 1 ? Math.floor(page) : undefined;
+
+type FileStamp = { size: number; mtime: number };
+type PendingPosition = { page: number; pages: number; rotation?: Rotation; stamp: FileStamp };
+const positionKey = (path: string, context?: Context) =>
+  JSON.stringify([context?.workspace, context?.project, context?.account, context?.org, path]);
 
 export class ReaderSession {
   state: DocState = EMPTY;
@@ -68,6 +78,8 @@ export class ReaderSession {
   /** Every document being destroyed, and the load before the current one: pdf.js refuses a new document while a worker is being destroyed. */
   private closing: Promise<void> = Promise.resolve();
   private lastLoad: Promise<void> = Promise.resolve();
+  private requestedPage: number | undefined;
+  private failedWorkspaceRead = -1;
   private source: RangeSource | null = null;
   private listeners = new Set<() => void>();
   private modelWaiters: ((m: ReadingModel | null) => void)[] = [];
@@ -82,14 +94,14 @@ export class ReaderSession {
   private saveTo: { context?: Context } | null = null;
   /** Saves leave one after another in the order they were taken, so one still on its way cannot land after a later one. */
   private saving: Promise<void> = Promise.resolve();
-  private pdfOutline: PdfOutlineNode[] = [];
+  private pendingPositions = new Map<string, PendingPosition>();
   /** True once this document's saved rotation was read, or the person set one: only then does a save carry `rotation`. */
   private rotationKnown = false;
   /** The open document's text items per page, recorded as extraction reads them (in reading order, not 1..n). */
   private pageItems = new Map<number, PageItems>();
   private findMemo: FindMemo | null = null;
   /** The open workspace file's size and modified time when it was read (`fileStamp`). */
-  private stamp: { size: number; mtime: number } | null = null;
+  private stamp: FileStamp | null = null;
 
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   private set(patch: Partial<DocState>) { this.state = { ...this.state, ...patch }; for (const fn of this.listeners) fn(); }
@@ -98,13 +110,17 @@ export class ReaderSession {
   async openPath(input: unknown, page?: number): Promise<DocState> {
     const path = requirePdfPath(input);
     const context = activeContext();
+    const target = openPage(page);
     if (this.state.path === path && this.saveTo && sameWorkspace(this.saveTo.context, context)
         && (this.state.status === "ready" || this.state.status === "loading")) {
-      if (page) this.goto(page);
+      if (target !== undefined) {
+        if (this.state.status === "loading") this.requestedPage = target;
+        else this.goto(target);
+      }
       return this.state;
     }
     // This document's position is read from and saved to the workspace that opened it.
-    this.begin(path, basename(path));
+    this.begin(path, basename(path), target);
     this.saveTo = context ? { context } : {};
     const generation = this.state.generation;
     try {
@@ -117,8 +133,22 @@ export class ReaderSession {
       // The host resolves the path when it is read: after a change of workspace these bytes may be either one's, so no position is kept.
       if (!sameWorkspace(context, activeContext())) this.saveTo = null;
       if (opened.kind === "whole") this.whole = opened.bytes; else { this.source = opened.source; this.set({ transfer: "ranged" }); }
-    } catch (e) { return this.state.generation === generation ? this.fail(e) : this.state; }
-    return this.load(page);
+    } catch (e) {
+      if (this.state.generation !== generation) return this.state;
+      this.failedWorkspaceRead = generation;
+      return this.fail(e);
+    }
+    return this.load();
+  }
+
+  canRetryWorkspaceRead(generation: number): boolean {
+    return this.state.status === "error" && this.state.generation === generation && this.failedWorkspaceRead === generation &&
+      !!this.saveTo && sameWorkspace(this.saveTo.context, activeContext());
+  }
+
+  /** Retry only the current workspace read, retaining the page requested for it. */
+  retryWorkspaceRead(generation: number) {
+    if (this.canRetryWorkspaceRead(generation)) return this.openPath(this.state.path, this.requestedPage);
   }
 
   /** Open a PDF the person picked from their computer (no size limit but memory). It has no path, so no saved position. */
@@ -138,9 +168,9 @@ export class ReaderSession {
    * has no workspace path, so no saved position, and `name` is the shared file's base name.
    */
   async openBytes(bytes: Uint8Array, name: string, page?: number): Promise<DocState> {
-    this.begin("", name);
+    this.begin("", name, openPage(page));
     this.whole = bytes;
-    return this.load(page);
+    return this.load();
   }
 
   /**
@@ -148,7 +178,7 @@ export class ReaderSession {
    * PDF's place (place.ts) to tell a changed document. Null for a file from the computer or a review, which are not places,
    * and when the workspace changed while it was being read.
    */
-  fileStamp(): { size: number; mtime: number } | null {
+  fileStamp(): FileStamp | null {
     return this.state.status === "ready" && this.state.path && this.saveTo && sameWorkspace(this.saveTo.context, activeContext())
       ? this.stamp : null;
   }
@@ -224,16 +254,17 @@ export class ReaderSession {
   }
 
   async submitPassword(password: string): Promise<DocState> {
-    if (!this.whole && !this.source) return this.state;
+    if (this.state.status !== "password" || (!this.whole && !this.source)) return this.state;
     this.set({ status: "loading", error: "" });
-    return this.load(this.state.page, password);
+    return this.load(password);
   }
 
-  private begin(path: string, name: string) {
+  private begin(path: string, name: string, page?: number) {
     this.flushSave(); // first: the state is still the document being left
+    this.requestedPage = page;
     this.saveTo = null;
     this.release(this.doc);
-    this.doc = null; this.whole = null; this.source = null; this.pdfOutline = [];
+    this.doc = null; this.whole = null; this.source = null;
     this.pageItems = new Map(); this.findMemo = null; this.stamp = null;
     this.flushModelWaiters(null);
     this.set({ ...EMPTY, status: "loading", path, name, title: name.replace(/\.pdf$/i, ""), generation: this.state.generation + 1 });
@@ -263,7 +294,7 @@ export class ReaderSession {
   }
 
   /** Loads run one after another, each after the documents before it have closed. */
-  private load(page?: number, password?: string): Promise<DocState> {
+  private load(password?: string): Promise<DocState> {
     const generation = this.state.generation;
     const before = this.lastLoad;
     const run = (async () => {
@@ -271,13 +302,13 @@ export class ReaderSession {
       if (this.state.generation !== generation) return this.state;
       // A destroy that never answers is given up on once: later opens must not wait for it again.
       if (await this.within(this.closing, "close")) this.closing = Promise.resolve();
-      return this.loadNow(generation, page, password);
+      return this.loadNow(generation, password);
     })();
     this.lastLoad = run.then(() => undefined, () => undefined);
     return run;
   }
 
-  private async loadNow(generation: number, page?: number, password?: string): Promise<DocState> {
+  private async loadNow(generation: number, password?: string): Promise<DocState> {
     const stale = () => this.state.generation !== generation;
     if (stale()) return this.state;
     let doc: PdfDocument;
@@ -291,19 +322,32 @@ export class ReaderSession {
     this.doc = doc;
     const info = await loadInfo(doc);
     if (stale()) return this.state;
-    // Resume where the person stopped, unless the caller asked for a page.
-    let start = page && page >= 1 ? page : 1;
+    let savedPage = 1;
     let rotation: Rotation = 0;
     this.rotationKnown = false;
     const saveTo = this.saveTo;
     if (this.state.path && saveTo) {
+      // Capture before reading storage: this write may finish while an older library response is still on its way.
+      const pending = this.pendingPositions.get(positionKey(this.state.path, saveTo.context));
       try {
         const rec = (await api.library(30, saveTo.context)).documents.find((d) => d.path === this.state.path);
         if (stale()) return this.state;
         this.rotationKnown = true;
-        if (rec && rec.pages === doc.numPages) { if (!page) start = rec.page; rotation = cleanRotation(rec.rotation); }
-      } catch { /* no library: start at 1, and leave any stored rotation alone */ }
+        if (rec && rec.pages === doc.numPages) { savedPage = rec.page; rotation = cleanRotation(rec.rotation); }
+      } catch { /* no library: use defaults unless this session still has the same file's pending position */ }
+      if (stale()) return this.state;
+      if (pending && this.stamp && pending.pages === doc.numPages
+          && pending.stamp.size === this.stamp.size && pending.stamp.mtime === this.stamp.mtime) {
+        savedPage = pending.page;
+        if (pending.rotation !== undefined) { rotation = pending.rotation; this.rotationKnown = true; }
+      }
     }
+    if (stale()) return this.state;
+    // A page requested while the parse or library lookup was pending wins over the saved position.
+    const start = this.requestedPage ?? savedPage;
+    this.requestedPage = undefined;
+    // Opening a document is a new scroll placement even if the reader stayed in the same view.
+    this.gotoSeq++;
     this.set({ status: "ready", pages: doc.numPages, page: Math.min(Math.max(1, start), doc.numPages), rotation, title: usableTitle(info.title) || this.state.title, author: info.author, passwordRetry: false });
     if (this.state.path) this.scheduleSave(0);
     void this.extract(doc, generation, this.state.page);
@@ -321,17 +365,23 @@ export class ReaderSession {
       shown = done;
       this.set({ extracted: done });
     };
+    // The outline and page text can be ready in either order. Neither should hold back the other.
+    let pdfOutline: Awaited<ReturnType<typeof loadOutline>> = [];
+    void loadOutline(doc).then((outline) => {
+      if (stale()) return;
+      pdfOutline = outline;
+      if (outline.length) this.set({ outline: buildOutline(this.state.model, outline) });
+    }).catch((e: unknown) => { if (!stale()) console.warn("reader: bookmark extraction failed", e); });
     try {
-      this.pdfOutline = await loadOutline(doc);
       const model = await extractModel(doc, { isCancelled: stale, startPage, onPreview: (preview) => { if (!stale()) this.set({ preview }); }, onItems: (page, items) => { if (!stale()) this.pageItems.set(page, items); }, onProgress });
       if (stale() || !model) return;
       const textless = model.textLength < 20;
       // Metadata gave no usable title (it is still the file name): use the first heading.
       const title = this.state.title === this.state.name.replace(/\.pdf$/i, "") ? guessTitle(model, this.state.title) : this.state.title;
-      this.set({ model: textless ? null : model, preview: null, textless, extracted: doc.numPages, outline: buildOutline(textless ? null : model, this.pdfOutline), title });
+      this.set({ model: textless ? null : model, preview: null, textless, extracted: doc.numPages, outline: buildOutline(textless ? null : model, pdfOutline), title });
       this.flushModelWaiters(textless ? null : model);
     } catch (e) {
-      if (!stale()) { this.set({ textless: true, extracted: doc.numPages }); this.flushModelWaiters(null); }
+      if (!stale()) { this.set({ textless: true, textFailed: true, extracted: doc.numPages }); this.flushModelWaiters(null); }
       console.warn("reader: text extraction failed", e);
     }
   }
@@ -435,8 +485,12 @@ export class ReaderSession {
     if (status !== "ready" || !path || !saveTo) return;
     const rotation = this.rotationKnown ? this.state.rotation : undefined;
     // Everything the write needs is taken now: by the time it is sent the session may hold another document.
+    const key = positionKey(path, saveTo.context), stamp = this.stamp;
+    const pending = stamp && { page, pages, rotation, stamp };
+    if (pending) this.pendingPositions.set(key, pending);
     this.saving = this.saving.then(async () => {
       try { await api.saveProgress(path, page, pages, title, rotation, saveTo.context); } catch { /* the position is a convenience: reading goes on */ }
+      finally { if (pending && this.pendingPositions.get(key) === pending) this.pendingPositions.delete(key); }
     });
   }
 

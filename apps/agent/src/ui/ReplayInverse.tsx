@@ -3,10 +3,14 @@
 // answer (a note moved to Trash comes back out, a note taken out goes back in, a version put back goes back). The first
 // press only checks and says which of the app's actions would run; the second runs it once. When the app's answer names
 // its own way back from that, Undo runs it, again only on a press. The chat and every other step stay as they are.
+// Between the two presses, a note's take-back can be drawn over the note in Notes beside the chat (Show over the note,
+// core/replay-note-look.ts); that only opens Notes and draws, and changes nothing.
 import { Button } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { InverseOutcome, StepInverse, StepInverseScope } from "../core/replay-inverse";
 import { LEASH_BEFORE } from "../core/replay-leash";
+import { noteLookOf } from "../core/replay-note-look";
+import type { GhostSent } from "../core/replay-ghost";
 import { appName, type WorldStep } from "../core/replay-world";
 import type { Conversation } from "../core/types";
 import type { UndoHint } from "../core/undo-hint";
@@ -16,6 +20,8 @@ export interface InverseSource {
   replayInverseCheck(conv: Conversation, stepId: string): Promise<StepInverseScope>;
   replayInverseRun(conv: Conversation, stepId: string): Promise<{ ok: true; scope: StepInverse; outcome: InverseOutcome } | { ok: false; reason: string }>;
   replayInverseUndo(conv: Conversation, scope: StepInverse, again: UndoHint): Promise<InverseOutcome>;
+  /** Open Notes beside the chat with the take-back drawn over the note. Only shows. Absent where it can't. */
+  replayNoteLook?(conv: Conversation, scope: StepInverse): GhostSent;
 }
 
 type Phase =
@@ -46,6 +52,7 @@ export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conve
   }, []);
   const setPhase = (next: Phase) => { current.current = next; showPhase(next); };
   const [error, setError] = useState("");
+  const [lookSaid, setLookSaid] = useState<GhostSent | undefined>(undefined);
   const opener = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLFieldSetElement>(null);
   const focusIn = (box: HTMLElement | null, text: string) => {
@@ -65,6 +72,7 @@ export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conve
     if (current.current !== phase || phase.at === "doing" || phase.at === "undoing") return;
     setPhase({ at: "idle" });
     setError("");
+    setLookSaid(undefined);
     const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f: () => void) => setTimeout(f, 0) as unknown as number;
     raf(() => focusIn(opener.current, "Take back this step"));
   };
@@ -158,8 +166,18 @@ export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conve
             <Button size="sm" kind="primary" disabled={phase.at === "doing"} onClick={() => void confirm()}>
               {phase.at === "doing" ? "Taking back…" : "Take it back"}
             </Button>
+            {c.replayNoteLook && noteLookOf(phase.scope) && (
+              <Button size="sm" kind="ghost" icon="popout" disabled={phase.at === "doing"}
+                title="Open Notes beside the chat and draw what taking this step back would do to the note. Nothing changes there."
+                onClick={() => { const s = phase.scope; setLookSaid(c.replayNoteLook?.(conv, s)); }}>
+                Show over the note
+              </Button>
+            )}
             <Button size="sm" kind="ghost" disabled={phase.at === "doing"} onClick={close}>Cancel</Button>
           </div>
+          {lookSaid && (lookSaid.ok
+            ? <span class="muted" role="status">{lookSaid.text}</span>
+            : <span role="alert" style={{ color: "var(--danger-ink)" }}>{lookSaid.error}</span>)}
         </>
       )}
       {phase.at === "waiting" && (

@@ -29,6 +29,11 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
   const [preview, paintPreview] = useState<Preview | null>(null);
   const currentPreview = useRef<Preview | null>(null);
   const setPreview = (value: Preview | null) => { currentPreview.current = value; paintPreview(value); };
+  const previewScope = useRef({ writable: writable && enabled });
+  useLayoutEffect(() => {
+    previewScope.current = { writable: writable && enabled };
+    if (!previewScope.current.writable) setPreview(null);
+  }, [writable, enabled]);
   const [busy, setBusy] = useState(false);
   const [checkNeeded, paintCheckNeeded] = useState(false);
   const needsCheck = useRef(false);
@@ -55,6 +60,10 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
   const canSend = writable && receiptReady && !receiptError && receiptStore !== null;
   const candidates = people.filter(p => p.id !== meId && p.id !== defaultReviewer && p.role !== "guest");
   const recipient = candidates.find(p => p.id === recipientId);
+  const sendScope = useRef({ canSend: false, recipientId: recipient?.id, receiptStore });
+  useLayoutEffect(() => {
+    sendScope.current = { canSend: canSend && canOffer, recipientId: recipient?.id, receiptStore };
+  });
   useEffect(() => {
     if (!receiptStore) return;
     let current = true, reading = false, failed = false;
@@ -123,9 +132,10 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
     if (!matches(row) || row.id !== offer.id || row.offeredBy !== offer.offeredBy || row.offeredTo !== offer.offeredTo) throw new Error("Offer changed.");
     return row;
   };
-  const loadPreview = async () => {
+  const loadPreview = async (scope = previewScope.current) => {
+    if (!scope.writable || previewScope.current !== scope) return;
     const fresh = await readTask(taskId);
-    if (!open.current) return;
+    if (!open.current || previewScope.current !== scope) return;
     const { reviewedRevision, task: saved } = fresh;
     if (saved.id !== taskId || saved.projectId !== task.projectId || saved.column !== reviewColumn
         || typeof reviewedRevision !== "string" || !/^[a-f0-9]{64}$/.test(reviewedRevision)) {
@@ -135,13 +145,14 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
     setPreview({ ...fresh, reviewedRevision });
   };
   const reviewOffer = () => void run(async () => {
-    if (!writable) return;
+    const scope = previewScope.current;
+    if (!scope.writable) return;
     setNote("");
     try {
       const current = await readExact();
-      if (!open.current || !current || !addressed(current)) return;
+      if (!open.current || !current || !addressed(current) || previewScope.current !== scope) return;
       setOffer(current);
-      if (current.status === "offered") await loadPreview();
+      if (current.status === "offered") await loadPreview(scope);
     } catch {
       if (open.current) setNote("Could not open the exact review offer. Reopen the task to try again.");
     }
@@ -175,7 +186,19 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
         return;
       }
     }
-    if (!open.current) return;
+    const current = sendScope.current;
+    if (!open.current || !current.canSend || current.recipientId !== body.toUserId || current.receiptStore !== receiptStore) {
+      // The POST has not started. Clear only the unused reservation, even if the sheet has already closed.
+      let pendingCheck: CoverageSubmission | undefined;
+      try {
+        if (receiptStore && !await receiptStore.clear(body) && open.current) pendingCheck = await receiptStore.read();
+      } catch { pendingCheck = body; }
+      if (open.current) {
+        if (sendScope.current.receiptStore === receiptStore) setUncertainSend(pendingCheck);
+        setNote("The task or your ability to send changed. Nothing was sent.");
+      }
+      return;
+    }
     try {
       const row = await controls.offer(taskId, body);
       if (!open.current) return;
@@ -243,8 +266,8 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
     }
   });
   const decide = (action: "accept" | "decline") => void run(async () => {
-    if (!addressed(offer) || offer.status !== "offered" || !writable) return;
-    if ((action === "accept" && !preview) || !claimDecision()) return;
+    if (!addressed(offer) || offer.status !== "offered" || !previewScope.current.writable) return;
+    if ((action === "accept" && (!preview || preview !== currentPreview.current)) || !claimDecision()) return;
     setNote("");
     setPreview(null);
     try {

@@ -12,7 +12,7 @@ const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null
 
 const SPOT: Spot = { x: 0, y: 900, sel: "Every line must end with a newline", at: 0 };
 
-function setup(opts: { on?: boolean; read?: boolean } = {}) {
+function setup(opts: { on?: boolean; read?: boolean; refresh?: () => Promise<unknown> } = {}) {
   let s: TabsState = [
     { type: "open", id: "x", url: "https://news.example/", title: "News", now: 1 },
     { type: "open", id: "a", url: "https://docs.example/bulk", title: "Bulk API", now: 1 },
@@ -36,7 +36,7 @@ function setup(opts: { on?: boolean; read?: boolean } = {}) {
   });
   const publish = vi.fn();
   const pp = createPagePlace({
-    tabs: () => s, refresh: async () => {}, act, keepSpot, dispatch, publish,
+    tabs: () => s, refresh: opts.refresh ?? (async () => {}), act, keepSpot, dispatch, publish,
     toast: (text, action) => { toasts.push([text, action]); }, toastError: (t) => { errors.push(t); },
     now: () => now, on: () => on,
   });
@@ -71,6 +71,48 @@ describe("pressing Pin this place on the page", () => {
     expect(late.tab().pinned).toBe(true);
     expect(late.toasts.at(-1)).toEqual(["That changed since, so it stays as it is.", undefined]);
     expect(await late.pp.undo()).toBe(false);
+  });
+
+  it("does not pin after Gravity is turned off while refreshing tabs", async () => {
+    let finish!: () => void;
+    const read = new Promise<void>((resolve) => { finish = resolve; });
+    const t = setup({ refresh: () => read });
+    const press = t.pp.press("a", "pin");
+    t.off();
+    finish();
+    await press;
+    expect(t.act).not.toHaveBeenCalled();
+    expect(t.tab().pinned).toBe(false);
+    expect(t.toasts).toEqual([]);
+  });
+
+  it("does not pin a new page after the original menu action waits for refreshed tabs", async () => {
+    let finish: () => void = () => {};
+    const read = new Promise<void>(resolve => { finish = resolve; });
+    const t = setup({ refresh: () => read });
+    const press = t.pp.press("a", "pin", { x: 120, y: 240 });
+    t.set(tabsReducer(t.state(), { type: "update", id: "a", patch: { url: "https://docs.example/new-page" } }));
+    finish();
+    await press;
+    expect(t.act).not.toHaveBeenCalled();
+    expect(t.keepSpot).not.toHaveBeenCalled();
+    expect(t.tab().pinned).toBe(false);
+    expect(t.errors).toEqual(["This tab changed since, so nothing was done."]);
+  });
+
+  it("does not undo after Gravity is turned off while refreshing tabs", async () => {
+    let finish!: () => void;
+    const read = new Promise<void>((resolve) => { finish = resolve; });
+    const refresh = vi.fn<() => Promise<void>>().mockResolvedValueOnce(undefined).mockReturnValue(read);
+    const t = setup({ refresh });
+    await t.pp.press("a", "pin");
+    const undo = t.pp.undo();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    t.off();
+    finish();
+    expect(await undo).toBe(false);
+    expect(t.tab().pinned).toBe(true);
+    expect(t.toasts).toHaveLength(1);
   });
 
   it("does nothing with the lab off, or for a step the tab no longer offers", async () => {

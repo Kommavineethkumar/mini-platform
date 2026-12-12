@@ -6,6 +6,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, FilePicker, Pill, Section, Select } from "@mini/kit";
 import * as api from "../portal";
+import { bare } from "../util";
 import { Async, Note, downloadText, run, useBusy, useResource } from "../kitx";
 import {
   bundleFileName, countsText, eligibleArtifacts, identityMap, initialChoice, parseBundle, receiptSummary,
@@ -108,6 +109,9 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
     showOptions(next);
   };
   const { workspaceId, name, choice } = options;
+  const destinations = useRef(workspaces);
+  destinations.current = workspaces;
+  const destinationAvailable = workspaces.some(w => w.id === workspaceId);
   const [picked, setPicked] = useState<{ bundle: MoveBundle; read: number } | null>(null);
   const bundle = picked?.bundle;
   const [fileErr, setFileErr] = useState("");
@@ -154,12 +158,21 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
     if (importing.current || reading || !picked || picked.read !== fileRead.current || composingName.current === picked.read) return;
     const selected = currentOptions.current;
     const reviewedMap = identityMap(picked.bundle.manifest.identities, selected.choice);
-    if (!reviewedMap || !selected.workspaceId) return;
+    if (!reviewedMap || !destinations.current.some(w => w.id === selected.workspaceId)) return;
     importing.current = true;
     try {
       await wrap(() => run(
         { done: (r: ImportReceipt) => r.alreadyImported ? "Already imported; nothing new was created." : `Imported ${r.project.name}` },
-        async () => { const r = await api.importProject(selected.workspaceId, { bundle: picked.bundle, identityMap: reviewedMap, name: selected.name.trim() || undefined }); setReceipt(r); return r; },
+        async () => {
+          const r = await api.importProject(selected.workspaceId, { bundle: picked.bundle, identityMap: reviewedMap, name: selected.name.trim() || undefined });
+          const { exportId, payloadSha256 } = picked.bundle.manifest;
+          if (r?.exportId !== exportId || r.payloadSha256 !== payloadSha256 || !r.project?.id ||
+              bare(r.project.workspaceId) !== bare(selected.workspaceId)) {
+            throw new Error("Portal did not confirm the exact project import. Check the destination workspace before trying again.");
+          }
+          setReceipt(r);
+          return r;
+        },
         onImported,
       ));
     } finally { importing.current = false; }
@@ -168,7 +181,7 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
 
   return (
     <Dialog title="Import project" sub="Nothing is shared until you say who each person becomes here." width={600} onClose={busy ? undefined : close}
-      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || reading || !bundle || !map || !workspaceId} onClick={submit}>{busy ? "Importing…" : "Import"}</Button></>}>
+      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || reading || !bundle || !map || !destinationAvailable} onClick={submit}>{busy ? "Importing…" : "Import"}</Button></>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
         <FilePicker label="Project file (.miniproject.json)" accept=".json,application/json" disabled={busy} onFiles={(fs) => void pick(fs[0])} />
         {reading && <p role="status">Reading the selected project file…</p>}
@@ -177,7 +190,10 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
         {bundle && (
           <>
             <Section title={`From: ${bundle.manifest.source.projectName}`} sub={countsText(bundle.manifest.counts)}>{null}</Section>
-            <Select label="Into workspace" disabled={busy} value={workspaceId} options={workspaces.map((w) => ({ value: w.id, label: w.name }))} onChange={value => { if (!importing.current) editOptions(prev => ({ ...prev, workspaceId: value })); }} />
+            <Select label="Into workspace" disabled={busy} value={destinationAvailable ? workspaceId : ""}
+              options={[{ value: "", label: "Choose a workspace…" }, ...workspaces.map((w) => ({ value: w.id, label: w.name }))]}
+              onChange={value => { if (!importing.current) editOptions(prev => ({ ...prev, workspaceId: value })); }} />
+            {!destinationAvailable && <Note>Choose an available workspace to continue.</Note>}
             <Field label="Name here (optional)" disabled={busy} value={name}
               onInput={value => { if (!importing.current) editOptions(prev => ({ ...prev, name: value })); }}
               onCompositionStart={() => { if (!importing.current && picked?.read === fileRead.current) composingName.current = picked.read; }}

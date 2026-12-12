@@ -244,6 +244,8 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
           setTextItems({ doc, gen, items: pageItemsOf(tc), divs: tl.textDivs });
         } catch (e) {
           if (cancelled || isCancellation(e)) return;
+          // An error must not leave selectable text from the previous picture or a partially built text layer.
+          text.replaceChildren();
           setTextItems(null);
           console.warn(`reader: page ${n} failed`, e);
           // A lost text layer leaves the drawn picture readable; only a page that could not be drawn shows the error, over
@@ -279,19 +281,23 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
   }, []);
 
   return (
-    <div ref={pageRef} class={`page${drawn ? " drawn" : ""}`} data-page={n} role="group" aria-label={`Page ${label}`} style={boxStyle(box) as never}>
+    <div ref={pageRef} class={`page${drawn ? " drawn" : ""}`} data-page={n} role="group" tabIndex={-1} aria-label={`Page ${label}`} style={boxStyle(box) as never}>
       <canvas ref={canvasRef} style={canvasStyle} role="img" aria-label={`Page ${label} of the PDF as an image. Switch to the reading view for text.`} />
       {/* Under the text layer, so selection and links stay on top; only while the page shows its picture and text. */}
       {shownMarks.length > 0 && <MarksLayer rects={shownMarks} />}
       <div class="textLayer" ref={textRef} />
-      {/* Only while live and not failed: a page that is not live has given up its canvas and text, and a failed page
-          shows an error box, so its anchors would be click and Tab targets over nothing the reader can see. The links
-          stay held for the generation and come back without a second read. */}
-      {wantsLinks && live && !failed && toBox && linksNow!.links.length > 0 && <LinkLayer links={linksNow!.links} toBox={toBox} onLink={follow} />}
+      {/* Annotations may arrive before the picture. Only show their click and Tab targets over a visible page.
+          The links stay held for the generation and come back without a second read. */}
+      {wantsLinks && live && !failed && drawn && toBox && linksNow!.links.length > 0 && <LinkLayer links={linksNow!.links} toBox={toBox} onLink={follow} />}
       {failed && (
         <div class="page-error">
           <p>This page could not be shown</p>
-          <Button onClick={() => setAttempt((a) => a + 1)}>Retry</Button>
+          <Button onClick={(event) => {
+            // The retry button disappears during the redraw; keep its focus on this page instead of falling to the document.
+            const page = pageRef.current;
+            if (page && page.ownerDocument.activeElement === event.currentTarget) page.focus({ preventScroll: true });
+            setAttempt((a) => a + 1);
+          }}>Retry</Button>
         </div>
       )}
     </div>
