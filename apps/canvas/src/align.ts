@@ -68,10 +68,11 @@ export function distributeOps(layout: Layout, ids: readonly ShapeId[], axis: Dis
   if (list.length < DISTRIBUTE_MIN) return [];
   const h = axis === "horizontal";
   const from = (b: Rect) => (h ? b.x : b.y), size = (b: Rect) => (h ? b.w : b.h);
-  const order = list
-    .map((item, i) => ({ item, i }))
-    .sort((a, b) => from(a.item.box) + size(a.item.box) / 2 - (from(b.item.box) + size(b.item.box) / 2) || a.i - b.i)
-    .map((o) => o.item);
+  const center = (b: Rect) => from(b) + size(b) / 2;
+  const across = (b: Rect) => h ? b.y + b.h / 2 : b.x + b.w / 2;
+  // Tied centres follow visual order, not the order people clicked the shapes.
+  const order = list.sort((a, b) => center(a.box) - center(b.box) || across(a.box) - across(b.box) ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const first = order[0].box, last = order[order.length - 1].box;
   const span = from(last) + size(last) - from(first);
   const gap = (span - order.reduce((n, i) => n + size(i.box), 0)) / (order.length - 1);

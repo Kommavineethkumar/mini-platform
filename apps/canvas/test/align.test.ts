@@ -105,6 +105,14 @@ describe("distribute", () => {
     expect(["a:1", "a:2", "a:3", "a:4"].map((id) => boxOf(done.doc, id as ShapeId)?.x)).toEqual([0, 0, 0, 0]);
   });
 
+  it("distributes the same tied shapes the same way regardless of teammates' selection order", () => {
+    const l = board({ "a:1": { x: 0, y: 0, w: 10 }, "a:2": { x: 0, y: 80, w: 10 }, "a:3": { x: 100, y: 0, w: 10 } });
+    const first = distributeOps(l, ["a:1", "a:2", "a:3"], "horizontal");
+    const second = distributeOps(l, ["a:3", "a:2", "a:1"], "horizontal");
+    expect(first).toEqual([{ op: "update", id: "a:2", patch: { x: 50 } }]);
+    expect(second).toEqual(first);
+  });
+
   it("needs three shapes, and writes nothing when the gaps are already even", () => {
     const l = three();
     expect(distributeOps(l, ["a:1", "a:2"], "horizontal")).toEqual([]);
