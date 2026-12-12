@@ -307,10 +307,10 @@ describe("Done: install progress and review fallback", () => {
     await settle(60);
     expect(text()).toContain("Review permissions");
     const allow = need<HTMLInputElement>('[role="dialog"] input[type="checkbox"]');
-    const submit = button("Install and allow")!;
+    const submit = button("Install and allow") as HTMLButtonElement;
     expect(allow.checked).toBe(true);
     await act(() => {
-      if (outcome === "Not now") button("Not now")!.click();
+      if (outcome === "Not now") (button("Not now") as HTMLButtonElement).click();
       else allow.click();
       submit.click();
       if (outcome === "latest choice") submit.click();
