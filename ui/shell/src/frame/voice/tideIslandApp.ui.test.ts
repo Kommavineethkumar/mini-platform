@@ -21,11 +21,12 @@ vi.mock("../../api/client", async (importOriginal) => {
 });
 
 import { labGlance, labTide } from "../../state/labSignals";
+import { quietHeldRequests } from "../../state/quietSignals";
 import { glanceManual } from "../../state/glanceSafeStore";
 import { dismissedRequests, islandEntries, pendingRequests, toasts } from "../../state/store";
 import { activityNow, activityState, buildPresented } from "../../state/islandActivities";
 import { CLICK_GUARD_MS, type ApprovalCard } from "../../state/trustModel";
-import { REQUESTS_KEY, TIDE_APPROVE, TIDE_DENY, noteTidePushed, resetTideGuard, routeTideAnswer, stopTideGuard, tideAnswerItems, tideCardOpen } from "./tideIslandApp";
+import { REQUESTS_KEY, TIDE_APPROVE, TIDE_DENY, moreLine, noteTidePushed, resetTideGuard, routeTideAnswer, stopTideGuard, tideAnswerItems, tideCardOpen } from "./tideIslandApp";
 
 const card = (over: Partial<ApprovalCard> = {}): ApprovalCard => ({
   v: 1, kind: "edit", risk: "low", riskClass: "write_local", title: "Edit the note Q3 plan",
@@ -69,6 +70,7 @@ afterEach(() => {
   labTide.value = false;
   labGlance.value = false;
   glanceManual.value = "you";
+  quietHeldRequests.value = new Set();
   pendingRequests.value = [];
   toasts.value = [];
   vi.useRealTimers();
@@ -165,11 +167,13 @@ describe("the Island app's request entry under Tide", () => {
     expect(routeTideAnswer("action", REQUESTS_KEY, TIDE_DENY)).toBe("ignored");
   });
 
-  it("keeps several requests as one count, with no answer", () => {
-    pendingRequests.value = [ask("a"), ask("b")];
+  it("keeps several requests as one count, with no answer, while the one that waited longest can't be answered in place", () => {
+    const t = Date.now();
+    pendingRequests.value = [ask("b", card(), { createdAt: t }), ask("a", card({ risk: "high" }), { createdAt: t - 60_000 })];
     const e = entry(push());
     expect(e?.title).toBe("2 requests need you");
     expect(e?.actions).toBeUndefined();
+    expect(routeTideAnswer("action", REQUESTS_KEY, TIDE_DENY)).toBe("ignored");
   });
 
   it("keeps Review only for a card that can't be answered in place", () => {
@@ -187,5 +191,86 @@ describe("the Island app's request entry under Tide", () => {
     expect(routeTideAnswer("dismiss", REQUESTS_KEY, undefined)).toBeNull();
     expect(routeTideAnswer("action", "dev.mini.notes/run", TIDE_APPROVE)).toBeNull();
     expect(routeTideAnswer("action", REQUESTS_KEY, "other")).toBeNull();
+  });
+});
+
+// Round sixty-two: several waiting requests (round sixty's "Not built: answering when several wait"). The entry answers the one
+// that has waited longest, named by its own summary, with how many more wait under it; the guard runs again for each new offer.
+describe("the Island app's request entry when several wait", () => {
+  const several = () => {
+    const t = Date.now();
+    pendingRequests.value = [ask("new", card(), { createdAt: t }), ask("old", card({ what: { text: "Edit 9 lines in Q4 plan", source: "mini" } }), { createdAt: t - 120_000 }), ask("mid", card(), { createdAt: t - 60_000 })];
+  };
+  const armed = () => { push(); tideCardOpen(true); wait(CLICK_GUARD_MS + 10); push(); };
+
+  it("offers the one that waited longest, says how many more wait, and allows it once on a guarded press", async () => {
+    several();
+    const e = entry(push());
+    expect(e?.title).toBe("Edit the note old");
+    expect(e?.subtitle).toBe("Edit 9 lines in Q4 plan → Notes · Finance notebook");
+    expect(e?.expanded?.rows).toEqual([{ label: "Cost", value: "Free" }, { label: "Undo", value: "↺ Rewind restores it" }, { label: "Also waiting", value: "2 more, in Requests" }]);
+    expect(moreLine(1)).toBe("1 more, in Requests");
+    expect(approveOf(list())?.disabled).toBe(true);
+    expect(routeTideAnswer("action", REQUESTS_KEY, TIDE_APPROVE)).toBe("ignored");
+    tideCardOpen(true);
+    wait(CLICK_GUARD_MS + 10);
+    expect(approveOf(push())?.disabled).toBeUndefined();
+    expect(routeTideAnswer("action", REQUESTS_KEY, TIDE_APPROVE)).toBe("ok");
+    await flush();
+    expect(decide).toHaveBeenCalledTimes(1);
+    expect((decide.mock.calls[0] as unknown[]).slice(0, 2)).toEqual(["old", "allow_once"]);
+  });
+
+  it("brings the next one up as a new offer whose Approve waits out the guard again", () => {
+    several();
+    armed();
+    pendingRequests.value = pendingRequests.value.filter((r) => r.id !== "old");
+    expect(routeTideAnswer("action", REQUESTS_KEY, TIDE_APPROVE)).toBe("ignored");
+    const e = entry(push());
+    expect(e?.title).toBe("Edit the note mid");
+    expect(e?.expanded?.rows?.at(-1)).toEqual({ label: "Also waiting", value: "1 more, in Requests" });
+    expect(approveOf(list())?.disabled).toBe(true);
+    expect(routeTideAnswer("action", REQUESTS_KEY, TIDE_APPROVE)).toBe("ignored");
+    wait(CLICK_GUARD_MS + 10);
+    expect(approveOf(push())?.disabled).toBeUndefined();
+    expect(routeTideAnswer("action", REQUESTS_KEY, TIDE_APPROVE)).toBe("ok");
+    expect((decide.mock.calls[0] as unknown[]).slice(0, 2)).toEqual(["mid", "allow_once"]);
+  });
+
+  it("starts the guard again and sends nothing when another request arrives under it", () => {
+    several();
+    armed();
+    pendingRequests.value = [...pendingRequests.value, ask("newer")];
+    expect(routeTideAnswer("action", REQUESTS_KEY, TIDE_APPROVE)).toBe("ignored");
+    expect(routeTideAnswer("action", REQUESTS_KEY, TIDE_DENY)).toBe("ignored");
+    expect(entry(push())?.expanded?.rows?.at(-1)?.value).toBe("3 more, in Requests");
+    expect(approveOf(list())?.disabled).toBe(true);
+    expect(decide).not.toHaveBeenCalled();
+  });
+
+  it("skips requests set aside with Not now or held by Quiet hour, as the count does", () => {
+    several();
+    dismissedRequests.value = new Set(["old"]);
+    expect(entry(push())?.title).toBe("Edit the note mid");
+    quietHeldRequests.value = new Set(["mid"]);
+    const e = entry(push());
+    expect(e?.title).toBe("Edit the note new");
+    expect(e?.legacy?.requestId).toBe("new");
+    expect(e?.expanded?.rows?.some((r) => r.label === "Also waiting")).toBe(false);
+  });
+
+  it("denies the one on top, once, and offers nothing while someone else may be looking", async () => {
+    several();
+    push();
+    expect(routeTideAnswer("action", REQUESTS_KEY, TIDE_DENY)).toBe("ok");
+    expect(routeTideAnswer("action", REQUESTS_KEY, TIDE_DENY)).toBe("ignored");
+    await flush();
+    expect((decide.mock.calls[0] as unknown[]).slice(0, 2)).toEqual(["old", "deny"]);
+    stopTideGuard();
+    labGlance.value = true;
+    glanceManual.value = "beside";
+    const e = entry(push());
+    expect(e?.actions).toBeUndefined();
+    expect(e?.title).toBe("3 requests need you");
   });
 });
