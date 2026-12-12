@@ -726,27 +726,25 @@ describe("brief screen", () => {
     expect(done).not.toHaveBeenCalled();
   });
 
-  it("does not say an offline brief share reached the project", async () => {
-    const portal = briefPortal();
-    const ada = portal.user("usr_ada", "Ada", "member");
-    const ben = portal.user("usr_ben", "Ben", "member");
+  it("keeps the first brief private offline, then requires a fresh click after reconnecting", async () => {
+    const portal = briefPortal(), ada = portal.user("usr_ada", "Ada", "member");
+    const publish = vi.fn(async (_room: BriefRoom, _text: string) => ({ count: 1, confirmed: true }));
     const done = vi.fn();
-    const author = await mount(ada, { share: { title: "Plan", text: "# Goal\nQueued share." }, onShareDone: done });
-    const peer = await mount(ben);
+    const author = await mount(ada, { share: { title: "Plan", text: "# Goal\nPrivate draft." }, publishShare: publish, onShareDone: done });
+    const review = () => must(author.host.querySelector<HTMLElement>('[role="dialog"]'), "share dialog");
     ada.offline();
     await settle();
-    const dialog = must(author.host.querySelector<HTMLElement>('[role="dialog"]'), "share dialog");
-    await act(() => { button(dialog, "Share with Launch").click(); });
-    await settle();
-    expect(orderedSections(peer.room())).toEqual([]);
-    expect(portal.log).toHaveLength(0);
-    expect(done).toHaveBeenCalledExactlyOnceWith("pending");
-    expect(author.host.textContent).toContain("Sharing is not confirmed yet");
-    expect(author.host.textContent).not.toContain("Shared as the project brief");
+    expect(button(review(), "Share with Launch").disabled).toBe(true);
+    expect(review().textContent).toContain("Go online to share the first brief.");
+    await act(() => { button(review(), "Share with Launch").click(); });
+    expect(publish).not.toHaveBeenCalled();
+    expect(done).not.toHaveBeenCalled();
     await ada.online();
-    await settle();
-    expect(orderedSections(peer.room()).map(s => s.body)).toEqual(["Queued share."]);
-    expect(portal.log.filter(op => op.op === "set")).toHaveLength(1);
+    await vi.waitFor(() => expect(button(review(), "Share with Launch").disabled).toBe(false));
+    expect(publish).not.toHaveBeenCalled();
+    await act(() => button(review(), "Share with Launch").click());
+    expect(publish).toHaveBeenCalledExactlyOnceWith(author.room(), "# Goal\nPrivate draft.");
+    expect(done).toHaveBeenCalledExactlyOnceWith("shared");
   });
 
   it("does not report cancellation if the brief was stored but the response failed", async () => {

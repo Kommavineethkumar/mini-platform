@@ -231,7 +231,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
     onShareDone?.("cancelled");
   };
   async function confirmShare() {
-    if (closed.current || !room || !share || shareProblem || activeShare.current !== share || busy || sharing.current) return;
+    if (closed.current || !room || room.status !== "live" || !share || shareProblem || activeShare.current !== share || busy || sharing.current) return;
     const generation = shareReviewGeneration.current;
     const reviewedHere = () => !closed.current && activeShare.current === share && shareReviewGeneration.current === generation;
     sharing.current = true;
@@ -407,12 +407,13 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
         <Dialog title="Share this note as the project brief?" label="Share as brief" onClose={keepPersonal} width={480}
           footer={<>
             <Button disabled={sharing.current} onClick={keepPersonal}>Keep it personal</Button>
-            <Button kind="primary" disabled={!!shareProblem || busy || readOnly || sections.length > 0} onClick={() => void confirmShare()}>Share with {scopeLabel}</Button>
+            <Button kind="primary" disabled={!!shareProblem || busy || room.status !== "live" || readOnly || sections.length > 0} onClick={() => void confirmShare()}>Share with {scopeLabel}</Button>
           </>}>
           <p>“{share.title}” is a personal note: only you can see it. Sharing copies it into the brief, where everyone in {scopeLabel} can read it{readOnly ? "" : " and members can edit it"}. Your personal note stays as it is.</p>
           {shareProblem && <p role="alert">{shareProblem}</p>}
           {shareRefusal?.review === share && <p role="alert">{shareRefusal.message}</p>}
           {sharing.current && <p role="status">Sharing this note. Wait for the result before closing.</p>}
+          {!sharing.current && room.status === "offline" && <p role="status">Go online to share the first brief. This note won’t be sent automatically.</p>}
           {sections.length && !sharing.current ? <p class="brief-note" role="note">This project already has a brief, so nothing will be overwritten. Copy what you need into a section instead.</p> : null}
           {readOnly ? <p class="brief-note" role="note">You have view-only access here, so you cannot share into this brief.</p> : null}
         </Dialog>
