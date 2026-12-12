@@ -79,7 +79,11 @@ export function splitWhy(name: string): { command: string; why?: string } {
   const command = name.slice(0, at);
   let text = "";
   try { text = decodeURIComponent(name.slice(at + 1)); } catch { return { command }; }
-  const why = cut(text.replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, " ").replace(/\s+/g, " ").trim());
+  const plain = [...text].map((ch) => {
+    const n = ch.codePointAt(0) ?? 0;
+    return n <= 0x1f || (n >= 0x7f && n <= 0x9f) || (n >= 0x200b && n <= 0x200f) || (n >= 0x202a && n <= 0x202e) || (n >= 0x2066 && n <= 0x2069) ? " " : ch;
+  }).join("");
+  const why = cut(plain.replace(/\s+/g, " ").trim());
   return /^(It fit |Missed: )/.test(why) ? { command, why } : { command };
 }
 

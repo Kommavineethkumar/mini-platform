@@ -178,7 +178,7 @@ describe("Half-remembered: the sentence saying why", () => {
     expect(cols()).toEqual(["dev.mini.notes", "dev.mini.browser"]);
     expect(toastText("Brought back")).toMatch(new RegExp(`^Brought back Notes, Browser from ${WHEN}\\.$`));
     toasts.value = [];
-    focusedId.value = cols().length ? columns(layout.value)[0]!.id : null;
+    focusedId.value = columns(layout.value)[0]?.id ?? null;
     await act(async () => { runCommand(recallHereCommand(withWhy("recallThing:rc1/0", "It fit left of Notes."))); });
     await flush();
     expect(toastText("Opened Reader, q3-report.pdf here")).toMatch(new RegExp(`from ${WHEN}\\. It fit left of Notes\\.$`));

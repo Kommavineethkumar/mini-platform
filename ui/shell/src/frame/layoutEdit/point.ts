@@ -117,7 +117,7 @@ export interface PointChange {
   /** The value before, in the control's words. */
   was: string;
   /** Put the value before back. False, now or from a promise, when it was left as it is (and the step said why). */
-  restore: () => void | boolean | Promise<boolean>;
+  restore: (() => void) | (() => boolean | Promise<boolean>);
 }
 
 /** The open panel's changes, oldest first. Cleared when the panel closes or another part opens. */

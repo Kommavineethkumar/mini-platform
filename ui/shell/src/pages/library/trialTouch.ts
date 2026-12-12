@@ -34,7 +34,7 @@ export function recentUpdate(
   now: number,
 ): RecentUpdate | undefined {
   const row = (history ?? []).find((h) => h && typeof h === "object" && h.to === app.version);
-  if (!row || row.result !== "updated") return undefined;
+  if (row?.result !== "updated") return undefined;
   const onTrial = probationOf(app, probation);
   const fresh = typeof row.at === "number" && now - row.at >= 0 && now - row.at < PROBATION_MS;
   if (!onTrial && !fresh) return undefined;
@@ -47,7 +47,7 @@ export function recentUpdate(
  * automatic access is never marked (it was never asked for). Lines are copied, never widened.
  */
 export function withUpdateMarks(lines: readonly TouchLine[], u: RecentUpdate | undefined): TouchLine[] {
-  if (!u || !u.added.length) return [...lines];
+  if (!u?.added.length) return [...lines];
   const added = new Set(u.added);
   return lines.map((l) => (l.on && !l.autoGranted && added.has(l.id) ? { ...l, since: u.to } : l));
 }

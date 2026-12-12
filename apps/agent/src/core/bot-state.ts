@@ -152,7 +152,7 @@ export async function patchBotMemoryObject(
     const k = rawKey.trim();
     if (!k || k.length > 120) continue;
     if (value === null || value === undefined) delete doc.keys[k];
-    else doc.keys[k] = { value, updatedAt: now, ...(doc.keys[k]?.kind ? { kind: doc.keys[k]!.kind } : {}), ...writeTag(doc.keys[k], room) };
+    else doc.keys[k] = { value, updatedAt: now, ...(doc.keys[k]?.kind ? { kind: doc.keys[k]?.kind } : {}), ...writeTag(doc.keys[k], room) };
   }
   doc.updatedAt = now;
   await writeBotMemoryDoc(store, conversationId, doc);

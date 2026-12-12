@@ -1255,12 +1255,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   // Customs (labs), round sixty-one: the run's Room for its bot's working memory (core/customs-botmem.ts). A value written in
   // another Room is left out of `<bot_state>` and of the bot_state_* tools; the run is told only how many keys stayed where.
   const botMemRoom = conv.bot ? roomOfContext(run.context) : undefined;
+  const botMemConvId = conv.id;
   /** What stayed at the border of the bot's memory when `<bot_state>` was last built: shown as stops once the run can. */
   let botMemWalls: BotMemWall[] = [];
   /** The `<bot_state>` block: the memory as JSON while it is small, else its compact summary. */
   const botStatePrompt = async (): Promise<string> => {
     if (!conv!.bot) return "";
-    const read = await readBotMemoryDoc(botMem, conv!.id, now()).catch(() => undefined);
+    const read = await readBotMemoryDoc(botMem, botMemConvId, now()).catch(() => undefined);
     const seen = read ? botMemoryFor(read, botMemRoom?.id) : undefined;
     botMemWalls = seen?.walled ?? [];
     const customs = botMemCustomsNote(botMemWalls, botMemRoom?.id);
@@ -1883,7 +1884,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   let quietCheckFinished = false;
   /** Run a bot working-memory tool against the bot's memory (real or sandboxed) and refresh what the model sees of it. */
   const botMemoryTool = async (name: string, input: unknown) => {
-    const r = await execBotMemoryTool(name, input, botMem, conv!.id, now(), botMemRoom);
+    const r = await execBotMemoryTool(name, input, botMem, botMemConvId, now(), botMemRoom);
     for (const w of r?.walled ?? []) {
       const stop = botMemStop(w);
       if (stop) customsBorder(stop, botMemWords(w));
