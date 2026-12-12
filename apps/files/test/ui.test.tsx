@@ -18,8 +18,11 @@ const apiMocks = vi.hoisted(() => ({
   rename: vi.fn(async (path: string, name: string) => ({ path: name, from: path })),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
-const sdkMocks = vi.hoisted(() => ({ currentWorkspace: "fixture-one", command: undefined as ((e: { name: string; args?: unknown }) => void) | undefined, setTitle: vi.fn(), send: vi.fn(async () => ({ ok: true, handler: "dev.mini.reader" } as { ok: boolean; handler: string | null; status?: string })), toast: vi.fn() }));
-vi.mock("@mini/sdk", () => ({ mini: { get context() { return { workspace: sdkMocks.currentWorkspace }; }, view: { params: {}, slot: "full-page" }, on: (_event: string, fn: typeof sdkMocks.command) => { sdkMocks.command = fn; return () => { sdkMocks.command = undefined; }; }, handle: () => () => {}, ui: { setTitle: sdkMocks.setTitle, toast: sdkMocks.toast }, intents: { send: sdkMocks.send } } }));
+const sdkMocks = vi.hoisted(() => ({ currentWorkspace: "fixture-one", contextChanged: undefined as (() => void) | undefined, command: undefined as ((e: { name: string; args?: unknown }) => void) | undefined, setTitle: vi.fn(), send: vi.fn(async () => ({ ok: true, handler: "dev.mini.reader" } as { ok: boolean; handler: string | null; status?: string })), toast: vi.fn() }));
+vi.mock("@mini/sdk", () => ({ mini: { get context() { return { workspace: sdkMocks.currentWorkspace }; }, view: { params: {}, slot: "full-page" }, on: (event: string, fn: typeof sdkMocks.command) => {
+  if (event === "context") { sdkMocks.contextChanged = fn ? () => fn({ name: "context" }) : undefined; return () => { sdkMocks.contextChanged = undefined; }; }
+  sdkMocks.command = fn; return () => { sdkMocks.command = undefined; };
+}, handle: () => () => {}, ui: { setTitle: sdkMocks.setTitle, toast: sdkMocks.toast }, intents: { send: sdkMocks.send } } }));
 const host = document.createElement("div");
 document.body.append(host);
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
@@ -267,6 +270,40 @@ describe("Checkpoints rewind", () => {
     await click([...host.querySelectorAll(".file-row")][1]);
     await click(byText("Discard changes"));
     expect(apiMocks.read).toHaveBeenCalledWith("b.txt");
+    expect(host.querySelector("textarea")).toBeNull();
+  });
+
+  it.each([false, true])("keeps edits when an old discard confirmation is clicked during a workspace switch (notified: %s)", async notified => {
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+      { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
+      { path: "b.txt", name: "b.txt", kind: "file", size: 1, mtime: 1, hidden: false, blocked: false },
+    ] });
+    await mount();
+    await click(byText("Edit"));
+    const area = host.querySelector<HTMLTextAreaElement>("textarea");
+    if (!area) throw new Error("Missing Files editor");
+    await type(area, "Preserve the original draft");
+    const other = [...host.querySelectorAll<HTMLButtonElement>(".file-row")][1];
+    await click(other);
+    const stale = byText("Discard changes");
+    if (!stale) throw new Error("Missing discard confirmation");
+    apiMocks.read.mockClear();
+    try {
+      await act(() => {
+        sdkMocks.currentWorkspace = "fixture-two";
+        if (notified) sdkMocks.contextChanged?.();
+        stale.click();
+      });
+      expect(apiMocks.read).not.toHaveBeenCalledWith("b.txt");
+      expect(host.querySelector("textarea")?.value).toBe("Preserve the original draft");
+      expect(host.textContent).not.toContain("Discard unsaved changes?");
+    } finally {
+      sdkMocks.currentWorkspace = "fixture-one";
+      if (notified) await act(() => sdkMocks.contextChanged?.());
+    }
+    await click(other);
+    await click(byText("Discard changes"));
+    expect(apiMocks.read).toHaveBeenCalledExactlyOnceWith("b.txt");
     expect(host.querySelector("textarea")).toBeNull();
   });
 

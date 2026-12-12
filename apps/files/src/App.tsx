@@ -186,15 +186,15 @@ export function App() {
   const restoreFlight = useRef(false);
   const [isNarrowWidth, setIsNarrowWidth] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
-  const [pendingNav, paintPendingNav] = useState<(() => void) | null>(null);
+  const [pendingNav, paintPendingNav] = useState<{ run: () => void; workspace?: string } | null>(null);
   const currentPendingNav = useRef<typeof pendingNav>(null);
   const editActionEpoch = useRef(0);
   const renderedEditEpoch = editActionEpoch.current;
-  const setPendingNav = useCallback((action: typeof pendingNav) => {
+  const setPendingNav = useCallback((action: (() => void) | null) => {
     editActionEpoch.current++;
-    const review = action ? () => action() : null;
+    const review = action ? { run: action, workspace: mini.context?.workspace } : null;
     currentPendingNav.current = review;
-    paintPendingNav(() => review);
+    paintPendingNav(review);
   }, []);
   const [nameDialog, showNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string; sourcePreview?: number } | null>(null);
   const activeNameDialog = useRef<typeof nameDialog>(null);
@@ -430,6 +430,7 @@ export function App() {
     const offBookmarkContext = mini.on("context", () => {
       if (bookmarkWorkspace === mini.context?.workspace) return;
       bookmarkWorkspace = mini.context?.workspace;
+      if (currentPendingNav.current) setPendingNav(null);
       setBookmarks([]);
       setRecent([]);
       void loadBookmarks();
@@ -540,10 +541,11 @@ export function App() {
   const discardAndGo = () => {
     if (!pendingNav || currentPendingNav.current !== pendingNav) return;
     setPendingNav(null);
+    if (pendingNav.workspace !== mini.context?.workspace) return;
     setEdit(false);
     setDraft(rawText(preview) ?? "");
     dirtyRef.current = false;
-    pendingNav();
+    pendingNav.run();
   };
   const openNameDialog = (mode: NameMode, target: string) => {
     const workspace = mini.context?.workspace;
