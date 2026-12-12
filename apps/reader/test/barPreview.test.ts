@@ -66,11 +66,17 @@ describe("going to a page", () => {
     expect(r.label).toBe("Would go to page 4 of 6, from page 2");
     private_(r.label);
   });
-  it("a page past the end stops at the last one, as the session clamps it", () => {
-    const r = dry("reader.goto.v1", { page: 40 });
-    expect(r.run.page).toBe(6);
-    expect(r.run.detail[0]).toBe("This PDF has 6 pages, so it would stop at the last one.");
-    expect(r.label).toBe("Would stop at the last page, 6");
+  it.each([40, 0, -3, 1.5])("says page %s would be refused, instead of previewing a clamped jump", (page) => {
+    for (const action of ["reader.goto.v1", "reader.open.v1"]) {
+      const r = dry(action, { page });
+      expect(r.run).toMatchObject({ refused: true, page: null });
+      expect(r.label).toMatch(/reader would refuse/i);
+    }
+  });
+  it("refuses an out-of-range page even when a valid passage id was supplied", () => {
+    const block = model.blocks.find((b) => b.page === 5);
+    if (!block) throw new Error("Expected a valid passage on page 5");
+    expect(dry("reader.goto.v1", { page: 40, blockId: block.id }).run).toMatchObject({ refused: true, page: null });
   });
   it("the page you are on says so", () => {
     expect(dry("reader.goto.v1", { page: 2 }).run.caption).toBe("You are already on page 2");

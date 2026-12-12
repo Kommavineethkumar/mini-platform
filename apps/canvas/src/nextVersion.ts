@@ -316,7 +316,9 @@ export function lineage(made: ReadonlyMap<ShapeId, Version>, frame: ShapeId): Sh
   for (const v of made.values()) { const list = kids.get(v.of) ?? []; list.push(v); kids.set(v.of, list); }
   const out = back;
   for (let cur: ShapeId = frame; out.length < MAX_ROUNDS;) {
-    const next = (kids.get(cur) ?? []).filter((v) => !seen.has(v.frame)).sort((a, b) => b.at - a.at)[0];
+    // Teammates can receive equally recent forks in different orders; the frame id breaks a tie consistently.
+    const next = (kids.get(cur) ?? []).filter((v) => !seen.has(v.frame))
+      .sort((a, b) => b.at - a.at || (a.frame < b.frame ? -1 : a.frame > b.frame ? 1 : 0))[0];
     if (!next) break;
     out.push(next.frame); seen.add(next.frame); cur = next.frame;
   }

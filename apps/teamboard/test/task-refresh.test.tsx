@@ -346,6 +346,35 @@ describe("task sheet comments", () => {
 });
 
 describe("board mentions", () => {
+  it("keeps a confirmed mention read when an older inbox refresh arrives after it", async () => {
+    const item = { id: "m1", kind: "task", taskId: "t1", body: "Please review", actor: { id: "p", name: "Priya" } };
+    let delayed!: (value: unknown) => void;
+    sdk.mini.portal.request.mockResolvedValueOnce({ notifications: [item] })
+      .mockImplementationOnce(() => new Promise(resolve => { delayed = resolve; }))
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ notifications: [{ ...item, readAt: 20 }] });
+    const onOpen = vi.fn();
+    await act(() => render(<BoardMentions account="acct" org="org_1" onOpen={onOpen} />, root));
+    const details = root.querySelector("details") as HTMLDetailsElement;
+    await act(() => { details.open = true; details.dispatchEvent(new Event("toggle")); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(root.textContent).toContain("Unread");
+
+    await burst();
+    expect(delayed).toBeTypeOf("function");
+    await act(() => root.querySelector("button")!.click());
+    expect(onOpen).toHaveBeenCalledWith("t1");
+    expect(sdk.mini.portal.request.mock.calls.map(c => c[1])).toEqual(["GET", "GET", "POST", "GET"]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(root.textContent).toContain("Please review");
+    expect(root.textContent).not.toContain("Unread");
+
+    await act(() => delayed({ notifications: [item] }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(root.textContent).toContain("Please review");
+    expect(root.textContent).not.toContain("Unread");
+  });
+
   it("refetches the inbox once for a burst of 20 events while it is open", async () => {
     sdk.mini.portal.request.mockResolvedValue({ notifications: [] });
     const reads = () => sdk.mini.portal.request.mock.calls.filter((c) => c[1] === "GET").length;

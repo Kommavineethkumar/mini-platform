@@ -29,11 +29,13 @@ beforeEach(() => {
 afterEach(() => { act(() => render(null, root)); root.remove(); apps.value = []; menubarPrefs.value = EMPTY_MENUBAR; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const box = (label: string) => [...root.querySelectorAll<HTMLLabelElement>("label")].find((l) => l.textContent?.includes(label))?.querySelector<HTMLInputElement>("input");
 
-it("is a section of Settings, under General, with the three parts of the old dialog", () => {
+it("is a tab of Settings, under Appearance, with the three parts of the old dialog", () => {
   act(() => render(h(SettingsPage, { params: { section: "menubar" }, navigate, toast: vi.fn() } as never), root));
-  const row = [...root.querySelectorAll<HTMLButtonElement>(".set-layout nav button.row")].find((r) => r.textContent === "Menu bar");
+  const row = [...root.querySelectorAll<HTMLButtonElement>(".set-layout nav button.row")].find((r) => r.textContent === "Appearance");
   expect(row?.getAttribute("aria-current")).toBe("page");
-  expect(root.querySelector("h1")?.textContent).toBe("Menu bar");
+  expect(root.querySelector("h1")?.textContent).toBe("Appearance");
+  const tab = [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent === "Menu bar");
+  expect(tab?.getAttribute("aria-selected")).toBe("true");
   for (const part of ["menubar-widgets", "menubar-actions", "menubar-apps"]) expect(root.querySelector(`[data-setting="${part}"]`)).not.toBeNull();
   expect(root.textContent).toContain("Capital");
   expect(root.textContent).toContain("New note");

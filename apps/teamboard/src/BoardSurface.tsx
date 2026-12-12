@@ -55,8 +55,12 @@ export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
   /** Per object, the text last agreed on (as a card shows it); per card, text being written into it now; cards seen (to tell a delete). */
   const sync = useRef({ base: new Map<string, string>(), applying: new Map<string, string>(), present: new Set<string>(), scope: "" });
   const live = useRef(d); live.current = d;
-  const [pick, setPick] = useState<Pick | null>(null);
-  const pickRef = useRef(pick); pickRef.current = pick;
+  const [pick, showPick] = useState<Pick | null>(null);
+  const pickRef = useRef<Pick | null>(null);
+  const setPick = (next: Pick | null) => {
+    pickRef.current = next;
+    showPick(next);
+  };
 
   const refusal = (): string | null => {
     const c = live.current;
@@ -195,7 +199,7 @@ export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
       <fieldset class="tb-surface-pick">
         <legend>Column on your personal board</legend>
         {(d.data?.board.columns ?? []).map((c) => (
-          <label key={c.id}><input type="radio" name="tb-surface-column" value={c.id} checked={pick.column === c.id} onChange={() => setPick({ ...pick, column: c.id })} /> {c.name}</label>
+          <label key={c.id}><input type="radio" name="tb-surface-column" value={c.id} checked={pick.column === c.id} onChange={() => { if (pickRef.current?.done === pick.done) setPick({ ...pick, column: c.id }); }} /> {c.name}</label>
         ))}
       </fieldset>
       <p class="muted tb-surface-say">It stays one note, not a copy: edit it here, in Notes or on its canvas, and the others follow. Only this personal board, kept on this device, can hold it; team boards are not offered.</p>

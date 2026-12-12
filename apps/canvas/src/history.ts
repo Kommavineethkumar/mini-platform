@@ -384,6 +384,7 @@ export function thinStep(t: Timeline, now: number, l: HistoryLimits, id: (n: num
   // 1. Hidden entries nothing is built on, once the grace is over; entries that lead nowhere, once they are old.
   const drop: MomentId[] = [];
   for (const e of t.entries.values()) {
+    if (t.held.includes(e.id)) continue;
     const { hidden, at } = e.value;
     if (t.broken.includes(e.id)) { if (now - at >= l.orphanMs && deps(e.id).every((d) => drop.includes(d))) drop.push(e.id); continue; }
     if (hidden !== undefined && deps(e.id).length === 0 && now - hidden >= l.graceMs) drop.push(e.id);

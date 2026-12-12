@@ -198,6 +198,35 @@ describe("recording with two editors on the board", () => {
 });
 
 describe("restoring with two editors on the board", () => {
+  it("does not overwrite a teammate edit made while the before-restore moment is being recorded", async () => {
+    const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
+    await asha.draw([10, 20], [130, 100]);
+    await pass(L.quietMs + 2 * WATCH_MS);
+    expect(shapesAt(0)).toBe(1);
+    await asha.draw([300, 20], [420, 100]);
+    expect(mine.ids()).toHaveLength(2);
+
+    await asha.click("Board history");
+    await asha.scrub(0);
+    await asha.click("Restore this moment");
+
+    const history = net.room(HISTORY_ROOM);
+    history.pause();
+    let reviewed: ShapeId[] = [];
+    try {
+      await asha.click("Restore");
+      await vi.waitFor(() => expect(history.waiting).toBe(1));
+      await mine.draw([300, 200], [420, 300]);
+      reviewed = mine.ids();
+      expect(reviewed).toHaveLength(3);
+      await vi.waitFor(() => expect(asha.ids()).toEqual(reviewed));
+    } finally { history.resume(); }
+    await tick(120);
+    expect(shapesAt(1)).toBe(2);
+    expect(mine.ids()).toEqual(reviewed);
+    expect(asha.ids()).toEqual(reviewed);
+  });
+
   it("reaches the other person as one change, and the restorer's undo takes it back for both", async () => {
     const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
     await asha.draw([10, 20], [130, 100]);

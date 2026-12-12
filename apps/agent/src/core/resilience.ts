@@ -202,7 +202,7 @@ export class NoProgressDetector {
     if (this.correctiveNote) {
       this.reason ??= "The agent kept repeating successful tool calls without a state change after being asked to change approach.";
     } else {
-      this.correctiveNote = "You are repeating successful tool calls without making progress. You must change approach or give a final answer.";
+      this.correctiveNote = "You are repeating successful tool calls without making progress. You must change approach or give a final answer. For an unchanged status, report the last result now. Do not delegate the same checks.";
       this.noteAt = this.stall.stateChanges;
       this.stall.clearRepeats();
     }

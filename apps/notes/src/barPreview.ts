@@ -71,13 +71,16 @@ export function notesDryRun(ask: DryAsk, notes: readonly NoteView[] | null, more
       const id = text(ask.input.id);
       const note = id ? live.find((n) => n.id === id) : undefined;
       if (!note) return null;
-      const t = text(ask.input.text);
+      // Unlike a blank search, explicitly empty text is an update: it clears the note.
+      const t = typeof ask.input.text === "string" ? ask.input.text : null;
       const pin = typeof ask.input.pinned === "boolean" ? ask.input.pinned : undefined;
       if (t === null && (pin === undefined || pin === note.pinned)) return null;
       const next = t ?? note.text;
       const row = { id: note.id, title: titleOf(next), sub: previewOf(next) || "No additional text", pinned: pin ?? note.pinned };
       const was = note.title;
-      const label = t !== null
+      const label = t !== null && !t.trim() && note.text.trim()
+        ? `“${short(was)}” would lose all its text`
+        : t !== null
         ? `“${short(was)}” would change${row.title !== was ? ` to “${short(row.title)}”` : ""}`
         : `“${short(was)}” would be ${pin ? "pinned" : "unpinned"}`;
       return { run: { kind: "update", row, was, ...(pin !== undefined && pin !== note.pinned ? { pin: true as const } : {}) }, label };

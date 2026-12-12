@@ -118,6 +118,32 @@ it("P69 previews, recovers exactly one private save, isolates accounts, reopens 
   expect(request.mock.calls.every(([a]) => a === "author" || a === "neighbor")).toBe(true);
 });
 
+it("does not open a saved partner draft under a different recipient", async () => {
+  const id = "fixture-draft";
+  let consistent = false;
+  request.mockImplementation(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    if (path.endsWith("/drafts")) return { drafts: [{ requestId: id, recipient, savedAt: 1 }], next: null };
+    if (path.endsWith("/proposals")) return { proposals: [], next: null };
+    if (path.endsWith(`/drafts/${id}`)) return {
+      state: "privateDraft", requestId: id, reviewDigest: "a".repeat(64), savedAt: 1, blockers: [],
+      candidate: { recipient: { address: consistent ? recipient : "user:unexpected@fixture.test", portal: "fixture.test" },
+        objective: consistent ? "Checked terms" : "Unrelated partner terms", acceptanceCondition: "Review the plan" },
+    };
+    throw new Error("Unexpected fixture request");
+  });
+  await show();
+  await click("Open draft");
+  await vi.waitFor(() => expect(shown()).toContain("Portal did not return the selected partner draft."));
+  expect(shown()).not.toContain("Unrelated partner terms");
+  expect(button("Preview message to partner")).toBeUndefined();
+
+  consistent = true;
+  await click("Open draft");
+  await vi.waitFor(() => expect(shown()).toContain("Checked terms"));
+  expect(button("Preview message to partner")).toBeDefined();
+});
+
 it("keeps a late page out of a different scope and supports older Portals without sending", async () => {
   let ready!: (v: unknown) => void;
   const held = new Promise(resolve => { ready = resolve; });

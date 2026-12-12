@@ -191,6 +191,47 @@ it("previews the latest teammate offer fields together before repaint", async ()
   } });
 });
 
+it("waits for composed handoff wording before reviewing or sending it", async () => {
+  const f = await fixture();
+  const view = (g: TaskGraph) => render(<GraphHandoffOffer mini={f.mini} store={f.kv} graph={g} onSaved={view} />, panel);
+  const button = (label: string) => need([...panel.querySelectorAll("button")].find(b => b.textContent === label), label);
+  await act(() => view(f.graph));
+  await act(() => button("Prepare teammate offer").click());
+  await vi.waitFor(() => expect(panel.querySelector("select")).not.toBeNull());
+  const select = need(panel.querySelector("select"), "teammate picker");
+  const [title, , decision] = [...panel.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")];
+  const type = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(() => {
+    select.value = "recipient";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    type(title, "Release review");
+    type(decision, "Original question");
+  });
+  const review = button("Review offer");
+  await act(() => {
+    decision.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    type(decision, "途中");
+    review.click();
+  });
+  expect(panel.textContent).not.toContain("Send offer");
+  expect(review.disabled).toBe(true);
+  expect(posts(f.request)).toEqual([]);
+  const finalDecision = "どの案を選びますか？";
+  await act(() => {
+    decision.value = finalDecision;
+    decision.dispatchEvent(new Event("compositionend", { bubbles: true }));
+  });
+  await act(() => review.click());
+  expect(panel.textContent).toContain(finalDecision);
+  expect(posts(f.request)).toEqual([]);
+  await act(() => button("Send offer").click());
+  await vi.waitFor(() => expect(posts(f.request)).toHaveLength(1));
+  expect(posts(f.request)[0]?.[3]).toMatchObject({ summary: { decision: { question: finalDecision } } });
+});
+
 // Opt-in: exercise the actual offer/receipt service against a disposable closed Portal and real teammate identities.
 const binary = process.env.MINI_P43_OFFER_PORTAL;
 it.skipIf(!binary)("recovers the real teammate offer after losing its response", async () => {

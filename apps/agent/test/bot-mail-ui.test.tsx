@@ -4,7 +4,7 @@
 // for the owner.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MailItem, Message } from "@mini/types";
 import type { ModelChunk } from "../src/core/types";
 import { BotStudioModal } from "../src/ui/BotStudio";
@@ -216,6 +216,44 @@ describe("mail through mini.messages", () => {
     expect(caps.filter((x) => x.op === "ask").map((x) => x.arg.prompt)).toEqual([expect.stringContaining("It is going ahead.")]);
     expect(log.replies).toEqual([]);
     expect(root.querySelector(".ag-mail-list li")!.textContent).not.toContain("Waiting for you");
+  });
+
+  it("does not start or delete held mail after Ignore has already been pressed", async () => {
+    const mail: Message = { id: "m1", conversation: "c1", seq: 1, from: "user:alice", body: "hi", subject: "Hello", mentions: [], hops: 0, at: Date.now() };
+    const { messages } = fakeMessages({ messages: [mail] });
+    const { c, id, model } = await setup({ messages });
+    await act(async () => { await c.checkMail(); });
+    await act(() => render(<Mail c={c} />, root));
+    await settle();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const decline = c.declineMail.bind(c);
+    const ignore = vi.spyOn(c, "declineMail").mockImplementation(async (botId, messageId) => {
+      await held;
+      return decline(botId, messageId);
+    });
+    const start = vi.spyOn(c, "approveMail").mockResolvedValue("ran");
+    const remove = vi.spyOn(c, "deleteMail").mockResolvedValue(false);
+    try {
+      const row = root.querySelector(".ag-mail-list li");
+      const button = (name: string) => [...(row?.querySelectorAll("button") ?? [])].find(b => b.textContent === name);
+      const ignoreButton = button("Ignore"), startButton = button("Start it"), removeButton = button("Delete");
+      if (!ignoreButton || !startButton || !removeButton) throw new Error("Missing held mail decisions");
+      await act(() => {
+        ignoreButton.click();
+        startButton.click();
+        removeButton.click();
+      });
+      expect(ignore).toHaveBeenCalledExactlyOnceWith(id, "m1");
+      expect(start).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+      await act(async () => release());
+      await vi.waitFor(() => expect(root.querySelector(".ag-mail-list li")?.textContent).not.toContain("Waiting for you"));
+      expect(model).toEqual([]);
+    } finally {
+      release();
+      ignore.mockRestore(); start.mockRestore(); remove.mockRestore();
+    }
   });
 
   it("deletes held mail from the Mail page without starting the bot, never holds it again, and Undo holds it again (AGT-49)", async () => {

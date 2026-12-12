@@ -27,11 +27,18 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
     active.current = next;
     setOpen(next);
   };
+  const receipts = useRef(new Map<string, RunHandoff>());
+  const confirmed = (row: RunHandoff) => {
+    const receipt = receipts.current.get(row.id);
+    if (!receipt || receipt.version <= row.version || receipt.projectId !== row.projectId ||
+      receipt.from.id !== row.from.id || receipt.to.id !== row.to.id) return row;
+    // Keep the decision monotonic without copying evidence or permissions from the old receipt.
+    return { ...row, version: receipt.version, status: receipt.status, choice: receipt.choice, continueStep: receipt.continueStep };
+  };
   const res = useResource(() => api.runHandoffs(account, org), [account, org]);
   const refreshGeneration = useRef(0);
   const refreshPending = useRef(false);
   const reviewedGeneration = refreshGeneration.current;
-  const currentReview = () => active.current === open && reviewedGeneration === refreshGeneration.current && !refreshPending.current && !res.loading && !res.error;
   const refresh = async () => {
     if (refreshPending.current || reviewedGeneration !== refreshGeneration.current) return;
     refreshGeneration.current++;
@@ -44,8 +51,12 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   const view = hidingAfterFailure.current ? { ...res, data: undefined, loadedAt: undefined } : res;
   const latestList = useRef(view.data);
   latestList.current = view.data;
-  const rows = view.data?.[direction] ?? [];
+  const listed = view.data?.[direction] ?? [];
+  const rows = listed.map(confirmed);
   const current = rows.find((row) => row.id === open?.id);
+  const behind = current && current.version !== listed.find((row) => row.id === current.id)?.version;
+  const currentReview = () => active.current === open && reviewedGeneration === refreshGeneration.current &&
+    !refreshPending.current && !res.loading && !res.error && !behind;
   const [lastChecked, setLastChecked] = useState(0);
   const now = Math.max(useNow(15_000), lastChecked);
 
@@ -75,13 +86,13 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
         ) : null}
       </Async>
       {current && open && <Review key={`${open.selection}:${current.id}:${current.version}`} account={account} offer={current} now={now}
-        refreshing={res.loading} refresh={refresh} currentReview={currentReview} onExpired={setLastChecked}
+        refreshing={res.loading || !!behind} refresh={refresh} currentReview={currentReview} onExpired={setLastChecked}
         onEvidence={(snapshot) => s.go("shared", { snapshot })}
         onReceipt={(receipt) => {
           const data = latestList.current;
           if (!data) return;
-          const patch = (row: RunHandoff) => row.id === receipt.id && row.version < receipt.version ? receipt : row;
-          const next = { received: data.received.map(patch), sent: data.sent.map(patch) };
+          receipts.current.set(receipt.id, receipt);
+          const next = { received: data.received.map(confirmed), sent: data.sent.map(confirmed) };
           latestList.current = next;
           res.set(next);
         }} />}

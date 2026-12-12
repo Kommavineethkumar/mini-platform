@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { parseMindmap } from "../src/graph/mermaid";
 import type { TreeNode } from "../src/graph/types";
 import { treeToBoard } from "../src/graphBoard";
-import { addChildOps, addChildrenOps, addSiblingOps, arrowTarget, foldOps, removeNodeOps, replaceMapOps, textOps, type MindCtx } from "../src/mindOps";
+import { addChildOps, addChildrenOps, addSiblingOps, arrowTarget, foldOps, removeNodeOps, replaceMapOps, reorderOps, textOps, type MindCtx } from "../src/mindOps";
 import { acceptKind } from "../src/diagramAsk";
 import { readMermaid } from "../src/mermaidBoard";
 import { mindBase, mindChildrenOps, mindNodeOf, mindRefineOps, mindSelection, mindTarget, planOf } from "../src/mindRefine";
@@ -244,6 +244,19 @@ describe("replacing a map with the answer", () => {
     expect(late.ok ? "" : late.message).toMatch(/changed on the board while the request was out/);
     const gone = mindRefineOps(base, answered(base.text), { ...b.ctx, doc: new Map(), tree: buildTree(new Map()) });
     expect(gone).toMatchObject({ ok: false, reason: "changed" });
+  });
+
+  it("keeps a teammate's sibling order when a refinement answer was based on the old order", () => {
+    const b = new Board(launch(), "right");
+    const root = b.id("Launch"), tiers = b.id("Tiers"), discounts = b.id("Discounts"), pricing = b.id("Pricing");
+    const base = must(mindBase(b.doc, root));
+    const answer = answered(base.text.replace("Press", "Press kit"));
+    expect(mindRefineOps(base, answer, b.ctx)).toMatchObject({ ok: true });
+    expect(mindForest(b.doc).nodes.get(pricing)?.children).toEqual([tiers, discounts]);
+
+    b.apply(must(reorderOps(b.ctx, discounts, -1)).ops);
+    expect(mindForest(b.doc).nodes.get(pricing)?.children).toEqual([discounts, tiers]);
+    expect(mindRefineOps(base, answer, b.ctx)).toMatchObject({ ok: false, reason: "changed" });
   });
 
   it("refuses a plan that moves a node to another parent or names one twice", () => {

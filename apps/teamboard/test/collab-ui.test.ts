@@ -1424,3 +1424,33 @@ it.skipIf(!assignedPlanFixture)("reviews an Agent plan on a real Portal only in 
     await Promise.all([reviewerFixture?.close(), otherFixture?.close()]);
   }
 }, 25000);
+
+it("opens only the newest chosen task while an older Agent assignment check is pending", async () => {
+  tasks[1] = { ...must(tasks[1]), assignee: "user:u1", assigneeLabel: "Priya Raman" };
+  const request = must(sdk.mini.portal.request.getMockImplementation());
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "GET" && (path === "tasks/t1" || path === "tasks/t2")) {
+      if (path === "tasks/t1") await gate;
+      return { task: structuredClone(tasks.find(t => t.id === path.slice(6))), reviewedRevision: "a".repeat(64) };
+    }
+    return request(account, method, path, body);
+  });
+  try {
+    await mount();
+    const plan = (id: string) => must(host.querySelector(`[data-task="${id}"]`)?.parentElement?.querySelector<HTMLButtonElement>(".t-run"), id);
+    await act(() => plan("t1").click());
+    const reads = () => sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "GET" && (path === "tasks/t1" || path === "tasks/t2")).map(([, , path]) => path);
+    expect(reads()).toEqual(["tasks/t1"]);
+    await act(() => { plan("t2").click(); plan("t2").click(); });
+    await flush();
+    expect(reads()).toEqual(["tasks/t1", "tasks/t2"]);
+    expect(sdk.mini.ui.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      view: "assigned-task-plan", params: { assignment: expect.objectContaining({ taskId: "t2" }) },
+    }));
+    await act(async () => { finish(); await gate; });
+    await flush();
+    expect(sdk.mini.ui.openView).toHaveBeenCalledTimes(1);
+  } finally { finish(); }
+});

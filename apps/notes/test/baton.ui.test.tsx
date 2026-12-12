@@ -88,6 +88,24 @@ describe("Baton in Notes", () => {
     expect(host.querySelector("[data-testid=baton-review]")).toBeNull();
   });
 
+  it("lets a person see all lines of a held edit before deciding whether to take it", async () => {
+    const extra = ["one", "two", "three", "four", "five", "six", "seven", "eight"];
+    await agentWrites(`${PLAN.text}\n${extra.join("\n")}`);
+    const review = must(host.querySelector("[data-testid=baton-clean]"));
+    expect(review.querySelector("ins")?.textContent).toContain("six");
+    expect(review.querySelector("ins")?.textContent).not.toContain("eight");
+    apiMocks.update.mockClear();
+    const more = button("Show 2 more lines");
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    await act(() => more.click());
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(review.querySelector("ins")?.textContent).toBe(extra.join("\n"));
+    expect(apiMocks.update).not.toHaveBeenCalled();
+    expect(textarea().value).toBe(PLAN.text);
+    await act(() => button("Show fewer lines").click());
+    expect(review.querySelector("ins")?.textContent).not.toContain("eight");
+  });
+
   it("keeps the held Agent edit after Later and an obsolete Take", async () => {
     await agentWrites("Plan\nmilk\nfree-range eggs\ntea");
     expect(textarea().value).toBe(PLAN.text);

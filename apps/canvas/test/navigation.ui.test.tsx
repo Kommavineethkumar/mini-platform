@@ -503,6 +503,46 @@ describe("a link and the workspace it names", () => {
   });
 });
 
+it("does not replace a newer copied Canvas link when the earlier clipboard request fails late", async () => {
+  await seed();
+  await mount();
+  let failFirst!: (reason: Error) => void;
+  const first = new Promise<void>((_, reject) => { failFirst = reject; });
+  let clipboard: string | undefined;
+  const writeText = vi.fn(async (text: string) => { clipboard = text; }).mockImplementationOnce(() => first);
+  const fallback = vi.fn(() => {
+    clipboard = [...document.querySelectorAll("textarea")].find(area => area.readOnly && area.style.opacity === "0")?.value;
+    return true;
+  });
+  const oldClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const oldExec = Object.getOwnPropertyDescriptor(document, "execCommand");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  Object.defineProperty(document, "execCommand", { configurable: true, value: fallback });
+  const copySelected = async (id: ShapeId) => {
+    await arrive(linkParams([id], null, HERE));
+    await key("j", { ctrlKey: true });
+    await type("copy link selection");
+    await key("Enter", {}, need(field(), "field"));
+  };
+  try {
+    await copySelected(F1);
+    expect(writeText).toHaveBeenNthCalledWith(1, encodeLink([F1], null, HERE));
+    await copySelected(F2);
+    const newer = encodeLink([F2], null, HERE);
+    expect(writeText).toHaveBeenNthCalledWith(2, newer);
+    expect(clipboard).toBe(newer);
+    failFirst(new Error("Clipboard request refused"));
+    await tick();
+    expect(fallback).not.toHaveBeenCalled();
+    expect(clipboard).toBe(newer);
+  } finally {
+    if (oldClipboard) Object.defineProperty(navigator, "clipboard", oldClipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+    if (oldExec) Object.defineProperty(document, "execCommand", oldExec);
+    else Reflect.deleteProperty(document, "execCommand");
+  }
+});
+
 describe("copying a link to more shapes than a link holds", () => {
   const many = LINK_MAX_TARGETS + 2;
   const copyLinkToSelection = async () => {

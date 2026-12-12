@@ -89,6 +89,32 @@ it("requires review and refuses sharing if the chosen team changes before confir
   expect(request.mock.calls.every(args => args[1] === "GET")).toBe(true);
 });
 
+it("does not share a contract after canceling its review before repaint", async () => {
+  const audience = { id: "support", name: "Support", slug: "support" };
+  let published = false;
+  request.mockImplementation(async (_account, method, path) => {
+    if (method === "POST") { published = true; return chosen; }
+    if (path.endsWith("/management")) return {
+      managed: [{ ...chosen, ...(published ? { state: "published", audience } : { state: "unpublished" }) }], audiences: [audience],
+    };
+    return { offered: [], next: null };
+  });
+  await show("eng", "publisher", true);
+  await click("Manage shared actions");
+  await chooseAudience("support");
+  await click("Review sharing revision 1");
+  const stale = button("Confirm sharing");
+  const cancel = button("Cancel review");
+  if (!stale || !cancel) throw new Error("Missing contract review controls");
+  await act(async () => { cancel.click(); stale.click(); });
+  expect(request.mock.calls.filter(([, method]) => method === "POST")).toEqual([]);
+
+  await click("Review sharing revision 1");
+  await click("Confirm sharing");
+  await vi.waitFor(() => expect(root.textContent).toContain("Revision 1 shared with Support."));
+  expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+});
+
 const loopback = process.env.MINI_P66_LOOPBACK;
 it.skipIf(!loopback)("shares and retires from one account and previews both exact versions from another", async () => {
   if (!loopback) throw new Error("no loopback");

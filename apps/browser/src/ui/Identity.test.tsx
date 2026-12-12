@@ -97,6 +97,34 @@ describe("picking the profile for new tabs with the keyboard", () => {
     expect(chose).toHaveBeenCalledExactlyOnceWith({ kind: "project", key: "prj-acme" });
   });
 
+  it("keeps the highlighted profile when a refreshed list reorders it", async () => {
+    const chose = vi.fn();
+    await show(h(ProfilePicker, { onChose: chose }));
+    const list = listbox();
+    await key(list, "ArrowDown");
+    await act(() => {
+      PS.profiles.value = PS.profiles.value.map(p => p.key === "prj-acme" ? { ...p, name: "Renamed launch" } : p);
+    });
+    await key(list, "Enter");
+    expect(chose).toHaveBeenCalledExactlyOnceWith({ kind: "project", key: "prj-acme" });
+  });
+
+  it("does not substitute another project after the highlighted profile is removed", async () => {
+    const chose = vi.fn();
+    await show(h(ProfilePicker, { onChose: chose }));
+    const list = listbox();
+    await key(list, "ArrowDown");
+    await act(() => {
+      PS.profiles.value = PS.profiles.value.filter(p => p.key !== "prj-acme");
+    });
+    await key(list, "Enter");
+    expect(chose).not.toHaveBeenCalled();
+    expect(list.hasAttribute("aria-activedescendant")).toBe(false);
+    await key(list, "End");
+    await key(list, "Enter");
+    expect(chose).toHaveBeenCalledExactlyOnceWith({ kind: "project", key: "prj-beta" });
+  });
+
   it("a digit picks directly", async () => {
     const chose = vi.fn();
     await show(h(ProfilePicker, { onChose: chose }));

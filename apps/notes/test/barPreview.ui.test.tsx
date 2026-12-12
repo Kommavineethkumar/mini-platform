@@ -80,6 +80,17 @@ describe("a dry run in Notes' pane", () => {
     expect(apiMocks.update).not.toHaveBeenCalled();
   });
 
+  it.each(["", "  "])("warns when the proposed update clears all note text (%j)", async text => {
+    await mount();
+    const out = ask("notes.update.v1", { id: "n_1", text });
+    await tick();
+    expect(out?.label).toBe("“Ring buffers” would lose all its text");
+    expect(drawn()?.dataset.dry).toBe("update");
+    expect(drawn()?.querySelector(".bar-dry-row .title")?.textContent).toBe("Untitled");
+    expect(drawn()?.textContent).not.toContain("A queue that wraps");
+    expect(apiMocks.update).not.toHaveBeenCalled();
+  });
+
   it("draws a note coming out of Trash from the Trash it holds, and says Undo could move it back", async () => {
     apiMocks.trash.mockResolvedValue([{ id: "n_9", text: "Old plan\nfrom March", title: "Old plan", pinned: false, createdAt: 1, updatedAt: 1, trashedAt: 5 }]);
     await mount();

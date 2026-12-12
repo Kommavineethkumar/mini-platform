@@ -413,3 +413,22 @@ it.each(["composing", "IME key code", "held"] as const)("leaves the Reader page 
   expect(onPage).toHaveBeenCalledExactlyOnceWith(23);
   expect(document.activeElement).not.toBe(input);
 });
+
+it.each([["١٧", false], ["۱۷", false], ["１７", true], ["१७", false]] as const)(
+  "opens a page entered with localized digits (%s)", async (digits, composed) => {
+    const onPage = vi.fn();
+    await mountBar({ onPage, pages: 40 });
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Page, of 40"]')!;
+    await act(() => {
+      input.focus();
+      if (composed) input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      input.value = digits;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      if (composed) input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    });
+    await act(() => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(onPage).toHaveBeenCalledExactlyOnceWith(17);
+  },
+);

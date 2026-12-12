@@ -156,6 +156,28 @@ describe("sleep, agent control, private", () => {
     expect(s.activeId).toBe("a");
   });
 
+  it("closing private tabs preserves public tab order and selects a visible personal tab", () => {
+    let s = open(emptyTabs(), "a", undefined, {}, 1);
+    s = open(s, "b", undefined, {}, 2);
+    s = open(s, "snoozed", undefined, {}, 3);
+    s = r(s, { type: "snooze", id: "snoozed", until: 100, now: 4 });
+    s = open(s, "agent", undefined, { agent: true }, 5);
+    s = open(s, "p", undefined, { private: true }, 6);
+    s = r(s, { type: "closePrivate" });
+    expect(s.activeId).toBe("b");
+    expect(s.tabs.map((t) => t.id)).toEqual(["a", "b", "snoozed", "agent"]);
+    expect(s.tabs.find((t) => t.id === "snoozed")?.snoozedUntil).toBe(100);
+  });
+
+  it("closing the active private tab does not select a snoozed-only remainder", () => {
+    let s = open(emptyTabs(), "later", undefined, {}, 1);
+    s = r(s, { type: "snooze", id: "later", until: 100, now: 2 });
+    s = open(s, "p", undefined, { private: true }, 3);
+    expect(r(s, { type: "closePrivate" })).toMatchObject({
+      activeId: null, tabs: [{ id: "later", snoozedUntil: 100 }],
+    });
+  });
+
   it("splitPrivate keeps private tabs out of the persisted state", () => {
     let s = open(emptyTabs(), "a");
     s = open(s, "p", "https://secret.example/", { private: true });

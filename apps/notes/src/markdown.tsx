@@ -3,6 +3,7 @@
 import { Component, type ComponentChildren } from "preact";
 import { Checkbox } from "@mini/kit";
 import { TAG_BODY, TASK_LINE, WIKI_LINK, safeUrl } from "./core";
+import { trimBareLinkTail } from "./kinLinks";
 
 export interface MarkdownProps {
   text: string;
@@ -39,11 +40,10 @@ const INLINE = [
   "\\*\\*([^*\\n]+)\\*\\*", // 7: bold
   "~~([^~\\n]+)~~", // 8: struck
   "\\*([^*\\s](?:[^*\\n]*[^*\\s])?)\\*", // 9: emphasis
-  "(https?:\\/\\/[^\\s<>\\])]+)", // 10: bare link
+  "(https?:\\/\\/[^\\s<>\\]]+)", // 10: bare link
   `(^|[^\\w&/#])#(${TAG_BODY})`, // 11 12: #tag
 ].join("|");
 const INLINE_RE = new RegExp(INLINE, "g");
-const TAIL_PUNCT = /[.,;:!?'"]+$/;
 const TAG_TRAIL = /[/-]+$/;
 const DIGIT_RE = /\d/;
 
@@ -75,8 +75,8 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
     else if (m[8] !== undefined) out.push(<del>{inline(m[8], c)}</del>);
     else if (m[9] !== undefined) out.push(<em>{inline(m[9], c)}</em>);
     else if (m[10] !== undefined) {
-      const tail = m[10].match(TAIL_PUNCT)?.[0] ?? "";
-      const raw = tail ? m[10].slice(0, -tail.length) : m[10];
+      const raw = trimBareLinkTail(m[10]);
+      const tail = m[10].slice(raw.length);
       const url = safeUrl(raw);
       out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={follow(url, c)}>{raw}</a> : raw);
       if (tail) out.push(tail);

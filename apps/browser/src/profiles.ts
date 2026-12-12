@@ -10,19 +10,26 @@ import { clearHistory, dispatch, hostHistory, tabs, uid } from "./state";
 import { wv } from "./webview";
 import { heldTabs, newTabIdentity, profiles, projectsSupported } from "./profileState";
 
+let latestProfileRead = 0;
+
 export async function loadProfiles() {
+  const read = ++latestProfileRead;
+  const { account, workspace, project } = mini.context ?? {};
   const [rawProfiles, stored] = await Promise.all([
-    mini.kv.get(KV.profiles).catch(() => undefined),
-    mini.kv.get<string>(KV.newTabProfile).catch(() => undefined),
+    mini.kv.get(KV.profiles, workspace).catch(() => undefined),
+    mini.kv.get<string>(KV.newTabProfile, workspace).catch(() => undefined),
   ]);
+  const live = mini.context;
+  if (read !== latestProfileRead || live?.account !== account || live?.workspace !== workspace || live?.project !== project) return false;
   try { profiles.value = readProfiles(rawProfiles); } catch { profiles.value = []; }
   const key = typeof stored === "string" && stored.startsWith("project-") ? stored.slice(8) : null;
   newTabIdentity.value = key && profiles.value.some((p) => p.key === key) ? { kind: "project", key } : PERSONAL;
+  return true;
 }
 
 /** Another Browser view changed the list: read it again, and open the tabs that were waiting for a profile that is now here. */
 export async function refreshProfiles() {
-  await loadProfiles();
+  if (!(await loadProfiles())) return;
   for (const id of Object.keys(heldTabs.value)) {
     const t = tabs.value.tabs.find((x) => x.id === id);
     if (t) void ensurePage(t).catch(() => {});

@@ -308,9 +308,14 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
             {page.drafts.map(d => <li class="portal-row" key={d.requestId}>
               <span>{d.recipient} · {fmtTime(d.savedAt)}</span>{" "}
               <Button disabled={busy || !!pending || !!pendingSend} label={`Open draft for ${d.recipient}`} onClick={() => void act(async () => {
+                setOpened(undefined);
                 setSendPreview(undefined);
                 const v = await api.openPartnerWork(account, org, d.requestId);
-                if (alive.current && v.requestId === d.requestId && v.state === "privateDraft") setOpened(v);
+                if (!alive.current) return;
+                if (v?.requestId !== d.requestId || v.state !== "privateDraft" || v.candidate?.recipient?.address !== d.recipient) {
+                  throw new Error("Portal did not return the selected partner draft.");
+                }
+                setOpened(v);
               })}>Open draft</Button>
             </li>)}
           </ul>

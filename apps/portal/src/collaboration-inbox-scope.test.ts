@@ -43,13 +43,13 @@ const deferred = () => {
 let root: HTMLElement;
 const go = vi.fn();
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-const mount = async (account: string, org: string, ambient = account) => {
+const mount = async (account: string, org: string, ambient = account, viewer = account) => {
   await act(async () => {
     setAccount(ambient);
     const organization = { id: org, name: org, role: "member", workspaces: [] };
     const noop = async () => {};
     const session: Session = {
-      account, org: organization, me: { user: { id: account, email: "fixture@example.test", name: "Fixture" }, orgs: [organization] },
+      account, org: organization, me: { user: { id: viewer, email: "fixture@example.test", name: "Fixture" }, orgs: [organization] },
       role: "member", isAdmin: false, seesAdmin: false, isOperator: false, portalHost: "fixture.invalid", people: [],
       nameOf: () => "Fixture", badges: { approvals: 0, catalog: 0, devices: 0, members: 0, invited: 0 },
       nav: { section: "home", params: {} }, go, switchOrg: () => {}, reloadMe: noop, reloadOrg: noop,
@@ -94,6 +94,24 @@ it("loads for the new account even when the organization ID matches, ignoring an
   await flush();
   expect(root.textContent).not.toContain("Old-account-only");
   expect(root.textContent).toContain("New-account-only");
+});
+
+it("retires the previous person's inbox when the same Portal sign-in switches users", async () => {
+  const newer = deferred();
+  world.request.mockResolvedValueOnce({ notifications: [row("First-person-only")] }).mockReturnValueOnce(newer.promise);
+  await mount("same-account", "same-org", "same-account", "first-person");
+  const oldOpen = [...root.querySelectorAll("button")].find(b => b.textContent === "Open thread");
+  expect(oldOpen).toBeDefined();
+  await mount("same-account", "same-org", "same-account", "second-person");
+  expect(root.textContent).not.toContain("First-person-only");
+  expect(root.textContent).not.toContain("caught up");
+  await act(() => oldOpen?.click());
+  expect(world.openBoard).not.toHaveBeenCalled();
+  expect(world.request.mock.calls.filter(([, method]) => method === "POST")).toEqual([]);
+
+  await act(async () => { newer.finish("Second-person-only"); });
+  await flush();
+  expect(root.textContent).toContain("Second-person-only");
 });
 
 it("ignores a superseded live refresh that would bring back unread rows", async () => {

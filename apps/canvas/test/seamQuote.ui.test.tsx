@@ -213,6 +213,20 @@ describe("Quote the selection onto the Canvas", () => {
     expect(await send(SEAM_UNDO, { landing: got.landing })).toEqual({ ok: false, reason: "Canvas no longer knows where that went." });
   });
 
+  it("does not undo a newer quote from the pane reopened on the same board", async () => {
+    const older = await send(SEAM_QUOTE, { ...QUOTE, text: "First review quote" });
+    await act(async () => { render(null, host); });
+    await act(async () => { render(<App />, host); });
+    await tick(40);
+    const newer = await send(SEAM_QUOTE, { ...QUOTE, text: "Second review quote" });
+    expect(older.ok && newer.ok).toBe(true);
+    expect(stickies().map(s => s.text?.split("\n")[0])).toEqual(["First review quote", "Second review quote"]);
+    expect(await send(SEAM_UNDO, { landing: older.landing })).toEqual({ ok: false, reason: "Canvas no longer knows where that went." });
+    expect(stickies().map(s => s.text?.split("\n")[0])).toEqual(["First review quote", "Second review quote"]);
+    expect(await send(SEAM_UNDO, { landing: newer.landing })).toEqual({ ok: true });
+    expect(stickies().map(s => s.text?.split("\n")[0])).toEqual(["First review quote"]);
+  });
+
   it("says so, and changes nothing, when the sticky is gone or the words changed", async () => {
     const got = await send(SEAM_QUOTE, QUOTE);
     const undoButton = must([...host.querySelectorAll("button")].find((b) => b.textContent === "Undo"), "board Undo");

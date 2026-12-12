@@ -631,6 +631,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const [error, setError] = useState("");
   // A channel on a team board belongs to this board's project, or else its workspace; a personal one has no team to scope to.
   const scope = !inOrganisation(ctx) ? undefined
@@ -639,6 +640,8 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   const outsideHint = directory.outside ? "Someone on another portal: user:<id>@host or bot:<owner>/<bot>@host." : `${directory.orgName.charAt(0).toUpperCase()}${directory.orgName.slice(1)} does not send mail to other organisations, so only people here can be reached.`;
 
   const submit = async () => {
+    if (submitting.current) return;
+    submitting.current = true;
     setError("");
     try {
       if (kind === "dm") {
@@ -665,7 +668,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
         if (m.pending || !m.conversation) { onQueued(); return; }
         onOpened(await msgs.get(m.conversation));
       }
-    } catch (e) { setError(say(e)); } finally { setBusy(false); }
+    } catch (e) { setError(say(e)); } finally { submitting.current = false; setBusy(false); }
   };
   const verb = kind === "dm" ? "Message" : kind === "channel" ? "Create channel" : "Send mail";
   return (

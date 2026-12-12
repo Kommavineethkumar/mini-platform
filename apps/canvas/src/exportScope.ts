@@ -67,7 +67,9 @@ export interface ExportScene {
  */
 export function exportScene(doc: Doc, scope: ExportScope, text: TextMeasure, pad = EXPORT_PAD): ExportScene | null {
   const whole = new Layout(doc);
-  const ids = scopeIds(doc, whole.tree, scope), inScope = new Set(ids);
+  // A selection can omit the ancestor that folded a branch, so resolve visibility on the whole board first.
+  const hidden = whole.hidden;
+  const ids = scopeIds(doc, whole.tree, scope).filter(id => !hidden.has(id)), inScope = new Set(ids);
   const sub = new Map<ShapeId, Shape>(), lifted = new Map<ShapeId, readonly Clip[]>();
   let top = 0;
   for (const id of ids) {
