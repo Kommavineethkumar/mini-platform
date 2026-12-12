@@ -9,6 +9,7 @@ import { ownerDetail, ownerNote, ownersLine, ownersOf } from "./xrayOwners";
 import { layerFigures, layersLine, type Layers } from "./xrayLayers";
 import { stoppedLine, type Stopped } from "./xrayStopped";
 import { watchReportLines, type ReportWatch } from "./xrayWatch";
+import { savedReportLines, type CutSaved } from "./xrayBefore";
 import type { StoredResult } from "../webview";
 
 export interface ReportCuts {
@@ -32,6 +33,8 @@ export interface ReportInput {
   stored: StoredResult | null;
   /** While Watch is on: what changed since the press and when each new site turned up (round sixty-five). */
   watch?: ReportWatch | null;
+  /** What the newest cut changed, compared with this tab's last load of the page before it (core/xrayBefore.ts). */
+  saved?: CutSaved | null;
 }
 
 /** The button and what it says when pressed. */
@@ -122,6 +125,8 @@ export function xrayReport(r: ReportInput): string {
       }
     }
   }
+
+  if (r.saved) out.push("", ...savedReportLines(r.saved));
 
   if (r.stored) {
     out.push("", "Kept on this device");
