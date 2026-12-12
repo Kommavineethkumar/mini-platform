@@ -114,6 +114,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const [held, setHeld] = useState<BlockedBy[] | null>(null);
   const [forceRefused, setForceRefused] = useState(false);
   const [deciding, setDeciding] = useState(false);
+  const decisionInFlight = useRef(false);
   const [note, setNote] = useState<string | null>(null);
   const defs = data.board.fields ?? [];
   const shownFields = visibleFields(defs);
@@ -252,15 +253,17 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const personal = !!data.board.personal;
   const gate = agentGate(task, personal);
   const decide = async (step: "request" | "approve" | "reject") => {
-    if (deciding) return;
+    if (!sheet.open || decisionInFlight.current) return;
+    decisionInFlight.current = true;
     setDeciding(true); setError(null); setNote(null);
     try {
       const done = await (step === "request" ? api.requestApproval(task.id) : step === "approve" ? api.approveTask(task.id) : api.rejectTask(task.id));
+      if (!sheet.open) return;
       const status = step === "request" ? "pending" : step === "approve" ? "approved" : "rejected";
       onSaved({ ...task, approvalStatus: status, ...(done ?? {}) });
       setNote(step === "request" ? "Approval requested. An approver will review it." : step === "approve" ? "Approved. An agent may run this task now." : "Rejected. An agent will not run this task.");
-    } catch (e) { setError(approvalError(e, step)); }
-    finally { setDeciding(false); }
+    } catch (e) { if (sheet.open) setError(approvalError(e, step)); }
+    finally { decisionInFlight.current = false; if (sheet.open) setDeciding(false); }
   };
   const close = () => {
     if (!sheet.open || savingTask.current || reviewDraft || showProposals || currentDiscard.current) return;

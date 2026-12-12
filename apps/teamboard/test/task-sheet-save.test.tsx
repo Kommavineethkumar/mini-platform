@@ -114,6 +114,35 @@ it("reviews the latest Team Board task text before saving or closing", async () 
   await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
 });
 
+it("lets only one Team Board approval action claim the selected task", async () => {
+  const store = new Map<string, unknown>();
+  const api = personalApi({
+    get: async <T,>(key: string) => structuredClone(store.get(key)) as T | undefined,
+    set: async (key, value) => { store.set(key, structuredClone(value)); },
+  }, { workspace: "local:fixture" });
+  const base = await api.board();
+  const data = { ...base, board: { ...base.board, personal: false } };
+  const task = { ...data.tasks[0]!, risk: "high" as const, approvalStatus: "pending" as const };
+  let resolve!: () => void;
+  const hold = new Promise<Task>(finish => { resolve = () => finish({ ...task, approvalStatus: "approved" }); });
+  const approveTask = vi.fn(() => hold), rejectTask = vi.fn(async () => ({ ...task, approvalStatus: "rejected" as const }));
+  const saved = vi.fn(), close = vi.fn();
+  document.body.append(root);
+  try {
+    await act(async () => render(<TaskSheet task={task} data={data} api={{ ...api, approveTask, rejectTask }} today="2026-12-12" meId="me" agents={[]} canApprove
+      onClose={close} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root));
+    const approve = button("Approve for Agent")!, reject = button("Reject")!;
+    await act(() => { approve.click(); reject.click(); approve.click(); });
+    expect(approveTask).toHaveBeenCalledExactlyOnceWith(task.id);
+    expect(rejectTask).not.toHaveBeenCalled();
+    expect(approve.disabled).toBe(true);
+    await act(() => button("Close")!.click());
+    await act(async () => { resolve(); await hold; });
+    expect(saved).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledOnce();
+  } finally { resolve(); }
+});
+
 it.each(["success", "refusal"])("locks Task Sheet Save and Cancel until storage reports %s", async outcome => {
   const store = new Map<string, unknown>();
   const api = personalApi({
