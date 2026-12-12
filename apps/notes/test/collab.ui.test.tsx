@@ -160,6 +160,31 @@ describe("Notes in a team workspace", () => {
     expect(polite()).not.toContain("Kept your version.");
   });
 
+  it("keeps the latest local draft when choosing a Notes conflict outcome", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await act(() => {
+      const ta = textarea();
+      ta.value = "My first edit";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await asha.update("n_a", note("n_a", "Teammate edit"));
+    await vi.waitFor(() => expect(byText("Keep mine")).toBeTruthy());
+    const keep = byText("Keep mine");
+    if (!keep) throw new Error("Missing conflict choice");
+    await act(() => {
+      const ta = textarea();
+      ta.value = "My latest edit after conflict";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      keep.click();
+    });
+    await vi.waitFor(() => expect(polite()).toContain("Kept your version."));
+    expect(asha.get("n_a")?.value.text).toBe("My latest edit after conflict");
+    expect(textarea().value).toBe("My latest edit after conflict");
+  });
+
   it("syncs notes and the pinned order between teammates", async () => {
     const asha = await teammate();
     await asha.update("n_a", note("n_a", "Asha's plan"));

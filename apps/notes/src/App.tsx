@@ -431,12 +431,13 @@ export function App() {
   const settle = async (choice: Choice) => {
     const c = conflictRef.current;
     if (!c) return;
+    const mine = pending.current ?? c.mine;
     const open = selRef.current;
     if (c.deleted) {
       // Their delete: "Keep mine" brings the text back as a new note; accepting the deletion closes this one.
       clearConflict();
       if (choice === "mine") {
-        setDraft(c.mine); pending.current = c.mine; baseRef.current = null;
+        setDraft(mine); pending.current = mine; baseRef.current = null;
         const next: Sel = { kind: "new" }; selRef.current = next; setSel(next);
         if (await flush()) announce("Your version was kept as a new note.");
       } else {
@@ -446,7 +447,7 @@ export function App() {
       }
       return;
     }
-    const r = resolve(choice, c.mine, c.theirs);
+    const r = resolve(choice, mine, c.theirs);
     if (!r.ok) { setConflictErr(r.reason); return; }
     clearConflict();
     // From here the note is measured against their version, so the chosen text is saved on top of it.
