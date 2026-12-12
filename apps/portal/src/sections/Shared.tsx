@@ -85,6 +85,7 @@ function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; whe
   const [end, setEnd] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [olderFailed, setOlderFailed] = useState(false);
   const pending = useRef<object>();
   const deletion = useRef<AbortController>();
   const mounted = useRef(false);
@@ -114,6 +115,7 @@ function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; whe
     setBusy(false);
     setOlder([]);
     setEnd(false);
+    setOlderFailed(false);
   });
   const items = [...(res.data ?? []), ...older];
   const loadOlder = async () => {
@@ -122,13 +124,14 @@ function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; whe
     const request = {};
     pending.current = request;
     setBusy(true);
+    setOlderFailed(false);
     try {
       const more = await api.snapshots(org, { ...filter, limit: PAGE, before: last.createdAt });
       if (pending.current !== request) return;
       setOlder(x => [...x, ...more.filter(m => !items.some(i => i.id === m.id))]);
       if (more.length < PAGE) setEnd(true);
-    } catch (e) {
-      if (pending.current === request) toast((e as Error).message, "error");
+    } catch {
+      if (pending.current === request) setOlderFailed(true);
     } finally {
       if (pending.current === request) {
         pending.current = undefined;
@@ -179,7 +182,10 @@ function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; whe
                 </li>
               ))}
             </ul>
-            {(res.data?.length ?? 0) >= PAGE && !end && <div><Button disabled={busy || res.loading} onClick={loadOlder}>Show older snapshots</Button></div>}
+            {(res.data?.length ?? 0) >= PAGE && !end && <div>
+              {olderFailed && <p role="alert">Could not load older snapshots. The snapshots already loaded are still available.</p>}
+              <Button disabled={busy || res.loading} onClick={loadOlder}>{olderFailed ? "Retry older snapshots" : "Show older snapshots"}</Button>
+            </div>}
           </>
         )}
       </Async>
