@@ -96,6 +96,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const layout = store.current;
     const r = step(before, input, {
       tool: toolRef.current, selection: selRef.current, viewport: vpRef.current, now: performance.now(), readOnly: !roomRef.current || roomRef.current.readOnly,
+      pending: (id) => !!roomRef.current?.get(id)?.pending,
       rectOf: (id) => layout.turned(id),
       within: (rect) => within(layout, rect),
       snap: snapper.bind(layout, vpRef.current.zoom, snapModeFor(snapKeys.current)),

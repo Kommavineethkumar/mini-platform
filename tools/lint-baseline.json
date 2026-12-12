@@ -13,7 +13,7 @@
     "lint/a11y/useAnchorContent": 1,
     "lint/a11y/useAriaActivedescendantWithTabindex": 2,
     "lint/a11y/useAriaPropsSupportedByRole": 97,
-    "lint/a11y/useButtonType": 48,
+    "lint/a11y/useButtonType": 47,
     "lint/a11y/useFocusableInteractive": 28,
     "lint/a11y/useHtmlLang": 2,
     "lint/a11y/useIframeTitle": 3,

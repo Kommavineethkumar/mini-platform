@@ -73,6 +73,21 @@ describe("tool state machine", () => {
     ]);
   });
 
+  it("keeps one large checkpoint in flight and sends the remaining distance on drop", () => {
+    const selection = Array.from({ length: 300 }, (_, i): ShapeId => `a:${i + 1}`);
+    const r = run([
+      [down(0, 0, { hit: "a:1" }), { selection }],
+      [move(10, 0), { now: 1000 }],
+      [move(24, 5), { now: 2000, pending: id => id === "a:300" }],
+    ]);
+    expect(r.effects.filter(e => e.type === "move")).toHaveLength(1);
+    expect(r.effects.at(-1)).toEqual({ type: "live", live: { drag: { ids: selection, dx: 14, dy: 5 } } });
+    expect(run([[{ type: "up" }]], r.mode).effects[0]).toMatchObject({ dx: 14, dy: 5, final: true });
+    expect(run([[{ type: "cancel" }]], r.mode).effects[0]).toMatchObject({ dx: -10, dy: 0, final: true });
+    expect(run([[move(28, 7), { now: 2100, pending: () => false }]], r.mode).effects[0])
+      .toMatchObject({ type: "move", dx: 18, dy: 7, final: false });
+  });
+
   it("a click on a shape is not a move; Escape takes back what a long drag already wrote", () => {
     expect(run([[down(5, 5, { hit: "a:1" })], [{ type: "up" }]]).effects).toEqual([{ type: "select", ids: ["a:1"] }]);
     const esc = run([[down(0, 0, { hit: "a:1" }), { selection: ["a:1"] }], [move(30, 0), { now: WRITE_EVERY_MS }], [move(50, 0), { now: WRITE_EVERY_MS + 1 }], [{ type: "cancel" }]]);

@@ -511,10 +511,13 @@ describe("new conversations", () => {
     await act(async () => button(/^Cancel$/).click());
     await act(async () => button(/^Mail$/).click());
     await act(async () => button(/^New mail$/).click());
-    await type(dialog().querySelector<HTMLInputElement>("#msg-new-to")!, "Bea Lund");
-    const labels = [...dialog().querySelectorAll("label")];
-    await type(labels.find(l => l.textContent === "Subject")!.control as HTMLInputElement, "Team update");
-    await type(dialog().querySelector("textarea")!, "Ready to review.");
+    const recipient = dialog().querySelector<HTMLInputElement>("#msg-new-to");
+    const subject = [...dialog().querySelectorAll("label")].find(l => l.textContent === "Subject")?.control;
+    const body = dialog().querySelector("textarea");
+    if (!recipient || !(subject instanceof HTMLInputElement) || !body) throw new Error("Mail fields missing");
+    await type(recipient, "Bea Lund");
+    await type(subject, "Team update");
+    await type(body, "Ready to review.");
     const { mini } = await import("./host");
     const read = vi.spyOn(mini.messages, "get").mockRejectedValueOnce(new Error("Connection lost"));
     try {

@@ -28,6 +28,7 @@ def main():
     parser.add_argument("--require-fenced-share", action="store_true", help="Require reviewed Browser Share and End on current Portal and host routes")
     parser.add_argument("--require-fenced-remove", action="store_true", help="Require exact saved guest removal, Share, and End")
     parser.add_argument("--require-fenced-invite", action="store_true", help="Require scoped search and exact saved guest re-invitation")
+    parser.add_argument("--bundled", action="store_true", help="Install the pinned Browser from the host's local catalog and check share receipts after restart")
     args = parser.parse_args()
     host = pinned(args.host, args.host_sha256)
     app = pinned(args.browser, args.browser_sha256)
@@ -60,13 +61,15 @@ def main():
                        MINI_P120_ORG=org, MINI_P120_WORKSPACE=ws, MINI_P120_PROJECT=project,
                        MINI_P120_PRESENTER=actors["guide"], MINI_P120_FOLLOWER=actors["guest"],
                        MINI_P120_FOLLOWER_EVENTS_TOKEN=guest_token,
-                       MINI_P120_REQUIRE_FENCED_END="1" if args.require_fenced_end or args.require_fenced_share or args.require_fenced_remove or args.require_fenced_invite else "0",
-                       MINI_P120_REQUIRE_FENCED_SHARE="1" if args.require_fenced_share or args.require_fenced_remove or args.require_fenced_invite else "0",
+                       MINI_P120_REQUIRE_FENCED_END="1" if args.bundled or args.require_fenced_end or args.require_fenced_share or args.require_fenced_remove or args.require_fenced_invite else "0",
+                       MINI_P120_REQUIRE_FENCED_SHARE="1" if args.bundled or args.require_fenced_share or args.require_fenced_remove or args.require_fenced_invite else "0",
                        MINI_P120_REQUIRE_FENCED_REMOVE="1" if args.require_fenced_remove or args.require_fenced_invite else "0",
                        MINI_P120_REQUIRE_FENCED_INVITE="1" if args.require_fenced_invite else "0")
+            if args.bundled:
+                env["MINI_P184_REQUIRE_RECEIPT_RESTART"] = "1"
             subprocess.run(["corepack", "pnpm", "--filter", "@mini-app/browser", "exec", "vitest", "run",
                             "src/ui/Walkthrough.test.tsx", "-t", "reopens the installed Browser profile"],
-                           cwd=root, env=env, check=True, timeout=45)
+                           cwd=root, env=env, check=True, timeout=120 if args.bundled else 45)
 
 
 if __name__ == "__main__":

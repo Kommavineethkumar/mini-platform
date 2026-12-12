@@ -61,6 +61,8 @@ export interface Ctx {
   viewport: Viewport;
   now: number;
   readOnly: boolean;
+  /** Is the previous drag checkpoint still being saved? */
+  pending?: (id: ShapeId) => boolean;
   /** The shape's box as drawn on the canvas (spatial.ts `Layout.turned`): what a resize starts from. */
   rectOf(id: ShapeId): Turned | undefined;
   within(r: Rect): ShapeId[];
@@ -214,11 +216,12 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
         const { dx, dy } = c.snap?.move(mode.ids, rawX, rawY) ?? { dx: rawX, dy: rawY };
         const effects: Effect[] = [];
         let { written, writtenAt } = mode;
-        // Each SDK batch can trigger a refetch per peer. Space out large drags, but checkpoint at least
-        // once a second while moving because the full selection may not fit in live presence.
+        // A large checkpoint takes several requests. Keep showing the accumulated offset
+        // while one is in flight. The final drop and cancellation always bypass this gate.
         const batches = Math.ceil(mode.ids.length / COLLAB_LIMITS.opsPerRequest);
         const interval = Math.min(1000, WRITE_EVERY_MS * batches);
-        if (c.now - writtenAt >= interval && (dx !== written.x || dy !== written.y)) {
+        if (c.now - writtenAt >= interval && (dx !== written.x || dy !== written.y) &&
+            (batches <= 1 || !c.pending || !mode.ids.some(c.pending))) {
           effects.push({ type: "move", ids: mode.ids, dx: dx - written.x, dy: dy - written.y, final: false });
           written = { x: dx, y: dy };
           writtenAt = c.now;

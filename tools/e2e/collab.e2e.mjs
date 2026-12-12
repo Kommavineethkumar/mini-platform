@@ -251,7 +251,7 @@ let sdk = null;
 async function loadSdk() {
   const req = createRequire(createRequire(join(root, "package.json")).resolve("vite"));
   const esbuild = req("esbuild");
-  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts";`;
+  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts"; export { step as pointerStep } from "../../apps/canvas/src/tools.ts";`;
   const built = await esbuild.build({ stdin: { contents: entry, resolveDir: join(root, "sdk/js"), loader: "ts", sourcefile: "collab-e2e-entry.ts" }, bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent" });
   const file = join(tmpRoot, "sdk-collab.mjs");
   writeFileSync(file, built.outputFiles[0].text);
@@ -1516,7 +1516,7 @@ async function canvasFeedback() {
 
 /**
  * Moving 300 shapes, as Canvas writes it (apps/canvas/src/App.tsx `moveBy`): A opens a room the way the app does (the
- * coords marker), puts the shapes in it, then drags them for 3 s. Every 250 ms it commits what the app's own `moveOps`
+ * coords marker), puts the shapes in it, then drags them for 3 s. Every 250 ms it samples the pointer. The Canvas tool decides when to commit what `moveOps`
  * gives for the move so far (`room.batch(roomOps(before, after, ids))`, not awaited, with the app's `validShape`), and
  * on pointer up the last part with the drop. Variant `frame`: the 300 shapes sit in one frame and the frame is dragged;
  * each commit must be one entry in one request, reach B inline in its event (no `?since=` refetch), and leave the
@@ -1535,7 +1535,7 @@ async function canvasBigMove() {
 async function bigMove(variant) {
   const room = roomName(`bigmove-${variant}`);
   const N = 300, EVERY = 250, FOR = 3000, STEP = 7;
-  const m = { variant, shapes: N, commitEveryMs: EVERY, dragMs: FOR };
+  const m = { variant, shapes: N, sampleEveryMs: EVERY, dragMs: FOR };
   const tally = () => ({ posts: 0, ops: 0, http429: 0, http5xx: 0, refetches: 0, since: [] });
   const ca = tally(), cb = tally();
   const sa = await sdkRoom(A, room, { count: ca, options: { validate: sdk.validShape } });
@@ -1559,21 +1559,34 @@ async function bigMove(variant) {
     // create, or the SDK's last `?since=` for the creates, is still on its way and would be counted as the drag's.
     const createHead = Math.max(...[...created.keys()].map((id) => sb.room.get(id).seq));
     for (const c of [ca, cb]) Object.assign(c, tally());
-    // The drag: every 250 ms the app commits the move so far, without waiting for the last commit.
+    // Use the real pointer state machine so a slow host exercises checkpoint backpressure.
     const layout = new sdk.Layout(sdk.readRoom(sa.room).doc), dragged = inFrame ? [frameId] : ids;
     const t0 = now(), writes = [], perCommit = [];
-    let k = 0, sent = { x: 0, y: 0 };
-    for (; ; k++) {
-      const last = (k + 1) * EVERY > FOR, at = { x: STEP * (k + 1), y: Math.round((STEP * (k + 1)) / 2) };
-      const ops = sdk.moveOps(layout, dragged, at.x - sent.x, at.y - sent.y, last);
-      const next = sdk.transact(layout.doc, ops).doc, wire = sdk.roomOps(layout.doc, next, ops.map((o) => o.id));
-      perCommit.push(wire.length);
-      writes.push(sa.room.batch(wire).catch((e) => refused.push(e?.code ?? String(e))));
-      layout.update(next);
-      sent = at;
-      if (last) break;
-      await sleep(Math.max(0, t0 + (k + 1) * EVERY - now()));
+    const origin = { x: 0, y: 0 };
+    let mode = { kind: "dragging", ids: dragged, from: origin, dx: 0, dy: 0, moved: false, written: origin, writtenAt: 0 };
+    const dispatch = (input, time) => {
+      const result = sdk.pointerStep(mode, input, { viewport: { zoom: 1 }, now: time, pending: id => sa.room.get(id)?.pending });
+      mode = result.mode;
+      for (const effect of result.effects) {
+        if (effect.type !== "move") continue;
+        const ops = sdk.moveOps(layout, effect.ids, effect.dx, effect.dy, effect.final);
+        const next = sdk.transact(layout.doc, ops).doc, wire = sdk.roomOps(layout.doc, next, ops.map((o) => o.id));
+        if (wire.length) {
+          perCommit.push(wire.length);
+          writes.push(sa.room.batch(wire).catch((e) => { refused.push(e?.code ?? String(e)); }));
+        }
+        layout.update(next);
+      }
+    };
+    for (let time = 0; time <= FOR; time += EVERY) {
+      await sleep(Math.max(0, t0 + time - now()));
+      const x = STEP * (time / EVERY + 1);
+      const at = { x, y: Math.round(x / 2) };
+      dispatch({ type: "move", at, screen: at }, time);
     }
+    dispatch({ type: "up" }, FOR);
+    must(perCommit.length && layout.doc.get(dragged[0]).x === (inFrame ? 0 : 5) + STEP * (FOR / EVERY + 1),
+      "the drag did not reach its destination");
     const tUp = now();
     await Promise.all(writes);
     const settledOnA = r1(now() - tUp);
@@ -1594,11 +1607,11 @@ async function bigMove(variant) {
     const repeatedFrames = frameKeys.filter((key, i) => key && frameKeys.indexOf(key) < i).length;
     const frameLog = frames.map((f, i) => ({ at: r1(f.at - t0), n: roomOps(f.ev, room).length, seqs: [...new Set(roomOps(f.ev, room).map((o) => o.seq))], repeat: frameKeys.indexOf(frameKeys[i]) < i }));
     Object.assign(m, {
-      commits: k + 1, entriesPerCommit: [...new Set(perCommit)], dragWallMs: r1(tUp - t0), settledOnAMs: settledOnA, convergedOnBMs: converged,
+      commits: perCommit.length, entriesPerCommit: [...new Set(perCommit)], dragWallMs: r1(tUp - t0), settledOnAMs: settledOnA, convergedOnBMs: converged,
       a: { ...ca, requestsPerSec: r1(ca.posts / ((tUp - t0) / 1000)) }, b: { inline, withoutOps: frames.length - inline, refetches, createTailRefetches: createTail, http429: cb.http429, http5xx: cb.http5xx },
       refused: refused.length, conflicts: conflicts.length, pendingOnA: sa.room.entries().filter((e) => e.pending).length, wrongInDocB: wrongInDoc, wrongInRoomB: wrongOn(sb.room).length,
       shapesRewrittenOnB: ids.filter((id) => sb.room.get(id)?.seq !== seqsOnB.get(id)).length,
-      repeatedFrames, bSocketReconnects: B.rec.opens ?? null, ...(inline !== k + 1 ? { frameLog } : {}),
+      repeatedFrames, bSocketReconnects: B.rec.opens ?? null, ...(inline !== perCommit.length ? { frameLog } : {}),
     });
     must(refused.length === 0 && conflicts.length === 0, `${refused.length} commits refused (${[...new Set(refused)].join(", ")}), ${conflicts.length} conflicts`, m);
     must(wrongInDoc === 0, `${wrongInDoc} dragged entries are not at their final place in the portal's doc`, m);
@@ -3418,7 +3431,7 @@ async function browserWalkthrough() {
     for (const bad of [site.cookie.split("=")[1], site.token, "Start here"]) must(!dump.includes(bad), `the room carries page data it should not: ${bad.slice(0, 6)}…`);
 
     // ---- Bob explores on his own: a new step does not move him; rejoining does
-    await vb.f().getByRole("button", { name: "Explore on my own" }).press("Enter");
+    await vb.f().getByRole("button", { name: "Explore on my own" }).click();
     await until("exploration mode", async () => /Exploring on your own/.test(await barText(vb)), 5000, 150)
       .catch(async e => { await shot(vb, "B-no-explore"); throw new Error(`${e.message} (bar: ${await barText(vb)})`); });
     t0 = Date.now();

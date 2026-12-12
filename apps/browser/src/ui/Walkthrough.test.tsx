@@ -1778,7 +1778,11 @@ describe("teammate", () => {
     expect(openTab).toHaveBeenCalledTimes(1);
 
     pages.value = {};
-    await act(async () => { press("Explore on my own"); });
+    const toggle = need(button("Explore on my own"), "Explore on my own");
+    toggle.focus();
+    await act(async () => { toggle.click(); });
+    expect(button("Rejoin presenter")).toBe(toggle);
+    expect(document.activeElement).toBe(toggle);
     follower.apply({ type: "step", step: step(2, "https://docs.example/c") });
     await flush(); await rerender();
     expect(navigate).not.toHaveBeenCalled();
@@ -1810,6 +1814,22 @@ describe("teammate", () => {
     await flush(); await rerender();
     expect(network).toHaveBeenLastCalledWith("wv-w", { since: 7, limit: 500 });
     expect(follower.opened).toHaveBeenCalledWith(2);
+  });
+
+  it("reports a refusal when the host completes the document during the status read", async () => {
+    await join();
+    const url = "https://docs.example/locked";
+    pages.value = { w: { wvId: "wv-w", loadStart: 10 } };
+    network.mockImplementationOnce(async () => {
+      pages.value = { w: { wvId: "wv-w", loadStart: 10, loadCompletion: 1 } };
+      return { entries: [], next: 1, complete: true };
+    }).mockResolvedValueOnce({ entries: [{ seq: 1, url, type: "document", status: 403, ts: 1 }], next: 2, complete: true });
+    follower.apply({ type: "access", guests: [guest], self: guest.id });
+    follower.apply({ type: "step", step: step(1, url) });
+    await flush();
+    expect(follower.failed).toHaveBeenCalledWith(1, "403 Forbidden");
+    expect(follower.opened).not.toHaveBeenCalled();
+    expect(findIn).not.toHaveBeenCalled();
   });
 
   it.each(["another page", "same-address reload", "closed tab"] as const)(
