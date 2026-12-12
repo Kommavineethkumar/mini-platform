@@ -990,7 +990,10 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
 
 /** Write a steer into a run's `ctl:` record without dropping a pause or steer still waiting there. */
 async function writeSteer(kv: KvStore, runId: string, steer: { id: string; text: string; at: number }): Promise<void> {
-  await updateKv<RemoteCommand>(kv, K.ctl(runId), (cur) => withRemoteSteer(cur, steer));
+  await updateKv<RemoteCommand>(kv, K.ctl(runId), (cur) => {
+    const next = withRemoteSteer(cur, steer);
+    return next === cur ? undefined : next;
+  });
 }
 
 /** `agent.bot.state.v1` input: the legacy fields and the structured ops. */
