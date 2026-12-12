@@ -552,7 +552,7 @@ describe("6 · Inspector", () => {
   it("Run: claims one checkpoint restore before repaint", async () => {
     const { c } = await openOn();
     const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [] });
-    const button = must(byLabel("Restore files of checkpoint Before the edit", pane()));
+    const button = must(byLabel<HTMLElement>("Restore files of checkpoint Before the edit", pane()));
     await act(() => { button.click(); button.click(); });
     await settle();
     expect(restore).toHaveBeenCalledExactlyOnceWith("cp_1");
@@ -562,8 +562,8 @@ describe("6 · Inspector", () => {
   it("Run: a checkpoint button is retired as soon as Inspector closes", async () => {
     const { c } = await openOn();
     const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [] });
-    const close = must(byLabel("Close inspector", pane()));
-    const stale = must(byLabel("Restore files of checkpoint Before the edit", pane()));
+    const close = must(byLabel<HTMLElement>("Close inspector", pane()));
+    const stale = must(byLabel<HTMLElement>("Restore files of checkpoint Before the edit", pane()));
     await act(() => { close.click(); stale.click(); });
     expect(restore).not.toHaveBeenCalled();
     await click(byLabel("Inspector", root.querySelector(".ag-head") as HTMLElement));

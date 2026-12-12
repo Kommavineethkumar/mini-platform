@@ -183,11 +183,11 @@ describe("hero starters go through the composer's own submission", () => {
     Object.assign(fixture.c,{ loadModels:retry });
     try {
       await show(fixture);
-      const box = root.querySelector("textarea")!;
+      const box = root.querySelector("textarea") as HTMLTextAreaElement;
       expect(box.disabled).toBe(false);
       expect(root.textContent).not.toContain("Internal fixture diagnostic");
       await type("This draft stays here");
-      const check = [...root.querySelectorAll("button")].find(b=>b.textContent?.trim()==="Retry model check")!;
+      const check = [...root.querySelectorAll("button")].find(b=>b.textContent?.trim()==="Retry model check") as HTMLButtonElement;
       await act(() => { check.click(); check.click(); });
       expect(retry).toHaveBeenCalledTimes(1);
       expect(fixture.sent).toEqual([]);
