@@ -36,9 +36,14 @@ import { clearMarksScript, type MarkPassage } from "./core/lookAgainMarks";
 import { rewritePairs } from "./core/lookAgainBefore";
 import { gapStops, type GapStop } from "./core/lookAgainGaps";
 import { extractFromHtml } from "./core/reader";
+import {
+  SIGNED_IN_KV_KEY, readSignedInList, signedInEntryFor, signedInSiteOf, touchSignedIn, withSignedIn, withoutSignedIn,
+  type SignedInList, type SignedInSite,
+} from "./core/lookAgainSignedIn";
 import type { ReturnState } from "./core/lookAgainPlace";
 import { KV, type Tab } from "./core/types";
 import { mini } from "./mini";
+import { onSignedIn } from "./signIns";
 import { ready, settings, tabs } from "./state";
 
 /** The Browser app's own Labs switch (manifest setting `labsLookAgain`, off by default). */
@@ -54,13 +59,29 @@ export function snapshots(): SnapshotStore {
 let storeKv: SnapshotKv | null = null;
 const kvNow = (): SnapshotKv => { if (!storeKv) snapshots(); return storeKv!; };
 
-/** The person's own never-store list (hosts, from "Never keep this site"). Read at start-up and before each page is kept. */
+/**
+ * The hosts whose pages are never kept, on top of the built-in list: the person's own never-store list ("Never keep this site",
+ * `ownNeverHosts`) and the sites they signed in to through Mini (`signedInSites`, core/lookAgainSignedIn.ts). Read at start-up
+ * and before each page is kept; every check that keeps pages out reads this one list.
+ */
 export const neverHosts = signal<string[]>([]);
+/** The person's own never-store list, as History lists it with a way to take a site off. */
+export const ownNeverHosts = signal<string[]>([]);
+/** Sites the person signed in to through Mini (a Vault login filled, the sign-in dialog answered), newest first. */
+export const signedInSites = signal<SignedInSite[]>([]);
+
+function publishNever(): void {
+  const own = ownNeverHosts.peek();
+  neverHosts.value = [...own, ...signedInSites.peek().map((s) => s.host).filter((h) => !own.includes(h))];
+}
 
 /** Read the never-store list from storage. A list that cannot be read leaves the one in memory as it was. */
 export async function loadNeverList(): Promise<string[]> {
-  try { neverHosts.value = readNeverList(await kvNow().get<unknown>(NEVER_KV_KEY)); }
+  try { ownNeverHosts.value = readNeverList(await kvNow().get<unknown>(NEVER_KV_KEY)); }
   catch { /* keep what we have */ }
+  try { signedInSites.value = lookAgainOn.peek() ? readSignedInList(await kvNow().get<unknown>(SIGNED_IN_KV_KEY), Date.now()) : []; }
+  catch { /* keep what we have */ }
+  publishNever();
   return neverHosts.peek();
 }
 
@@ -68,8 +89,71 @@ async function saveNeverList(fn: (hosts: string[]) => string[]): Promise<string[
   const hosts = fn(readNeverList(await kvNow().get<unknown>(NEVER_KV_KEY))).slice(0, MAX_NEVER_HOSTS);
   const value: NeverList = { v: 1, hosts };
   await kvNow().set(NEVER_KV_KEY, value);
-  neverHosts.value = hosts;
+  ownNeverHosts.value = hosts;
+  publishNever();
   return hosts;
+}
+
+/** One change to the signed-in list at a time from this view; each reads the list as stored, so other views' changes count. */
+let signedSerial: Promise<unknown> = Promise.resolve();
+function saveSignedIn(fn: (sites: SignedInSite[], now: number) => SignedInSite[] | null): Promise<SignedInSite[]> {
+  const run = signedSerial.then(async () => {
+    const now = Date.now();
+    const stored = readSignedInList(await kvNow().get<unknown>(SIGNED_IN_KV_KEY), now);
+    const next = fn(stored, now);
+    if (next && lookAgainOn.peek()) {
+      const value: SignedInList = { v: 1, sites: next };
+      await kvNow().set(SIGNED_IN_KV_KEY, value);
+    }
+    signedInSites.value = lookAgainOn.peek() ? next ?? stored : [];
+    publishNever();
+    return signedInSites.peek();
+  });
+  signedSerial = run.catch(() => {});
+  return run;
+}
+
+/** Everything shown for a site's pages goes: pending reads, change chips, Look again offers, marks and return notes. */
+function dropSite(host: string): void {
+  for (const id of [...timers.keys()]) { const t = current(id); if (t && siteOf(t.url) && (siteOf(t.url) === host || siteOf(t.url)!.endsWith(`.${host}`))) forgetTabRead(id); }
+  const ofSite = (u: string) => { const h = siteOf(u); return !!h && (h === host || h.endsWith(`.${host}`)); };
+  for (const [id, n] of Object.entries(changeNotes.peek())) if (ofSite(n.url)) dropNote(id, true);
+  dropKept((k) => ofSite(k.url));
+  const pr = placeReturn.peek();
+  if (pr && ofSite(pr.url)) placeReturn.value = null;
+  tell((l) => l.forgot?.((u) => ofSite(u)));
+}
+
+/**
+ * The person signed in to a site through Mini's own controls: a Vault login filled into the tab's page (the offer by a sign-in
+ * field, the site panel) or the Browser's sign-in dialog answered for it. With the switch on, in a tab that is neither private nor
+ * the Agent's, the site goes on the signed-in list, nothing more of it is read and what was kept of it, in every profile, is
+ * forgotten with its chips. `host` is the host signed in to (the page's, or the dialog's). Answers the site, or null when nothing
+ * was noted. Only the host is stored, never the login.
+ */
+export async function noteSignedIn(tabId: string, host: string): Promise<string | null> {
+  const tab = current(tabId);
+  if (!lookAgainOn.peek() || !tab || tab.private || tab.agent) return null;
+  const site = signedInSiteOf(host);
+  if (!site) return null;
+  await saveSignedIn((sites, now) => withSignedIn(sites, site, now));
+  if (!lookAgainOn.peek()) return null;
+  dropSite(site);
+  await snapshots().forgetSite(site);
+  return site;
+}
+
+/** Take a site off the signed-in list (History): its pages are kept again from the next visit, unless another rule keeps them out. */
+export async function keepSignedInSiteAgain(host: string): Promise<void> {
+  await saveSignedIn((sites) => withoutSignedIn(sites, host));
+}
+
+/** A page of a site on the signed-in list loaded in a tab: renew the site's place on the list (at most once a day). */
+function touchSignedInFor(tab: Tab): void {
+  if (tab.private || tab.agent || !lookAgainOn.peek()) return;
+  const host = siteOf(tab.url);
+  if (!host || !signedInEntryFor(signedInSites.peek(), host)) return;
+  void saveSignedIn((sites, now) => touchSignedIn(sites, host, now)).catch(() => {});
 }
 
 /** What "Never keep this site" did, shown where the chip was until the tab's page changes. */
@@ -212,6 +296,9 @@ export function resetSnapshotsForTests(kv?: SnapshotKv, now?: () => number) {
   leaveReads.clear();
   front = undefined;
   neverHosts.value = [];
+  ownNeverHosts.value = [];
+  signedInSites.value = [];
+  signedSerial = Promise.resolve();
   neverNotice.value = null;
   store = kv ? withNotes(createSnapshotStore({ kv, enabled: () => lookAgainOn.peek(), now, never: () => neverHosts.peek() })) : null;
   storeKv = kv ?? null;
@@ -523,6 +610,8 @@ export function noteLoaded(tabId: string, evaluate: Evaluate, delay = READ_DELAY
   loadCounts.set(tabId, load);
   const tab = tabs.peek().tabs.find((t) => t.id === tabId);
   const url = tab ? normalisePageUrl(tab.url) : null;
+  // A site signed in to through Mini stays on its list while the person keeps visiting it (core/lookAgainSignedIn.ts).
+  if (tab && url) touchSignedInFor(tab);
   // What a finished Look again said goes with the next load; one still reading keeps waiting, unless the page is another one now.
   const l = lookingAgain.peek();
   if (l && l.tabId === tabId && (l.state !== "reading" || l.url !== url)) lookingAgain.value = null;
@@ -791,6 +880,10 @@ export function startLookAgain(): () => void {
     lookingAgain.value = null;
     placeReturn.value = null;
     tell((l) => l.forgot?.(() => true));
+    // The sites signed in to through Mini are Look again's own record too: they go with the switch.
+    signedInSites.value = [];
+    publishNever();
+    if (was === null || was) void signedSerial.then(() => kvNow().delete(SIGNED_IN_KV_KEY)).catch(() => {});
     if (was === null || was) void snapshots().forgetAll().catch(() => {});
   });
   // Leaving a page: another tab came to the front, or the Browser went behind. The page left is read once more.
@@ -807,8 +900,10 @@ export function startLookAgain(): () => void {
   });
   const onFocus = () => tieOnReturn();
   if (typeof window !== "undefined") window.addEventListener("focus", onFocus);
+  // A sign-in through the Browser's own controls: that site's pages are kept no more (core/lookAgainSignedIn.ts).
+  const offSignedIn = onSignedIn((tabId, host) => { void noteSignedIn(tabId, host).catch(() => null); });
   return () => {
-    stopMarks(); stop(); stopFront();
+    stopMarks(); stop(); stopFront(); offSignedIn();
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onHidden);
     if (typeof offVisible === "function") offVisible();
     if (typeof window !== "undefined") window.removeEventListener("focus", onFocus);

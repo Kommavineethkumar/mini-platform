@@ -1,9 +1,11 @@
 // Look again (Labs): "Forget what Mini saw" on the History page. Shown only with the switch on; deletes every page-text snapshot
 // after a confirmation that it can't be undone. Below it, the sites the person chose never to keep ("Never keep this site" in the
 // change panel), each with a way to take it off the list. Forgetting does not empty that list: it is a choice, not what Mini saw.
+// Then the sites the person signed in to through Mini (a Vault login filled, the sign-in dialog answered), which are not kept
+// either (core/lookAgainSignedIn.ts), each with a way to keep it again. Forgetting leaves that list too: it keeps pages out.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip } from "@mini/kit";
-import { keepSiteAgain, loadNeverList, lookAgainOn, neverHosts, snapshots } from "../lookAgain";
+import { keepSignedInSiteAgain, keepSiteAgain, loadNeverList, lookAgainOn, ownNeverHosts, signedInSites, snapshots } from "../lookAgain";
 
 export function LookAgainForget() {
   const on = lookAgainOn.value;
@@ -22,7 +24,8 @@ export function LookAgainForget() {
     return () => { live = false; };
   }, [on, round]);
   if (!on) return null;
-  const never = neverHosts.value;
+  const never = ownNeverHosts.value;
+  const signedIn = signedInSites.value;
 
   const pages = count === null ? "the pages you visit" : `${count.toLocaleString()} ${count === 1 ? "page" : "pages"}`;
   const forget = async (review: symbol) => {
@@ -36,7 +39,7 @@ export function LookAgainForget() {
   };
   return (
     <section aria-label="Look again" style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", flexWrap: "wrap" }}>
-      <span class="muted" style={{ flex: 1, minWidth: 220 }}>Look again keeps the text of {pages} on this device for up to 30 days, never from private tabs, mail, banking, health or sign-in pages, or sites you chose not to keep.</span>
+      <span class="muted" style={{ flex: 1, minWidth: 220 }}>Look again keeps the text of {pages} on this device for up to 30 days, never from private tabs, mail, banking, health or sign-in pages, sites you signed in to through Mini, or sites you chose not to keep.</span>
       {confirm
         ? <span style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
             <span class="muted">Forget the text of {pages}? This can’t be undone.</span>
@@ -54,6 +57,13 @@ export function LookAgainForget() {
         <div class="la-never-list" role="group" aria-label="Sites Mini never keeps">
           <span class="muted">Never kept:</span>
           {never.map((host) => <Chip key={host} size="sm" removeLabel={`Keep pages from ${host} again`} onRemove={() => void keepSiteAgain(host).catch(() => {})}>{host}</Chip>)}
+        </div>
+      )}
+      {signedIn.length > 0 && (
+        <div class="la-never-list" role="group" aria-label="Sites you signed in to, not kept">
+          <span class="muted">Signed in through Mini, not kept:</span>
+          {signedIn.map(({ host }) => <Chip key={host} size="sm" title={`You signed in to ${host} with a saved login or the sign-in dialog. Mini keeps only the site's name, never the login.`}
+            removeLabel={`Keep pages from ${host} again, although you signed in`} onRemove={() => void keepSignedInSiteAgain(host).catch(() => {})}>{host}</Chip>)}
         </div>
       )}
     </section>

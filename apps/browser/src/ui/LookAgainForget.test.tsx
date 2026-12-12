@@ -83,6 +83,27 @@ describe("with the switch on", () => {
     expect(root.querySelector("[role=group]")?.textContent).not.toContain("fern.example");
   });
 
+  it("lists the sites signed in to through Mini apart from the never-store list, and keeps one again on request", async () => {
+    await kv.set("browser.lookAgainNever", { v: 1, hosts: ["fern.example"] });
+    await kv.set("browser.lookAgainSignedIn", { v: 1, sites: [{ host: "paper.example", at: Date.now() }] });
+    await show();
+    expect(root.textContent).toContain("sites you signed in to through Mini");
+    const groups = [...root.querySelectorAll("[role=group]")];
+    expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(["Sites Mini never keeps", "Sites you signed in to, not kept"]);
+    expect(groups[0]!.textContent).not.toContain("paper.example");
+    expect(groups[1]!.textContent).toContain("paper.example");
+    expect(groups[1]!.textContent).not.toContain("fern.example");
+    await press("Forget what Mini saw");
+    await press("Forget");
+    expect(kv.m.get("browser.lookAgainSignedIn")).toBeDefined();
+    const remove = root.querySelector<HTMLButtonElement>("button[aria-label='Keep pages from paper.example again, although you signed in']")!;
+    await act(async () => { remove.click(); });
+    await settle();
+    expect(kv.m.get("browser.lookAgainSignedIn")).toEqual({ v: 1, sites: [] });
+    expect(root.querySelectorAll("[role=group]")).toHaveLength(1);
+    expect(kv.m.get("browser.lookAgainNever")).toEqual({ v: 1, hosts: ["fern.example"] });
+  });
+
   it("does not forget after Cancel and claims a fresh confirmation only once", async () => {
     const forget = vi.spyOn(L.snapshots(), "forgetAll");
     try {
