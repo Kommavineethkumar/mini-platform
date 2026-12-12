@@ -104,6 +104,8 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const deciding = useRef(false);
+  const opening = useRef(false);
+  const [openingPreview, setOpeningPreview] = useState(false);
   const live = useRef(true);
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const status = offer.status === "offered" && offer.expiresAt <= now ? "expired" : offer.status;
@@ -129,6 +131,23 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
         await refresh();
       }
     } finally { deciding.current = false; if (live.current) setBusy(false); }
+  }
+
+  async function openAgentPreview() {
+    if (!live.current || opening.current || !currentReview() || !recipient || !recipientWorkspace || missingEvidence || status !== "accepted") return;
+    opening.current = true; setOpeningPreview(true); setError(null);
+    try {
+      await mini.ui.openView({
+        app: "dev.mini.agent", view: "handoff-preview", slot: "pane", newInstance: true,
+        context: boardContext(account, offer.orgId, recipientWorkspace.id, offer.projectId),
+        params: { account, org: offer.orgId, project: offer.projectId, handoffId: offer.id },
+      });
+    } catch {
+      if (live.current && currentReview()) setError("Mini couldn’t open the Agent preview. Try again.");
+    } finally {
+      opening.current = false;
+      if (live.current) setOpeningPreview(false);
+    }
   }
 
   return (
@@ -168,14 +187,9 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
       {status === "accepted" && <Note icon="check">Portal recorded the handoff. No Agent run was started by this decision.</Note>}
       {status === "accepted" && offer.choice && <div><b>Recorded decision:</b> {offer.choice}</div>}
       {status === "accepted" && recipient && recipientWorkspace && !missingEvidence && (
-        <Button disabled={refreshing} onClick={() => {
-          if (!live.current || !currentReview()) return;
-          mini.ui.openView({
-            app: "dev.mini.agent", view: "handoff-preview", slot: "pane", newInstance: true,
-            context: boardContext(account, offer.orgId, recipientWorkspace.id, offer.projectId),
-            params: { account, org: offer.orgId, project: offer.projectId, handoffId: offer.id },
-          });
-        }}>Preview in Agent</Button>
+        <Button disabled={refreshing || openingPreview} onClick={() => void openAgentPreview()}>
+          {openingPreview ? "Opening Agent preview…" : "Preview in Agent"}
+        </Button>
       )}
       {error && <div role="alert">{error}</div>}
     </Section>

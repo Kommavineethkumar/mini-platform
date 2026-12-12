@@ -260,6 +260,24 @@ it("patches only the acknowledged Portal handoff without undoing a newer list re
   expect(posts()).toHaveLength(1);
 });
 
+it("opens only one read-only Agent preview while the first open is pending", async () => {
+  offer = { ...offer, status: "accepted", version: 2 };
+  await open(); await choose("Release notes");
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  fx.openView.mockReturnValueOnce(held);
+  const preview = button("Preview in Agent");
+  if (!preview) throw new Error("Missing Agent preview control");
+  try {
+    await act(() => { preview.click(); preview.click(); });
+    expect(fx.openView).toHaveBeenCalledTimes(1);
+    expect(button("Opening Agent preview…")?.disabled).toBe(true);
+    expect(posts()).toEqual([]);
+  } finally { await act(async () => { finish(); await held; }); }
+  await vi.waitFor(() => expect(button("Preview in Agent")?.disabled).toBe(false));
+  expect(fx.openView.mock.calls[0]?.[0]).toMatchObject({ view: "handoff-preview", params: { handoffId: offer.id } });
+});
+
 // Opt-in: render the actual review UI against a disposable Portal binary and two independently signed-in people.
 // MINI_P43_FIXTURE_BINARY=/absolute/path/to/mini pnpm --filter @mini-app/portal exec vitest run src/handoff-review-ui.test.ts
 const binary = process.env.MINI_P43_FIXTURE_BINARY;
