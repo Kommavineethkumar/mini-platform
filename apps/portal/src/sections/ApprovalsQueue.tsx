@@ -51,17 +51,24 @@ export function ListingRows({ list, selected, onSelect }: { list: Listing[]; sel
 export function ListingDecision({ listing, onDecided }: { listing: Listing; onDecided: () => unknown }) {
   const s = useSession();
   const [reason, setReason] = useState("");
+  const currentReason = useRef("");
+  const deciding = useRef(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, wrap] = useBusy();
   const title = listingTitle(listing);
   const own = ownSubmissionNote(listing, s.me?.user.id);
-  const decide = (d: "approve" | "sendBack") => {
-    const e = reasonError(d, reason);
+  const decide = async (d: "approve" | "sendBack") => {
+    if (deciding.current) return;
+    const text = currentReason.current;
+    const e = reasonError(d, text);
     setErr(e);
     if (e) return;
-    const note = reason.trim() || undefined;
-    return wrap(() => run({ done: d === "approve" ? `${title} approved` : `${title} sent back` },
-      () => api.decideListing(listing.id, { decision: d === "approve" ? "approve" : "reject", note }), onDecided));
+    const note = text.trim() || undefined;
+    deciding.current = true;
+    try {
+      await wrap(() => run({ done: d === "approve" ? `${title} approved` : `${title} sent back` },
+        () => api.decideListing(listing.id, { decision: d === "approve" ? "approve" : "reject", note }), onDecided));
+    } finally { deciding.current = false; }
   };
   return (
     <div class="pt-queue-detail">
@@ -72,7 +79,7 @@ export function ListingDecision({ listing, onDecided }: { listing: Listing; onDe
       </div>
       <ChangesCard listing={listing} />
       {own && <Note icon="user">{own}</Note>}
-      <Field label="Reason" value={reason} onInput={(v) => { setReason(v); if (err) setErr(null); }} placeholder="Required when sending back" error={err ?? undefined} />
+      <Field label="Reason" value={reason} disabled={busy} onInput={(v) => { if (!deciding.current) { currentReason.current = v; setReason(v); if (err) setErr(null); } }} placeholder="Required when sending back" error={err ?? undefined} />
       <div class="pt-queue-acts">
         <span class="muted pt-queue-hint">They see your reason when you send it back</span>
         <Button disabled={busy} onClick={() => void decide("sendBack")}>Send back</Button>
