@@ -100,6 +100,7 @@ import { actionMessage, type SurfaceActed, type SurfaceShown } from "../core/sur
 import { createSurfaceWaits } from "./surfaceModel";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
 import { ghostRewind, ghostShownText, type GhostSent } from "../core/replay-ghost";
+import { NOTE_LOOK_SENT, NOTES_APP_ID, noteLookOf } from "../core/replay-note-look";
 import { keptCopies, letGoBeforeScope, letGoCopies, letGoCopiesBefore, letGoScope, undoLetGoAll, type KeptCopies, type LetGoBeforeScope, type LetGoDone, type LetGoResult, type LetGoScope, type LetGoUndo } from "../core/replay-copies";
 import { checkTakeBack, stepTakeBackScope, takeBackStep, undoTakeBack, type StepTakeBack } from "../core/replay-step";
 import { checkRewindToStep, rewindToStep, rewindToStepScope, undoRewindToStep, type RewindToStep } from "../core/replay-to-step";
@@ -6229,6 +6230,24 @@ export class Controller {
     const out = await runInverse(this.platform, conv, scope, again, "undo");
     if (out.status === "done" && !out.unchanged) await this.replayTell(conv, { how: "again", steps: [{ title: scope.step.title, turn: scope.step.turn, appName: scope.appName }] });
     return out;
+  }
+
+  /**
+   * Replay's "Show over the note": open Notes beside the chat at the note a checked take-back would change, asking it to
+   * draw what taking the step back would do there (core/replay-note-look.ts). Only ids and a time go to Notes, never note
+   * text; Notes only draws. Nothing is taken back, written or sent; that stays on the take-back's own presses.
+   */
+  replayNoteLook(conv: Conversation, scope: StepInverse): GhostSent {
+    if (!this.replayEnabled()) return { ok: false, error: "Replay is off." };
+    if (this.state.conv?.id !== conv.id) return { ok: false, error: "Open this chat first." };
+    const params = noteLookOf(scope);
+    if (!params) return { ok: false, error: "Notes can't draw this way back over the note." };
+    try {
+      this.mini.ui.openView({ app: NOTES_APP_ID, view: "main", slot: "pane", params } as never);
+    } catch {
+      return { ok: false, error: "Notes could not be opened here." };
+    }
+    return { ok: true, text: NOTE_LOOK_SENT };
   }
 
   /**
