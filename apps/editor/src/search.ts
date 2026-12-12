@@ -17,14 +17,15 @@ export const MAX_SCAN_BYTES = 6 * 1024 * 1024;
 const SNIPPET = 180, LEAD = 40;
 
 /** The line shortened to fit a result row, with the match positions moved to fit. */
-export function snippet(lineText: string, starts: number[], len: number): { text: string; ranges: [number, number][] } {
+export function snippet(lineText: string, matches: [number, number][]): { text: string; ranges: [number, number][] } {
   const indent = lineText.length - lineText.trimStart().length;
   let from = indent, lead = "";
-  if (starts[0]! - indent > LEAD && lineText.length - indent > SNIPPET) { from = starts[0]! - LEAD; lead = "…"; }
+  const first = matches[0]![0];
+  if (first - indent > LEAD && lineText.length - indent > SNIPPET) { from = first - LEAD; lead = "…"; }
   const to = Math.min(lineText.length, from + SNIPPET);
   const text = lead + lineText.slice(from, to).trimEnd() + (to < lineText.length ? "…" : "");
   const ranges: [number, number][] = [];
-  for (const s of starts) if (s >= from && s + len <= to) ranges.push([s - from + lead.length, s - from + lead.length + len]);
+  for (const [s, e] of matches) if (s >= from && e <= to) ranges.push([s - from + lead.length, e - from + lead.length]);
   return { text, ranges };
 }
 
@@ -40,7 +41,19 @@ export function findInText(text: string, query: string, opts: SearchOptions = {}
     for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + needle.length)) starts.push(at);
     if (!starts.length) continue;
     if (hits.length >= max) return { hits, more: true };
-    hits.push({ line: n + 1, col: starts[0]! + 1, ...snippet(line, starts, needle.length) });
+    const matches: [number, number][] = starts.map(at => [at, at + needle.length]);
+    if (hay.length !== line.length) {
+      // Search offsets refer to the lowercased string; an expanding character (İ → i + dot) still occupies one original span.
+      const offsets: number[] = [], ends: number[] = [];
+      let at = 0;
+      for (const char of line) {
+        const end = at + char.length;
+        for (let i = 0; i < char.toLowerCase().length; i++) { offsets.push(at); ends.push(end); }
+        at = end;
+      }
+      for (const match of matches) { match[0] = offsets[match[0]]!; match[1] = ends[match[1] - 1]!; }
+    }
+    hits.push({ line: n + 1, col: matches[0]![0] + 1, ...snippet(line, matches) });
   }
   return { hits, more: false };
 }

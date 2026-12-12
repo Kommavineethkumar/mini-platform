@@ -24,13 +24,23 @@ describe("findInText", () => {
 describe("snippet", () => {
   it("shortens a long line around the match and moves the ranges with it", () => {
     const line = "x".repeat(300) + "needle" + "y".repeat(300);
-    const s = snippet(line, [300], 6);
+    const s = snippet(line, [[300, 306]]);
     expect(s.text.startsWith("…")).toBe(true);
     expect(s.text.endsWith("…")).toBe(true);
     expect(s.text.length).toBeLessThan(190);
     expect(s.ranges).toHaveLength(1);
     expect(s.text.slice(s.ranges[0]![0], s.ranges[0]![1])).toBe("needle");
   });
+});
+
+it("uses original columns and highlight ranges after Unicode lowercase expansion", () => {
+  const line = "İ 🧭 target TARGET";
+  const first = findInText(line, "target").hits[0]!;
+  expect(first.col).toBe(line.indexOf("target") + 1);
+  expect(first.ranges.map(([start, end]) => first.text.slice(start, end))).toEqual(["target", "TARGET"]);
+  const dotted = findInText(line, "i").hits[0]!;
+  expect(dotted.col).toBe(1);
+  expect(dotted.ranges.map(([start, end]) => dotted.text.slice(start, end))).toEqual(["İ"]);
 });
 
 describe("groupResults", () => {
