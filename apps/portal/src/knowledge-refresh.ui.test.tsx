@@ -5,7 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const fx = vi.hoisted(() => ({ trees: [] as unknown[], fail: false, account: "acme", treeReads: 0, readEntry: vi.fn() }));
+const fx = vi.hoisted(() => ({ trees: [] as unknown[], fail: false, account: "acme", treeReads: 0, readEntry: vi.fn(), search: vi.fn() }));
 vi.mock("./session", () => ({
   useSession: () => ({ account: fx.account, org: { id: "org-1", name: "Halcyon Works" }, role: "member", isOperator: false }),
 }));
@@ -15,6 +15,7 @@ vi.mock("./host", async (orig) => ({
 }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
+  knowledgeSearch: (...args: unknown[]) => fx.search(...args),
   knowledgeEntry: (...args: unknown[]) => fx.readEntry(...args),
   knowledgeTree: async () => {
     fx.treeReads++;
@@ -23,13 +24,13 @@ vi.mock("./portal", async (orig) => ({
   },
 }));
 import { Knowledge } from "./sections/Knowledge";
-import { normEntry, normTree } from "./knowledge";
+import { normEntry, normHits, normTree } from "./knowledge";
 
 const entry = (path: string, updatedAt: number) => ({ path, title: path, kind: "note", share: "portal", state: "reviewed", author: "", updatedAt });
 const tree = (entries: unknown[]) => normTree({ connected: true, path: "", folders: [], entries, stamp: { commit: "abc", syncedAt: Date.now() - 60_000 } });
 
 const root = document.createElement("div");
-beforeEach(() => { fx.fail = false; fx.account = "acme"; fx.treeReads = 0; fx.readEntry.mockReset(); document.body.append(root); });
+beforeEach(() => { fx.fail = false; fx.account = "acme"; fx.treeReads = 0; fx.readEntry.mockReset(); fx.search.mockReset(); document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
 const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const refresh = () => {
@@ -122,4 +123,24 @@ it("does not display a previously opened Knowledge body when access can no longe
   await settle();
   expect(root.textContent).toContain("Fresh authorized fixture body.");
   expect(fx.readEntry).toHaveBeenCalledTimes(4);
+});
+
+it("does not show cached Knowledge search snippets after a refused read", async () => {
+  fx.trees = [tree([])];
+  fx.search.mockResolvedValueOnce(normHits({ query: "specific", results: [{ ...entry("org/result.md", 1), snippet: "Old snippet from the fixture." }] }))
+    .mockRejectedValueOnce({ code: "forbidden", message: "Knowledge search is not available here." })
+    .mockResolvedValueOnce(normHits({ query: "specific", results: [{ ...entry("org/new.md", 1), snippet: "Current snippet from the fixture." }] }));
+  await act(() => render(h(Knowledge, null), root));
+  const input = root.querySelector<HTMLInputElement>('input[placeholder="Search knowledge"]');
+  if (!input) throw new Error("Missing Knowledge search");
+  await act(() => { input.value = "specific"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Old snippet from the fixture."));
+  await act(() => refresh().click());
+  await settle();
+  expect(root.textContent).not.toContain("Old snippet from the fixture.");
+  expect(root.textContent).not.toContain("No results");
+  await act(() => refresh().click());
+  await settle();
+  expect(root.textContent).toContain("Current snippet from the fixture.");
+  expect(fx.search.mock.calls).toEqual(Array.from({ length: 3 }, () => ["org-1", "specific"]));
 });

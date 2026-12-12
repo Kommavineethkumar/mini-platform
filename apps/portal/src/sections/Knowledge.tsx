@@ -195,7 +195,7 @@ function EntryList({ entries, labels, onOpen, label }: { entries: (EntryHead & {
 function Results({ org, term, tick, now, labels, onOpen }: { org: string; term: string; tick: number; now: number; labels: Record<string, string>; onOpen: (path: string) => void }) {
   const res = useResource(() => api.knowledgeSearch(org, term), [org, term, tick]);
   return (
-    <Async res={res} isEmpty={(r) => r.results.length === 0} empty={<EmptyState icon="search" title="No results" sub="Try other words." />}>
+    <Async res={res.loading || res.error ? { ...res, data: undefined, loadedAt: undefined } : res} isEmpty={(r) => r.results.length === 0} empty={<EmptyState icon="search" title="No results" sub="Try other words." />}>
       {(r) => (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           {staleNote(r.stamp, now) && <Note icon="clock">{staleNote(r.stamp, now)}</Note>}
