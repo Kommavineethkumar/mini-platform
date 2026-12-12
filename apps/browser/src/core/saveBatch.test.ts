@@ -98,3 +98,25 @@ it("changes made while a save runs ride along with the next one", async () => {
   await queue;
   expect(runs).toEqual([[1], [2, 3]]);
 });
+
+it.each([true, false])("flush waits for an already running save to settle (successful=%s)", async (successful) => {
+  let release!: () => void;
+  const storage = new Promise<void>((resolve) => { release = resolve; });
+  const b = saveBatcher<Change, void>({
+    run: async () => { await storage; if (!successful) throw new Error("write refused"); },
+    urgent: () => true,
+    enqueue: (job) => { void Promise.resolve().then(job); },
+    debounceMs: 500,
+    maxWaitMs: 2000,
+  });
+  const save = b.add(urgent(1)).catch(() => {});
+  await vi.advanceTimersByTimeAsync(0);
+  let flushed = false;
+  const drain = b.flush().then(() => { flushed = true; });
+  await vi.advanceTimersByTimeAsync(0);
+  const settledBeforeStorage = flushed;
+  release();
+  await Promise.all([save, drain]);
+  expect(settledBeforeStorage).toBe(false);
+  expect(flushed).toBe(true);
+});
