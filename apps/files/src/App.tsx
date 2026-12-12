@@ -555,8 +555,9 @@ export function App() {
   const saveEdit = async () => {
     if (!selection || !edit || fileTextComposing() || writingFile.current || currentPendingNav.current || renderedEditEpoch !== editActionEpoch.current) return;
     const workspace = openedWorkspace.current;
+    const scopeChanged = "The workspace changed. Your draft is still here; reopen the file in its original workspace before saving.";
     if (workspace !== mini.context?.workspace) {
-      setSaveError("The workspace changed. Your draft is still here; reopen the file in its original workspace before saving.");
+      setSaveError(scopeChanged);
       return;
     }
     if (!openedRevision || !/^[0-9a-f]{16}$/.test(openedRevision)) {
@@ -567,13 +568,20 @@ export function App() {
     const revision = draftRevision.current;
     const text = currentDraft.current;
     const view = previewRequest.current;
+    const sameView = () => mounted.current && view === previewRequest.current;
+    const canReport = () => {
+      if (!sameView()) return false;
+      if (workspace === mini.context?.workspace) return true;
+      setSaveError(scopeChanged);
+      return false;
+    };
     writingFile.current = true;
     setSavingFile(true);
     setSaveError("");
     setSaveFail(null);
     try {
       const saved = await api.write(selection, text, openedRevision);
-      if (view !== previewRequest.current || workspace !== mini.context?.workspace) return;
+      if (!canReport()) return;
       setOpenedRevision(saved.revision);
       setPreview((old) => old ? { ...previewOf(selection, text, saved.bytes), hint: old.hint } : old);
       const unchanged = revision === draftRevision.current;
@@ -581,14 +589,14 @@ export function App() {
       setError("");
       mini.ui.toast(unchanged ? (saved.checkpointId ? "Saved with a checkpoint" : "File saved") : "Earlier edit saved. Newer typing is still unsaved.");
     } catch (e) {
-      if (view !== previewRequest.current) return;
+      if (!canReport()) return;
       const text = explain(e);
       if (premendedOn()) {
         // Only a checkpoint with exactly the version the person opened lets the card say the file can be got back.
         const opened = openedRevision;
         const checkpoint = await api.checkpoints(selection)
           .then(({ checkpoints }) => checkpoints.some((c) => c.path === selection && c.hash === opened), () => false);
-        if (view !== previewRequest.current) return;
+        if (!canReport()) return;
         setSaveFail({ path: selection, text, card: filesSaveFailureCard({ name: basename(selection), error: e, checkpoint }) });
       }
       setSaveError(text);
