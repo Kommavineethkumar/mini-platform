@@ -231,7 +231,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
   }
 
   async function recover(draft: Draft, choice: "mine" | "both" | "theirs") {
-    if (closed.current || !session || busy || recovering.current || !comparing || activeComparison.current !== comparing || comparing.sectionId !== draft.sectionId) return;
+    if (closed.current || !readable() || !session || busy || recovering.current || !comparing || activeComparison.current !== comparing || comparing.sectionId !== draft.sectionId) return;
     recovering.current = true;
     setBusy(true);
     try {

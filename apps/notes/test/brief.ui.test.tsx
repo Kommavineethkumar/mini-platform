@@ -1116,3 +1116,27 @@ it("hides shared Notes brief content when its room closes", async () => {
   expect(portal.log).toHaveLength(before);
   expect(orderedSections(b.room())[0]?.body).toContain("Ship the beta.");
 });
+
+it("preserves the local comparison draft if the brief closes before Keep theirs", async () => {
+  const { ada, ben, portal } = await team();
+  const a = await mount(ada), b = await mount(ben);
+  for (const [host, text] of [[a.host, "Shared replacement."], [b.host, "Private text to keep."]] as const) {
+    await act(() => button(host, "Edit Goal").click());
+    await type(must(host.querySelector("textarea")), text);
+  }
+  await act(() => button(a.host, "Save").click());
+  await vi.waitFor(() => expect(orderedSections(b.room())[0]?.body).toBe("Shared replacement."));
+  await act(() => button(b.host, "Save").click());
+  await vi.waitFor(() => expect(buttons(b.host, "Compare…")).toHaveLength(1));
+  await act(() => button(b.host, "Compare…").click());
+  const dialog = must(document.querySelector<HTMLElement>('[aria-label="Compare draft"]'));
+  const keepTheirs = button(dialog, "Keep theirs");
+  const before = portal.log.length;
+  await act(() => { b.room().close(); keepTheirs.click(); });
+  await vi.waitFor(() => expect(b.host.textContent).toContain("This brief is no longer available here."));
+  const reopened = await mount(ben);
+  await vi.waitFor(() => expect(buttons(reopened.host, "Compare…")).toHaveLength(1));
+  await act(() => button(reopened.host, "Compare…").click());
+  expect(document.querySelector('[aria-label="Compare draft"]')?.textContent).toContain("Private text to keep.");
+  expect(portal.log).toHaveLength(before);
+});
