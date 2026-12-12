@@ -88,6 +88,38 @@ it("saves the current milestone fields together even before repaint", async () =
   }
 });
 
+it("waits for composed milestone text and saves only the finished draft", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const milestone: Milestone = { id:"one", title:"Release", dueDate:null, status:"open" };
+  const save = vi.fn<BoardApi["updateMilestone"]>(async () => milestone);
+  const api = { ...boardApi({ request:vi.fn() }, { account:"acct", workspace:"work", project:"proj" }), updateMilestone:save };
+  const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save");
+  try {
+    await act(() => render(<MilestoneManager milestones={[milestone]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one"
+      onClose={() => {}} onChanged={() => {}} onOpenTask={() => {}} />, root));
+    const notes = root.querySelector<HTMLTextAreaElement>("#ms-desc");
+    if (!notes) throw new Error("Missing milestone description");
+    await act(() => { notes.value = "Earlier draft"; notes.dispatchEvent(new Event("input", { bubbles:true })); });
+    await act(() => {
+      notes.dispatchEvent(new Event("compositionstart", { bubbles:true }));
+      notes.value = "途中";
+      notes.dispatchEvent(new Event("input", { bubbles:true }));
+      button()?.click();
+    });
+    expect(save).not.toHaveBeenCalled();
+    expect(button()?.disabled).toBe(true);
+    await act(() => {
+      notes.value = "完成した説明";
+      notes.dispatchEvent(new Event("compositionend", { bubbles:true }));
+    });
+    await act(async () => { button()?.click(); button()?.click(); });
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { description:"完成した説明" });
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("does not resend unchanged milestone fields over a teammate's newer edits", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const original: Milestone = { id: "one", title: "Initial title", description: "Initial notes", dueDate: "2040-04-05", status: "open" };

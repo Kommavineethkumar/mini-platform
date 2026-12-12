@@ -67,6 +67,14 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
     currentDraft.current = { ...currentDraft.current, ...patch };
     setDraft(currentDraft.current);
   };
+  const composing = useRef(false);
+  const [isComposing, showComposing] = useState(false);
+  const startComposition = () => { composing.current = true; showComposing(true); };
+  const finishComposition = (field: "title" | "description", value: string) => {
+    edit({ [field]: value });
+    composing.current = false;
+    showComposing(false);
+  };
   const { title, description, due, status } = draft;
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<{ token: symbol; review: string; title: string }>();
@@ -123,11 +131,11 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
     ].filter(Boolean);
   };
   const canSave = (value: typeof draft) => !!value.title.trim() && (!milestone || Object.keys(changes(value)).length > 0);
-  const ready = canSave(draft) && !saving;
+  const ready = canSave(draft) && !saving && !isComposing;
 
   const save = async () => {
     const submitted = currentDraft.current;
-    if (!active.current || !canWrite || !canSave(submitted) || operation.current) return;
+    if (!active.current || !canWrite || composing.current || !canSave(submitted) || operation.current) return;
     const patch = changes(submitted);
     const conflicting = conflicts(patch);
     if (conflicting.length) {
@@ -171,7 +179,8 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
           <div class="kv">
             <label for="ms-title">Title</label>
             <input id="ms-title" class="inp" value={title} maxLength={120} readOnly={!canWrite} placeholder="Release 1.4" ref={milestone ? undefined : focusOnMount}
-              onInput={(e) => edit({ title: e.currentTarget.value })} />
+              onInput={(e) => edit({ title: e.currentTarget.value })} onCompositionStart={startComposition}
+              onCompositionEnd={(e) => finishComposition("title", e.currentTarget.value)} />
             <span class="k">Target date</span>
             <div class="due-row">
               <DateField ariaLabel="Target date" value={due} disabled={!canWrite} min="1970-01-01" max="2200-12-31" onInput={due => edit({ due })} />
@@ -190,7 +199,8 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
           <div>
             <label class="lbl" for="ms-desc">Description</label>
             <textarea id="ms-desc" class="inp notes" rows={3} value={description} readOnly={!canWrite} maxLength={2000} placeholder={canWrite ? "What this milestone is for" : "No description"}
-              onInput={(e) => edit({ description: e.currentTarget.value })} />
+              onInput={(e) => edit({ description: e.currentTarget.value })} onCompositionStart={startComposition}
+              onCompositionEnd={(e) => finishComposition("description", e.currentTarget.value)} />
           </div>
           <ErrorNote error={error} />
           {milestone && (
