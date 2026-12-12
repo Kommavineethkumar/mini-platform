@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Pill, Spinner, Toggle } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import type { AccessChange } from "@mini/types/accessChange";
 import type { Project } from "../core/debrief";
 import { DebriefSession, type DebriefPlatform, type DebriefState } from "../session/debrief";
 
@@ -10,6 +11,8 @@ function useSession(platform: DebriefPlatform): [DebriefSession, DebriefState] {
   const session = useMemo(() => new DebriefSession(platform), [platform]);
   const [state, setState] = useState<DebriefState>(session.state);
   useEffect(() => { setState(session.state); const off = session.subscribe(() => setState(session.state)); return () => { off(); session.dispose(); }; }, [session]);
+  // What it can touch (Labs): the shell says, only with that switch on, when the person took the microphone away on the map.
+  useEffect(() => mini.on("access", (c: AccessChange) => { if (c.lost.includes("device.microphone")) session.micTaken(); }), [session]);
   return [session, state];
 }
 

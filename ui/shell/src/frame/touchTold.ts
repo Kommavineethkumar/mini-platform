@@ -9,9 +9,13 @@
 //
 // Round seventy-one, other windows (touchToldWindows.ts): the same change also reaches the app's views in this origin's other
 // Mini windows, and the toast says the app was told when a view in any window heard it.
+//
+// Round seventy-three, the microphone (touchMic.ts): a revoked microphone also stops a recording the shell holds for the
+// app, in this window and the others, before the app is told, so it takes effect now and not when the person stops talking.
 import { accessChange } from "@mini/types/accessChange";
 import type { Grant } from "@mini/types";
 import { labTouch } from "../state/labSignals";
+import { stopMicOnLost } from "./touchMic";
 import { askOtherWindows, tellViewsHere } from "./touchToldWindows";
 
 /** How long the toast waits for the app's views to answer; past it a view counts as not told. */
@@ -51,6 +55,7 @@ export function tellAccess(appId: string | undefined, lost: readonly string[], b
   if (!appId || !labTouch.peek()) return undefined;
   const change = accessChange(lost, back);
   if (!change) return undefined;
+  stopMicOnLost(appId, change.lost);
   const asks: Promise<boolean>[] = [];
   const here = tellViewsHere(appId, change, ms);
   if (here) asks.push(here);

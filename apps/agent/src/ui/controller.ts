@@ -50,7 +50,7 @@ import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
 import { HALLWAY_REFUSAL, isHallway, roomFields, roomFromShell, roomOfContext, writeRoom, type RoomTag } from "../core/memory/rooms";
 import { noteCustomsLab } from "../core/customs-lab";
-import { PASTE_MIN_WORDS, PasteProbe, matchSources, pasteCrossing, turnSources, type PasteCrossing, type PasteMatches } from "../core/customs-paste";
+import { PASTE_MIN_WORDS, PasteProbe, matchSources, pasteCrossingWithPanes, turnSources, type PaneAnswer, type PasteCrossing, type PasteMatches } from "../core/customs-paste";
 import { notePanes } from "../core/customs-panes";
 import { MAX_DETAIL, MAX_TEXT } from "../core/memory/limits";
 import { admittedFrom, bringKeptAcross, movedTotal, movedWords, sendBack, undoSendBack, type Moved } from "../core/customs-results";
@@ -3948,8 +3948,8 @@ export class Controller {
 
   /**
    * Customs (labs), round seventy-one: does a paste into the message box carry words the wall keeps in another Room? It
-   * compares the paste with the memory notes and with this chat's turns, on this device, and answers with the Room's name
-   * and counts only (core/customs-paste.ts). Nothing while the lab is off or the window has no Room; it reads only, and the
+   * compares the paste with the memory notes and with this chat's turns, on this device, and asks Mini's shell about text
+   * the person selected in panes (round seventy-three), and answers with the Room's name and counts only (core/customs-paste.ts). Nothing while the lab is off or the window has no Room; it reads only, and the
    * model never sees the paste or the answer.
    */
   async customsPaste(paste: string): Promise<PasteCrossing | undefined> {
@@ -3958,9 +3958,23 @@ export class Controller {
     if (!here.room) return undefined;
     const probe = new PasteProbe(paste);
     if (probe.words.length < PASTE_MIN_WORDS) return undefined;
-    const notes = await this.memory.pasteMatches(paste, { ...this.memoryContext(), ...here }).catch((): PasteMatches => ({ here: 0, hits: [] }));
+    const [notes, pane] = await Promise.all([
+      this.memory.pasteMatches(paste, { ...this.memoryContext(), ...here }).catch((): PasteMatches => ({ here: 0, hits: [] })),
+      this.paneAnswer(paste),
+    ]);
     const turns = matchSources(probe, turnSources(this.state.conv?.history ?? [], here.room), "turn");
-    return pasteCrossing([notes, turns], here.room);
+    return pasteCrossingWithPanes([notes, turns], here.room, pane);
+  }
+
+  /**
+   * Round seventy-three: Mini's shell remembers what the person selected in panes and in which Room (`room.paste`), so a
+   * paste from a page or note the Agent never read is known too. Only the Room comes back, never the words; an older SDK
+   * or shell, or any failure, says nothing.
+   */
+  private async paneAnswer(paste: string): Promise<PaneAnswer> {
+    const ask = (this.mini.ui as { pasteRoom?: (text: string) => Promise<PaneAnswer> } | undefined)?.pasteRoom;
+    if (typeof ask !== "function") return {};
+    try { return (await ask.call(this.mini.ui, paste)) ?? {}; } catch { return {}; }
   }
 
   /**

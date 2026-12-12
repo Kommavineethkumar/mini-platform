@@ -42,6 +42,9 @@
 // Browser for sure."). The command runs the same with or without it.
 // Take back (state/recallTakeBack.ts): a row said Not it in an earlier search says "You said Not it before." after its
 // reason, and the selected row's detail has Take back, which takes that mark off this device (frame/recallPaletteNotIt.tsx).
+// Search this workspace (SRC-20, state/recallWorkspace.ts): with `workspace` given, both kinds of row read only the
+// layouts recorded in that workspace, leave out the loosen rows (the form they open reads every workspace) and do not
+// repeat the workspace's name, which their heading gives.
 import type { PaletteItem } from "../state/rank";
 import { labRecall } from "../state/labs";
 import { RECALL_DWELL_MS, clueLine, recallApps } from "../state/layoutRecall";
@@ -53,6 +56,7 @@ import { typedClueLoosening, typedLoosenLine, typedLoosenTitle } from "../state/
 import { THING_NOT_IT_BEFORE } from "../state/recallThingNotIt";
 import { WHY_MARK, splitWhy, typedWhy, withWhy } from "../state/recallWhy";
 import { shapeLabel } from "../state/savedLayouts";
+import { recallInWorkspace } from "../state/recallWorkspace";
 import { notItMarks, openRecalledThing, recallAppName, recallRecord, restoreRecalled, thingNotItMarks, withRecallPresence } from "../state/layoutRecallStore";
 import { openOnStage } from "../state/stageMode";
 import { paletteOpen } from "../state/store";
@@ -104,9 +108,9 @@ export function recallThingRowNotIt(it: { id: string; data?: unknown } | undefin
  * The palette's "Layouts I had" rows for `query` (none for an empty query or with the lab off). `hidden`: layouts said
  * Not it on a typed row in this palette (frame/recallPaletteNotIt.tsx), left out for the rest of this search.
  */
-export function recallPaletteItems(query: string, now = Date.now(), o: { hidden?: ReadonlySet<string> } = {}): PaletteItem[] {
+export function recallPaletteItems(query: string, now = Date.now(), o: { hidden?: ReadonlySet<string>; workspace?: string } = {}): PaletteItem[] {
   if (!labRecall.value || !query.trim()) return [];
-  const record = recallRecord(now);
+  const record = recallInWorkspace(recallRecord(now), o.workspace);
   if (!record.entries.length) return [];
   const notIt = notItMarks(now);
   const hide = o.hidden ?? new Set<string>();
@@ -117,6 +121,8 @@ export function recallPaletteItems(query: string, now = Date.now(), o: { hidden?
   // The typed words ride along as keywords: the fuzzy match decided the row fits, so the palette's own ranking keeps it
   // even for a misspelled word ("nots" is in no title).
   const typed = clueWords(query);
+  // Scoped to a workspace: no loosen row, since the clue form it opens reads every workspace and would count others.
+  if (!hits.length && o.workspace !== undefined) return [];
   if (!hits.length) {
     // Nothing fits what was typed as sure: name the clue the clue form will offer to loosen, worked out from the same
     // clues the form reads from these words. Nothing is loosened here; the row opens the form, where the press does it.
@@ -142,7 +148,8 @@ export function recallPaletteItems(query: string, now = Date.now(), o: { hidden?
       kind: "view" as const,
       title: `Bring back this layout: ${recallApps(e, recallAppName)}`,
       // A layout said Not it in an earlier search ranks lower: the row says why, and its detail can take that back.
-      sub: ["Layouts I had", why, hit.notIt > 0 ? THING_NOT_IT_BEFORE : "", shapeLabel(e), e.room ? `Room ${e.room}` : "", e.workspaceName ?? ""].filter(Boolean).join(" · "),
+      // Scoped to a workspace, its heading names the workspace, so the row does not repeat it.
+      sub: ["Layouts I had", why, hit.notIt > 0 ? THING_NOT_IT_BEFORE : "", shapeLabel(e), e.room ? `Room ${e.room}` : "", o.workspace === undefined ? e.workspaceName ?? "" : ""].filter(Boolean).join(" · "),
       keywords: ["layouts i had", "layout", "bring back", ...typed],
       icon: "refresh",
       // Forget (Shift+Delete, frame/recallPaletteForget.tsx) takes every kept time of this layout off this device.
@@ -204,9 +211,9 @@ export function runRecallCommand(full: string): boolean {
  * off). `hidden`: things said Not it on a typed row in this palette (frame/recallPaletteNotIt.tsx), by the sketch's key
  * (`sketchThingKey`), left out for the rest of this search.
  */
-export function recallThingItems(query: string, now = Date.now(), o: { hidden?: ReadonlySet<string> } = {}): PaletteItem[] {
+export function recallThingItems(query: string, now = Date.now(), o: { hidden?: ReadonlySet<string>; workspace?: string } = {}): PaletteItem[] {
   if (!labRecall.value || !query.trim()) return [];
-  const record = recallRecord(now);
+  const record = recallInWorkspace(recallRecord(now), o.workspace);
   if (!record.entries.length) return [];
   const typed = clueWords(query);
   const hide = o.hidden ?? new Set<string>();
@@ -214,6 +221,8 @@ export function recallThingItems(query: string, now = Date.now(), o: { hidden?: 
   const hits = found.filter((x) => !hide.has(sketchThingKey(x.view))).slice(0, RECALL_THING_ROWS);
   // Every row said Not it: the palette's Not it line names what the sketch will offer to loosen, not this list.
   if (!hits.length && found.length) return [];
+  // Scoped to a workspace: no loosen row, since the sketch it opens reads every workspace.
+  if (!hits.length && o.workspace !== undefined) return [];
   if (!hits.length) {
     // Nothing fits what was typed as sure: name the one clue whose loosening brings something back. Nothing is loosened
     // here; the row opens the sketch, seeded with the same levels, where the person's press loosens it.
@@ -248,7 +257,7 @@ export function recallThingItems(query: string, now = Date.now(), o: { hidden?: 
     kind: "view" as const,
     title: `Open again: ${hit.label}`,
     // How sure, typed ("definitely left of Notes"): the row says it the way a pressed chip does.
-    sub: ["Things I had", hit.howSure ? `${hit.reason}. ${clueLine(hit)}` : hit.misses.length ? `${hit.reason}, ${hit.misses.join(", ")}` : hit.reason, hit.notIt ? THING_NOT_IT_BEFORE : "", hit.entry.room ? `Room ${hit.entry.room}` : "", hit.entry.workspaceName ?? ""].filter(Boolean).join(" · "),
+    sub: ["Things I had", hit.howSure ? `${hit.reason}. ${clueLine(hit)}` : hit.misses.length ? `${hit.reason}, ${hit.misses.join(", ")}` : hit.reason, hit.notIt ? THING_NOT_IT_BEFORE : "", hit.entry.room ? `Room ${hit.entry.room}` : "", o.workspace === undefined ? hit.entry.workspaceName ?? "" : ""].filter(Boolean).join(" · "),
     keywords: ["things i had", "beside", "open again", ...typed],
     icon: "history",
     data: {
