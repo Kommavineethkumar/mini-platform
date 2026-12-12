@@ -15,7 +15,7 @@ const ENTRY_HINT = "One per line: portal.example.com (every org there), portal.e
 export function FederationSettings({ onInUse }: { onInUse?: (inUse: boolean) => void } = {}) {
   const s = useSession();
   const org = bare(s.org.id);
-  const res = useResource(() => api.orgFederation(org), [org]);
+  const res = useResource(() => api.orgFederation(org), [org], false, ["policy"]);
   const v = res.data;
   const inUse = !!v && v.portal.enabled && v.policy.enabled && v.policy.allow.length > 0;
   useEffect(() => { onInUse?.(inUse); }, [inUse]);

@@ -1660,14 +1660,19 @@ impl Chromium {
 
     // ------------------------------------------------------------ CDP events
 
+    fn tab_id_by_session(&self, pack: &str, store: Store, session: Option<&str>) -> Option<String> {
+        let s = session?;
+        self.tabs
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(_, t)| t.session == s && t.pack == pack && t.store == store)
+            .map(|(k, _)| k.clone())
+    }
+
     fn tab_by_session(&self, pack: &str, store: Store, session: Option<&str>) -> Option<(String, Tab)> {
         let s = session?;
         self.tabs.lock().unwrap().iter().find(|(_, t)| t.session == s && t.pack == pack && t.store == store).map(|(k, t)| (k.clone(), t.clone()))
-    }
-
-    fn tab_id_by_session(&self, pack: &str, store: Store, session: Option<&str>) -> Option<String> {
-        let s = session?;
-        self.tabs.lock().unwrap().iter().find(|(_, t)| t.session == s && t.pack == pack && t.store == store).map(|(k, _)| k.clone())
     }
 
     fn tab_by_target(&self, pack: &str, store: Store, target: &str) -> Option<(String, Tab)> {

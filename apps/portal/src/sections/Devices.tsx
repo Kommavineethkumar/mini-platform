@@ -16,7 +16,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
   const org = bare(s.org.id);
   const [scope] = useState(() => new AbortController());
   useLayoutEffect(() => () => scope.abort(), [scope]);
-  const res = useResource(() => api.devices(org), [org]);
+  const res = useResource(() => api.devices(org), [org], false, ["members"]);
   const [f, setF] = useState<"all" | "pending" | "revoked">("all");
   const pendingDevices = useRef(new Set<string>());
   const [pending, setPending] = useState<string[]>([]);

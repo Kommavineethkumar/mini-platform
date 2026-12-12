@@ -2205,17 +2205,29 @@ struct SseFrame {
 
 fn take_sse_frames(buffer: &mut Vec<u8>) -> Vec<SseFrame> {
     let mut frames = Vec::new();
-    loop {
-        let lf = buffer
-            .windows(2)
-            .position(|w| w == b"\n\n")
-            .map(|at| (at, 2));
-        let crlf = buffer
-            .windows(4)
-            .position(|w| w == b"\r\n\r\n")
-            .map(|at| (at, 4));
-        let Some((end, delimiter)) = [lf, crlf].into_iter().flatten().min_by_key(|(at, _)| *at)
-        else {
+    let mut pos = 0usize;
+    let len = buffer.len();
+    while pos < len {
+        let slice = &buffer[pos..];
+        let mut delim: Option<(usize, usize)> = None;
+        let mut i = 0usize;
+        while i + 1 < slice.len() {
+            if slice[i] == b'\n' && slice[i + 1] == b'\n' {
+                delim = Some((i, 2));
+                break;
+            }
+            if slice[i] == b'\r'
+                && i + 3 < slice.len()
+                && slice[i + 1] == b'\n'
+                && slice[i + 2] == b'\r'
+                && slice[i + 3] == b'\n'
+            {
+                delim = Some((i, 4));
+                break;
+            }
+            i += 1;
+        }
+        let Some((end, delimiter)) = delim else {
             break;
         };
         let mut frame = SseFrame {
@@ -2223,7 +2235,7 @@ fn take_sse_frames(buffer: &mut Vec<u8>) -> Vec<SseFrame> {
             id: None,
             data: String::new(),
         };
-        for mut line in buffer[..end].split(|b| *b == b'\n') {
+        for mut line in slice[..end].split(|b| *b == b'\n') {
             if line.last() == Some(&b'\r') {
                 line = &line[..line.len() - 1];
             }
@@ -2249,7 +2261,10 @@ fn take_sse_frames(buffer: &mut Vec<u8>) -> Vec<SseFrame> {
         if !frame.data.is_empty() {
             frames.push(frame);
         }
-        buffer.drain(..end + delimiter);
+        pos += end + delimiter;
+    }
+    if pos > 0 {
+        buffer.drain(..pos);
     }
     frames
 }

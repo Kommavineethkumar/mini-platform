@@ -710,17 +710,28 @@ const KEY_ACTIVITY = ["pointermove", "pointerdown", "keydown", "mouseenter"] as 
 /** Follow the window's key state on the root. Returns a teardown that removes every listener, the tick and the observer. */
 export function trackGlassKey(w: Window): () => void {
   const doc = w.document;
-  const sync = () => syncGlassKey(doc, doc.hasFocus());
+  let lastKey: boolean | null = null;
+  const sync = () => {
+    const key = doc.hasFocus();
+    if (lastKey === key) return;
+    lastKey = key;
+    syncGlassKey(doc, key);
+  };
   w.addEventListener("focus", sync); w.addEventListener("blur", sync);
   doc.addEventListener("visibilitychange", sync);
   // WKWebView sends no blur/focus event to a window when another window of the same app becomes key (measured on
   // macOS 26: hasFocus() went false with no event), so the scrim would stay "on" over a dimmed material. Also check
-  // on any pointer or key activity and on a slow tick: one attribute read, a write only when it changed. A hidden
+  // on any pointer or key activity and on a slow tick: one cached boolean read, a DOM write only when it changed. A hidden
   // document has nothing to show, so the tick skips it (visibilitychange covers the return).
   for (const ev of KEY_ACTIVITY) doc.addEventListener(ev, sync, { passive: true, capture: true });
   const tick = w.setInterval(() => { if (doc.visibilityState !== "hidden") sync(); }, 500);
   // Hiding then showing the window can drop root attributes: restore this one on every pass of the observer below.
-  const mo = new MutationObserver(() => { if (!doc.documentElement.hasAttribute(GLASS_KEY_ATTR)) sync(); });
+  const mo = new MutationObserver(() => {
+    if (!doc.documentElement.hasAttribute(GLASS_KEY_ATTR)) {
+      lastKey = null;
+      sync();
+    }
+  });
   mo.observe(doc.documentElement, { attributes: true, attributeFilter: [GLASS_KEY_ATTR] });
   sync();
   return () => {

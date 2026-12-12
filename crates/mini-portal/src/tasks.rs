@@ -314,7 +314,7 @@ pub struct ApprovalIn {
 fn approval_response(tx: &mut dyn Tx, user: &User, t: &TaskRow) -> MiniResult<Value> {
     let sc = Scope::of_task(t);
     let cfg = boardcfg::load_board_config(tx, &sc.org_id, &sc.workspace_id, sc.project_id.as_deref())?;
-    let count = tx.task_comments(&t.id)?.len() as i64;
+    let count = tx.task_comment_count(&t.id)?;
     let mut names = Names::default();
     Ok(json!({"task": task_json(tx, user, &mut names, t, count, &cfg.fields)?}))
 }
@@ -1100,18 +1100,12 @@ pub fn create_task(
         input.fields.unwrap_or_default(),
         true,
     )?;
-    let existing = tx.tasks_for_board(&board.id)?;
-    if existing.len() >= MAX_TASKS_PER_BOARD {
+    let (existing_count, position) = tx.board_task_stats(&board.id, &column)?;
+    if existing_count >= MAX_TASKS_PER_BOARD {
         return Err(conflict(format!(
             "This board is full ({MAX_TASKS_PER_BOARD} tasks). Delete finished tasks first."
         )));
     }
-    let position = existing
-        .iter()
-        .filter(|t| t.column_id == column)
-        .map(|t| t.position + 1)
-        .max()
-        .unwrap_or(0);
     let now = now_ms();
     let mut content_by = BTreeSet::from([writer(user, acting_as.as_ref(), via.as_deref(), via_app.as_deref())]);
     let assigned_via = assignee.is_some() && acting_as.is_none() && via.is_some();
@@ -3279,7 +3273,7 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
         assigned(tx, user, None, &t, a)?;
     }
     let t = find_task(tx, &t.id)?;
-    let count = tx.task_comments(&t.id)?.len() as i64;
+    let count = tx.task_comment_count(&t.id)?;
     let mut names = Names::default();
     Ok(json!({"task": task_json(tx, user, &mut names, &t, count, &cfg.fields)?}))
 }
@@ -3331,7 +3325,7 @@ fn dependency_task_result(tx: &mut dyn Tx, user: &User, task: &TaskRow) -> MiniR
         &scope.workspace_id,
         scope.project_id.as_deref(),
     )?;
-    let count = tx.task_comments(&task.id)?.len() as i64;
+    let count = tx.task_comment_count(&task.id)?;
     let mut names = Names::default();
     Ok(json!({"task": task_json(tx, user, &mut names, task, count, &cfg.fields)?}))
 }
@@ -3785,48 +3779,59 @@ fn reposition(
     column: &str,
     index: Option<usize>,
 ) -> MiniResult<()> {
-    let mut rows = tx.tasks_for_board(&board.id)?;
-    sort_rows(&mut rows, &board.columns);
-    let moving = rows
-        .iter()
-        .find(|t| t.id == id)
-        .cloned()
-        .ok_or_else(|| MiniError::not_found("Task not found."))?;
-    let dest: Vec<String> = rows
-        .iter()
-        .filter(|t| t.column_id == column)
-        .map(|t| t.id.clone())
-        .collect();
+    let rows = tx.task_positions_for_board(&board.id)?;
+    let mut moving_col: Option<&str> = None;
+    let mut by_id: HashMap<&str, (&str, i64)> = HashMap::with_capacity(rows.len());
+    let mut dest_rows: Vec<(&str, i64, i64)> = Vec::new();
+    for (tid, col, pos, created) in &rows {
+        if tid == id {
+            moving_col = Some(col.as_str());
+        }
+        by_id.insert(tid.as_str(), (col.as_str(), *pos));
+        if col == column {
+            dest_rows.push((tid.as_str(), *pos, *created));
+        }
+    }
+    let moving_col = moving_col.ok_or_else(|| MiniError::not_found("Task not found."))?;
+    dest_rows.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.cmp(&b.2)));
+    let dest: Vec<String> = dest_rows.into_iter().map(|(tid, _, _)| tid.to_string()).collect();
     for (i, tid) in place(&dest, id, index).iter().enumerate() {
-        let cur = rows.iter().find(|t| &t.id == tid);
+        let cur = by_id.get(tid.as_str()).copied();
         if cur
-            .map(|t| t.position != i as i64 || t.column_id != column)
+            .map(|(c, pos)| pos != i as i64 || c != column)
             .unwrap_or(true)
         {
             tx.set_task_position(tid, column, i as i64)?;
         }
     }
-    if moving.column_id != column {
-        compact(tx, board, &moving.column_id)?;
+    if moving_col != column {
+        let mut src_rows: Vec<(&str, i64, i64)> = rows
+            .iter()
+            .filter(|(tid, col, _, _)| col == moving_col && tid != id)
+            .map(|(tid, _, pos, created)| (tid.as_str(), *pos, *created))
+            .collect();
+        src_rows.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.cmp(&b.2)));
+        for (i, (tid, pos, _)) in src_rows.into_iter().enumerate() {
+            if pos != i as i64 {
+                tx.set_task_position(tid, moving_col, i as i64)?;
+            }
+        }
     }
     Ok(())
 }
 
 /// Renumbers a column 0..n after a task left it.
 fn compact(tx: &mut dyn Tx, board: &Board, column: &str) -> MiniResult<()> {
-    let mut rows: Vec<TaskRow> = tx
-        .tasks_for_board(&board.id)?
+    let mut rows: Vec<(String, i64, i64)> = tx
+        .task_positions_for_board(&board.id)?
         .into_iter()
-        .filter(|t| t.column_id == column)
+        .filter(|(_, col, _, _)| col == column)
+        .map(|(tid, _, pos, created)| (tid, pos, created))
         .collect();
-    rows.sort_by(|a, b| {
-        a.position
-            .cmp(&b.position)
-            .then(a.created_at.cmp(&b.created_at))
-    });
-    for (i, t) in rows.iter().enumerate() {
-        if t.position != i as i64 {
-            tx.set_task_position(&t.id, column, i as i64)?;
+    rows.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.cmp(&b.2)));
+    for (i, (tid, pos, _)) in rows.into_iter().enumerate() {
+        if pos != i as i64 {
+            tx.set_task_position(&tid, column, i as i64)?;
         }
     }
     Ok(())

@@ -225,7 +225,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     if (!loaded || !room || !board) return;
     const watch = () => {
       const h = live.current, p = pending.current;
-      if (h.readOnly || room.readOnly || h.room !== board) return;
+      if (p.dirtySince === null || h.readOnly || room.readOnly || h.room !== board) return;
       const t = readTimeline(room.entries()), head = t.moments[t.moments.length - 1], now = Date.now();
       const self = board.scope.self?.id ?? "";
       const lead = leads(self, h.peers.filter((x) => !VIEW_ONLY.has(x.role)).map((x) => x.id));

@@ -255,6 +255,13 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                                 let had_frames = wants(&topics, FRAME_EVENT);
                                 topics = asked;
                                 let wants_frames = wants(&topics, FRAME_EVENT);
+                                // Drop frame channel subscription completely while this socket does not want frames,
+                                // eliminating 60fps wakeups and Lagged errors on Canvas, Teamboard, Agent, Portal, etc.
+                                if !wants_frames {
+                                    frames = None;
+                                } else if frames.is_none() {
+                                    frames = frame_app.map(|_| s.frames.subscribe());
+                                }
                                 // No binary encoding for a socket that stopped wanting frames; again once it wants them.
                                 if binary && wants_frames != binary_guard.is_some() {
                                     binary_guard = wants_frames.then(|| s.binary_frames());

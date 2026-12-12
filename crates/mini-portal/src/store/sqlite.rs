@@ -13,7 +13,8 @@ mod workspace_access;
 mod project_access_request;
 mod webhook_inbox;
 
-use super::{Backend, CountTable, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, Tx, WalkthroughShareReceipt};
+use super::{Backend, BatchJobOut, CountTable, DirtyInfo, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, Tx, WalkthroughShareReceipt};
+use crate::events::{MembershipDelta, StreamScopes};
 use crate::model::*;
 use super::review_coverage::{CoverageScope, ReviewCoverageTx};
 use crate::tasks::{Board, Column, TaskComment, TaskRow};
@@ -1531,7 +1532,33 @@ CREATE TABLE IF NOT EXISTS template_creation_operations(
     // The column is added by a hook, so the migration runs again harmlessly over a database that has it.
     Migration { name: "webhook_inbox_read_seq", hooks: &[webhook_inbox_read_seq_column], sql: "SELECT 1;" },
     Migration { name: "collab_room_generation", hooks: &[collab_room_generation_column], sql: "SELECT 1;" },
+    Migration { name: "perf_collab_and_mentions_v1", hooks: &[perf_collab_and_mentions_columns], sql: r#"
+CREATE INDEX IF NOT EXISTS collab_entries_tomb
+  ON collab_entries(org_id, scope_kind, scope_id, app_id, room, at) WHERE tomb = 1;
+CREATE INDEX IF NOT EXISTS users_name_compact ON users(REPLACE(name, ' ', ''));
+"# },
 ];
+
+fn perf_collab_and_mentions_columns(c: &Connection) -> MiniResult<()> {
+    ensure_columns(
+        c,
+        &[
+            (
+                "collab_rooms",
+                "live_count",
+                "ALTER TABLE collab_rooms ADD COLUMN live_count INTEGER NOT NULL DEFAULT 0;",
+            ),
+            (
+                "collab_rooms",
+                "live_bytes",
+                "ALTER TABLE collab_rooms ADD COLUMN live_bytes INTEGER NOT NULL DEFAULT 0;\
+                 UPDATE collab_rooms SET \
+                   live_count = COALESCE((SELECT COUNT(*) FROM collab_entries e WHERE e.org_id = collab_rooms.org_id AND e.scope_kind = collab_rooms.scope_kind AND e.scope_id = collab_rooms.scope_id AND e.app_id = collab_rooms.app_id AND e.room = collab_rooms.room AND e.tomb = 0), 0),\
+                   live_bytes = COALESCE((SELECT SUM(LENGTH(CAST(e.value_json AS BLOB)) + LENGTH(CAST(e.field_versions_json AS BLOB))) FROM collab_entries e WHERE e.org_id = collab_rooms.org_id AND e.scope_kind = collab_rooms.scope_kind AND e.scope_id = collab_rooms.scope_id AND e.app_id = collab_rooms.app_id AND e.room = collab_rooms.room AND e.tomb = 0), 0);",
+            ),
+        ],
+    )
+}
 
 fn collab_room_generation_column(c: &Connection) -> MiniResult<()> {
     // Generations are compared only within one room path. Existing rooms need no backfill.
@@ -2136,12 +2163,7 @@ impl Backend for SqliteBackend {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(db_err)?;
-            let mut stx = SqliteTx {
-                tx: &tx,
-                audit_log: Vec::new(),
-                auth_dirty: std::cell::Cell::new(false),
-                perm_dirty: std::cell::Cell::new(false),
-            };
+            let mut stx = SqliteTx::new(&tx);
             f(&mut stx)?;
             return tx.commit().map_err(db_err);
         }
@@ -2152,14 +2174,113 @@ impl Backend for SqliteBackend {
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Deferred)
             .map_err(db_err)?;
-        let mut stx = SqliteTx {
-            tx: &tx,
-            audit_log: Vec::new(),
-            auth_dirty: std::cell::Cell::new(false),
-            perm_dirty: std::cell::Cell::new(false),
-        };
+        let mut stx = SqliteTx::new(&tx);
         f(&mut stx)?;
         tx.commit().map_err(db_err)
+    }
+
+    fn run_write_batch(
+        &self,
+        jobs: &mut [Box<dyn FnMut(&mut dyn Tx) -> MiniResult<()> + Send>],
+    ) -> Vec<BatchJobOut> {
+        let mut out = Vec::with_capacity(jobs.len());
+        if jobs.is_empty() {
+            return out;
+        }
+        let mut conn = self.writer.lock().unwrap_or_else(|e| e.into_inner());
+        let tx = match conn.transaction_with_behavior(TransactionBehavior::Immediate) {
+            Ok(tx) => tx,
+            Err(e) => {
+                let err = db_err(e);
+                for _ in jobs.iter() {
+                    out.push(BatchJobOut {
+                        res: Err(err.clone()),
+                        audit: Vec::new(),
+                        dirty: DirtyInfo::default(),
+                    });
+                }
+                return out;
+            }
+        };
+        if jobs.len() == 1 {
+            let mut stx = SqliteTx::new(&tx);
+            let res = jobs[0](&mut stx);
+            let (audit, dirty) = if res.is_ok() {
+                (stx.take_audit_log(), stx.take_dirty_info())
+            } else {
+                (Vec::new(), DirtyInfo::default())
+            };
+            drop(stx);
+            let final_res = match res {
+                Ok(()) => tx.commit().map_err(db_err),
+                Err(e) => Err(e),
+            };
+            out.push(BatchJobOut {
+                res: final_res,
+                audit,
+                dirty,
+            });
+            return out;
+        }
+        let mut any_ok = false;
+        for job in jobs.iter_mut() {
+            if let Err(e) = tx.execute_batch("SAVEPOINT sp_batch") {
+                out.push(BatchJobOut {
+                    res: Err(db_err(e)),
+                    audit: Vec::new(),
+                    dirty: DirtyInfo::default(),
+                });
+                continue;
+            }
+            let mut stx = SqliteTx::new(&tx);
+            let res = job(&mut stx);
+            let (audit, dirty) = if res.is_ok() {
+                (stx.take_audit_log(), stx.take_dirty_info())
+            } else {
+                (Vec::new(), DirtyInfo::default())
+            };
+            drop(stx);
+            match res {
+                Ok(()) => {
+                    if let Err(e) = tx.execute_batch("RELEASE SAVEPOINT sp_batch") {
+                        let _ = tx.execute_batch("ROLLBACK TO SAVEPOINT sp_batch; RELEASE SAVEPOINT sp_batch");
+                        out.push(BatchJobOut {
+                            res: Err(db_err(e)),
+                            audit: Vec::new(),
+                            dirty: DirtyInfo::default(),
+                        });
+                    } else {
+                        any_ok = true;
+                        out.push(BatchJobOut {
+                            res: Ok(()),
+                            audit,
+                            dirty,
+                        });
+                    }
+                }
+                Err(e) => {
+                    let _ = tx.execute_batch("ROLLBACK TO SAVEPOINT sp_batch; RELEASE SAVEPOINT sp_batch");
+                    out.push(BatchJobOut {
+                        res: Err(e),
+                        audit: Vec::new(),
+                        dirty: DirtyInfo::default(),
+                    });
+                }
+            }
+        }
+        if any_ok {
+            if let Err(e) = tx.commit() {
+                let err = db_err(e);
+                for item in &mut out {
+                    if item.res.is_ok() {
+                        item.res = Err(err.clone());
+                        item.audit.clear();
+                        item.dirty = DirtyInfo::default();
+                    }
+                }
+            }
+        }
+        out
     }
 }
 
@@ -2194,6 +2315,19 @@ pub(crate) struct SqliteTx<'a> {
     audit_log: Vec<AuditRow>,
     auth_dirty: std::cell::Cell<bool>,
     perm_dirty: std::cell::Cell<bool>,
+    dirty: std::cell::RefCell<DirtyInfo>,
+}
+
+impl<'a> SqliteTx<'a> {
+    pub(crate) fn new(tx: &'a Transaction<'a>) -> Self {
+        Self {
+            tx,
+            audit_log: Vec::new(),
+            auth_dirty: std::cell::Cell::new(false),
+            perm_dirty: std::cell::Cell::new(false),
+            dirty: std::cell::RefCell::new(DirtyInfo::default()),
+        }
+    }
 }
 
 // ---------------------------------------------------------------- row mapping
@@ -3097,9 +3231,41 @@ impl SqliteTx<'_> {
         let n = self.exec(sql, p)?;
         if n > 0 {
             self.perm_dirty.set(true);
+            let mut d = self.dirty.borrow_mut();
+            d.global_perm = true;
+            if auth {
+                self.auth_dirty.set(true);
+                d.global_auth = true;
+            }
+        }
+        Ok(n)
+    }
+    /// Like [`Self::exec_dirty`], preserving `auth_dirty`/`perm_dirty` flags for callers that emit
+    /// surgical [`DirtyInfo`] invalidations instead of a global cache flush.
+    fn exec_dirty_targeted(&self, auth: bool, sql: &str, p: impl rusqlite::Params) -> MiniResult<u64> {
+        let n = self.exec(sql, p)?;
+        if n > 0 {
+            self.perm_dirty.set(true);
             if auth {
                 self.auth_dirty.set(true);
             }
+        }
+        Ok(n)
+    }
+    /// Deletes matching rows from `tokens` via `RETURNING token_hash` so only the revoked tokens are
+    /// evicted from the auth cache and disconnected from live streams (0 impact on other sessions).
+    fn delete_tokens_returning(&self, sql: &str, p: impl rusqlite::Params) -> MiniResult<u64> {
+        let mut st = self.prepare(sql)?;
+        let hashes: Vec<String> = st
+            .query_map(p, |r| r.get::<_, String>(0))
+            .map_err(db_err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_err)?;
+        let n = hashes.len() as u64;
+        if n > 0 {
+            self.auth_dirty.set(true);
+            self.perm_dirty.set(true);
+            self.dirty.borrow_mut().revoked_token_hashes.extend(hashes);
         }
         Ok(n)
     }
@@ -3352,19 +3518,18 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
     fn delete_token(&mut self, id: &str) -> MiniResult<()> {
-        self.exec_dirty(true, "DELETE FROM tokens WHERE id = ?1", [id])?;
+        self.delete_tokens_returning("DELETE FROM tokens WHERE id = ?1 RETURNING token_hash", [id])?;
         Ok(())
     }
     fn delete_user_tokens(&mut self, user_id: &str) -> MiniResult<u64> {
-        self.exec_dirty(true, "DELETE FROM tokens WHERE user_id = ?1", [user_id])
+        self.delete_tokens_returning("DELETE FROM tokens WHERE user_id = ?1 RETURNING token_hash", [user_id])
     }
     fn delete_device_tokens(&mut self, device_id: &str) -> MiniResult<u64> {
-        self.exec_dirty(true, "DELETE FROM tokens WHERE device_id = ?1", [device_id])
+        self.delete_tokens_returning("DELETE FROM tokens WHERE device_id = ?1 RETURNING token_hash", [device_id])
     }
     fn delete_expired_tokens(&mut self, now: i64, limit: usize) -> MiniResult<u64> {
-        self.exec_dirty(
-            true,
-            "DELETE FROM tokens WHERE id IN (SELECT id FROM tokens WHERE expires_at <= ?1 LIMIT ?2)",
+        self.delete_tokens_returning(
+            "DELETE FROM tokens WHERE id IN (SELECT id FROM tokens WHERE expires_at <= ?1 LIMIT ?2) RETURNING token_hash",
             params![now, limit as i64],
         )
     }
@@ -3388,11 +3553,24 @@ impl Tx for SqliteTx<'_> {
         )
     }
     fn update_device(&mut self, d: &Device) -> MiniResult<()> {
-        self.exec_dirty(
+        let n = self.exec_dirty_targeted(
             true,
             "UPDATE devices SET name = ?2, os = ?3, mini_version = ?4, status = ?5, last_seen_at = ?6 WHERE id = ?1",
             params![d.id, d.name, d.os, d.mini_version, d.status.as_str(), d.last_seen_at],
         )?;
+        if n > 0 {
+            let hashes: Vec<String> = self.many(
+                "SELECT token_hash FROM tokens WHERE device_id = ?1",
+                [&d.id],
+                |r| r.get(0),
+            )?;
+            let mut dirty = self.dirty.borrow_mut();
+            if d.status == DeviceStatus::Approved {
+                dirty.evicted_token_hashes.extend(hashes);
+            } else {
+                dirty.revoked_token_hashes.extend(hashes);
+            }
+        }
         Ok(())
     }
     fn devices_for_user(&mut self, user_id: &str) -> MiniResult<Vec<Device>> {
@@ -3528,7 +3706,7 @@ impl Tx for SqliteTx<'_> {
     fn upsert_org_member(&mut self, m: &OrgMember) -> MiniResult<()> {
         let changed = self.org_member(&m.org_id, &m.user_id)?
             .is_some_and(|old| old.role != m.role || old.status != m.status);
-        self.exec_dirty(
+        let n = self.exec_dirty_targeted(
             false,
             "INSERT INTO org_members(org_id, user_id, role, status, joined_at, offboard_at, transfer_to, title, manager_user_id) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(org_id, user_id) DO UPDATE SET role = excluded.role, \
@@ -3536,6 +3714,17 @@ impl Tx for SqliteTx<'_> {
              transfer_to = excluded.transfer_to, title = excluded.title, manager_user_id = excluded.manager_user_id",
             params![m.org_id, m.user_id, m.role.as_str(), m.status.as_str(), m.joined_at, m.offboard_at, m.transfer_to, m.title, m.manager_user_id],
         )?;
+        if n > 0 {
+            let mut d = self.dirty.borrow_mut();
+            d.dirty_perm_users.push(m.user_id.clone());
+            d.membership_deltas.push(MembershipDelta::OrgMember {
+                org_id: m.org_id.clone(),
+                user_id: m.user_id.clone(),
+                is_admin: m.role.is_admin(),
+                is_approver: m.role.is_admin() || m.role == OrgRole::Approver,
+                active: m.status == MemberStatus::Active,
+            });
+        }
         if changed {
             self.reconcile_review_coverage_access(CoverageScope::Org(&m.org_id), &m.user_id)?;
         }
@@ -3638,11 +3827,20 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
     fn insert_project(&mut self, p: &Project) -> MiniResult<()> {
-        self.exec_dirty(
+        let n = self.exec_dirty_targeted(
             false,
             "INSERT INTO projects(id, workspace_id, slug, name, description, status, target_date, lead_user_id, health, created_at, created_by) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
             params![p.id, p.workspace_id, p.slug, p.name, p.description, p.status.as_str(), p.target_date, p.lead_user_id, p.health.map(ProjectHealth::as_str), p.created_at, p.created_by],
         )?;
+        if n > 0 {
+            if let Some(org_id) = self.one("SELECT org_id FROM workspaces WHERE id = ?1", [&p.workspace_id], |r| r.get::<_, String>(0))? {
+                self.dirty.borrow_mut().membership_deltas.push(MembershipDelta::ProjectCreated {
+                    org_id,
+                    project_id: p.id.clone(),
+                    workspace_id: p.workspace_id.clone(),
+                });
+            }
+        }
         Ok(())
     }
     fn project_by_id(&mut self, id: &str) -> MiniResult<Option<Project>> {
@@ -4055,7 +4253,7 @@ impl Tx for SqliteTx<'_> {
         role: &str,
     ) -> MiniResult<()> {
         let (table, col) = member_table(scope);
-        self.exec_dirty(
+        let n = self.exec_dirty_targeted(
             false,
             &format!(
                 "INSERT INTO {table}({col}, user_id, role) VALUES (?1,?2,?3) \
@@ -4063,34 +4261,77 @@ impl Tx for SqliteTx<'_> {
             ),
             [id, user_id, role],
         )?;
+        if n > 0 {
+            let mut d = self.dirty.borrow_mut();
+            d.dirty_perm_users.push(user_id.to_string());
+            d.membership_deltas.push(MembershipDelta::ScopeAdd {
+                scope,
+                scope_id: id.to_string(),
+                user_id: user_id.to_string(),
+            });
+        }
         self.reconcile_review_coverage_access(CoverageScope::member(scope, id), user_id)
     }
     fn clear_scope_members(&mut self, scope: MemberScope, id: &str) -> MiniResult<()> {
         let (table, col) = member_table(scope);
-        self.exec_dirty(false, &format!("DELETE FROM {table} WHERE {col} = ?1"), [id])?;
+        let mut st = self.prepare(&format!("DELETE FROM {table} WHERE {col} = ?1 RETURNING user_id"))?;
+        let users: Vec<String> = st
+            .query_map([id], |r| r.get::<_, String>(0))
+            .map_err(db_err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_err)?;
+        if !users.is_empty() {
+            self.perm_dirty.set(true);
+            let mut d = self.dirty.borrow_mut();
+            for uid in users {
+                d.dirty_perm_users.push(uid.clone());
+                d.membership_deltas.push(MembershipDelta::ScopeRemove {
+                    scope,
+                    scope_id: id.to_string(),
+                    user_id: uid,
+                });
+            }
+        }
         Ok(())
     }
     fn remove_scope_member(&mut self, scope: MemberScope, id: &str, user_id: &str) -> MiniResult<u64> {
         let (table,col)=member_table(scope);
-        let changed = self.exec_dirty(false, &format!("DELETE FROM {table} WHERE {col}=?1 AND user_id=?2"),params![id,user_id])?;
+        let changed = self.exec_dirty_targeted(false, &format!("DELETE FROM {table} WHERE {col}=?1 AND user_id=?2"),params![id,user_id])?;
         if changed != 0 {
+            {
+                let mut d = self.dirty.borrow_mut();
+                d.dirty_perm_users.push(user_id.to_string());
+                d.membership_deltas.push(MembershipDelta::ScopeRemove {
+                    scope,
+                    scope_id: id.to_string(),
+                    user_id: user_id.to_string(),
+                });
+            }
             self.reconcile_review_coverage_access(CoverageScope::member(scope, id), user_id)?;
         }
         Ok(changed)
     }
     fn remove_user_from_org_scopes(&mut self, org_id: &str, user_id: &str) -> MiniResult<()> {
-        self.exec_dirty(
+        let n1 = self.exec_dirty_targeted(
             false,
             "DELETE FROM project_members WHERE user_id = ?2 AND project_id IN \
              (SELECT p.id FROM projects p JOIN workspaces w ON w.id = p.workspace_id WHERE w.org_id = ?1)",
             [org_id, user_id],
         )?;
-        self.exec_dirty(
+        let n2 = self.exec_dirty_targeted(
             false,
             "DELETE FROM workspace_members WHERE user_id = ?2 AND workspace_id IN \
              (SELECT id FROM workspaces WHERE org_id = ?1)",
             [org_id, user_id],
         )?;
+        if n1 > 0 || n2 > 0 {
+            let mut d = self.dirty.borrow_mut();
+            d.dirty_perm_users.push(user_id.to_string());
+            d.membership_deltas.push(MembershipDelta::RemoveUserFromOrgScopes {
+                org_id: org_id.to_string(),
+                user_id: user_id.to_string(),
+            });
+        }
         self.reconcile_review_coverage_access(CoverageScope::Org(org_id), user_id)
     }
 
@@ -4583,6 +4824,226 @@ impl Tx for SqliteTx<'_> {
     }
     fn dirty_flags(&mut self) -> (bool, bool) {
         (self.auth_dirty.get(), self.perm_dirty.get())
+    }
+    fn take_dirty_info(&mut self) -> DirtyInfo {
+        std::mem::take(&mut *self.dirty.borrow_mut())
+    }
+    fn user_stream_scopes(
+        &mut self,
+        org_id: &str,
+        user_id: &str,
+        is_operator: bool,
+    ) -> MiniResult<StreamScopes> {
+        let org_role: Option<OrgRole> = self.one(
+            "SELECT role FROM org_members WHERE org_id = ?1 AND user_id = ?2 AND status = 'active'",
+            [org_id, user_id],
+            |r| parse_col(r, 0, OrgRole::parse),
+        )?;
+        if !is_operator && org_role.is_none() {
+            return Ok(StreamScopes::default());
+        }
+        let is_admin = is_operator || org_role.is_some_and(|r| r.is_admin());
+        let is_approver = is_admin || org_role == Some(OrgRole::Approver);
+        let (workspaces, projects) = if is_admin {
+            (Vec::new(), Vec::new())
+        } else {
+            let ws: Vec<String> = self.many(
+                "SELECT wm.workspace_id FROM workspace_members wm \
+                 JOIN workspaces w ON w.id = wm.workspace_id \
+                 WHERE w.org_id = ?1 AND wm.user_id = ?2",
+                [org_id, user_id],
+                |r| r.get(0),
+            )?;
+            let mut projs: Vec<(String, String)> = self.many(
+                "SELECT pm.project_id, p.workspace_id FROM project_members pm \
+                 JOIN projects p ON p.id = pm.project_id \
+                 JOIN workspaces w ON w.id = p.workspace_id \
+                 WHERE w.org_id = ?1 AND pm.user_id = ?2",
+                [org_id, user_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            if !ws.is_empty() {
+                let ws_json = serde_json::to_string(&ws).map_err(|e| MiniError::internal(e.to_string()))?;
+                let child_projs: Vec<(String, String)> = self.many(
+                    "SELECT p.id, p.workspace_id FROM projects p \
+                     JOIN json_each(?1) j ON p.workspace_id = j.value",
+                    [ws_json],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?;
+                for cp in child_projs {
+                    if !projs.iter().any(|(pid, _)| pid == &cp.0) {
+                        projs.push(cp);
+                    }
+                }
+            }
+            (ws, projs)
+        };
+        let conversations: Vec<(String, i64)> = self.many(
+            "SELECT m.conversation_id, MIN(m.from_seq) FROM conversation_members m \
+             JOIN conversations c ON c.id = m.conversation_id \
+             WHERE c.org_id = ?1 AND m.owner_id = ?2 \
+             GROUP BY m.conversation_id",
+            [org_id, user_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(StreamScopes {
+            active: true,
+            is_admin,
+            is_approver,
+            workspaces,
+            projects,
+            conversations,
+        })
+    }
+    fn board_task_stats(&mut self, board_id: &str, column_id: &str) -> MiniResult<(usize, i64)> {
+        let (count, next_pos): (i64, i64) = self
+            .one(
+                "SELECT COUNT(*), COALESCE(MAX(CASE WHEN column_id = ?2 THEN position + 1 END), 0) \
+                 FROM tasks WHERE board_id = ?1",
+                params![board_id, column_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?
+            .unwrap_or((0, 0));
+        Ok((count.max(0) as usize, next_pos))
+    }
+    fn task_comment_count(&mut self, task_id: &str) -> MiniResult<i64> {
+        Ok(self
+            .one(
+                "SELECT COUNT(*) FROM task_comments WHERE task_id = ?1",
+                [task_id],
+                |r| r.get(0),
+            )?
+            .unwrap_or(0))
+    }
+    fn task_positions_for_board(&mut self, board_id: &str) -> MiniResult<Vec<(String, String, i64, i64)>> {
+        self.many(
+            "SELECT id, column_id, position, created_at FROM tasks WHERE board_id = ?1 \
+             ORDER BY column_id, position, created_at",
+            [board_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+    }
+    fn mentioned_org_users(
+        &mut self,
+        org_id: &str,
+        author: &str,
+        ids: &[&str],
+        emails: &[&str],
+        compact_names: &[&str],
+    ) -> MiniResult<Vec<User>> {
+        if ids.is_empty() && emails.is_empty() && compact_names.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        let mut collect = |rows: Vec<User>| {
+            for u in rows {
+                if u.id != author && seen.insert(u.id.clone()) {
+                    out.push(u);
+                }
+            }
+        };
+        if !ids.is_empty() {
+            let j = serde_json::to_string(ids).map_err(|e| MiniError::internal(e.to_string()))?;
+            let rows = self.many(
+                "SELECT u.id, u.email, u.name, u.is_operator, u.created_at \
+                 FROM json_each(?1) j \
+                 CROSS JOIN users u ON u.id = j.value \
+                 CROSS JOIN org_members m ON m.org_id = ?2 AND m.user_id = u.id AND m.status = 'active'",
+                params![j, org_id],
+                user_row,
+            )?;
+            collect(rows);
+        }
+        if !emails.is_empty() {
+            let j = serde_json::to_string(emails).map_err(|e| MiniError::internal(e.to_string()))?;
+            let rows = self.many(
+                "SELECT u.id, u.email, u.name, u.is_operator, u.created_at \
+                 FROM json_each(?1) j \
+                 CROSS JOIN users u ON u.email = j.value \
+                 CROSS JOIN org_members m ON m.org_id = ?2 AND m.user_id = u.id AND m.status = 'active'",
+                params![j, org_id],
+                user_row,
+            )?;
+            collect(rows);
+        }
+        if !compact_names.is_empty() {
+            let j = serde_json::to_string(compact_names).map_err(|e| MiniError::internal(e.to_string()))?;
+            let rows = self.many(
+                "SELECT u.id, u.email, u.name, u.is_operator, u.created_at \
+                 FROM json_each(?1) j \
+                 CROSS JOIN users u ON REPLACE(u.name, ' ', '') = j.value \
+                 CROSS JOIN org_members m ON m.org_id = ?2 AND m.user_id = u.id AND m.status = 'active'",
+                params![j, org_id],
+                user_row,
+            )?;
+            collect(rows);
+        }
+        Ok(out)
+    }
+    fn users_by_ids(&mut self, ids: &[&str]) -> MiniResult<Vec<User>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let j = serde_json::to_string(ids).map_err(|e| MiniError::internal(e.to_string()))?;
+        self.many(
+            "SELECT u.id, u.email, u.name, u.is_operator, u.created_at \
+             FROM json_each(?1) j CROSS JOIN users u ON u.id = j.value",
+            [j],
+            user_row,
+        )
+    }
+    fn messages_tail_of(&mut self, conv_ids: &[&str]) -> MiniResult<Vec<(String, MessageRow)>> {
+        if conv_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let j = serde_json::to_string(conv_ids).map_err(|e| MiniError::internal(e.to_string()))?;
+        let cols = MESSAGE_COLS
+            .split(", ")
+            .map(|c| format!("m.{c}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.many(
+            &format!(
+                "SELECT {cols} FROM json_each(?1) j \
+                 CROSS JOIN conversations c ON c.id = j.value \
+                 CROSS JOIN messages m ON m.conversation_id = c.id AND m.seq = c.head"
+            ),
+            [j],
+            |r| {
+                let row = message_row(r)?;
+                Ok((row.conversation_id.clone(), row))
+            },
+        )
+    }
+    fn fed_message_meta_of(
+        &mut self,
+        msg_ids: &[&str],
+    ) -> MiniResult<(
+        std::collections::HashMap<String, String>,
+        std::collections::HashMap<String, Value>,
+    )> {
+        if msg_ids.is_empty() {
+            return Ok((std::collections::HashMap::new(), std::collections::HashMap::new()));
+        }
+        let j = serde_json::to_string(msg_ids).map_err(|e| MiniError::internal(e.to_string()))?;
+        let keys: std::collections::HashMap<String, String> = self
+            .many(
+                "SELECT fm.message_id, fm.key FROM json_each(?1) j CROSS JOIN fed_messages fm ON fm.message_id = j.value",
+                [&j],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?
+            .into_iter()
+            .collect();
+        let notices: std::collections::HashMap<String, Value> = self
+            .many(
+                "SELECT fn.message_id, fn.detail_json FROM json_each(?1) j CROSS JOIN fed_notices fn ON fn.message_id = j.value",
+                [&j],
+                |r| Ok((r.get(0)?, json_col(r, 1)?)),
+            )?
+            .into_iter()
+            .collect();
+        Ok((keys, notices))
     }
     fn audit(&mut self, q: &AuditQuery) -> MiniResult<Vec<AuditRow>> {
         let (sql, args) = audit_sql(q);
@@ -7226,19 +7687,56 @@ impl Tx for SqliteTx<'_> {
         )
     }
     fn collab_put_entry(&mut self, k: &CollabRoomKey, e: &CollabEntryRow) -> MiniResult<()> {
+        let prev: Option<(bool, i64)> = self.one(
+            &format!(
+                "SELECT tomb, LENGTH(CAST(value_json AS BLOB)) + LENGTH(CAST(field_versions_json AS BLOB)) \
+                 FROM collab_entries WHERE {COLLAB_ROOM_WHERE} AND ns = ?6 AND key = ?7"
+            ),
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, e.ns, e.key],
+            |r| Ok((r.get::<_, i64>(0)? != 0, r.get(1)?)),
+        )?;
+        let (prev_tomb, prev_bytes) = match prev {
+            Some((t, b)) => (Some(t), b),
+            None => (None, 0),
+        };
+        self.collab_put_entry_tracked(k, e, prev_tomb, prev_bytes)
+    }
+    fn collab_put_entry_tracked(
+        &mut self,
+        k: &CollabRoomKey,
+        e: &CollabEntryRow,
+        prev_tomb: Option<bool>,
+        prev_bytes: i64,
+    ) -> MiniResult<()> {
+        let val_json = js(&e.value);
+        let fv_json = js(&e.field_versions);
+        let new_bytes = (val_json.len() + fv_json.len()) as i64;
         self.exec(
             "INSERT INTO collab_entries(org_id, scope_kind, scope_id, app_id, room, ns, key, value_json, seq, by_user, at, tomb, field_versions_json) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13) \
              ON CONFLICT(org_id, scope_kind, scope_id, app_id, room, ns, key) DO UPDATE SET \
              value_json = excluded.value_json, seq = excluded.seq, by_user = excluded.by_user, at = excluded.at, tomb = excluded.tomb, field_versions_json = excluded.field_versions_json",
-            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, e.ns, e.key, js(&e.value), e.seq, e.by_user, e.at, e.tomb as i64, js(&e.field_versions)],
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, e.ns, e.key, val_json, e.seq, e.by_user, e.at, e.tomb as i64, fv_json],
         )?;
+        let old_live = prev_tomb == Some(false);
+        let new_live = !e.tomb;
+        let delta_count = (new_live as i64) - (old_live as i64);
+        let delta_bytes = (if new_live { new_bytes } else { 0 }) - (if old_live { prev_bytes } else { 0 });
+        if delta_count != 0 || delta_bytes != 0 {
+            self.exec(
+                &format!(
+                    "UPDATE collab_rooms SET live_count = MAX(0, live_count + ?6), live_bytes = MAX(0, live_bytes + ?7) \
+                     WHERE {COLLAB_ROOM_WHERE}"
+                ),
+                params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, delta_count, delta_bytes],
+            )?;
+        }
         Ok(())
     }
     fn collab_room_usage(&mut self, k: &CollabRoomKey) -> MiniResult<(i64, i64)> {
         Ok(self
             .one(
-                &format!("SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(value_json AS BLOB)) + LENGTH(CAST(field_versions_json AS BLOB))), 0) FROM collab_entries WHERE {COLLAB_ROOM_WHERE} AND tomb = 0"),
+                &format!("SELECT live_count, live_bytes FROM collab_rooms WHERE {COLLAB_ROOM_WHERE}"),
                 params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?
@@ -7264,25 +7762,61 @@ impl Tx for SqliteTx<'_> {
 
     fn conversation_insert(&mut self, c: &ConversationRow, members: &[Address]) -> MiniResult<()> {
         let (kind, id, ws) = scope_cols(&c.org_id, &c.scope);
-        self.exec_dirty(
+        let n = self.exec_dirty_targeted(
             false,
             &format!("INSERT INTO conversations({CONVERSATION_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)"),
             params![c.id, c.org_id, c.kind.as_str(), c.title, kind, id, ws, c.dm_key, c.client_id, c.created_by, c.created_at, c.head, c.last_at, c.open as i64],
         )?;
+        if n > 0 {
+            self.dirty.borrow_mut().dirty_conversations.push(c.id.clone());
+        }
         for a in members {
             self.conversation_add_member(&c.id, a, c.created_at, 0)?;
         }
         Ok(())
     }
     fn conversation_add_member(&mut self, id: &str, address: &Address, at: i64, from_seq: i64) -> MiniResult<bool> {
-        Ok(self.exec_dirty(
+        let owner = address.owner();
+        let added = self.exec_dirty_targeted(
             false,
             "INSERT OR IGNORE INTO conversation_members(conversation_id, address, owner_id, read_seq, joined_at, from_seq) VALUES (?1,?2,?3,?5,?4,?5)",
-            params![id, address.to_string(), address.owner().as_ref(), at, from_seq],
-        )? > 0)
+            params![id, address.to_string(), owner.as_ref(), at, from_seq],
+        )? > 0;
+        if added {
+            let mut d = self.dirty.borrow_mut();
+            d.dirty_conversations.push(id.to_string());
+            d.membership_deltas.push(MembershipDelta::ConvAdd {
+                conv_id: id.to_string(),
+                user_id: owner.into_owned(),
+                from_seq,
+            });
+        }
+        Ok(added)
     }
     fn conversation_remove_member(&mut self, id: &str, address: &Address) -> MiniResult<bool> {
-        Ok(self.exec_dirty(false, "DELETE FROM conversation_members WHERE conversation_id = ?1 AND address = ?2", params![id, address.to_string()])? > 0)
+        let removed = self.exec_dirty_targeted(
+            false,
+            "DELETE FROM conversation_members WHERE conversation_id = ?1 AND address = ?2",
+            params![id, address.to_string()],
+        )? > 0;
+        if removed {
+            let owner = address.owner();
+            let floor: Option<i64> = self
+                .one(
+                    "SELECT MIN(from_seq) FROM conversation_members WHERE conversation_id = ?1 AND owner_id = ?2",
+                    params![id, owner.as_ref()],
+                    |r| r.get(0),
+                )?
+                .flatten();
+            let mut d = self.dirty.borrow_mut();
+            d.dirty_conversations.push(id.to_string());
+            d.membership_deltas.push(MembershipDelta::ConvSetFloor {
+                conv_id: id.to_string(),
+                user_id: owner.into_owned(),
+                floor,
+            });
+        }
+        Ok(removed)
     }
     fn conversation_open_channel(&mut self, org: &str, scope: &ConversationScope, title: &str) -> MiniResult<Option<ConversationRow>> {
         let (kind, id, _) = scope_cols(org, scope);
@@ -8330,7 +8864,7 @@ mod tests {
         assert_eq!(rows(&c), before, "existing task rows are untouched");
 
         let tx = c.transaction().unwrap();
-        let mut stx = SqliteTx { tx: &tx, audit_log: Vec::new(), auth_dirty: std::cell::Cell::new(false), perm_dirty: std::cell::Cell::new(false) };
+        let mut stx = SqliteTx::new(&tx);
         assert!(stx.decision_versions("d").unwrap().is_empty());
         assert!(stx.decision_refs_for_work(DecisionLinkKind::Task, "t").unwrap().is_empty());
         let v = DecisionVersion {
@@ -8571,7 +9105,7 @@ mod tests {
         .unwrap();
         let mut conn = c;
         let tx = conn.transaction().unwrap();
-        let mut stx = SqliteTx { tx: &tx, audit_log: Vec::new(), auth_dirty: std::cell::Cell::new(false), perm_dirty: std::cell::Cell::new(false) };
+        let mut stx = SqliteTx::new(&tx);
         let mut answers = Vec::new();
         for (org, to) in [("o", "bot:u/a"), ("o", "user:v"), ("p", "bot:u/a"), ("o", "bot:v/x")] {
             for since in [0, 20, 45, 75, 100] {
@@ -8865,7 +9399,7 @@ mod tests {
         let mut conn = c;
         for (name, want, f) in &cases {
             let tx = conn.transaction().unwrap();
-            let mut stx = SqliteTx { tx: &tx, audit_log: Vec::new(), auth_dirty: std::cell::Cell::new(false), perm_dirty: std::cell::Cell::new(false) };
+            let mut stx = SqliteTx::new(&tx);
             f(&mut stx);
             assert_eq!(stx.dirty_flags(), *want, "{name}");
             drop(stx);

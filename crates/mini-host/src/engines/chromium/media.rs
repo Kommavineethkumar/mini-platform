@@ -47,7 +47,7 @@ const HOOK: &str = r#"(()=>{
    if(args[0]===this.context.destination && graphs.has(this.context))args[0]=graphs.get(this.context).gain;
    return disconnect.apply(this,args);
  };
- const scan=root=>{root.querySelectorAll('audio,video').forEach(track);root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)scan(e.shadowRoot)});};
+ const scan=(root,deep)=>{if(root.querySelectorAll)root.querySelectorAll('audio,video').forEach(track);if(root.shadowRoot)scan(root.shadowRoot,true);if(deep&&root.querySelectorAll)root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)scan(e.shadowRoot,true)});};
  const report=()=>{
    let audible=false, active=false;
    for(const e of media){if(!e.isConnected && e.paused){media.delete(e);continue;}if(!e.paused&&!e.ended){active=true;if(!e.muted&&e.volume>0&&e.readyState>=2&&(e instanceof HTMLAudioElement||e.webkitAudioDecodedByteCount>0||e.audioTracks?.length>0))audible=true;}}
@@ -56,11 +56,11 @@ const HOOK: &str = r#"(()=>{
    audible=audible&&!muted;
    if(audible!==last){last=audible;try{window[BIND](JSON.stringify({audible}))}catch{}}
  };
- window.__miniAudio={set(value){muted=!!value;scan(document);for(const e of media)prop.set.call(e,muted||saved.get(e)||false);for(const g of graphs.values())g.gain.gain.value=muted?0:1;report();}};
+ window.__miniAudio={set(value){muted=!!value;scan(document,true);for(const e of media)prop.set.call(e,muted||saved.get(e)||false);for(const g of graphs.values())g.gain.gain.value=muted?0:1;report();}};
  document.addEventListener('play',e=>{if(e.target instanceof HTMLMediaElement){track(e.target);arm();report()}},true);
  for(const event of ['pause','ended','volumechange','playing'])document.addEventListener(event,e=>{if(event==='playing'&&e.target instanceof HTMLMediaElement){track(e.target);arm();}report();},true);
- new MutationObserver(records=>{for(const r of records)for(const n of r.addedNodes)if(n.nodeType===1){if(n instanceof HTMLMediaElement)track(n);else if(n.childElementCount>0)n.querySelectorAll('audio,video').forEach(track);if(n.shadowRoot)scan(n.shadowRoot);}}).observe(document,{childList:true,subtree:true});
- scan(document);report();
+ new MutationObserver(records=>{for(const r of records)for(const n of r.addedNodes)if(n.nodeType===1){if(n instanceof HTMLMediaElement)track(n);else if(n.childElementCount>0)n.querySelectorAll('audio,video').forEach(track);if(n.shadowRoot)scan(n.shadowRoot,true);}}).observe(document,{childList:true,subtree:true});
+ scan(document,true);report();
 })()"#;
 
 

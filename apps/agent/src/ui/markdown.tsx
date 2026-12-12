@@ -9,6 +9,7 @@ import { CodeCallOpen } from "./copyCall";
 
 const SAFE_URL = /^(https?:|mailto:)/i;
 const WORD = /[A-Za-z0-9]/;
+const INLINE_HINT = /[`*_~[]|https?:\/\//;
 const INLINE_PATTERN = "(`[^`\\n]+`)|(\\*\\*[^*\\n]+\\*\\*)|(\\[[^\\]\\n]+\\]\\([^)\\s]+\\))|(https?:\\/\\/[^\\s)<>\"']+[^\\s)<>\"'.,;:!?])|(\\*[^*\\n]+\\*|_[^_\\n]+_)|(~~[^~\\n]+~~)";
 const INLINE_RE_POOL = [
   new RegExp(INLINE_PATTERN, "g"),
@@ -18,6 +19,8 @@ const INLINE_RE_POOL = [
 ];
 
 function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
+  if (!text) return [];
+  if (!INLINE_HINT.test(text)) return [text];
   const out: ComponentChildren[] = [];
   const re = INLINE_RE_POOL[depth] ?? new RegExp(INLINE_PATTERN, "g");
   re.lastIndex = 0;

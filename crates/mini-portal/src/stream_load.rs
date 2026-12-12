@@ -344,6 +344,23 @@ async fn failed_replay_requires_resync_instead_of_silently_skipping_messages() {
 #[tokio::test]
 async fn a_lagged_reader_can_resume_after_a_failed_permission_check() {
     let w = perf_bench::world(2, 2).await;
+    w.store
+        .write(|tx| {
+            tx.insert_workspace(&crate::model::Workspace {
+                id: "ws".into(),
+                org_id: "o".into(),
+                slug: "ws".into(),
+                name: "WS".into(),
+                created_at: 1,
+                created_by: "u0".into(),
+                description: String::new(),
+                lead_user_id: None,
+            })?;
+            tx.set_scope_member(crate::model::MemberScope::Workspace, "ws", "u1", "member")?;
+            Ok(())
+        })
+        .await
+        .unwrap();
     let cursor = w.store.events().head("o");
     let subscribe = |since| {
         crate::events::stream(

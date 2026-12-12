@@ -95,16 +95,22 @@ export class MailWatcher {
   private async once(): Promise<boolean> {
     let waiting = false;
     const bots = await this.h.bots().catch((e) => { this.h.log?.("could not list bots for mail", e); return [] as Conversation[]; });
+    const active: { bot: Conversation; address: BotAddress }[] = [];
     for (const bot of bots) {
-      if (this.stopped) break;
       const address = this.h.address(bot.id);
-      if (!address) continue;
-      try {
-        if (await this.syncBot(bot, address)) waiting = true;
-      } catch (e) {
-        waiting = true;
-        this.h.log?.(`could not read ${bot.title}'s mail`, e);
-      }
+      if (address) active.push({ bot, address });
+    }
+    const CONCURRENCY = 4;
+    for (let i = 0; i < active.length && !this.stopped; i += CONCURRENCY) {
+      await Promise.all(active.slice(i, i + CONCURRENCY).map(async ({ bot, address }) => {
+        if (this.stopped) return;
+        try {
+          if (await this.syncBot(bot, address)) waiting = true;
+        } catch (e) {
+          waiting = true;
+          this.h.log?.(`could not read ${bot.title}'s mail`, e);
+        }
+      }));
     }
     return waiting;
   }
