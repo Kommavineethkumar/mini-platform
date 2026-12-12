@@ -60,6 +60,7 @@ export function App() {
   const posting = useRef(false);
   const capturingRelease = useRef(false);
   const seenSent = useRef(new Set<string>()), generation = useRef(0), visible = useRef(true), meCache = useRef<{ account?: string; name: string } | null>(null);
+  const confirmedGatesRead = useRef<number>();
   const client = useMemo(() => clientFor(ctx.account), [ctx.account]);
   const reload = useCallback(async () => {
     const seq = ++generation.current;
@@ -85,6 +86,7 @@ export function App() {
     if (fm.status === "fulfilled") { const m = fm.value; setList(m); setSelected(s => m.some(x => x.id === s) ? s : m[0]?.id ?? ""); }
     if (fb.status === "fulfilled") { setTasks(fb.value.tasks); setDoneColumn(fb.value.doneColumn); }
     const failed = [fm, fb].find((r): r is PromiseRejectedResult => r.status === "rejected");
+    confirmedGatesRead.current = failed ? undefined : seq;
     setGatesLoaded(!failed);
     setError(failed ? explain(failed.reason) : null);
   }, [client, ctx, mode]);
@@ -253,6 +255,7 @@ export function App() {
   const chosen = list.find(m => m.id === selected);
   const milestoneTasks = personal(ctx) ? tasks : tasks.filter(t => t.milestoneId === selected);
   const ready = readiness(milestoneTasks, checklist, doneColumn);
+  const reviewedGatesRead = confirmedGatesRead.current;
   const patch = (field: "done" | "next" | "blockers", value: string) => { draftRevision.current++; setForm(f => ({ ...f, [field]: value })); };
   const draftFromTasks = () => {
     const revision = draftRevision.current, scope = contextRevision.current;
@@ -427,6 +430,7 @@ export function App() {
         {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || loadingSigns || !gatesLoaded || !signsLoaded} onClick={() => {
           const signoffs = loadedSigns.current;
           if (capturingRelease.current || writingSigns.current || activeContext.current !== ctx
+            || !gatesLoaded || reviewedGatesRead !== generation.current
             || signView.current.mode !== "gates" || signView.current.selected !== selected
             || signoffs?.key !== key(ctx, `signoffs:${selected}`) || signoffs.entries !== checklist) return;
           capturingRelease.current = true;
