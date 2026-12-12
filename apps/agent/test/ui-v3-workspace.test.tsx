@@ -507,9 +507,10 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
   it("Inspector: a changed file can be reverted on its own, and project instruction files are listed", async () => {
     const { c, views } = await setup();
     await seed(c, chat({ checkpoints: [checkpoint] as never, projectContext: { files: [{ path: "AGENTS.md", bytes: 1234, loadedAt: Date.now() }], text: "Be brief." } }), [editRun()]);
-    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockImplementation(async (id, opts) => (opts?.force
+    const seen = { path: "src/a.ts", action: "editor.write.v1", sha256: "reviewed-fixture-version" };
+    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockImplementation(async (id, opts) => (opts?.force || opts?.reviewed
       ? { restored: 1, errors: [] }
-      : { checkpointId: id, plan: [], restored: 0, deleted: 0, skipped: 1, errors: [], conflicts: [{ path: "src/a.ts", action: "editor.write.v1", reason: "modified_since_run" }], steps: [] }));
+      : { checkpointId: id, plan: [], restored: 0, deleted: 0, skipped: 1, errors: [], conflicts: [{ path: "src/a.ts", action: "editor.write.v1", reason: "modified_since_run" }], reviewedFiles: [seen], steps: [] }));
     await show(c);
     await click(byLabel("Inspector", root.querySelector(".ag-head")!));
     const pane = () => root.querySelector<HTMLElement>("aside.ag-inspector")!;
@@ -524,7 +525,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     expect(pane().querySelector('.ag-change [role="alert"]')!.textContent).toContain("This file was changed after the run");
     await click(byLabel("Revert src/a.ts anyway", pane()));
     await settle();
-    expect(restore).toHaveBeenLastCalledWith("cp_1", { paths: ["src/a.ts"], force: true });
+    expect(restore).toHaveBeenLastCalledWith("cp_1", { paths: ["src/a.ts"], reviewed: [seen] });
     expect(pane().querySelector('.ag-change .ag-change-note')!.textContent).toBe("Reverted to how it was before the run.");
 
     await click(tab("Context"));
