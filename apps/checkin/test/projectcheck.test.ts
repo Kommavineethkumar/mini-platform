@@ -481,7 +481,7 @@ describe("reconnect", () => {
       if (args[1] === "projects/prj_1/check-digests/audience") { arrived(); await held; }
       return request(...args);
     };
-    const approval = approveRun(fx.env, { checkId: fx.check.id, period: run!.period, reviewedScopeHash: run!.scopeHash }, { kind: "user" });
+    const approval = approveRun(fx.env, { checkId: fx.check.id, period: run?.period as string, reviewedScopeHash: run?.scopeHash as string }, { kind: "user" });
     await reading;
     try { await setPaused(fx.env, fx.check.id, true); } finally { resume(); }
     await expect(approval).rejects.toMatchObject({ code: "approval_stale" });

@@ -78,9 +78,9 @@ describe("TabStrip options", () => {
     await show();
     await act(() => { chip("b").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
     const menu = () => document.querySelector('[aria-label="Tab options"]');
-    const close = [...menu()!.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent?.trim() === "Close tab");
+    const close = [...(menu() as Element).querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent?.trim() === "Close tab");
     expect(close).toBeDefined();
-    await act(() => { owners.value = { b: { instance: "other-pane", at: Date.now() } }; close!.click(); });
+    await act(() => { owners.value = { b: { instance: "other-pane", at: Date.now() } }; (close as HTMLElement).click(); });
     expect(handleSidebarCommand).not.toHaveBeenCalled();
     expect(menu()).toBeNull();
     await act(() => { owners.value = {}; });
