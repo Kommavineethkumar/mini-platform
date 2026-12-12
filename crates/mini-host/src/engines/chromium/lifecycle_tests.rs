@@ -1317,7 +1317,7 @@ async fn resting_page(f: &Fixture, last: &str) -> String {
 /// The frames sent to apps, as the event socket sends them.
 fn frames_emitted(frames: &mut tokio::sync::broadcast::Receiver<Arc<crate::state::Frame>>) -> Vec<Value> {
     let mut out=Vec::new();
-    while let Ok(frame)=frames.try_recv() { out.push(serde_json::from_str(frame.text.as_str()).unwrap()); }
+    while let Ok(frame)=frames.try_recv() { out.push(serde_json::from_str(frame.text().unwrap().as_str()).unwrap()); }
     out
 }
 

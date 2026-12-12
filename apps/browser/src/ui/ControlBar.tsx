@@ -88,11 +88,16 @@ export function ControlBar({ tab }: { tab: Tab }) {
 
 /** One of the person's own tabs while the agent works in it (they said yes for this run): a way to take that back. */
 export function PersonalTabBar({ tab }: { tab: Tab }) {
-  void grants.value;
   const step = agentSteps.value[tab.id];
+  if (tab.agent || !step) return null;
+  return <ActivePersonalTabBar tab={tab} step={step} />;
+}
+
+function ActivePersonalTabBar({ tab, step }: { tab: Tab; step: { text: string; at: number } }) {
+  void grants.value;
   const working = () => { const s = agentSteps.value[tab.id]; return !tab.agent && !!s && Date.now() - s.at <= RECENT_MS && accessGranted(); };
   useTimely(() => String(working()), 3000);
-  if (!step || !working()) return null;
+  if (!working()) return null;
   return (
     <div class="agent-bar" data-mini-region="agent-bar" data-mini-region-label="Agent controls" data-state="driving" role="region" aria-label="Agent controls">
       <span class="ab-mark" aria-hidden="true"><span class="ab-pulse" /><Icon name="agent" size={13} /></span>

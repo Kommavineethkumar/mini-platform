@@ -452,11 +452,17 @@ fn from_json<T: serde::de::DeserializeOwned>(s: &str) -> MiniResult<T> {
 /// `hay.to_lowercase().contains(needle)` for an already lower-cased `needle`, without copying `hay`
 /// (which may be unsealed text that must not be left behind in an unwiped allocation).
 pub(crate) fn contains_folded(hay: &str, needle: &str) -> bool {
-    needle.is_empty()
-        || hay.char_indices().any(|(i, _)| {
-            let mut h = hay[i..].chars().flat_map(char::to_lowercase);
-            needle.chars().all(|c| h.next() == Some(c))
-        })
+    if needle.is_empty() {
+        return true;
+    }
+    if hay.is_ascii() && needle.is_ascii() {
+        let nb = needle.as_bytes();
+        return hay.as_bytes().windows(nb.len()).any(|w| w.eq_ignore_ascii_case(nb));
+    }
+    hay.char_indices().any(|(i, _)| {
+        let mut h = hay[i..].chars().flat_map(char::to_lowercase);
+        needle.chars().all(|c| h.next() == Some(c))
+    })
 }
 
 /// Exclusive upper bound for UTF-8 prefix range scans (`col >= prefix AND col < upper`), enabling SQLite
@@ -2207,18 +2213,33 @@ impl Store {
         let now = now_ms();
         let candidates: Vec<(String, String, i64, Option<String>)> = {
             let conn = self.reader();
-            let mut st = conn
-                .prepare_cached(
-                    "SELECT id, json, consumed, input_hash FROM requests WHERE status = 'allowed' AND action = ?1
-                     AND (actor_json = ?2 OR (task IS NOT NULL AND task = ?3)) ORDER BY created_at DESC LIMIT 50",
-                )
-                .map_err(db_err)?;
-            let r = st
-                .query_map(params![action, actor_json, task], |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-                })
-                .map_err(db_err)?;
-            r.collect::<Result<_, _>>().map_err(db_err)?
+            if once_only {
+                let mut st = conn
+                    .prepare_cached(
+                        "SELECT id, json, consumed, input_hash FROM requests WHERE status = 'allowed' AND consumed = 0 AND action = ?1
+                         AND (actor_json = ?2 OR (task IS NOT NULL AND task = ?3)) AND input_hash IS ?4 ORDER BY created_at DESC LIMIT 50",
+                    )
+                    .map_err(db_err)?;
+                let r = st
+                    .query_map(params![action, actor_json, task, input_hash], |r| {
+                        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                    })
+                    .map_err(db_err)?;
+                r.collect::<Result<_, _>>().map_err(db_err)?
+            } else {
+                let mut st = conn
+                    .prepare_cached(
+                        "SELECT id, json, consumed, input_hash FROM requests WHERE status = 'allowed' AND consumed = 0 AND action = ?1
+                         AND (actor_json = ?2 OR (task IS NOT NULL AND task = ?3)) ORDER BY created_at DESC LIMIT 50",
+                    )
+                    .map_err(db_err)?;
+                let r = st
+                    .query_map(params![action, actor_json, task], |r| {
+                        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                    })
+                    .map_err(db_err)?;
+                r.collect::<Result<_, _>>().map_err(db_err)?
+            }
         };
         for (rid, json, consumed, hash) in candidates {
             let req: ApprovalRequest = self.request_value(&rid, &json)?;
@@ -2579,6 +2600,8 @@ impl Store {
             if let Some((last_id, last_at, _, _, _, _)) = raw.last() {
                 cursor = Some((*last_at, last_id.clone()));
             }
+            let mut matched_ids: Vec<String> = Vec::new();
+            let mut inline_rows: Vec<(String, String)> = Vec::new();
             for (id, _at, kind, action, summary, js) in raw {
                 if let Some(t) = &needle {
                     let hit = contains_folded(&kind, t)
@@ -2593,23 +2616,37 @@ impl Store {
                         continue;
                     }
                 }
-                let js = match js {
-                    Some(js) => js,
-                    None => {
-                        let conn = self.reader();
-                        let mut st = conn
-                            .prepare_cached("SELECT json FROM activity WHERE id = ?1")
-                            .map_err(db_err)?;
-                        match st
-                            .query_row([&id], |r| r.get::<_, String>(0))
-                            .optional()
-                            .map_err(db_err)?
-                        {
-                            Some(js) => js,
-                            None => continue, // deleted since the scan
+                match js {
+                    Some(js) => {
+                        inline_rows.push((id, js));
+                        if out.len() + inline_rows.len() >= limit {
+                            break;
                         }
                     }
-                };
+                    None => {
+                        matched_ids.push(id);
+                        if out.len() + matched_ids.len() >= limit {
+                            break;
+                        }
+                    }
+                }
+            }
+            if !matched_ids.is_empty() {
+                let conn = self.reader();
+                let mut st = conn
+                    .prepare_cached("SELECT json FROM activity WHERE id = ?1")
+                    .map_err(db_err)?;
+                for id in matched_ids {
+                    if let Some(js) = st
+                        .query_row([&id], |r| r.get::<_, String>(0))
+                        .optional()
+                        .map_err(db_err)?
+                    {
+                        inline_rows.push((id, js));
+                    }
+                }
+            }
+            for (id, js) in inline_rows {
                 let ev: ActivityEvent = self.protection.open_with(
                     "activity",
                     &activity_aad(&id, "json"),

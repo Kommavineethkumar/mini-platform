@@ -742,8 +742,11 @@ export function Main() {
     place: placeStep ? { label: placeStep.label, active: placeStep.active } : undefined,
     changes: changeNote && tab ? { label: placeBack?.state === "changed" ? returnLabel(changeNote) : changeLabel(changeNote, Date.now()), count: chipCount(changeNote), open: changePanel.value === tab.id } : undefined,
   };
-  const toolbarJson = JSON.stringify(toolbarState(toolbarInput));
-  useEffect(() => { if (!standalone && ready.value) postShell({ type: "toolbar.state", state: JSON.parse(toolbarJson) }); }, [toolbarJson, ready.value]);
+  const toolbarObj = !standalone && ready.value ? toolbarState(toolbarInput) : null;
+  const toolbarJson = toolbarObj ? JSON.stringify(toolbarObj) : "";
+  const toolbarObjRef = useRef(toolbarObj);
+  toolbarObjRef.current = toolbarObj;
+  useEffect(() => { if (!standalone && ready.value && toolbarObjRef.current) postShell({ type: "toolbar.state", state: toolbarObjRef.current }); }, [toolbarJson, ready.value, standalone]);
   useEffect(() => {
     const id = addressRequest?.id;
     if (id && id === tab?.id && id === tabs.peek().activeId) focusAddress();

@@ -9,10 +9,18 @@ import { CodeCallOpen } from "./copyCall";
 
 const SAFE_URL = /^(https?:|mailto:)/i;
 const WORD = /[A-Za-z0-9]/;
+const INLINE_PATTERN = "(`[^`\\n]+`)|(\\*\\*[^*\\n]+\\*\\*)|(\\[[^\\]\\n]+\\]\\([^)\\s]+\\))|(https?:\\/\\/[^\\s)<>\"']+[^\\s)<>\"'.,;:!?])|(\\*[^*\\n]+\\*|_[^_\\n]+_)|(~~[^~\\n]+~~)";
+const INLINE_RE_POOL = [
+  new RegExp(INLINE_PATTERN, "g"),
+  new RegExp(INLINE_PATTERN, "g"),
+  new RegExp(INLINE_PATTERN, "g"),
+  new RegExp(INLINE_PATTERN, "g"),
+];
 
 function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
   const out: ComponentChildren[] = [];
-  const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]+\]\([^)\s]+\))|(https?:\/\/[^\s)<>"']+[^\s)<>"'.,;:!?])|(\*[^*\n]+\*|_[^_\n]+_)|(~~[^~\n]+~~)/g;
+  const re = INLINE_RE_POOL[depth] ?? new RegExp(INLINE_PATTERN, "g");
+  re.lastIndex = 0;
   let last = 0;
   let m: RegExpExecArray | null;
   let k = key;
@@ -254,25 +262,73 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
   return blocks;
 }
 
+interface SplitCache {
+  text: string;
+  committed: string[];
+  tailStart: number;
+  tailFenced: boolean;
+}
+let splitCache: SplitCache | null = null;
+
+function splitBlocksFrom(text: string, startOffset: number, startFenced: boolean, committedPrefix: string[]): { blocks: string[]; nextCommitted: string[]; nextTailStart: number; nextTailFenced: boolean } {
+  const slice = startOffset > 0 ? text.slice(startOffset) : text;
+  const normalized = slice.includes("\r") ? slice.replace(/\r\n/g, "\n") : slice;
+  const lines = normalized.split("\n");
+  // Track exact line offsets in `text` (only when no \r\n conversion changed indices).
+  const canCacheTail = !slice.includes("\r");
+  const lineOffsets = canCacheTail ? new Int32Array(lines.length) : null;
+  if (lineOffsets) {
+    let off = startOffset;
+    for (let i = 0; i < lines.length; i++) {
+      lineOffsets[i] = off;
+      off += lines[i]!.length + 1;
+    }
+  }
+  const newCommitted: string[] = [];
+  let from = 0;
+  let fenced = startFenced;
+  let lastCommittedStart = startOffset;
+  let lastCommittedFenced = startFenced;
+
+  for (let i = 0; i < lines.length; i++) {
+    if (FENCE.test(lines[i]!)) fenced = !fenced;
+    if (fenced || lines[i]!.trim()) continue;
+    let j = i + 1;
+    while (j < lines.length && !lines[j]!.trim()) j++;
+    if (j >= lines.length || LIST.test(lines[j]!) || /^\s{2,}\S/.test(lines[j]!)) continue;
+    const block = lines.slice(from, i).join("\n").replace(/\n+$/, "");
+    if (block.trim()) newCommitted.push(block);
+    from = j;
+    if (lineOffsets) {
+      lastCommittedStart = lineOffsets[j]!;
+      lastCommittedFenced = fenced;
+    }
+    i = j - 1;
+  }
+  const tail = lines.slice(from).join("\n").replace(/\n+$/, "");
+  const allCommitted = committedPrefix.length ? (newCommitted.length ? [...committedPrefix, ...newCommitted] : committedPrefix) : newCommitted;
+  const blocks = tail.trim() ? [...allCommitted, tail] : allCommitted.slice();
+  return {
+    blocks,
+    nextCommitted: allCommitted,
+    nextTailStart: canCacheTail ? lastCommittedStart : 0,
+    nextTailFenced: canCacheTail ? lastCommittedFenced : false,
+  };
+}
+
 /** The text cut into its top-level blocks: a cut falls on a blank line outside a code fence, unless the next line carries on a list
  * item or is indented under one. Each piece reads the same alone as inside the whole, so a finished one never needs parsing again. */
 export function splitBlocks(text: string): string[] {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  const out: string[] = [];
-  let from = 0;
-  let fenced = false;
-  for (let i = 0; i < lines.length; i++) {
-    if (FENCE.test(lines[i])) fenced = !fenced;
-    if (fenced || lines[i].trim()) continue;
-    let j = i + 1;
-    while (j < lines.length && !lines[j].trim()) j++;
-    if (j >= lines.length || LIST.test(lines[j]) || /^\s{2,}\S/.test(lines[j])) continue;
-    out.push(lines.slice(from, i).join("\n"));
-    from = j;
-    i = j - 1;
+  const c = splitCache;
+  // Fast append-only streaming path: reuse all previously committed blocks and only scan from `tailStart`.
+  if (c && c.tailStart > 0 && text.length >= c.text.length && text.charCodeAt(0) === c.text.charCodeAt(0) && text.charCodeAt(c.tailStart - 1) === c.text.charCodeAt(c.tailStart - 1) && text.startsWith(c.text.slice(0, c.tailStart))) {
+    const res = splitBlocksFrom(text, c.tailStart, c.tailFenced, c.committed);
+    splitCache = { text, committed: res.nextCommitted, tailStart: res.nextTailStart, tailFenced: res.nextTailFenced };
+    return res.blocks;
   }
-  out.push(lines.slice(from).join("\n"));
-  return out.map((b) => b.replace(/\n+$/, "")).filter((b) => b.trim());
+  const res = splitBlocksFrom(text, 0, false, []);
+  splitCache = res.nextTailStart > 0 ? { text, committed: res.nextCommitted, tailStart: res.nextTailStart, tailFenced: res.nextTailFenced } : null;
+  return res.blocks;
 }
 
 /** One top-level block. Memoised on its source, so while a reply streams only the block still growing is parsed again. */

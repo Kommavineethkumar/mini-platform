@@ -7,18 +7,31 @@ export interface ParsedUrl { href: string; protocol: string; host: string; pathn
  * `new URL()` where it exists (browsers), a small http(s) parser where it does not (the worker's QuickJS has no URL).
  * Returns null for anything that is not a well-formed http(s) URL.
  */
+const PARSE_URL_CACHE_MAX = 4096;
+const parseUrlCache = new Map<string, ParsedUrl | null>();
+
 export function parseUrl(raw: string): ParsedUrl | null {
+  const hit = parseUrlCache.get(raw);
+  if (hit !== undefined) return hit;
+  let parsed: ParsedUrl | null;
   const URLCtor = (globalThis as { URL?: typeof URL }).URL;
   if (URLCtor) {
-    try { const u = new URLCtor(raw); return { href: u.href, protocol: u.protocol, host: u.host, pathname: u.pathname, search: u.search }; } catch { return null; }
+    try { const u = new URLCtor(raw); parsed = { href: u.href, protocol: u.protocol, host: u.host, pathname: u.pathname, search: u.search }; } catch { parsed = null; }
+  } else {
+    const m = /^(https?):\/\/([^\/?#\s]+)([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(raw.trim());
+    if (!m) {
+      parsed = null;
+    } else {
+      const protocol = m[1]!.toLowerCase() + ":";
+      const host = m[2]!.replace(/^[^@]*@/, "").toLowerCase();
+      const pathname = (m[3] || "/").replace(/ /g, "%20");
+      const search = (m[4] ?? "").replace(/ /g, "%20");
+      parsed = { href: `${protocol}//${m[2]!.toLowerCase()}${pathname}${search}${m[5] ?? ""}`, protocol, host, pathname, search };
+    }
   }
-  const m = /^(https?):\/\/([^\/?#\s]+)([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(raw.trim());
-  if (!m) return null;
-  const protocol = m[1]!.toLowerCase() + ":";
-  const host = m[2]!.replace(/^[^@]*@/, "").toLowerCase();
-  const pathname = (m[3] || "/").replace(/ /g, "%20");
-  const search = (m[4] ?? "").replace(/ /g, "%20");
-  return { href: `${protocol}//${m[2]!.toLowerCase()}${pathname}${search}${m[5] ?? ""}`, protocol, host, pathname, search };
+  if (parseUrlCache.size >= PARSE_URL_CACHE_MAX) parseUrlCache.clear();
+  parseUrlCache.set(raw, parsed);
+  return parsed;
 }
 
 export const INTERNAL_SCHEME = "mini://";

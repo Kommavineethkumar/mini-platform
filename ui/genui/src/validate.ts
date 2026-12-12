@@ -134,3 +134,42 @@ export function validateSurface(components: ReadonlyMap<string, ComponentDef>, d
 
   return errors.length > MAX_ERRORS ? [...errors.slice(0, MAX_ERRORS), `And ${errors.length - MAX_ERRORS} more problems.`] : errors;
 }
+
+interface BindingCheck {
+  at: string;
+  name: string;
+  spec: PropSpec;
+  path: string;
+}
+
+const bindingCache = new WeakMap<ReadonlyMap<string, ComponentDef>, BindingCheck[]>();
+
+/** Fast incremental validation for `updateDataModel`: skips re-validating the already-verified component tree. */
+export function validateDataModel(components: ReadonlyMap<string, ComponentDef>, data: JsonObject, catalog: Catalog = basicCatalog): string[] {
+  if (JSON.stringify(data).length > LIMITS.size) return [`The data model is too large. The limit is ${LIMITS.size} characters of JSON.`];
+  const errors: string[] = [];
+  if (tooLong(data)) errors.push(`The data model holds a text longer than ${LIMITS.text} characters.`);
+  let checks = bindingCache.get(components);
+  if (!checks) {
+    checks = [];
+    for (const c of components.values()) {
+      const spec = Object.hasOwn(catalog.components, c.component) ? catalog.components[c.component] : undefined;
+      if (!spec) continue;
+      const at = `Component ${quote(c.id)} (${c.component})`;
+      for (const [name, p] of Object.entries(spec.props)) {
+        const v = c[name];
+        if (v !== undefined && v !== null && isBinding(v) && p.bind) {
+          checks.push({ at, name, spec: p, path: v["@path"] });
+        }
+      }
+    }
+    bindingCache.set(components, checks);
+  }
+  for (let i = 0; i < checks.length; i++) {
+    const b = checks[i]!;
+    const now = getAt(data, b.path);
+    const why = now === undefined || now === null ? "" : fault(b.spec, now);
+    if (why) errors.push(`${b.at}: "${b.name}" reads ${quote(b.path)}, and the value there ${why}.`);
+  }
+  return errors.length > MAX_ERRORS ? [...errors.slice(0, MAX_ERRORS), `And ${errors.length - MAX_ERRORS} more problems.`] : errors;
+}

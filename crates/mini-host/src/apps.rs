@@ -326,12 +326,6 @@ pub fn scope_in_context(scope: &Scope, ctx: &Context) -> bool {
     }
 }
 
-/// Which of two installs of one app runs: an enabled install beats a disabled one (a switched-off copy must not hide a working
-/// one), then the more specific scope (project > workspace > organisation > personal).
-fn runs_before(a: &InstalledApp, b: &InstalledApp) -> bool {
-    run_rank(a) > run_rank(b)
-}
-
 /// The order of installs of one app id: enabled first, then (for an id in Mini's namespace) the copy that came from Mini over any
 /// other copy, then the more specific scope. A portal or organisation copy of a `dev.mini.*` id can therefore never win over the
 /// first-party install, whatever its scope; such a copy is refused at install and disabled at startup (see `check_namespace`).
@@ -469,26 +463,32 @@ pub fn list_json_view(state: &HostState, ctx: &Context, view: ManifestView) -> M
 
 pub fn visible_app(state: &HostState, ctx: &Context, id: &str) -> MiniResult<Option<InstalledApp>> {
     let all = state.cached_apps()?;
-    let mut best: Option<InstalledApp> = None;
+    let mut best: Option<(&InstalledApp, bool)> = None;
     for raw in all.iter() {
         if raw.id != id || !in_context(raw, ctx) {
             continue;
         }
-        let app = guarded(raw.clone());
-        match &mut best {
-            Some(existing) if runs_before(&app, existing) => *existing = app,
-            None => best = Some(app),
+        let enabled = raw.enabled && !violates_namespace(raw);
+        match best {
+            Some((existing, existing_enabled)) if run_rank_as(raw, enabled) > run_rank_as(existing, existing_enabled) => {
+                best = Some((raw, enabled));
+            }
+            None => best = Some((raw, enabled)),
             _ => {}
         }
     }
-    Ok(best.map(runtime_guard))
+    Ok(best.map(|(raw, enabled)| {
+        let mut app = raw.clone();
+        app.enabled = enabled;
+        runtime_guard(app)
+    }))
 }
 
 /// The install of `id` most relevant now: visible in the current context, else any install.
 pub fn find_app(state: &HostState, id: &str) -> MiniResult<Option<InstalledApp>> {
     let ctx = state.current_context()?;
     let all = state.cached_apps()?;
-    let mut best: Option<InstalledApp> = None;
+    let mut best: Option<(&InstalledApp, bool)> = None;
     let mut fallback: Option<&InstalledApp> = None;
     for raw in all.iter() {
         if raw.id != id {
@@ -500,14 +500,23 @@ pub fn find_app(state: &HostState, id: &str) -> MiniResult<Option<InstalledApp>>
         if !in_context(raw, &ctx) {
             continue;
         }
-        let app = guarded(raw.clone());
-        match &mut best {
-            Some(existing) if runs_before(&app, existing) => *existing = app,
-            None => best = Some(app),
+        let enabled = raw.enabled && !violates_namespace(raw);
+        match best {
+            Some((existing, existing_enabled)) if run_rank_as(raw, enabled) > run_rank_as(existing, existing_enabled) => {
+                best = Some((raw, enabled));
+            }
+            None => best = Some((raw, enabled)),
             _ => {}
         }
     }
-    Ok(best.or_else(|| fallback.cloned().map(guarded)).map(runtime_guard))
+    Ok(best
+        .map(|(raw, enabled)| {
+            let mut app = raw.clone();
+            app.enabled = enabled;
+            app
+        })
+        .or_else(|| fallback.cloned().map(guarded))
+        .map(runtime_guard))
 }
 
 /// Log each action `preview` that reading the manifest dropped (CONTRACT § 3 "Action previews"): a bad hint never fails an

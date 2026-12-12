@@ -27,6 +27,21 @@ const HIT: &str = r#"(x,y) => {
     tagName:e?.tagName?.toLowerCase(),cursor:e?d.defaultView.getComputedStyle(e).cursor:'default'};
 }"#;
 
+// Lightweight hit test for mousemove cursor updates: only descends shadow roots / same-origin frames and reads cursor.
+const CURSOR_HIT: &str = r#"(x,y) => {
+  let d=document, e=d.elementFromPoint(x,y);
+  for(let n=0;e && n<32;n++) {
+    const child=e.shadowRoot?.elementFromPoint(x,y);
+    if(child && child!==e){e=child;continue;}
+    if(e.tagName==='IFRAME') { try {
+      const r=e.getBoundingClientRect(), next=e.contentDocument;
+      if(next){x-=r.left+e.clientLeft;y-=r.top+e.clientTop;d=next;e=d.elementFromPoint(x,y);continue;}
+    }catch{}}
+    break;
+  }
+  return e?d.defaultView.getComputedStyle(e).cursor:'default';
+}"#;
+
 impl Chromium {
     pub(in crate::engines) fn inspector_title(&self, id: &str, app: &str) -> MiniResult<String> {
         let t = self.tab_of(id, app)?;
@@ -164,7 +179,7 @@ impl Chromium {
             }
         };
         if let Some(frame) = held {
-            self.screencast_frame(id, &frame, None);
+            self.screencast_frame(id, frame, None);
         }
     }
 
@@ -323,8 +338,8 @@ impl Chromium {
 
     pub(super) async fn update_cursor(&self, id: &str, app: &str, x: f64, y: f64) {
         let Ok(t) = self.tab_of(id, app) else { return };
-        if let Ok(v) = self.hit_test(id, app, x, y).await {
-            let cursor = v["cursor"].as_str().filter(|s| *s != "auto").unwrap_or("default");
+        if let Ok(v) = self.eval(id, app, &format!("({CURSOR_HIT})({x},{y})")).await {
+            let cursor = v.as_str().filter(|s| *s != "auto").unwrap_or("default");
             if cursor != t.cursor {
                 self.update(id, |t| t.cursor = cursor.to_owned());
                 self.page_event(app, id, "cursor", json!({"cursor":cursor}));

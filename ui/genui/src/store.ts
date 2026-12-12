@@ -3,7 +3,7 @@
 import { basicCatalog, type Catalog } from "./catalog";
 import { isObject, setAt } from "./pointer";
 import type { ComponentDef, Json, JsonObject } from "./types";
-import { addComponents, validateSurface } from "./validate";
+import { addComponents, validateDataModel, validateSurface } from "./validate";
 
 /** One surface as it stands. Every change makes a new object; nothing in it is mutated afterwards. */
 export interface SurfaceState {
@@ -23,8 +23,8 @@ export interface SurfaceStore {
   ids(): string[];
   /** A local write from an input, at an RFC 6901 pointer. False when the surface or the path does not exist. */
   setData(surfaceId: string, path: string, value: Json): boolean;
-  /** Called after every change; returns the unsubscribe function. */
-  subscribe(listener: () => void): () => void;
+  /** Called after every change (or only changes to `surfaceId` when given); returns the unsubscribe function. */
+  subscribe(listener: () => void, surfaceId?: string): () => void;
 }
 
 const KINDS = ["createSurface", "updateComponents", "updateDataModel", "deleteSurface"];
@@ -32,9 +32,12 @@ const fail = (...errors: string[]): ApplyResult => ({ ok: false, errors });
 
 export function createSurfaceStore(catalog: Catalog = basicCatalog): SurfaceStore {
   const surfaces = new Map<string, SurfaceState>();
-  const listeners = new Set<() => void>();
-  const changed = () => {
-    for (const l of [...listeners]) l();
+  const globalListeners = new Set<() => void>();
+  const surfaceListeners = new Map<string, Set<() => void>>();
+  const changed = (surfaceId: string) => {
+    const scoped = surfaceListeners.get(surfaceId);
+    if (scoped && scoped.size > 0) for (const l of [...scoped]) l();
+    if (globalListeners.size > 0) for (const l of [...globalListeners]) l();
   };
 
   /** The state `kind` leads to (null: the surface goes away), or the sentences saying why it cannot. */
@@ -62,11 +65,16 @@ export function createSurfaceStore(catalog: Catalog = basicCatalog): SurfaceStor
     if (written === undefined) return [`Nothing can be written at "path":${JSON.stringify(body.path)}. Use a JSON Pointer such as "/items/0" that runs through objects and lists.`];
     // null for the whole model empties it, as null anywhere else deletes.
     const dataModel = written ?? {};
-    return isObject(dataModel) ? check({ ...now, dataModel }) : ["The whole data model must be an object."];
+    return isObject(dataModel) ? checkData({ ...now, dataModel }) : ["The whole data model must be an object."];
   }
 
   function check(state: SurfaceState): SurfaceState | string[] {
     const errors = validateSurface(state.components, state.dataModel, catalog);
+    return errors.length ? errors : state;
+  }
+
+  function checkData(state: SurfaceState): SurfaceState | string[] {
+    const errors = validateDataModel(state.components, state.dataModel, catalog);
     return errors.length ? errors : state;
   }
 
@@ -82,7 +90,7 @@ export function createSurfaceStore(catalog: Catalog = basicCatalog): SurfaceStor
     if (Array.isArray(state)) return fail(...state);
     if (state) surfaces.set(surfaceId, state);
     else surfaces.delete(surfaceId);
-    changed();
+    changed(surfaceId);
     return { ok: true, surfaceId };
   }
 
@@ -102,12 +110,21 @@ export function createSurfaceStore(catalog: Catalog = basicCatalog): SurfaceStor
       const dataModel = now && setAt(now.dataModel, path, value);
       if (!now || !isObject(dataModel)) return false;
       surfaces.set(surfaceId, { ...now, dataModel });
-      changed();
+      changed(surfaceId);
       return true;
     },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
+    subscribe(listener, surfaceId) {
+      if (surfaceId !== undefined) {
+        let set = surfaceListeners.get(surfaceId);
+        if (!set) surfaceListeners.set(surfaceId, (set = new Set()));
+        set.add(listener);
+        return () => {
+          set.delete(listener);
+          if (set.size === 0) surfaceListeners.delete(surfaceId);
+        };
+      }
+      globalListeners.add(listener);
+      return () => globalListeners.delete(listener);
     },
   };
 }

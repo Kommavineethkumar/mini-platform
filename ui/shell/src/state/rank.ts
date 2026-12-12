@@ -78,44 +78,146 @@ export function recentItems(items: readonly PaletteItem[], usage: UsageCounts | 
     .map((r) => r.item);
 }
 
-const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "");
+const KIND_RANK: Record<PaletteKind, number> = Object.fromEntries(KIND_ORDER.map((k, i) => [k, i])) as Record<PaletteKind, number>;
+
+// Fast ASCII path avoids expensive NFKD Unicode decomposition + combining mark strip on 99% of strings.
+const NON_ASCII = /[^\x00-\x7f]/;
+const norm = (s: string) => (NON_ASCII.test(s) ? s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "") : s.toLowerCase());
+
+const WORD_SEP = /[\s./_\-:]/;
+function isSep(ch: string): boolean {
+  return ch === " " || ch === "\t" || ch === "\n" || ch === "." || ch === "/" || ch === "_" || ch === "-" || ch === ":" || WORD_SEP.test(ch);
+}
+
+/** 32-bit bitmask of ASCII letters (a-z -> bits 0-25) and digits (0-9 -> bits 26-31 mod 6) for O(1) rejection. */
+function asciiMask(s: string): number {
+  let mask = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c >= 97 && c <= 122) mask |= 1 << (c - 97);
+    else if (c >= 48 && c <= 57) mask |= 1 << (26 + ((c - 48) % 6));
+  }
+  return mask;
+}
 
 /** In-order subsequence match: "tms" matches "Terminal session". Returns a small score or 0. */
 function subsequence(q: string, t: string): number {
   let i = 0, gaps = 0, last = -1;
-  for (let j = 0; j < t.length && i < q.length; j++) {
-    if (t[j] === q[i]) { if (last >= 0 && j - last > 1) gaps++; last = j; i++; }
+  const ql = q.length, tl = t.length;
+  for (let j = 0; j < tl && i < ql; j++) {
+    if (t.charCodeAt(j) === q.charCodeAt(i)) { if (last >= 0 && j - last > 1) gaps++; last = j; i++; }
   }
-  return i === q.length ? Math.max(1, 12 - gaps * 2) : 0;
+  return i === ql ? Math.max(1, 12 - gaps * 2) : 0;
+}
+
+/** Score one normalized query token against an already-normalized string without regex split allocations. */
+function tokenScoreNorm(token: string, t: string, tokenHasSep: boolean): number {
+  if (!t) return 0;
+  if (t === token) return 100;
+  if (t.startsWith(token)) return 80;
+  let pos = t.indexOf(token);
+  if (pos < 0) return subsequence(token, t);
+  if (!tokenHasSep) {
+    while (pos >= 0) {
+      if (pos === 0 || isSep(t[pos - 1]!)) return 62;
+      pos = t.indexOf(token, pos + 1);
+    }
+  }
+  return 45;
 }
 
 /** Score one query token against one string. */
 export function tokenScore(token: string, text: string): number {
-  const t = norm(text);
-  if (!t) return 0;
-  if (t === token) return 100;
-  if (t.startsWith(token)) return 80;
-  if (!t.includes(token)) return subsequence(token, t);
-  return t.split(/[\s./_\-:]+/).some((w) => w.startsWith(token)) ? 62 : 45;
+  return tokenScoreNorm(token, norm(text), WORD_SEP.test(token));
 }
 
-const queryTokens = (query: string) => norm(query).split(/\s+/).filter(Boolean);
+interface NormItem {
+  title: string;
+  titleClean: string;
+  titleMask: number;
+  sub: string;
+  subMask: number;
+  keywords: readonly string[] | undefined;
+  kwMasks: readonly number[] | undefined;
+  allMask: number;
+  titleWords?: string[];
+  keywordSet?: Set<string>;
+}
+
+const normCache = new WeakMap<PaletteItem, NormItem>();
+
+function normalizedOf(item: PaletteItem): NormItem {
+  let cached = normCache.get(item);
+  if (!cached) {
+    const title = norm(item.title);
+    const titleClean = title.trim().replace(/\s+/g, " ");
+    const titleMask = asciiMask(title);
+    const sub = item.sub ? norm(item.sub) : "";
+    const subMask = sub ? asciiMask(sub) : 0;
+    let keywords: string[] | undefined;
+    let kwMasks: number[] | undefined;
+    let kwAll = 0;
+    if (item.keywords?.length) {
+      keywords = new Array<string>(item.keywords.length);
+      kwMasks = new Array<number>(item.keywords.length);
+      for (let i = 0; i < item.keywords.length; i++) {
+        const kn = norm(item.keywords[i]!);
+        keywords[i] = kn;
+        const m = asciiMask(kn);
+        kwMasks[i] = m;
+        kwAll |= m;
+      }
+    }
+    cached = { title, titleClean, titleMask, sub, subMask, keywords, kwMasks, allMask: titleMask | subMask | kwAll };
+    normCache.set(item, cached);
+  }
+  return cached;
+}
+
+interface PreparedToken {
+  text: string;
+  mask: number;
+  hasSep: boolean;
+}
+
+function prepareTokens(query: string): PreparedToken[] {
+  const raw = norm(query).split(/\s+/);
+  const out: PreparedToken[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const text = raw[i]!;
+    if (text) out.push({ text, mask: asciiMask(text), hasSep: WORD_SEP.test(text) });
+  }
+  return out;
+}
 
 /** Total score of an item for a query (every token must match somewhere). 0 = no match. */
 export function scoreItem(item: PaletteItem, query: string, usage?: UsageCounts): number {
-  return scoreTokens(item, queryTokens(query), usage);
+  return scorePrepared(item, prepareTokens(query), usage);
 }
 
-function scoreTokens(item: PaletteItem, tokens: string[], usage?: UsageCounts): number {
+function scorePrepared(item: PaletteItem, tokens: PreparedToken[], usage?: UsageCounts): number {
   if (!tokens.length) return 1;
+  const n = normalizedOf(item);
   let total = 0;
-  for (const tk of tokens) {
-    const title = tokenScore(tk, item.title);
+  for (let ti = 0; ti < tokens.length; ti++) {
+    const tk = tokens[ti]!;
+    const mask = tk.mask;
+    if ((n.allMask & mask) !== mask) return 0;
+    const title = (n.titleMask & mask) === mask ? tokenScoreNorm(tk.text, n.title, tk.hasSep) : 0;
     // An exact keyword can contribute at most 60, and a subtitle at most 50.
     if (title >= 60) { total += title; continue; }
-    const sub = item.sub ? Math.round(tokenScore(tk, item.sub) * 0.5) : 0;
+    const sub = n.sub && (n.subMask & mask) === mask ? Math.round(tokenScoreNorm(tk.text, n.sub, tk.hasSep) * 0.5) : 0;
     let kw = 0;
-    if (item.keywords) for (const k of item.keywords) kw = Math.max(kw, tokenScore(tk, k));
+    if (n.keywords && n.kwMasks) {
+      for (let ki = 0; ki < n.keywords.length; ki++) {
+        if ((n.kwMasks[ki]! & mask) !== mask) continue;
+        const s = tokenScoreNorm(tk.text, n.keywords[ki]!, tk.hasSep);
+        if (s > kw) {
+          kw = s;
+          if (kw === 100) break;
+        }
+      }
+    }
     const best = Math.max(title, sub, Math.round(kw * 0.6));
     if (!best) return 0;
     total += best;
@@ -130,25 +232,38 @@ function scoreTokens(item: PaletteItem, tokens: string[], usage?: UsageCounts): 
  */
 export function rankItems(items: PaletteItem[], query: string, scope: Scope = "all", perKindCap = 6, usage?: UsageCounts): PaletteItem[] {
   const kinds = SCOPE_KINDS[scope];
-  const pool = kinds ? items.filter((i) => kinds.includes(i.kind)) : items;
+  const singleKind = kinds?.length === 1 ? kinds[0] : null;
   if (!query.trim()) {
+    // Single O(N) pass into per-kind buckets instead of 23 full array scans.
+    const buckets = new Map<PaletteKind, PaletteItem[]>();
+    const cap = scope === "all" ? perKindCap : Infinity;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]!;
+      if (singleKind !== null ? item.kind !== singleKind : kinds && !kinds.includes(item.kind)) continue;
+      let b = buckets.get(item.kind);
+      if (!b) buckets.set(item.kind, (b = []));
+      if (b.length < cap) b.push(item);
+    }
     const out: PaletteItem[] = [];
-    for (const k of KIND_ORDER) {
-      const group = pool.filter((i) => i.kind === k);
-      out.push(...(scope === "all" ? group.slice(0, perKindCap) : group));
+    for (let i = 0; i < KIND_ORDER.length; i++) {
+      const b = buckets.get(KIND_ORDER[i]!);
+      if (b) for (let j = 0; j < b.length; j++) out.push(b[j]!);
     }
     return out;
   }
-  const tokens = queryTokens(query);
-  const matches = [];
-  for (const item of pool) {
-    const s = scoreTokens(item, tokens, usage);
-    if (s > 0) matches.push({ item, s });
+  const tokens = prepareTokens(query);
+  const matches: { item: PaletteItem; s: number; k: number }[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]!;
+    if (singleKind !== null ? item.kind !== singleKind : kinds && !kinds.includes(item.kind)) continue;
+    const s = scorePrepared(item, tokens, usage);
+    if (s > 0) matches.push({ item, s, k: KIND_RANK[item.kind] });
   }
   // The stable sort preserves source order for equal scores within a kind.
-  return matches
-    .sort((a, b) => b.s - a.s || KIND_ORDER.indexOf(a.item.kind) - KIND_ORDER.indexOf(b.item.kind))
-    .map((r) => r.item);
+  matches.sort((a, b) => b.s - a.s || a.k - b.k);
+  const out = new Array<PaletteItem>(matches.length);
+  for (let i = 0; i < matches.length; i++) out[i] = matches[i]!.item;
+  return out;
 }
 
 /**
@@ -167,36 +282,41 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
   if (!q) return groups;
   const command = (i: PaletteItem) => i.id.startsWith("command:") || i.id.startsWith("system:");
   const tokens = q.split(" ");
+  const multiWordEligible = tokens.length >= 2 && tokens.every((w) => w.length >= 3);
+  const tailNeedle = q.length >= 4 ? ` ${q}` : "";
   const rank = (i: PaletteItem): number => {
     const page = i.id.startsWith("page:");
     // an app named in full ("Vault", "Notes") opens the app, not an action that mentions it
     const app = i.kind === "app" && i.id.startsWith("app:");
     if (!page && !app && !command(i)) return 0;
-    const t = norm(i.title).trim().replace(/\s+/g, " ");
+    const n = normalizedOf(i);
+    const t = n.titleClean;
     if (t === q) return page || app ? 3 : 4;
     if (q.length >= 4 && t.startsWith(q)) return page || app ? 1 : 2;
     if (app) return 0;
     // a command named by its object ("inbox" for "Open inbox"): frames without a top bar reach it only from here
-    if (!page && q.length >= 4 && t.endsWith(` ${q}`)) return 2;
+    if (!page && tailNeedle && t.endsWith(tailNeedle)) return 2;
     // a command named in its own words, in any order ("toggle theme" for "Toggle Light / Dark Appearance", whose
     // keywords say "theme"): every word starts a title word or is one of its keywords, and at least one is in the title
-    if (!page && tokens.length >= 2 && tokens.every((w) => w.length >= 3)) {
-      const words = t.split(/[\s./_\-:]+/).filter(Boolean);
-      const keys = new Set((i.keywords ?? []).map((k) => norm(k)));
+    if (!page && multiWordEligible) {
+      const words = (n.titleWords ??= t.split(/[\s./_\-:]+/).filter(Boolean));
+      const keys = (n.keywordSet ??= new Set(n.keywords ?? []));
       const inTitle = (w: string) => words.some((x) => x.startsWith(w));
       if (tokens.some(inTitle) && tokens.every((w) => inTitle(w) || keys.has(w))) return 2;
     }
     return 0;
   };
   let best: { gi: number; hit: PaletteItem; r: number } | null = null;
-  groups.forEach((g, gi) => {
-    for (const i of g.items) {
+  for (let gi = 0; gi < groups.length; gi++) {
+    const g = groups[gi]!;
+    for (let j = 0; j < g.items.length; j++) {
+      const i = g.items[j]!;
       const r = rank(i);
       if (r && (!best || r > best.r || (r === best.r && r === 1 && i.title.length < best.hit.title.length))) best = { gi, hit: i, r };
     }
-  });
+  }
   if (!best) return groups;
-  const { gi, hit } = best as { gi: number; hit: PaletteItem };
+  const { gi, hit } = best;
   const g = groups[gi]!;
   const lead = { ...g, items: [hit, ...g.items.filter((i) => i !== hit)] };
   return [lead, ...groups.filter((_, j) => j !== gi)];
@@ -204,10 +324,18 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
 
 /** Group a ranked list into labelled sections while keeping the global order stable inside each group. */
 export function groupByKind(items: PaletteItem[]): { kind: PaletteKind; title: string; items: PaletteItem[] }[] {
+  const buckets = new Map<PaletteKind, PaletteItem[]>();
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]!;
+    let b = buckets.get(item.kind);
+    if (!b) buckets.set(item.kind, (b = []));
+    b.push(item);
+  }
   const out: { kind: PaletteKind; title: string; items: PaletteItem[] }[] = [];
-  for (const k of KIND_ORDER) {
-    const g = items.filter((i) => i.kind === k);
-    if (g.length) out.push({ kind: k, title: KIND_TITLE[k], items: g });
+  for (let i = 0; i < KIND_ORDER.length; i++) {
+    const k = KIND_ORDER[i]!;
+    const g = buckets.get(k);
+    if (g && g.length) out.push({ kind: k, title: KIND_TITLE[k], items: g });
   }
   return out;
 }

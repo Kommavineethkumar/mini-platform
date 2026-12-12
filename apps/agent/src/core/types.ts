@@ -1111,6 +1111,8 @@ export interface QueuedMessage {
 
 export interface KvStore {
   compareExchange?(key: string, expected: unknown | undefined, replacement: unknown | undefined): Promise<boolean>;
+  /** Atomic multi-key compare-and-swap (a key with `value === undefined` is checked only unless `expected !== undefined`, in which case it is deleted). */
+  compareExchangeMany?(ops: readonly { key: string; expected: unknown | undefined; value: unknown | undefined }[]): Promise<boolean>;
   get<T = unknown>(key: string): Promise<T | undefined>;
   /** Several keys in one round trip, in `keys`' order (missing keys are `undefined`). Optional: callers fall back to `get`. */
   getMany?(keys: readonly string[]): Promise<unknown[]>;

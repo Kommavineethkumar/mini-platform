@@ -49,12 +49,24 @@ pub(crate) const FRAME_EVENT: &str = "webview.frame";
 /// revocation watch) would deep-copy each picture only to drop it. Only the owning app's tokens ever see a frame.
 pub struct Frame {
     pub app_id: String,
-    /// The event as a text socket sends it.
-    pub text: axum::extract::ws::Utf8Bytes,
+    /// The event as a text socket sends it. Serialised lazily on first text read when `binary` is present,
+    /// so binary-only viewers skip the per-frame JSON serialisation of the base64 picture.
+    text: std::sync::OnceLock<Option<axum::extract::ws::Utf8Bytes>>,
+    /// Kept only when `text` was deferred (moved by value from `send_frame`, zero clone).
+    event: Option<Event>,
     /// The same frame in the binary form of [`frame_wire`](crate::engines::chromium::frame_wire), encoded once and shared
     /// by every socket that asked for binary frames (ws.rs, `?frames=binary`). `None` when no such socket was open as
     /// the frame was sent, or when the binary form cannot carry it; those sockets then get `text`, which they also read.
     pub binary: Option<bytes::Bytes>,
+}
+
+impl Frame {
+    /// The event serialised as JSON text, computed at most once and shared across text sockets.
+    pub fn text(&self) -> Option<axum::extract::ws::Utf8Bytes> {
+        self.text
+            .get_or_init(|| self.event.as_ref().and_then(|ev| serde_json::to_string(ev).ok()).map(Into::into))
+            .clone()
+    }
 }
 
 /// Held by an event socket that takes `webview.frame` as binary messages, for as long as it wants frames. While any is
@@ -295,7 +307,7 @@ impl HostState {
 
     pub fn emit(&self, event: Event) {
         if event.kind == FRAME_EVENT {
-            self.send_frame(&event);
+            self.send_frame(event);
             return;
         }
         if matches!(
@@ -310,18 +322,27 @@ impl HostState {
     }
 
     /// Send a `webview.frame` to its app's event sockets: the frame as sent, `None` when it went nowhere.
-    pub(crate) fn send_frame(&self, event: &Event) -> Option<Arc<Frame>> {
+    pub(crate) fn send_frame(&self, event: Event) -> Option<Arc<Frame>> {
         // Nobody is listening: not even the serialisation is needed. A frame without an owner has no app to go to.
         if self.frames.receiver_count() == 0 {
             return None;
         }
-        let (Some(app_id), Ok(text)) = (event.app_id.clone(), serde_json::to_string(event)) else { return None };
+        let app_id = event.app_id.clone()?;
         // Encoded once here, for every binary socket of the app to share; skipped while there is none.
         let binary = (self.binary_frame_sockets.load(Ordering::Relaxed) > 0)
             .then(|| crate::engines::chromium::frame_wire::encode_fields(&event.payload))
             .flatten()
             .map(bytes::Bytes::from);
-        let frame = Arc::new(Frame { app_id, text: text.into(), binary });
+        let text = std::sync::OnceLock::new();
+        let kept_event = if binary.is_some() {
+            // Defer JSON serialisation until a text socket actually asks for it.
+            Some(event)
+        } else {
+            let Ok(s) = serde_json::to_string(&event) else { return None };
+            let _ = text.set(Some(s.into()));
+            None
+        };
+        let frame = Arc::new(Frame { app_id, text, event: kept_event, binary });
         self.frames.send(frame.clone()).ok().map(|_| frame)
     }
 

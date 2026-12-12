@@ -832,12 +832,33 @@ export class Controller {
     };
   }
 
-  /** A streamed token: the run's own listeners redraw it now, and the rest of the view (the list, the composer, the
-   * inspector) catches up once per `STREAM_NOTIFY_MS` instead of once per token. Any `set` in between catches them up too. */
+  private pendingRunFrames = new Set<string>();
+  private runFrameRaf = 0;
+
+  private flushRunFrames() {
+    this.runFrameRaf = 0;
+    if (!this.pendingRunFrames.size) return;
+    const ids = [...this.pendingRunFrames];
+    this.pendingRunFrames.clear();
+    for (let i = 0; i < ids.length; i++) {
+      const own = this.runListeners.get(ids[i]!);
+      if (own) for (const l of [...own]) l();
+    }
+  }
+
+  /** A streamed token: the run's own listeners redraw at most once per animation frame, and the rest of the view
+   * catches up once per `STREAM_NOTIFY_MS` instead of once per token. Any `set` in between catches them up too. */
   private streamed(runId: string, run: Run) {
     this.state = { ...this.state, runs: { ...this.state.runs, [runId]: run } };
     const own = this.runListeners.get(runId);
-    if (own) for (const l of [...own]) l();
+    if (own && own.size) {
+      if (typeof requestAnimationFrame === "function") {
+        this.pendingRunFrames.add(runId);
+        if (!this.runFrameRaf) this.runFrameRaf = requestAnimationFrame(() => this.flushRunFrames());
+      } else {
+        for (const l of [...own]) l();
+      }
+    }
     if (this.streamNotify === undefined && !this.disposed) {
       this.streamNotify = setTimeout(() => {
         this.streamNotify = undefined;
@@ -847,6 +868,11 @@ export class Controller {
   }
 
   set(patch: Partial<UiState>) {
+    if (this.runFrameRaf && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(this.runFrameRaf);
+      this.runFrameRaf = 0;
+      this.pendingRunFrames.clear();
+    }
     if (this.streamNotify !== undefined) { clearTimeout(this.streamNotify); this.streamNotify = undefined; }
     const chips = "attachments" in patch && patch.attachments !== this.state.attachments;
     if ("failedSend" in patch) this.failedSendGen++;

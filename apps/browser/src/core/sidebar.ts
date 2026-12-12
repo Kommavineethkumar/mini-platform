@@ -232,6 +232,90 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
   return e;
 }
 
+/** Cache built entries and serialized bodies per Tab object when all entry inputs are unchanged. */
+interface CachedTabEntry {
+  index: number;
+  active: boolean;
+  isStateActive: boolean;
+  loading: boolean;
+  audible: boolean;
+  asking: string | undefined;
+  mute: TabMuteStatus | undefined;
+  owner: EntryEnv["owners"] extends Record<string, infer V> | undefined ? V | undefined : undefined;
+  group: Group | undefined;
+  groupsRef: readonly Group[];
+  parent: string | undefined;
+  openerPrivate: boolean | undefined;
+  originalId: string | undefined;
+  originalPrivate: boolean | undefined;
+  icon: string | undefined;
+  enginesRef: EngineMenuCtx | undefined;
+  inspect: boolean;
+  entry: SidebarEntry;
+  bodyJson: string | undefined;
+}
+const tabEntryCache = new WeakMap<Tab, CachedTabEntry>();
+const entryBodyJson = new WeakMap<SidebarEntry, string>();
+
+/** Build an entry for `t`, reusing the previous SidebarEntry (and cached body JSON) when nothing it reads changed. */
+function cachedTabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, ix: StateIndex): SidebarEntry {
+  const g = t.group ? ix.groups.get(t.group) : undefined;
+  const parent = t.parentId && t.parentId !== t.id && ix.tabs.has(t.parentId) ? t.parentId : undefined;
+  const opener = parent ? ix.tabs.get(parent) : undefined;
+  const original = t.forkedFrom && t.forkedFrom !== t.id ? ix.tabs.get(t.forkedFrom) : undefined;
+  const owner = env.owners?.[t.id];
+  const mute = env.mute?.[t.id];
+  const active = env.activeId === t.id && !t.snoozedUntil;
+  const isStateActive = t.id === s.activeId;
+  const loading = Boolean(owner?.loading ?? env.loading?.has(t.id));
+  const audible = Boolean((owner?.audible ?? env.audible?.has(t.id)) && !(t.muted && !mute));
+  const asking = owner ? owner.asking : env.asking?.[t.id];
+  const inspect = !!env.inspect?.(t.id);
+  const host = t.private ? "" : hostOf(t.url);
+  const icon = host ? env.icons?.[host] : undefined;
+
+  const prev = tabEntryCache.get(t);
+  if (
+    prev &&
+    prev.index === index &&
+    prev.active === active &&
+    prev.isStateActive === isStateActive &&
+    prev.loading === loading &&
+    prev.audible === audible &&
+    prev.asking === asking &&
+    prev.mute === mute &&
+    prev.owner === owner &&
+    prev.group === g &&
+    prev.groupsRef === s.groups &&
+    prev.parent === parent &&
+    prev.openerPrivate === opener?.private &&
+    prev.originalId === original?.id &&
+    prev.originalPrivate === original?.private &&
+    prev.icon === icon &&
+    prev.enginesRef === env.engines &&
+    prev.inspect === inspect
+  ) {
+    // Strip any previously attached thumbnail before buildEntries applies the thumbnail budget.
+    if (prev.entry.thumbnail !== undefined) {
+      const body = entryBodyJson.get(prev.entry);
+      const cloned: SidebarEntry = { ...prev.entry };
+      delete cloned.thumbnail;
+      if (body !== undefined) entryBodyJson.set(cloned, body);
+      prev.entry = cloned;
+    }
+    return prev.entry;
+  }
+
+  const entry = tabToEntry(t, s, index, env, ix);
+  tabEntryCache.set(t, {
+    index, active, isStateActive, loading, audible, asking, mute, owner,
+    group: g, groupsRef: s.groups, parent, openerPrivate: opener?.private,
+    originalId: original?.id, originalPrivate: original?.private,
+    icon, enginesRef: env.engines, inspect, entry, bodyJson: undefined,
+  });
+  return entry;
+}
+
 /** All entries, in tab order. Thumbnails are attached within a size budget (the active tab never gets one: it is on screen). */
 export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
   const preview = s.tabs.find(t => t.peek && t.id === env.activeId);
@@ -246,13 +330,22 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
     tabs = tabs.filter((t) => keep.has(t.id));
   }
   const ix = indexState({ ...s, tabs });
-  const entries = tabs.map((t, i) => tabToEntry(t, s, i, env, ix));
+  const entries = tabs.map((t, i) => cachedTabToEntry(t, s, i, env, ix));
   let budget = MAX_THUMBS_BYTES;
-  for (const e of entries.filter(row => env.thumbs?.[row.id]).sort((a, b) => (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0))) {
-    const th = env.thumbs?.[e.id];
-    if (!th || ix.tabs.get(e.id)?.private || e.state?.active || th.length > MAX_THUMB || !th.startsWith("data:image/") || th.length > budget) continue;
-    budget -= th.length;
-    e.thumbnail = th;
+  if (env.thumbs) {
+    const withThumb: SidebarEntry[] = [];
+    for (let i = 0; i < entries.length; i++) {
+      const row = entries[i]!;
+      if (env.thumbs[row.id]) withThumb.push(row);
+    }
+    withThumb.sort((a, b) => (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0));
+    for (let i = 0; i < withThumb.length; i++) {
+      const e = withThumb[i]!;
+      const th = env.thumbs[e.id];
+      if (!th || ix.tabs.get(e.id)?.private || e.state?.active || th.length > MAX_THUMB || !th.startsWith("data:image/") || th.length > budget) continue;
+      budget -= th.length;
+      e.thumbnail = th;
+    }
   }
   return entries;
 }
@@ -300,14 +393,21 @@ export type SentEntries = ReadonlyMap<string, SentEntry>;
 export function diffEntries(prev: SentEntries, next: SidebarEntry[]): { upsert: SidebarEntry[]; remove: string[]; json: Map<string, SentEntry> } {
   const json = new Map<string, SentEntry>();
   const upsert: SidebarEntry[] = [];
-  for (const e of next) {
-    const { thumbnail, icon, ...rest } = e;
-    const sent: SentEntry = { body: JSON.stringify(rest), thumb: thumbnail, icon };
+  for (let i = 0; i < next.length; i++) {
+    const e = next[i]!;
+    let body = entryBodyJson.get(e);
+    if (body === undefined) {
+      const { thumbnail: _t, icon: _i, ...rest } = e;
+      body = JSON.stringify(rest);
+      entryBodyJson.set(e, body);
+    }
+    const sent: SentEntry = { body, thumb: e.thumbnail, icon: e.icon };
     json.set(e.id, sent);
     const was = prev.get(e.id);
     if (!was || was.body !== sent.body || was.thumb !== sent.thumb || was.icon !== sent.icon) upsert.push(e);
   }
-  const remove = [...prev.keys()].filter((id) => !json.has(id));
+  const remove: string[] = [];
+  for (const id of prev.keys()) if (!json.has(id)) remove.push(id);
   return { upsert, remove, json };
 }
 

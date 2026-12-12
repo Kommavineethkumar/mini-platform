@@ -741,8 +741,27 @@ export function installGlassBridge(opts: { dark: () => boolean }): void {
   // main.tsx replaces `__MINI_SHELL__` after the imports ran: add ours again once it did.
   queueMicrotask(hook);
   setTimeout(hook, 0);
-  trackGlassKey(w);
-  if (!isDesktop()) return;
+  // Only install the continuous desktop key-state tracker while Liquid Glass is active on desktop; otherwise
+  // sync once on focus/blur/visibilitychange with zero pointermove or 500ms polling overhead.
+  if (!isDesktop()) {
+    const syncOnce = () => syncGlassKey(w.document, w.document.hasFocus());
+    w.addEventListener("focus", syncOnce);
+    w.addEventListener("blur", syncOnce);
+    w.document.addEventListener("visibilitychange", syncOnce);
+    syncOnce();
+    return;
+  }
+  let stopKeyTrack: (() => void) | null = null;
+  effect(() => {
+    const on = active.value;
+    if (on && !stopKeyTrack) {
+      stopKeyTrack = trackGlassKey(w);
+    } else if (!on && stopKeyTrack) {
+      stopKeyTrack();
+      stopKeyTrack = null;
+      syncGlassKey(w.document, w.document.hasFocus());
+    }
+  });
   probeGlassMachine();
 
   effect(() => {

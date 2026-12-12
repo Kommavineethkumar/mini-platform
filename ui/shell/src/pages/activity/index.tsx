@@ -41,7 +41,7 @@ export function ActivityPage(props: PageProps) {
   // Several events can land together: reload once. A slow poll stays as the fallback for a dropped socket.
   const reloadTimer = useRef<ReturnType<typeof setTimeout>>();
   const refresh = () => { void events.reload(); void stats.reload(); };
-  useWatch(() => activityTick.value, () => { clearTimeout(reloadTimer.current); reloadTimer.current = setTimeout(refresh, 150); });
+  useWatch(() => activityTick.value, () => { clearTimeout(reloadTimer.current); reloadTimer.current = setTimeout(refresh, 400); });
   useVisiblePoll(refresh, FALLBACK_POLL_MS);
   useEffect(() => () => clearTimeout(reloadTimer.current), []);
   // Copy as call (labs.copycall): the log is the call stream. Each action call can give its `mini call` line (placeholders from
@@ -49,21 +49,28 @@ export function ActivityPage(props: PageProps) {
   const callOn = labCopyCall.value;
   const callsShown = useCallsShown();
   const catalog = useLoad(() => (callOn ? api.actions() : Promise.resolve([] as ActionInfo[])), [callOn, apps.data?.length]);
-  const actionOf = (appId: string, id: string): KnownAction | undefined =>
-    catalog.data?.find((a) => a.appId === appId && a.id === id) ?? apps.data?.find((x) => x.id === appId)?.manifest.actions?.find((a) => a.id === id);
+  const actionMap = useMemo(() => {
+    const m = new Map<string, KnownAction>();
+    for (const x of apps.data ?? []) {
+      for (const a of x.manifest.actions ?? []) m.set(`${x.id}\0${a.id}`, a);
+    }
+    for (const a of catalog.data ?? []) m.set(`${a.appId}\0${a.id}`, a);
+    return m;
+  }, [catalog.data, apps.data]);
+  const actionOf = (appId: string, id: string): KnownAction | undefined => actionMap.get(`${appId}\0${id}`);
   const callOf = (e: ActivityEvent) => (callOn ? activityCall(e, actionOf) : null);
   const originOf = (e: ActivityEvent) => (callOn ? callOrigin(e, isWindowCall) : null);
   const routeId = typeof props.params?.id === "string" && props.params.id ? (props.params.id as string) : typeof props.params?.sub === "string" && props.params.sub ? (props.params.sub as string) : undefined;
   useEffect(() => { if (routeId) setSel(routeId); }, [routeId]);
 
-  const names = appNames(apps.data);
+  const names = useMemo(() => appNames(apps.data), [apps.data]);
   const tree = useContexts();
   const all = events.data ?? [];
   const rows = useMemo(() => applyFilter(all, { actor, app, q, range }), [all, actor, app, q, range]);
-  const sum = summarize(stats.data, all);
-  const grid = heatDays(stats.data?.days ?? []);
-  const busy = busiestWeekday(stats.data?.days ?? []);
-  const selected = all.find((e) => e.id === sel);
+  const sum = useMemo(() => summarize(stats.data, all), [stats.data, all]);
+  const grid = useMemo(() => heatDays(stats.data?.days ?? []), [stats.data?.days]);
+  const busy = useMemo(() => busiestWeekday(stats.data?.days ?? []), [stats.data?.days]);
+  const selected = useMemo(() => (sel ? all.find((e) => e.id === sel) : undefined), [all, sel]);
   // Pre-mended, STA-07: a refused action says which rule stopped it and opens that rule in the Trust ledger.
   const denial = labPremended.value && selected?.result === "denied" ? readDenial(selected.detail?.error) : undefined;
   // Pre-mended (STA-14, STA-17, STA-21 in the record): a failed action says why, what is safe and the one thing to do. Its
@@ -74,10 +81,10 @@ export function ActivityPage(props: PageProps) {
   const selCall = selected ? callOf(selected) : null;
   const selOrigin = selected ? originOf(selected) : null;
 
-  const who = whoOptions(externalAgents(all, connected.data ?? []));
+  const who = useMemo(() => whoOptions(externalAgents(all, connected.data ?? [])), [all, connected.data]);
   // A link to one agent that the log and the list do not know yet still filters, under its id.
-  const whoItems = who.some((o) => o.value === actor) ? who : [...who, { value: actor, label: actor === "agent" ? "Any agent" : actor.startsWith("ext:") ? actor.slice(4) : actor }];
-  const appOptions = [{ value: "", label: "Any app" }, ...[...new Set(all.map((e) => e.appId).filter(Boolean) as string[])].map((id) => ({ value: id, label: names[id] ?? id }))];
+  const whoItems = useMemo(() => (who.some((o) => o.value === actor) ? who : [...who, { value: actor, label: actor === "agent" ? "Any agent" : actor.startsWith("ext:") ? actor.slice(4) : actor }]), [who, actor]);
+  const appOptions = useMemo(() => [{ value: "", label: "Any app" }, ...[...new Set(all.map((e) => e.appId).filter(Boolean) as string[])].map((id) => ({ value: id, label: names[id] ?? id }))], [all, names]);
 
   const doExport = () => {
     const { name, body } = exportPayload(rows, names);
@@ -121,13 +128,14 @@ export function ActivityPage(props: PageProps) {
 
         {events.error && !events.data ? <ErrorState error={events.error} cause={events.cause} onRetry={events.reload} title="Mini cannot load activity" safe="Nothing was changed. Mini was only reading the activity log." />
           : events.loading && !events.data ? <Loading rows={6} />
-          : <Table<ActivityEvent> rows={rows} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)}
+          : <Table<ActivityEvent> rows={rows} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)}
               empty={<Empty icon="chart" title={all.length ? "No events match" : "No activity yet"} sub={all.length ? "Try a wider time range or clear the search." : "Everything agents and apps do is recorded here."} action={all.length ? <Button onClick={() => { setQ(""); setActor("all"); setApp(""); setRange("90d"); }}>Clear filters</Button> : undefined} />}
               columns={[
                 { key: "t", title: "Time", width: 110, render: (e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span> },
                 { key: "who", title: "Who", width: 170, render: (e) => {
-                  const tag = originOf(e)?.tag;
-                  return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><span style={{ color: actorGroup(e.actor) === "agent" ? "var(--agent)" : "var(--muted)", display: "flex" }}><Icon name={actorIcon(e.actor)} size={14} /></span>{actorLabel(e.actor, names)}{tag && <span class="muted" data-call-origin={originOf(e)?.kind} style={{ fontSize: "var(--fs-meta)" }}>{tag}</span>}</span>;
+                  const origin = originOf(e);
+                  const tag = origin?.tag;
+                  return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><span style={{ color: actorGroup(e.actor) === "agent" ? "var(--agent)" : "var(--muted)", display: "flex" }}><Icon name={actorIcon(e.actor)} size={14} /></span>{actorLabel(e.actor, names)}{tag && <span class="muted" data-call-origin={origin?.kind} style={{ fontSize: "var(--fs-meta)" }}>{tag}</span>}</span>;
                 } },
                 { key: "what", title: "What", render: (e) => {
                   const call = callsShown ? callOf(e) : null;

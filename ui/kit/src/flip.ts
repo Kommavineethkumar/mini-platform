@@ -96,7 +96,7 @@ export function useFlip<T extends HTMLElement>(keys: readonly string[], containe
     }
     // Commit all starting transforms together before the animation frame.
     if (moved.length) void root.getBoundingClientRect();
-  });
+  }, [sig, selector, duration]);
 
   useLayoutEffect(() => () => { for (const el of [...flying.current]) flights.get(el)?.(); }, []);
 }

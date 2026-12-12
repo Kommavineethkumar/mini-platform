@@ -401,7 +401,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
   useEffect(() => { resetHistoryChanges(); }, []);
   useEffect(() => { if (lookOn) void lookUpHistoryChanges(rows, viewer); }, [rows, lookOn, viewer?.private, viewer?.agent]);
   const now = Date.now();
-  const time = (t: number) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  const time = (t: number) => HIST_TIME_FMT.format(t);
   return (
     <div class="int"><div class="int-in">
       <PageHead icon="history" title="History" sub={`mini://history · ${allHistory.value.length.toLocaleString()} pages`}
@@ -443,6 +443,8 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
   );
 }
 
+const HIST_TIME_FMT = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+
 /**
  * The Bookmarks page. `viewer` is the tab it is shown in: with Look again on (Labs), a bookmark whose page holds changes not looked at
  * yet in that tab's profile wears the count, and a plain click opens it at the change in a new tab (`onOpenAtChange`); Option-click
@@ -469,13 +471,25 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
   const [renamed, setRenamed] = useState<Renamed | null>(null);
   const b = bookmarks.value;
   const folder = selectedFolder === "none" || b.folders.some(f => f.id === selectedFolder) ? selectedFolder : "all";
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-  const items = b.items.filter((x) => (folder === "all" || (folder === "none" ? !x.folder : x.folder === folder))
-    && words.every((w) => `${x.title} ${x.url}`.toLowerCase().includes(w)));
+  const words = useMemo(() => search.toLowerCase().split(/\s+/).filter(Boolean), [search]);
+  const items = useMemo(() => b.items.filter((x) => (folder === "all" || (folder === "none" ? !x.folder : x.folder === folder))
+    && words.every((w) => x.title.toLowerCase().includes(w) || x.url.toLowerCase().includes(w))), [b.items, folder, words]);
+  const folderCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    let unfiled = 0;
+    for (let i = 0; i < b.items.length; i++) {
+      const f = b.items[i]!.folder;
+      if (!f) unfiled++;
+      else counts.set(f, (counts.get(f) ?? 0) + 1);
+    }
+    return { unfiled, counts };
+  }, [b.items]);
+  const folderOptions = useMemo(() => [{ value: "", label: "Unfiled" }, ...b.folders.map((f) => ({ value: f.id, label: f.name }))], [b.folders]);
+  const itemsUrlKey = useMemo(() => items.map((x) => x.url).join("\n"), [items]);
   // Look again: one local read per row shown, afresh each time the page is shown.
   const lookOn = lookAgainOn.value && !!onOpenAtChange;
   useEffect(() => { resetTileChanges(); }, [viewer?.id, viewer?.profile, lookOn]);
-  useEffect(() => { if (lookOn) void lookUpTileChanges(items.map((x) => x.url), viewer); }, [items.map((x) => x.url).join("\n"), lookOn, viewer?.id, viewer?.profile, viewer?.private, viewer?.agent]);
+  useEffect(() => { if (lookOn) void lookUpTileChanges(items.map((x) => x.url), viewer); }, [itemsUrlKey, lookOn, viewer?.id, viewer?.profile, viewer?.private, viewer?.agent]);
   const rename = async (r: Renamed, undoing = false) => {
     setRenaming(null);
     setFolderProblem("");
@@ -564,12 +578,12 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
       <div style={{ display: "flex", gap: "var(--sp-6)", alignItems: "flex-start" }}>
         <nav aria-label="Folders" style={{ width: 200, flex: "none", display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
           {nav("all", "All bookmarks", b.items.length)}
-          {nav("none", "Unfiled", b.items.filter((x) => !x.folder).length)}
+          {nav("none", "Unfiled", folderCounts.unfiled)}
           {b.folders.map((f) => (
             <div style={{ display: "flex", alignItems: "center" }} key={f.id}>
               {renaming?.kind === "folder" && renaming.id === f.id
                 ? <RenameField value={f.name} label={`New name for folder ${f.name}`} onCancel={() => setRenaming(null)} onSave={(to) => void rename({ kind: "folder", id: f.id, from: f.name, to })} />
-                : <div style={{ flex: 1, minWidth: 0 }}>{nav(f.id, f.name, b.items.filter((x) => x.folder === f.id).length)}</div>}
+                : <div style={{ flex: 1, minWidth: 0 }}>{nav(f.id, f.name, folderCounts.counts.get(f.id) ?? 0)}</div>}
               <IconButton icon="edit" label={`Rename folder ${f.name}`} size={13} disabled={creating || deletingFolder} onClick={() => setRenaming({ kind: "folder", id: f.id })} />
               <IconButton icon="trash" label={`Delete folder ${f.name}`} size={13} disabled={creating || deletingFolder} onClick={() => void removeFolder(f.id)} />
             </div>
@@ -603,7 +617,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
                 ); })()}
               <IconButton icon="edit" label={`Rename bookmark ${x.title}`} size={13} onClick={() => setRenaming({ kind: "bookmark", id: x.id })} />
               {b.folders.length > 0 && (
-                <div style={{ width: 130 }}><Select value={x.folder ?? ""} onChange={(v) => void moveToFolder(x.id, v || null)} options={[{ value: "", label: "Unfiled" }, ...b.folders.map((f) => ({ value: f.id, label: f.name }))]} /></div>
+                <div style={{ width: 130 }}><Select value={x.folder ?? ""} onChange={(v) => void moveToFolder(x.id, v || null)} options={folderOptions} /></div>
               )}
               <IconButton icon="trash" label={`Remove bookmark ${x.title}`} size={13} disabled={removing.has(x.id)} onClick={() => void removeBookmark(x.id)} />
             </div>

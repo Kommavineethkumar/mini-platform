@@ -1212,12 +1212,10 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
     g.set(
         "__mini_random",
         Function::new(ctx.clone(), |n: usize| {
+            use rand::RngCore;
             let n = n.min(65536);
-            let mut out = Vec::with_capacity(n);
-            while out.len() < n {
-                out.extend_from_slice(uuid::Uuid::new_v4().as_bytes());
-            }
-            out.truncate(n);
+            let mut out = vec![0u8; n];
+            rand::rng().fill_bytes(&mut out);
             out
         })?,
     )?;
@@ -1627,7 +1625,7 @@ async fn run_job(job: Job, limits: Limits, rt_pool: RuntimePool, mut share: Load
         other => other,
     };
     if line_count > 0 {
-        env.log_activity(ActivityEvent {
+        let ev = ActivityEvent {
             id: mini_contract::new_id("act"),
             at: now_ms(),
             actor: actor.clone(),
@@ -1647,7 +1645,13 @@ async fn run_job(job: Job, limits: Limits, rt_pool: RuntimePool, mut share: Load
             detail: json!({ "logs": lines }),
             task: task.clone(),
             context: Some(context.clone()),
-        });
+        };
+        let env = env.clone();
+        if let Some(h) = &bridge.host {
+            let _ = h.spawn_blocking(move || env.log_activity(ev)).await;
+        } else {
+            env.log_activity(ev);
+        }
     }
     // The call's slot is given back before its answer, not after: a caller that calls again the moment it has
     // the answer is not told the app is still busy with the call it just finished.

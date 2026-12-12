@@ -541,7 +541,7 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
  * (the row used last, else the selected row, else the first), ArrowUp / ArrowDown / Home / End move between rows, and
  * Enter or Space opens the focused row. Keys pressed on a control inside a cell stay with that control.
  */
-export function Table<T>({ columns, rows, onRowClick, selected, compact, empty, label }: { columns: { key: string; title: ComponentChildren; width?: number; render: (row: T) => ComponentChildren; align?: "left" | "right" | "center" }[]; rows: T[]; onRowClick?: (row: T) => void; selected?: (row: T) => boolean; compact?: boolean; empty?: ComponentChildren; label?: string }) {
+export function Table<T>({ columns, rows, rowKey, onRowClick, selected, compact, empty, label }: { columns: { key: string; title: ComponentChildren; width?: number; render: (row: T) => ComponentChildren; align?: "left" | "right" | "center" }[]; rows: T[]; rowKey?: (row: T, index: number) => string | number; onRowClick?: (row: T) => void; selected?: (row: T) => boolean; compact?: boolean; empty?: ComponentChildren; label?: string }) {
   const body = useRef<HTMLTableSectionElement>(null);
   const [cursor, setCursor] = useState(-1);
   // A table wider than its place (five columns in a 390 px pane) scrolls sideways inside its own box, instead of dragging
@@ -588,12 +588,12 @@ export function Table<T>({ columns, rows, onRowClick, selected, compact, empty, 
       aria-label={wide && !keyed ? label : undefined}
     >
     <table class="tbl" aria-label={label}>
-      <thead><tr>{columns.map((c) => <th style={{ width: c.width, textAlign: c.align }}>{c.title}</th>)}</tr></thead>
+      <thead><tr>{columns.map((c) => <th key={c.key} style={{ width: c.width, textAlign: c.align }}>{c.title}</th>)}</tr></thead>
       <tbody ref={body}>
         {rows.map((r, i) => (
-          <tr class={selected?.(r) ? "sel" : ""} data-clickable={keyed ? "" : undefined} onClick={() => onRowClick?.(r)} style={{ cursor: onRowClick ? "default" : undefined }}
+          <tr key={rowKey ? rowKey(r, i) : i} class={selected?.(r) ? "sel" : ""} data-clickable={keyed ? "" : undefined} onClick={() => onRowClick?.(r)} style={{ cursor: onRowClick ? "default" : undefined }}
             tabIndex={keyed ? (i === stop ? 0 : -1) : undefined} onKeyDown={keyed ? (e) => onKey(e, r, i) : undefined} onFocus={keyed ? () => setCursor(i) : undefined}>
-            {columns.map((c) => <td style={{ height: compact ? 34 : undefined, textAlign: c.align }}>{c.render(r)}</td>)}
+            {columns.map((c) => <td key={c.key} style={{ height: compact ? 34 : undefined, textAlign: c.align }}>{c.render(r)}</td>)}
           </tr>
         ))}
       </tbody>
@@ -820,17 +820,26 @@ function useScrollCue(ref: RefObject<HTMLElement>) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    let padTop = 0;
+    let padBottom = 0;
+    let lastStyle: string | null = null;
+    const measurePad = () => {
+      lastStyle = el.getAttribute("style");
+      const cs = getComputedStyle(el);
+      padTop = parseFloat(cs.paddingTop) || 0;
+      padBottom = parseFloat(cs.paddingBottom) || 0;
+    };
     // Only content that is hidden counts: an edge that has scrolled past nothing but the body's own padding hides no text, so no fade.
     const mark = () => {
-      const cs = getComputedStyle(el);
-      const padTop = parseFloat(cs.paddingTop) || 0;
-      const padBottom = parseFloat(cs.paddingBottom) || 0;
+      if (el.getAttribute("style") !== lastStyle) measurePad();
       el.toggleAttribute("data-more-top", el.scrollTop > padTop + 1);
       el.toggleAttribute("data-more-bottom", el.scrollHeight - el.clientHeight - el.scrollTop > padBottom + 1);
     };
+    const onResize = () => { measurePad(); mark(); };
+    measurePad();
     mark();
     el.addEventListener("scroll", mark, { passive: true });
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(mark);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(onResize);
     ro?.observe(el);
     const mo = typeof MutationObserver === "undefined" ? null : new MutationObserver(mark);
     mo?.observe(el, { childList: true, subtree: true });

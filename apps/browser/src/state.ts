@@ -126,6 +126,12 @@ const enqueue = <T>(fn: () => Promise<T>): Promise<T> => {
   queue = p.catch(() => {});
   return p;
 };
+let historyQueue: Promise<unknown> = Promise.resolve();
+const enqueueHistory = <T>(fn: () => Promise<T>): Promise<T> => {
+  const p = historyQueue.then(fn, fn);
+  historyQueue = p.catch(() => {});
+  return p;
+};
 
 const pendingTabs: TabAction[][] = [];
 let settledTabs = emptyTabs();
@@ -268,7 +274,7 @@ function readBookmarks(raw: unknown): BookmarksState {
 function saveVisits(): Promise<void> {
   visitSaveQueued = false;
   if (!unsavedVisits.length) return Promise.resolve();
-  return enqueue(async () => {
+  return enqueueHistory(async () => {
     // Keep in-flight visits visible to clearHistory. Failed writes must never resurrect a deleted visit.
     if (!unsavedVisits.length) return;
     const visits = new Set(unsavedVisits);
@@ -289,7 +295,7 @@ export async function flushHistory(): Promise<void> {
   if (!pendingVisits.length && !pendingTitles.length) return;
   const visits = pendingVisits, titles = pendingTitles;
   pendingVisits = []; pendingTitles = [];
-  await enqueue(async () => {
+  await enqueueHistory(async () => {
     if (titles.length) {
       let list: HistoryEntry[] | undefined;
       try { list = readHistory(await mini.kv.get<unknown>(KV.history)); } catch { /* retried below */ }

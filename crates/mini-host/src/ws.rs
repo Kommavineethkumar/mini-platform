@@ -28,7 +28,7 @@ pub fn visible(caller: &Caller, ev: &Event) -> bool {
     if caller.is_user() {
         return true;
     }
-    let request_actor = ev.payload.get("request").and_then(|r| r.get("actor"));
+    let request_actor = || ev.payload.get("request").and_then(|r| r.get("actor"));
     match &caller.actor {
         Actor::App { app_id } | Actor::Agent { app_id, .. } => {
             if ev.app_id.as_deref() == Some(app_id.as_str()) {
@@ -38,7 +38,7 @@ pub fn visible(caller: &Caller, ev: &Event) -> bool {
                 // `memoryPressure` carries only `{ level }`; apps (the Browser) use it to shed memory.
                 "context.changed" | "engine.changed" | "engine.progress" | "memoryPressure" => true,
                 "models.changed" => app_id == "dev.mini.agent",
-                "request.created" | "request.decided" => request_actor
+                "request.created" | "request.decided" => request_actor()
                     .and_then(|a| serde_json::from_value::<Actor>(a.clone()).ok())
                     .map(|a| match a {
                         Actor::App { app_id: x } | Actor::Agent { app_id: x, .. } => &x == app_id,
@@ -50,7 +50,7 @@ pub fn visible(caller: &Caller, ev: &Event) -> bool {
         }
         Actor::External { .. } => match ev.kind.as_str() {
             "context.changed" | "apps.changed" => true,
-            "request.created" | "request.decided" => request_actor
+            "request.created" | "request.decided" => request_actor()
                 .and_then(|a| serde_json::from_value::<Actor>(a.clone()).ok())
                 .map(|a| a == caller.actor)
                 .unwrap_or(false),
@@ -92,7 +92,7 @@ fn asks_binary_frames(query: Option<&str>) -> bool {
 fn frame_message(frame: &Frame, binary: bool) -> Message {
     match (&frame.binary, binary) {
         (Some(bytes), true) => Message::Binary(bytes.clone()),
-        _ => Message::Text(frame.text.clone()),
+        _ => Message::Text(frame.text().unwrap_or_default()),
     }
 }
 
@@ -770,7 +770,7 @@ mod frame_tests {
         assert!(global.try_recv().is_err(), "not on the global bus");
         let mut frames = state.frames.subscribe();
         state.emit(frame(2, "seen"));
-        assert!(frames.try_recv().unwrap().text.as_str().contains("\"seen\""));
+        assert!(frames.try_recv().unwrap().text().unwrap().as_str().contains("\"seen\""));
     }
 
     /// The host's delivery counts a Relay session's open event stream (full or read-only) as a remote reader while it

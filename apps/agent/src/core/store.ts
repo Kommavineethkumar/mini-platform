@@ -421,7 +421,16 @@ export function sha256Hex(text: string): string {
   return [...h].map((x) => x.toString(16).padStart(8, "0")).join("");
 }
 
-export const tombstoneDigest = (id: string) => sha256Hex(`mini-agent/conv-tombstone/${id}`);
+const digestCache = new Map<string, string>();
+export const tombstoneDigest = (id: string): string => {
+  let d = digestCache.get(id);
+  if (d === undefined) {
+    if (digestCache.size >= 4096) digestCache.clear();
+    d = sha256Hex(`mini-agent/conv-tombstone/${id}`);
+    digestCache.set(id, d);
+  }
+  return d;
+};
 /** The key of chat `id`'s tombstone: a SHA-256 digest, so storage keeps no trace of the id (DC3). */
 export function tombstoneKey(id: string): string {
   return K.deleted(tombstoneDigest(id));
@@ -1571,6 +1580,56 @@ export class AgentStore {
    */
   private async writeConversation(c: Conversation, o: ConversationSaveOptions): Promise<Conversation> {
     const id = c.id;
+    // Fast atomic path for an already-listed conversation: 1 getMany + 1 compareExchangeMany atomically commits the
+    // record, updates the index, and guards against concurrent deletion in a single host transaction (no indexPending
+    // markers or second full-conversation read needed). Falls back to the multi-step path on new chats, contention,
+    // or hosts without compareExchangeMany.
+    if (this.kv.getMany && this.kv.compareExchangeMany) {
+      const tKey = tombstoneKey(id);
+      const cKey = K.conv(id);
+      const batch = await this.kv.getMany([K.convIndex, cKey, tKey]).catch(() => undefined);
+      if (batch) {
+        const [indexRaw, observed, tomb] = batch;
+        if (tomb !== undefined && tomb !== null) throw new ConversationDeletedError(id);
+        const index = indexRaw as ConversationSummary[] | undefined;
+        const listed = Array.isArray(index) && index.some((x) => x.id === id);
+        if (listed) {
+          const current = bareRecord(observed);
+          if (!o.admit || current) {
+            if (o.admit && current) await o.admit(current);
+            const owner = current?.executionOwner;
+            if (o.expectedExecution && (current?.lastRunId !== o.expectedExecution.runId || !sameExecutionOwner(owner, o.expectedExecution))) throw new ConversationFencedError(id);
+            if (!o.expectedExecution && c.executionOwner && owner && (current.lastStatus === "running" || current.lastStatus === "waiting") && !sameExecutionOwner(owner, c.executionOwner)) throw new Error("This chat already has a running task.");
+            const v = globalThis.crypto.randomUUID();
+            const attempt = globalThis.crypto.randomUUID();
+            const next = o.raw ? c : withStoredListFields(c, current);
+            const fences = fencesOf(observed);
+            const stored = { ...stamped(next, observed, v), [WRITE_ID]: `${attempt}:0`, ...(fences.length ? { [FENCE]: fences } : {}) };
+            const nextIndex = await this.upsertChat(index, convSummary(next));
+            const indexChanged = JSON.stringify(nextIndex) !== JSON.stringify(index);
+            const ops: { key: string; expected: unknown; value: unknown }[] = [
+              { key: tKey, expected: undefined, value: undefined },
+              { key: cKey, expected: observed, value: stored },
+            ];
+            if (indexChanged) ops.push({ key: K.convIndex, expected: index, value: nextIndex });
+            try {
+              if (await this.kv.compareExchangeMany(ops)) return next;
+            } catch (e) {
+              if (!unsupportedAtomic(e)) {
+                const r = await this.settleAmbiguous(cKey, observed, `${attempt}:0`, true).catch(() => "uncertain" as const);
+                if (r === "landed") {
+                  await this.indexConversation(id).catch((err: unknown) => this.reportIndexError(id, err));
+                  return next;
+                }
+                if (r === "fenced") throw e;
+                throw new ConversationWriteUncertainError(next, e);
+              }
+            }
+          }
+        }
+      }
+    }
+
     // Every save is marked before it commits (`IndexMark`) and stamps its token into the stored chat: if it commits and its
     // index entry then fails, or the process dies between the two, the next list brings it in. A mark that fails saves nothing.
     const v = globalThis.crypto.randomUUID();
@@ -2608,10 +2667,25 @@ export class AgentStore {
   }
   async listRuns(): Promise<RunSummary[]> {
     const v = await this.rawRuns();
-    const deleted = new Map<string, boolean>();
-    for (const run of v) {
-      if (!deleted.has(run.conversationId)) deleted.set(run.conversationId, await this.isDeleted(run.conversationId));
+    if (!v.length) return [];
+    const uniqueIds: string[] = [];
+    const seen = new Set<string>();
+    for (let i = 0; i < v.length; i++) {
+      const cid = v[i]!.conversationId;
+      if (!seen.has(cid)) { seen.add(cid); uniqueIds.push(cid); }
     }
+    const deleted = new Map<string, boolean>();
+    if (this.kv.getMany && uniqueIds.length > 1) {
+      const keys = uniqueIds.map((id) => tombstoneKey(id));
+      const found = await this.kv.getMany(keys).catch(() => undefined);
+      if (found) {
+        for (let i = 0; i < uniqueIds.length; i++) {
+          deleted.set(uniqueIds[i]!, found[i] !== undefined && found[i] !== null);
+        }
+        return v.filter((run) => !deleted.get(run.conversationId));
+      }
+    }
+    for (const cid of uniqueIds) deleted.set(cid, await this.isDeleted(cid));
     return v.filter((run) => !deleted.get(run.conversationId));
   }
   async getRun(id: string): Promise<Run | undefined> {

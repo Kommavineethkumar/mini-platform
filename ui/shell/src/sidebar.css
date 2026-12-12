@@ -35,7 +35,7 @@
   line-height: 1.32;
   font-kerning: normal;
   font-feature-settings: var(--font-features);
-  text-rendering: optimizeLegibility;
+  text-rendering: auto;
   font-optical-sizing: auto;
   letter-spacing: var(--track-body);
   color: var(--sb-label);
