@@ -1,0 +1,14 @@
+/* Requests in the tide (frame/tideAsks.tsx): the tray's first group, rows that wait for an answer. They look like the
+   missed notices' rows but take no swipe, and the agent's colour marks them as asks, not news. */
+.tide-asks { display: flex; flex-direction: column; gap: var(--sp-1); padding-bottom: var(--sp-1); border-bottom: 1px solid var(--hair); }
+.tide-asks > .tide-title { padding: 0 var(--sp-05) 0 var(--sp-1); }
+.tide-ask {
+  display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-15);
+  border-radius: var(--r-md); background: var(--fill); box-shadow: inset 2px 0 0 var(--agent-ink); /* style-ok: a 2 px edge in the agent colour marks an ask, like the line itself */
+}
+.tide-ask .tide-ic { color: var(--agent-ink); padding-top: var(--sp-05); }
+.tide-ask-acts { flex: none; display: flex; align-items: center; gap: var(--sp-1); }
+.tide-asks-more { align-self: flex-start; color: var(--muted); }
+/* While a request waits the count speaks in the agent's colour (unless an error outranks it). */
+.tide[data-asks]:not([data-tone="warn"]) .tide-count { color: var(--agent-ink); }
+.tide[data-asks]:not([data-tone="warn"]) .tide-line { background: color-mix(in srgb, var(--agent-ink) 55%, transparent); }

@@ -503,7 +503,7 @@ export function nextRead(tabId: string, timeoutMs = 30_000, firstLoad = false): 
 export const READ_DELAY_MS = 2500;
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
-type Evaluate = (script: string) => Promise<{ url?: string; html?: string; shadow?: boolean } | null | undefined>;
+type Evaluate = (script: string) => Promise<{ url?: string; html?: string; shadow?: boolean; doc?: string } | null | undefined>;
 /** What the engine heard from the page's own response about keeping it (`docCache`); null where it cannot say. */
 export type CacheRules = () => Promise<{ noStore: boolean | null; private: boolean | null } | null>;
 
@@ -544,10 +544,11 @@ export function noteLoaded(tabId: string, evaluate: Evaluate, delay = READ_DELAY
   })().catch(() => {});
   timers.set(tabId, setTimeout(() => {
     timers.delete(tabId);
-    void readPage(tabId, url, evaluate, rules).catch((): Outcome => "no").then((o) => {
+    const read: { doc?: string } = {};
+    void readPage(tabId, url, evaluate, rules, read).catch((): Outcome => "no").then((o) => {
       settleRead(tabId, { url, kept: o === "kept", ...(o === "sealed" ? { sealed: true as const } : {}) }, load);
       if (loadCounts.get(tabId) === load) tell((l) => l.read?.(tabId, url, evaluate as PageEval));
-      if (o === "kept") void rememberForLeave(tabId, url, tab.profile, load).catch(() => {});
+      if (o === "kept") void rememberForLeave(tabId, url, tab.profile, load, read.doc).catch(() => {});
     });
   }, delay));
 }
@@ -589,7 +590,7 @@ export async function readAndKeep(tabId: string, url: string, evaluate: Evaluate
 /** What reading a page came to: kept, refused by the page's own response (`sealed`), or not kept for any other reason. */
 type Outcome = "kept" | "sealed" | "no";
 
-async function readPage(tabId: string, url: string, evaluate: Evaluate, cacheRules?: CacheRules): Promise<Outcome> {
+async function readPage(tabId: string, url: string, evaluate: Evaluate, cacheRules?: CacheRules, read?: { doc?: string }): Promise<Outcome> {
   const before = current(tabId);
   if (!before || !mayKeep(before, lookAgainOn.peek(), await loadNeverList()) || normalisePageUrl(before.url) !== url) return "no";
   // The site's own word on its response: no-store asks that no copy be kept, private says it was made for one person (signed
@@ -598,6 +599,7 @@ async function readPage(tabId: string, url: string, evaluate: Evaluate, cacheRul
   const rules = cacheRules ? await cacheRules().catch(() => null) : null;
   if (sealedBy(rules)) { await forgetSealed(url, before.profile); return "sealed"; }
   const r = await evaluate(LOOK_FETCH_SCRIPT);
+  if (read && typeof r?.doc === "string" && r.doc) read.doc = r.doc;
   const tab = current(tabId);
   // The page moved on, the tab went, the switch went off or the site went on the never-store list while the page was read: keep nothing.
   if (!r?.html || !tab || !mayKeep(tab, lookAgainOn.peek(), neverHosts.peek()) || normalisePageUrl(r.url ?? "") !== url || normalisePageUrl(tab.url) !== url) return "no";
@@ -637,42 +639,83 @@ async function noteChanges(tabId: string, url: string, profile: string | undefin
 // saw it. So when the person leaves a page they stay on in the Browser, another tab coming to the front or the Browser going behind,
 // the page is read once more and that reading takes the place of the one its load kept. Only the page this visit kept, in the same
 // tab, load and profile; never while its changes since an older baseline are unseen (the baseline stays), never for a private or
-// Agent tab, a page the never-store list or its own response keeps out, and never one forgotten meanwhile. Leaving by a link in the
-// page, or closing the tab, reaches the Browser only once the page has gone, so those keep the load's reading.
+// Agent tab, a page the never-store list or its own response keeps out, and never one forgotten meanwhile.
+//
+// Leaving the page for good (readOnGoing): the address bar, Back, Forward, Reload and closing the tab are the Browser's own, so it
+// asks for the reading before it sends the engine on; a link in the page is heard when the engine says a load started, which the
+// Chromium packs say before the old page goes (WebKit may say it only after, and then nothing is kept). Each reading carries the
+// document's own time origin (`doc`, core/lookAgainCompose.ts), and only a reading of the very document this visit kept is taken,
+// so a reload's new page at the same address, or the next page, can never stand in for what the person saw.
 
 /** What a tab's visit kept, so leaving it can read the page once more: the page, the load and the kept reading's `latest.at`. */
-interface LeaveRead { url: string; profile?: string; load: number; at: number; last: number; busy: boolean }
+interface LeaveRead { url: string; profile?: string; load: number; at: number; last: number; busy: boolean; doc?: string }
 const leaveReads = new Map<string, LeaveRead>();
 /** At most one reading on leaving per tab this often: switching back and forth reads nothing new. */
 export const LEAVE_EVERY_MS = 15_000;
 /** The tab in front, as this view last saw it (undefined: not looked yet). */
 let front: string | null | undefined;
+/** False while the shell says the Browser is behind (its `visibility` event); the page in front is then not being looked at. */
+let shown = true;
+/** Whether the person can be looking at this tab's page now: it is in front and the Browser is not behind. */
+const inSight = (tabId: string): boolean =>
+  tabs.peek().activeId === tabId && shown && (typeof document === "undefined" || document.visibilityState !== "hidden");
 
-async function rememberForLeave(tabId: string, url: string, profile: string | undefined, load: number): Promise<void> {
+async function rememberForLeave(tabId: string, url: string, profile: string | undefined, load: number, doc?: string): Promise<void> {
   const s = await snapshots().read(url, profile);
   if (!s || loadCounts.get(tabId) !== load || !lookAgainOn.peek()) return;
-  leaveReads.set(tabId, { url, ...(profile ? { profile } : {}), load, at: s.latest.at, last: -Infinity, busy: false });
+  leaveReads.set(tabId, { url, ...(profile ? { profile } : {}), load, at: s.latest.at, last: -Infinity, busy: false, ...(doc ? { doc } : {}) });
 }
 
 /**
  * The person is leaving a tab's page (another tab came to the front, the Browser went behind): read it once more and keep that as
  * what this visit showed (`refresh`). Answers whether a reading was kept. Exported for tests.
  */
-export async function readOnLeave(tabId: string, now: () => number = Date.now): Promise<boolean> {
+export function readOnLeave(tabId: string, now: () => number = Date.now): Promise<boolean> {
+  return leaveRead(tabId, now, false);
+}
+
+/** Leaving for good reads no more often than this per tab (a page that starts several loads in a row is read once). */
+export const GOING_EVERY_MS = 1000;
+/** How long closing a tab waits for its reading before the page is let go (the tab is already off the screen). */
+export const GOING_WAIT_MS = 400;
+
+/**
+ * The person is leaving a tab's page for good: by the address bar, Back, Forward or Reload, a link in the page, or closing the
+ * tab. Called before the engine is sent on (or as soon as it says a load started), it reads the page once more and keeps that as
+ * what this visit showed, like `readOnLeave`, but only when the reading comes from the very document this visit kept (its time
+ * origin, `doc`), at its address, and before another load was heard; the tab may already show the new address, or be closed.
+ * Not held back by LEAVE_EVERY_MS, since nothing after it can read this page. Answers whether a reading was kept.
+ */
+export function readOnGoing(tabId: string, now: () => number = Date.now): Promise<boolean> {
+  return leaveRead(tabId, now, true);
+}
+
+async function leaveRead(tabId: string, now: () => number, going: boolean): Promise<boolean> {
   const c = leaveReads.get(tabId);
   const evaluate = evaluators.get(tabId);
-  if (!c || c.busy || !evaluate || !lookAgainOn.peek() || now() - c.last < LEAVE_EVERY_MS) return false;
-  const same = (t: Tab | undefined): t is Tab =>
-    !!t && leaveReads.get(tabId) === c && loadCounts.get(tabId) === c.load && normalisePageUrl(t.url) === c.url && (t.profile ?? "") === (c.profile ?? "");
+  if (!c || c.busy || !evaluate || !lookAgainOn.peek() || now() - c.last < (going ? GOING_EVERY_MS : LEAVE_EVERY_MS)) return false;
+  // Leaving for good needs the document's own mark to tell the page the person saw from the next one, and only a page the person
+  // is looking at is left: a tab behind, or the Browser behind, was read when it was left, and what came in since was never seen.
+  if (going && (!c.doc || !inSight(tabId))) return false;
+  const sameVisit = (t: Tab | undefined): boolean => leaveReads.get(tabId) === c && loadCounts.get(tabId) === c.load && (!t || (t.profile ?? "") === (c.profile ?? ""));
+  // On leaving for good the tab may already show the new address, or be gone: the page is the one this visit kept.
+  const same = (t: Tab | undefined): t is Tab => !!t && sameVisit(t) && normalisePageUrl(t.url) === c.url;
   const leaving = current(tabId);
-  if (!same(leaving) || !mayKeep(leaving, true, await loadNeverList())) return false;
+  if (going) {
+    // Read at once, before the Browser sends the engine on, so the never-store list is the one already loaded (read again below).
+    if (!leaving || !sameVisit(leaving) || !mayKeep({ url: c.url, private: leaving.private, agent: leaving.agent }, true, neverHosts.peek())) return false;
+  } else if (!same(leaving) || !mayKeep(leaving, true, await loadNeverList())) return false;
   c.busy = true;
   c.last = now();
   try {
-    const r = await evaluate(LOOK_FETCH_SCRIPT) as { url?: string; html?: string; shadow?: boolean } | null | undefined;
+    const r = await evaluate(LOOK_FETCH_SCRIPT) as { url?: string; html?: string; shadow?: boolean; doc?: string } | null | undefined;
+    const never = going ? await loadNeverList() : neverHosts.peek();
     const tab = current(tabId);
     // The page moved on, the tab went, the switch went off or the site went on the never-store list while it was read: keep nothing.
-    if (!r?.html || !same(tab) || !lookAgainOn.peek() || !mayKeep(tab, true, neverHosts.peek()) || normalisePageUrl(r.url ?? "") !== c.url) return false;
+    // Leaving for good, the tab may have gone or moved on; the reading still has to be of this visit's own document.
+    if (!r?.html || (going ? !sameVisit(tab) : !same(tab)) || !lookAgainOn.peek() || normalisePageUrl(r.url ?? "") !== c.url) return false;
+    if (!mayKeep({ url: c.url, private: leaving.private, agent: leaving.agent }, true, never)) return false;
+    if (c.doc && r.doc !== c.doc) return false;
     if (looksSignedIn(c.url, r.html)) return false;
     const article = extractFromHtml(r.html);
     if (article.words < MIN_WORDS) return false;
@@ -685,6 +728,17 @@ export async function readOnLeave(tabId: string, now: () => number = Date.now): 
   } finally {
     c.busy = false;
   }
+}
+
+/**
+ * Closing a tab (tabActions.ts closeTab): read its page once more, as leaving for good, and wait for it at most GOING_WAIT_MS
+ * before the page is let go. Answers at once when there is nothing to read.
+ */
+export function readBeforeClose(tabId: string, waitMs = GOING_WAIT_MS): Promise<void> {
+  const reading = readOnGoing(tabId).catch(() => false);
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const cap = new Promise<void>((done) => { t = setTimeout(done, waitMs); });
+  return Promise.race([reading.then(() => {}), cap]).finally(() => clearTimeout(t));
 }
 
 /** The tab in front changed: the one the person left is read once more. */
@@ -741,14 +795,15 @@ export function startLookAgain(): () => void {
   });
   // Leaving a page: another tab came to the front, or the Browser went behind. The page left is read once more.
   front = tabs.peek().activeId;
+  shown = true;
   const stopFront = effect(() => { noteFront(tabs.value.activeId); });
   const onHidden = () => { if (typeof document !== "undefined" && document.visibilityState === "hidden") leaveFront(); };
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onHidden);
   // History may have been deleted elsewhere while the Browser was behind (Settings › Privacy): check when it comes back.
   const offVisible = mini.on?.("visibility", (v: unknown) => {
-    const shown = v === true || (v as { visible?: unknown } | null)?.visible === true;
-    if (shown) tieOnReturn();
-    else if (v === false || (v as { visible?: unknown } | null)?.visible === false) leaveFront();
+    const visible = v === true || (v as { visible?: unknown } | null)?.visible === true;
+    if (visible) { shown = true; tieOnReturn(); }
+    else if (v === false || (v as { visible?: unknown } | null)?.visible === false) { leaveFront(); shown = false; }
   });
   const onFocus = () => tieOnReturn();
   if (typeof window !== "undefined") window.addEventListener("focus", onFocus);

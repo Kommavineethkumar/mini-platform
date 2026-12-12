@@ -4,9 +4,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit";
 import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionPhrase, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
-import { agentNoesOf, askWhereOn, dropAgentNoes, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, popupFromOf, popupFroms, taskAnswersOf } from "../askWhere";
+import { agentNoesOf, askWhereOn, downloadFroms, dropAgentNoes, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, popupFromOf, popupFroms, taskAnswersOf } from "../askWhere";
 import { agentNoNote } from "../core/agentNo";
 import { popupFromLine, popupOpenedLine, popupsOpenedFrom } from "../core/askPopup";
+import { downloadFromLine, downloadsStartedFrom } from "../core/askDownload";
 import { ASK_ANCHOR_FRESH_MS, ASK_HELD_LINE, anchorLine, holdsPage, ringKeyOf, askFromOf, askedFromLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor, type AskFrom } from "../core/askAnchor";
 import { keepPageMark, keptPageMark, noteNo, noteYes } from "../askPageMarks";
 import { earlyAnchorOf, pageOriginOf } from "../askEarly";
@@ -320,7 +321,9 @@ export function TaskPermissions({ tab, name }: { tab: { id: string; url: string;
   const popup = tab.private ? undefined : popupFromOf(tab.id);
   // Round fifty-seven: the pop-ups this page opened, which is what the small mark on the control that opened one means. Shown only.
   const opened = popupsOpenedFrom(popupFroms.value, tab);
-  if (rows.length === 0 && once.length === 0 && noes.length === 0 && !popup && opened.length === 0) return null;
+  // Round fifty-eight (core/askDownload.ts): the downloads started from this page, and what was used for each. Shown only.
+  const downs = downloadsStartedFrom(downloadFroms.value, tab);
+  if (rows.length === 0 && once.length === 0 && noes.length === 0 && !popup && opened.length === 0 && downs.length === 0) return null;
   const canBlock = !tab.private && !tab.agent;
   const pageOrigin = (() => { try { return new URL(tab.url).origin; } catch { return ""; } })();
   // A lasting answer is kept for every permission the task's answer covers (camera and microphone), so each is listed under
@@ -394,6 +397,12 @@ export function TaskPermissions({ tab, name }: { tab: { id: string; url: string;
           <div class="sec-title" style={{ padding: rows.length + once.length + noes.length > 0 || popup ? "var(--sp-2) 0 var(--sp-1)" : "0 0 var(--sp-1)" }}>Pop-ups opened from this page</div>
           {opened.map((p) => <div key={`opened|${p.tabId}`} class="ask-sub muted" title={popupOpenedLine(p)}>{popupOpenedLine(p)}</div>)}
           {opened.some((p) => p.from?.kind === "control") && <div class="ask-sub muted">Where Mini found the part of the page that opened one, it keeps a small mark there while the pop-up is open.</div>}
+        </div>
+      )}
+      {downs.length > 0 && (
+        <div data-downloads-from="">
+          <div class="sec-title" style={{ padding: rows.length + once.length + noes.length + opened.length > 0 || popup ? "var(--sp-2) 0 var(--sp-1)" : "0 0 var(--sp-1)" }}>Downloads started from this page</div>
+          {downs.map((d) => <div key={`down|${d.rowId}`} class="ask-sub muted" title={downloadFromLine(d)}>{downloadFromLine(d)}</div>)}
         </div>
       )}
     </div>

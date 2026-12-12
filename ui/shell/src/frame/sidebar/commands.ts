@@ -8,7 +8,9 @@ import { columns } from "../../state/layout";
 import { isNoHandler, orderFrames } from "../../state/uiFrames";
 import { hideOptimistically, isSynthetic, snoozeOptimistically } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
-import { opensPlace as goesToPlace } from "../../state/places";
+import { opensPlace as goesToPlace, placeOf } from "../../state/places";
+import { labGravity } from "../../state/labSignals";
+import { paneForPlace } from "../../state/gravityPlacePane";
 import { putPeekAway } from "../../state/sidebarPeek";
 
 export type SidebarCmd = "activate" | "close" | "snooze" | "move" | "action";
@@ -31,6 +33,15 @@ async function frameFor(itemId: string, ms = 6000): Promise<FrameCtx | null> {
   return null;
 }
 
+/** The pane a place with no owning pane opens in (state/gravityPlacePane.ts), or undefined to keep the old choice. */
+function placePaneOf(e: SbEntry, mainView: string | undefined) {
+  const l = layout.value;
+  const shown = new Set(columns(l).slice(0, l.mode).map((c) => c.id));
+  const panes = l.items.map((i) => ({ id: i.id, appId: i.appId, viewId: i.viewId, onScreen: (i.slot === "dock" || shown.has(i.id)) && !!frameById(i.id) }));
+  const id = paneForPlace(e, panes, focused.value?.id, mainView);
+  return id ? l.items.find((i) => i.id === id) : undefined;
+}
+
 let hn = 0;
 /** Send a sidebar command for `e`. Resolves with the app's answer, or null when nobody answered. */
 export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<string, unknown> = {}): Promise<unknown> {
@@ -50,7 +61,10 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
   if (cmd === "activate" || opensPlace) {
     // Picking a row in a sidebar the pointer revealed (flow TAB-27) puts it away, as opening something does.
     putPeekAway();
-    const main = owner ?? layout.value.items.find((i) => i.appId === e.appId && i.viewId === mainView && i.slot !== "sidebar-panel")
+    // Gravity, with Pins as places: a place with no owning pane opens in the pane that already shows it, else the focused pane
+    // when it is the app's (state/gravityPlacePane.ts), not always the app's first pane.
+    const placed = !owner && labGravity.value && placeOf(e) ? placePaneOf(e, mainView) : undefined;
+    const main = owner ?? placed ?? layout.value.items.find((i) => i.appId === e.appId && i.viewId === mainView && i.slot !== "sidebar-panel")
       ?? layout.value.items.find((i) => i.appId === e.appId && i.slot !== "sidebar-panel");
     if (main) focusView(main.id);
     else {

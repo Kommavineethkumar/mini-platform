@@ -58,6 +58,12 @@
 // ends ("Link dropped from Browser into Notes") and the line names every pane that crossed by side ("Browser and Editor →
 // Notes"); Go to where it came from, Undo and Take the change work as for any row. A screen reader hears it once: the
 // marks it is on say the same sentence under one key.
+//
+// Earlier crossings (round fifty-eight, state/seamDivider.ts `foldRows`): the ledger opens on the latest four, plus any
+// earlier crossing that changed where it came from (the count's dot always leads to a row). "Show 2 earlier crossings"
+// lists every crossing of that seam the session log still holds, each with Go to where it came from, Undo and Take the
+// change as on any row, in a list that scrolls inside the ledger; "Show only the latest" folds it again, and so does
+// closing the ledger. Rows only: nothing new is kept and nothing acts without its own press.
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
@@ -66,7 +72,7 @@ import { crossings as cableCrossings, undoCrossing as undoCableCrossing } from "
 import { labSeams } from "../state/labs";
 import { desktopHeld, lifted, liftsAtRest, occlude, occluded, snapshots, unliftableHeld } from "../state/occlusion";
 import {
-  actionTitleWords, agentOtherSide, agentRowLine, carryRowLine, changedCount, dockChangedCount, dockLedgerLine, dockLedgerRows, crossedFar, kindsLine, ledgerLine, ledgerRows, namesLine, quietIn, rowLine, rowLineBoth, rowLineFrom, sessionLine, spanLedgerLine,
+  actionTitleWords, agentOtherSide, agentRowLine, carryRowLine, dockLedgerLine, dockLedgerRows, crossedFar, earlierLine, foldRows, kindsLine, ledgerLine, ledgerRows, namesLine, quietIn, rowLine, rowLineBoth, rowLineFrom, sessionLine, spanLedgerLine,
   type DividerSeam, type DockSeam, type LedgerRow, type ShownPane,
 } from "../state/seamDivider";
 import { clearSeams, seamLog, seamTotal } from "../state/seamsSession";
@@ -222,8 +228,15 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
   const words = wordsOf(seam, leftName, rightName, names, clock(seam.lastAt), shown);
   const overPage = useOverPage(ref, open, `${pair}|${words.between}|${JSON.stringify(style)}`);
   const held = useSeamHold(open, overPage);
-  const { rows, more } = dock ? dockLedgerRows(seamLog.value, dock, shown) : ledgerRows(seamLog.value, seam as DividerSeam, shown);
-  const changed = dock ? dockChangedCount(seamLog.value, dock, shown) : changedCount(seamLog.value, seam as DividerSeam, shown);
+  // Every crossing of this seam the log still holds, latest first; folded, the latest few and any that changed since.
+  const all = (dock ? dockLedgerRows(seamLog.value, dock, shown, Number.MAX_SAFE_INTEGER) : ledgerRows(seamLog.value, seam as DividerSeam, shown, Number.MAX_SAFE_INTEGER)).rows;
+  const folded = foldRows(all);
+  const [unfolded, setUnfolded] = useState(false);
+  // Each opening starts folded: the latest first.
+  useEffect(() => { if (!open) setUnfolded(false); }, [open]);
+  const rows = unfolded ? all : folded.rows;
+  const more = folded.more;
+  const changed = all.filter((r) => r.changed).length;
   // The live region: a count that grew says its newest crossing, kinds only, when that crossing just happened (a mark
   // drawn for older crossings, after a layout change, says nothing). Several close together are spoken once, the latest.
   const newest = rows[0];
@@ -332,7 +345,7 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
         <div id={`${id}-line`} class="lg-line">{words.line}</div>
         {kinds && <div class="lg-sub">{kinds}</div>}
         {rows.length > 0 && (
-          <ul class="lg-rows">
+          <ul id={`${id}-rows`} class="lg-rows" data-all={unfolded && more > 0 ? "" : undefined}>
             {rows.map((r, i) => {
               const line = words.rowOf(r);
               const from = words.nameOf(r.source);
@@ -379,7 +392,11 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
             })}
           </ul>
         )}
-        {more > 0 && <div class="lg-sub lg-more">{more === 1 ? "1 earlier crossing" : `${more} earlier crossings`}</div>}
+        {more > 0 && (
+          <button type="button" class="lg-more" aria-expanded={unfolded} aria-controls={`${id}-rows`} onClick={() => setUnfolded((u) => !u)}>
+            {unfolded ? "Show only the latest" : earlierLine(more)}
+          </button>
+        )}
         <div class="lg-foot">
           <span class="lg-total">{sessionLine(total)}</span>
           <button type="button" class="lg-clear" onClick={clear}>Clear seams</button>

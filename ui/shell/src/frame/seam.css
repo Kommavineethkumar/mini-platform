@@ -35,7 +35,12 @@
 .seam-ledger .lg-go, .seam-ledger .lg-undo, .seam-ledger .lg-clear { padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-micro); color: var(--sys-accent); cursor: default; text-decoration: underline; text-underline-offset: 2px; }
 .seam-ledger .lg-go:hover, .seam-ledger .lg-undo:hover, .seam-ledger .lg-clear:hover { color: var(--ink); }
 .seam-ledger .lg-go:focus-visible, .seam-ledger .lg-undo:focus-visible, .seam-ledger .lg-clear:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-sm); }
-.seam-ledger .lg-more { font-size: var(--fs-micro); }
+/* Earlier crossings (round fifty-eight): a quiet button unfolds every crossing the log still holds, in a list that scrolls. */
+.seam-ledger .lg-more { display: block; margin-top: var(--sp-05); padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-micro); color: var(--sys-accent);
+  cursor: default; text-decoration: underline; text-underline-offset: 2px; }
+.seam-ledger .lg-more:hover { color: var(--ink); }
+.seam-ledger .lg-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-sm); }
+.seam-ledger .lg-rows[data-all] { max-height: min(320px, calc(var(--vvh) / 2)); overflow-y: auto; overscroll-behavior: contain; }
 /* Undo one item: a crossing its receiving app can take back out; the answer shows beside it. */
 .seam-ledger .lg-undo[aria-disabled="true"], .seam-ledger .lg-undo[aria-disabled="true"]:hover { color: var(--muted); cursor: default; text-decoration: none; }
 .seam-ledger .lg-done { color: var(--muted); font-size: var(--fs-micro); }
@@ -59,7 +64,7 @@
 :root[data-motion="reduced"] :is(.seam-line, .seam-badge) { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.seam-line, .seam-badge) { transition: none; } }
 
-@media (forced-colors: active) { .seam-line { background: Highlight; } .seam-badge { border-color: ButtonText; } .seam-mark[data-quiet] :is(.seam-line, .seam-badge) { opacity: 1; } .seam-ledger :is(.lg-go, .lg-undo, .lg-clear, .lg-take) { color: LinkText; } .seam-mark[data-changed] .seam-badge::after { background: Highlight; } }
+@media (forced-colors: active) { .seam-line { background: Highlight; } .seam-badge { border-color: ButtonText; } .seam-mark[data-quiet] :is(.seam-line, .seam-badge) { opacity: 1; } .seam-ledger :is(.lg-go, .lg-undo, .lg-clear, .lg-take, .lg-more) { color: LinkText; } .seam-mark[data-changed] .seam-badge::after { background: Highlight; } }
 
 /* The dock's top edge (round twenty-six): the mark lies along the horizontal hairline in the dock's grip row, its count at
    the left end and its ledger opening upward over the panes above (the dock is often short). */

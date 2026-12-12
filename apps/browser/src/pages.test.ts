@@ -717,6 +717,30 @@ describe("pop-ups, downloads, prompts", () => {
     }
   });
 
+  it("Ask from where it asked on: a download goes on as before, and its note names what was just used on the page", async () => {
+    const live = await L();
+    const W = await import("./askWhere");
+    live.toasts.value = []; live.downloads.value = []; W.downloadFroms.value = [];
+    S.settings.value = { ...S.settings.value, labsAskWhere: true };
+    const anchor = vi.fn(async (..._a: unknown[]) => ({ kind: "element", box: { x: 4, y: 4, w: 90, h: 24 }, name: "Download report", vw: 800, vh: 600 }));
+    const withAnchor = wv as typeof wv & { anchor?: typeof anchor };
+    withAnchor.anchor = anchor;
+    try {
+      await open("a", "https://a.example/");
+      await vi.waitFor(() => expect(handler).toBeTruthy());
+      emit({ type: "webview.event", id: "wv1", event: "download", state: "started", url: "https://a.example/r.pdf", filename: "r.pdf", path: "/dl/r.pdf" });
+      // The row is there at once, exactly as before; only the note waits for the look.
+      expect(live.downloads.value[0]).toMatchObject({ name: "r.pdf", state: "started" });
+      await vi.waitFor(() => expect(live.toasts.value.map((t) => t.text)).toContain("Downloading r.pdf, from “Download report” on a.example."));
+      expect(anchor).toHaveBeenCalledWith("wv1", expect.objectContaining({ origin: "https://a.example", draw: false }));
+      expect(live.toasts.value.map((t) => t.text)).not.toContain("Downloading r.pdf");
+      expect(W.downloadFroms.value).toEqual([expect.objectContaining({ name: "r.pdf", pageUrl: "https://a.example/", from: { kind: "control", name: "Download report" } })]);
+    } finally {
+      delete withAnchor.anchor;
+      S.settings.value = { ...S.settings.value, labsAskWhere: false };
+    }
+  });
+
   it("download events fill the downloads list; private downloads are not stored", async () => {
     const live = await L();
     live.downloads.value = [];

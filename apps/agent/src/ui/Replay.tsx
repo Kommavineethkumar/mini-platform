@@ -13,7 +13,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AppTakeBackDone, AppStop } from "../core/replay-to-step-apps";
 import { stepUndoHeadline, stepUndoSub } from "../core/replay-step-undo";
 import { pendingTell } from "../core/replay-tell";
-import { LEASH_BEFORE, leashHeadline, leashSub } from "../core/replay-leash";
+import { LEASH_BEFORE, leashHeadline, leashLedgerParams, leashOpenLabel, leashSub } from "../core/replay-leash";
 import type { Controller } from "./controller";
 import { inverseLine } from "./ReplayInverse";
 import { appsUndoneLine, stopLine } from "./ReplayToStep";
@@ -275,7 +275,11 @@ export function ReplayUndoToast({ c, s, lab = true }: { c: Controller; s: UiStat
     }] : []),
     ...(note ? [{ id: `replay-note-${note.id}`, text: note.text, kind: "neutral" as const }] : []),
     // What Trust did with the last take-back: a lasting yes that let a step run without asking now asks again.
-    ...(leash && leashText ? [{ id: `replay-leash-${leash.n}`, icon: "shield", kind: "neutral" as const, text: leashText, sub: leashSub(leash) }] : []),
+    // Its press opens the Trust ledger at the first shortened line, where its rewind shows; it changes nothing in Trust.
+    ...(leash && leashText ? [{
+      id: `replay-leash-${leash.n}`, icon: "shield", kind: "neutral" as const, text: leashText, sub: leashSub(leash),
+      ...(leashLedgerParams(leash) ? { actions: [{ label: leashOpenLabel(leash), run: () => { c.openReplayLeash(); } }] } : {}),
+    }] : []),
   ];
   // With the lab off the toast is there only for the picker's rewinds: nothing at all while it has nothing to say.
   if (!lab && !items.length) return null;

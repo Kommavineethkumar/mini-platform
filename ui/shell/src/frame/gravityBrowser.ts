@@ -15,16 +15,22 @@
 // (state/gravitySoon.ts) for the same offer. Dropped from any other app, while the lab is off, and when the frame reloads.
 //
 // The Editor hears it too (apps/editor/src/placeLight.ts): with it on, going back to a pinned file's place lights the line it
-// lands on for a moment. It only shows; the Editor sends nothing back for Gravity.
+// lands on for a moment.
 //
 // So does the Reader (apps/reader/src/placeLight.ts): with it on, going back to a pinned PDF's place lights the words the person
-// had selected as they kept it, for a moment. It only shows; the Reader sends nothing back for Gravity.
+// had selected as they kept it, for a moment.
+//
+// Notes, the Editor and the Reader also post `gravity.place` with the sidebar row id of the pinned item open in their pane
+// (state/gravityPlacePaneMsg.ts), so going back to a place opens it in the pane that already shows it (state/gravityPlacePane.ts).
+// Dropped from any other app and while the lab is off; a reloaded frame's word is forgotten, and turning the lab off forgets all.
 import { effect } from "@preact/signals";
 import { labGravity } from "../state/labSignals";
 import { clearFrontNotes, noteFront } from "../state/gravityFront";
 import { FRONT_NOTES_APP } from "../state/gravityFrontMsg";
 import { clearSoonEvents, scheduleSoon } from "../state/gravitySoon";
 import { SOON_SCHEDULE_APP } from "../state/gravitySoonMsg";
+import { clearPlacePanes, placeShown } from "../state/gravityPlacePane";
+import { PLACE_PANE_APPS } from "../state/gravityPlacePaneMsg";
 import { broadcast, onFrameReady, post, tapFrameMessages } from "./bridge";
 
 /** The Browser app (its manifest id). */
@@ -60,7 +66,7 @@ export function wireGravityBrowser(): void {
     if (last === undefined && !on) { last = on; return; }
     if (on === last) return;
     last = on;
-    if (!on) { clearFrontNotes(); clearSoonEvents(); }
+    if (!on) { clearFrontNotes(); clearSoonEvents(); clearPlacePanes(); }
     broadcast(message(on), (c) => told(c.appId));
   });
   // A new Browser, Notes, Schedule, Editor or Reader document (first load or a reload) starts off; it hears only while the lab is on. A reloaded Notes
@@ -68,11 +74,13 @@ export function wireGravityBrowser(): void {
   onFrameReady((ctx) => {
     if (ctx.appId === FRONT_NOTES_APP) noteFront(ctx.itemId, null);
     if (ctx.appId === SOON_SCHEDULE_APP) scheduleSoon(ctx.itemId, []);
+    if (PLACE_PANE_APPS.includes(ctx.appId)) placeShown(ctx.itemId, ctx.appId, null);
     if (told(ctx.appId) && labGravity.peek()) post(ctx, message(true));
   });
   tapFrameMessages((ctx, msg) => {
     if (!labGravity.peek()) return;
     if (msg.type === "gravity.front" && ctx.appId === FRONT_NOTES_APP) noteFront(ctx.itemId, msg.note);
     else if (msg.type === "gravity.soon" && ctx.appId === SOON_SCHEDULE_APP) scheduleSoon(ctx.itemId, msg.events);
+    else if (msg.type === "gravity.place" && PLACE_PANE_APPS.includes(ctx.appId)) placeShown(ctx.itemId, ctx.appId, msg.row);
   });
 }
