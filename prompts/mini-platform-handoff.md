@@ -15766,3 +15766,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the local save settles, clear only the draft version it actually saved and leave any newer input open.
 
 **Verification:** 67 focused tests passed, two Portal opt-ins skipped, and Reader TypeScript passed. The regression confirms no Portal write.
+
+## Prompt 1824: Keep private tab titles out of close-button labels
+
+**Status:** Verified on main (ddf56b2d2). Not deployed.
+
+**Prompt:** Use a generic accessible name for private tab close controls while retaining exact keyboard and pointer targeting.
+
+**Verification:** 33 focused Browser tests and TypeScript passed; ordinary labels remain descriptive.
+
+## Prompt 1825: Show when an invitation replacement check is unconfirmed
+
+**Status:** Verified on main (6ae087424). Not deployed.
+
+**Prompt:** Treat only the explicit no-replacement response as confirmation; a generic unavailable response leaves the current result unconfirmed.
+
+**Verification:** 21 synthetic invitation tests and scoped Portal TypeScript passed.
+
+## Prompt 1826: Wait for the board to confirm a bot reply
+
+**Status:** Verified on main (e55cd712e). Not deployed.
+
+**Prompt:** Show that a queued reply is pending until its exact delivery receipt. If it is declined, point to the existing Agent answer without running the bot again.
+
+**Verification:** 70 Canvas tests, TypeScript, and lint passed. Two rendered in-process sessions checked acceptance and refusal; no deployed or native UI tested.
+
+## Prompt 1827: Wait for the final snapshot title before sharing
+
+**Status:** Verified on main (f24bc3fd9). Not deployed.
+
+**Prompt:** Do not send a Team Board snapshot while the title input is composing. Send exactly once with the finalized title.
+
+**Verification:** 38 focused tests and TypeScript passed; three opt-ins skipped.
+
+## Prompt 1828: Refresh Reader’s recent documents when switching workspaces
+
+**Status:** Verified on main (54c4eb80b). Not deployed.
+
+**Prompt:** Fence both the recent list and its buttons to the originating workspace so a stale entry cannot open a same-named file elsewhere.
+
+**Verification:** 56 focused tests and Reader TypeScript passed. No user files accessed in the test.
