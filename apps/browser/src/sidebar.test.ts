@@ -349,8 +349,11 @@ describe("today's closed tabs in the sidebar (TAB-33, TAB-11), with the lab on",
   type Pub = { id: string; title?: string };
   const lastEntries = (): Pub[] => { const c = sidebarCalls().at(-1); return c?.op === "set" ? c.args.entries : []; };
   const publishAll = async () => { B.resetPublished(); await B.publishNow(); return lastEntries(); };
-  beforeEach(() => { CL.closedTabsOn.value = true; });
-  afterEach(() => { CL.closedTabsOn.value = false; });
+  beforeEach(() => {
+    vi.setSystemTime(new Date(2026, 3, 20, 12));
+    CL.closedTabsOn.value = true;
+  });
+  afterEach(() => { CL.closedTabsOn.value = false; vi.useRealTimers(); });
 
   it("publishes a tab closed today as a closed: entry after the live ones; a private tab closed leaves nothing", async () => {
     await open("a"); await open("b"); await open("p", { private: true });
@@ -435,7 +438,8 @@ describe("today's closed tabs with the Closed tabs lab off (labs.closedtabs, the
     fn?.({ name, args });
     off();
   };
-  afterEach(() => { CL.closedTabsOn.value = false; });
+  beforeEach(() => { vi.setSystemTime(new Date(2026, 3, 20, 12)); });
+  afterEach(() => { CL.closedTabsOn.value = false; vi.useRealTimers(); });
 
   it("a Browser that never heard the switch publishes only live tabs, and does not read the ring for them", async () => {
     expect(CL.closedTabsOn.value).toBe(false);
@@ -482,8 +486,10 @@ describe("today's closed tabs with the Closed tabs lab off (labs.closedtabs, the
     CL.closedTabsOn.value = true;
     store.set("browser.closed", [{ url: "https://gone.example/", title: "Gone", closedAt: Date.now() - 60_000 }]);
     const [entry] = (await publishAll()).filter((e) => e.id.startsWith("closed:"));
+    if (!entry) throw new Error("Expected a published closed: row before switching the lab off");
+    expect(entry.id).toMatch(/^closed:/);
     CL.closedTabsOn.value = false;
-    await expect(cmd("sidebar.activate", { id: entry?.id })).rejects.toMatchObject({ code: "conflict" });
+    await expect(cmd("sidebar.activate", { id: entry.id })).rejects.toMatchObject({ code: "conflict" });
     expect(S.tabs.value.tabs.some((t) => t.url === "https://gone.example/")).toBe(false);
     expect(store.get("browser.closed")).toHaveLength(1);
   });

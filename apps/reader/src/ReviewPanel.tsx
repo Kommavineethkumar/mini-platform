@@ -159,6 +159,10 @@ function ReviewPane(p: ReviewPanelProps) {
     closed.current = true;
     p.onClose();
   };
+  const currentNavigation = () => !closed.current && visibleKey.current === key && visiblePage.current === p.page &&
+    (!p.isDraftScopeCurrent || !account || !workspace || scopeCurrent());
+  const openRef = (ref: ReviewRef) => { if (currentNavigation()) p.onOpen(ref); };
+  const goToNote = (note: Note) => { if (currentNavigation()) p.onGoto(note); };
   const run = async (fn: () => Promise<void>) => {
     // A second form submit can arrive before the disabled controls render.
     if (closed.current || submitting.current) return;
@@ -391,7 +395,7 @@ function ReviewPane(p: ReviewPanelProps) {
       </div>
       <div class="side-body">
         {!p.client ? <EmptyPanel size="compact" icon={null} title={p.unavailable} attrs={{ role: "note" }} />
-          : active && meta ? <Thread key={key} {...p} active={active} meta={meta} draft={draft} mayDraft={mayDraft} setDraft={setDraft}
+          : active && meta ? <Thread key={key} {...p} onOpen={openRef} onGoto={goToNote} active={active} meta={meta} draft={draft} mayDraft={mayDraft} setDraft={setDraft}
             keep={storage && ready ? saveLocal : undefined} hasSaved={!!saved} submit={submitComment}
             getReply={getReply} mayEditReply={mayEditReply} editReply={editReply} pendingReply={pendingReply} replyBlock={replyBlock}
             checkReply={checkReply} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
@@ -405,16 +409,16 @@ function ReviewPane(p: ReviewPanelProps) {
               {saved.requestId && <LinkButton size="inline" disabled={busy} onClick={() => void checkReceipt()}>Check Portal</LinkButton>}
               {!busy && <details><summary>View private copy</summary><p class="note-body">{saved.draft.body}</p></details>}</>
             : saved.draft.ref.page !== p.page
-              ? <LinkButton size="inline" disabled={busy} onClick={() => p.onOpen(saved.draft.ref)}>Return to saved draft page {saved.draft.ref.page}</LinkButton>
+              ? <LinkButton size="inline" disabled={busy} onClick={() => openRef(saved.draft.ref)}>Return to saved draft page {saved.draft.ref.page}</LinkButton>
               : <LinkButton size="inline" disabled={busy || !!draft} onClick={() => void restore()}>Restore saved draft</LinkButton>}
         </section>}
         {storedElsewhere.map(x => <p key={x.id} class="note-status">
-          <LinkButton size="inline" disabled={busy} onClick={() => p.onOpen(x.draft.ref)}>
+          <LinkButton size="inline" disabled={busy} onClick={() => openRef(x.draft.ref)}>
             Return to saved draft on revision {x.draft.ref.revision}, page {x.draft.ref.page}
           </LinkButton>
         </p>)}
         {otherDrafts.map(([k, d]) => <p key={k} class="note-status">
-          <LinkButton size="inline" disabled={busy} onClick={() => p.onOpen(d.ref)}>
+          <LinkButton size="inline" disabled={busy} onClick={() => openRef(d.ref)}>
             Return to draft on revision {d.ref.revision}, page {d.ref.page}
           </LinkButton>
         </p>)}

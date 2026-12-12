@@ -10,7 +10,8 @@ import type { Article } from "../core/reader";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 vi.mock("../state", () => ({ settings }));
-let reply: { ok: boolean; status?: string; error?: { message: string } } = { ok: true };
+type IntentReply = { ok: boolean; status?: string; error?: { message: string } };
+let reply: IntentReply | Promise<IntentReply> = { ok: true };
 const sent: { intent: string; data: Record<string, unknown> }[] = [];
 const opened: { app: string; view: string; slot: string; params: Record<string, unknown> }[] = [];
 const listeners = new Map<string, (e: unknown) => void>();
@@ -199,6 +200,24 @@ describe("with the switch on", () => {
     expect(sent[1]!.data).toMatchObject({ title: "Highlights: Where I Lived", text: "> \u{1F7E1} live deliberately.\n\n> \u{1F7E2} Time\n\n#highlights", url: article.url });
     await press("Copy all highlights");
     expect(copied[1]).toBe("> live deliberately.\n\n> Time");
+  });
+
+  it("sends one highlights note while Notes is deciding, then lets the reader retry", async () => {
+    await show({ url: article.url, title: article.title });
+    select(0, 40, 58); await mouseup(block(0)); await press("Highlight yellow");
+    let finish = (_result: IntentReply) => {};
+    reply = new Promise(resolve => { finish = resolve; });
+    const button = byLabel("Send all highlights to Notes");
+    if (!button) throw new Error("Missing Notes handoff button");
+    await act(async () => { button.click(); button.click(); });
+    expect(sent).toHaveLength(1);
+    expect(button.disabled).toBe(true);
+    await act(async () => { finish({ ok: false, status: "cancelled" }); });
+    await vi.waitFor(() => expect(button.disabled).toBe(false));
+    reply = { ok: true };
+    await press("Send all highlights to Notes");
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
   });
 
   it("says so when Notes is not installed or refuses, and stays quiet when the person cancels", async () => {
