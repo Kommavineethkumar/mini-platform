@@ -7,7 +7,7 @@
 // through the checked restore of core/rewind-files.ts. "Undo rewind" (here and in the toast) takes the last rewind back
 // until a message is sent. Only files the runs wrote are ever touched; nothing here gives the agent anything new.
 import { Button, Icon, IconButton, Pill } from "@mini/kit";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { checkpointPicker, defaultMarkLabel, MARK_LABEL_MAX, type PickerTurn } from "../core/checkpoints";
 import type { ChatMark, Conversation } from "../core/types";
 import type { Controller } from "./controller";
@@ -65,7 +65,16 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
   const picker = useMemo(() => checkpointPicker(conv, s.runs), [conv, s.runs]);
   const [pick, setPick] = useState<Target | null>(null);
   const shown = useRef<Target | null>(null);
-  const [naming, setNaming] = useState(false);
+  const [naming, paintNaming] = useState(false);
+  const namingOpen = useRef(false);
+  const composingName = useRef(false);
+  const addFlight = useRef(false);
+  const setNaming = (next: boolean) => {
+    namingOpen.current = next;
+    composingName.current = false;
+    paintNaming(next);
+  };
+  useLayoutEffect(() => () => { namingOpen.current = false; composingName.current = false; }, [c, conv.id]);
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -81,10 +90,13 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
   const total = picker.turns.length;
 
   const add = async () => {
-    if (busy || locked) return;
+    if (!namingOpen.current || composingName.current || addFlight.current || busy || locked || c.state.conv?.id !== conv.id) return;
+    addFlight.current = true;
     setBusy(true);
-    const r = await c.addCheckpoint(name).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
+    const r = await c.addCheckpoint(input.current?.value ?? name).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
+    addFlight.current = false;
     setBusy(false);
+    if (!namingOpen.current || c.state.conv?.id !== conv.id) return;
     if (r.ok) {
       setNaming(false);
       setName("");
@@ -106,13 +118,15 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
     setNote(undoneLine(r));
   };
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || e.defaultPrevented) return;
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || composingName.current) return;
     e.preventDefault();
     e.stopPropagation();
     if (naming) setNaming(false);
     else if (pick) choose(null);
-    else onClose();
+    else close();
   };
+
+  const close = () => { setNaming(false); onClose(); };
 
   /** The button or mark at the end of a row: Rewind to here, "Later" for a turn a pick sets aside, "Now" at the newest. */
   const end = (t: PickerTurn, target: Omit<Target, "key" | "itemId">, key: string) => {
@@ -151,12 +165,14 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
             title={locked ? WAIT : !conv.items.length ? "Send a first message, then add a checkpoint." : "Name the point this chat is at now, so you can rewind to it later"}
             onClick={() => { setNote(""); setNaming(true); }}>Add a checkpoint</Button>
         )}
-        <Button size="sm" kind="ghost" onClick={onClose} title="Close (Escape); nothing was changed">Close</Button>
+        <Button size="sm" kind="ghost" onClick={close} title="Close (Escape); nothing was changed">Close</Button>
       </div>
       {naming && (
         <form class="ag-cp-name" aria-label="Add a checkpoint" onSubmit={(e) => { e.preventDefault(); void add(); }}>
           <input ref={input} class="inp" type="text" aria-label="Checkpoint name" maxLength={MARK_LABEL_MAX} placeholder={defaultMarkLabel(conv)}
-            value={name} disabled={busy} onInput={(e) => setName(e.currentTarget.value)} />
+            value={name} disabled={busy} onInput={(e) => setName(e.currentTarget.value)}
+            onCompositionStart={() => { if (namingOpen.current) composingName.current = true; }}
+            onCompositionEnd={(e) => { if (namingOpen.current) { setName(e.currentTarget.value); composingName.current = false; } }} />
           <Button size="sm" kind="primary" type="submit" disabled={busy || locked}>{busy ? "Adding…" : "Add"}</Button>
           <Button size="sm" kind="ghost" disabled={busy} onClick={() => { setNaming(false); setName(""); }}>Cancel</Button>
         </form>

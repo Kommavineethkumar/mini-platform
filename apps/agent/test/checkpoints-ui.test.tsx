@@ -430,3 +430,37 @@ it("retries an unavailable Agent file undo preview without restoring anything", 
     el.remove();
   }
 });
+
+it.each(["cancel", "compose"] as const)("blocks old Agent checkpoint Add after %s", async stop => {
+  const { c } = await setup();
+  const addCheckpoint = vi.spyOn(c, "addCheckpoint");
+  await openPicker();
+  await click(within(picker(), "Add a checkpoint"));
+  const field = () => must(picker()?.querySelector<HTMLInputElement>('input[aria-label="Checkpoint name"]'), "checkpoint name");
+  const submit = () => must(picker()?.querySelector("form"), "checkpoint form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  const type = (value: string) => { const input = field(); input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
+  if (stop === "cancel") {
+    const cancel = must(within(picker(), "Cancel"), "cancel");
+    await act(() => { cancel.click(); submit(); });
+  } else {
+    await act(() => {
+      field().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      type("ka");
+      submit();
+    });
+  }
+  expect(addCheckpoint).not.toHaveBeenCalled();
+  if (stop === "cancel") await click(within(picker(), "Add a checkpoint"));
+  await act(() => {
+    if (stop === "compose") {
+      const input = field();
+      input.value = "確認";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    } else type("確認");
+    expect(addCheckpoint).not.toHaveBeenCalled();
+    submit(); submit();
+  });
+  expect(addCheckpoint).toHaveBeenCalledExactlyOnceWith("確認");
+  await settleUntil(() => c.state.conv?.marks?.[0]?.label === "確認");
+  expect(c.state.conv?.marks).toMatchObject([{ label: "確認", afterItemId: "i3" }]);
+});
