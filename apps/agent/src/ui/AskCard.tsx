@@ -170,7 +170,7 @@ export function RequestCard({ step, c, runId }: { step: Step; c: Controller; run
     session!.stop();
     try {
       await session!.idle();
-      if (!sameChat() || session!.snapshot.running) {
+      if (!sameChat() || !session || session.snapshot.running) {
         setSaid("The original run was stopped. Your direction was not sent. Send it from the original chat.");
         return;
       }
@@ -189,11 +189,11 @@ export function RequestCard({ step, c, runId }: { step: Step; c: Controller; run
     try {
       session!.stop();
       await session!.idle();
-      if (!sameChat() || session!.snapshot.running) {
+      if (!sameChat() || !session || session.snapshot.running) {
         setSaid("The original run was stopped. No permission rule was saved.");
         return;
       }
-      await c.addPermissionRule({ actionPattern: step.action!, decision: "deny", scope: chat?.bot ? "bot" : "chat", note: "Blocked from the request card" });
+      await c.addPermissionRule({ actionPattern: step.action as string, decision: "deny", scope: chat?.bot ? "bot" : "chat", note: "Blocked from the request card" });
       setSaid(`Blocked: the agent will not ${what} in this chat. Remove the rule under Inspector › Context.`);
     } catch (e) {
       setSaid(`The run was stopped, but the rule could not be saved: ${e instanceof Error ? e.message : String(e)}`);

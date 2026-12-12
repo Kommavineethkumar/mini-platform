@@ -362,7 +362,7 @@ describe("board mentions", () => {
 
     await burst();
     expect(delayed).toBeTypeOf("function");
-    await act(() => root.querySelector("button")!.click());
+    await act(() => (root.querySelector("button") as HTMLButtonElement).click());
     expect(onOpen).toHaveBeenCalledWith("t1");
     expect(sdk.mini.portal.request.mock.calls.map(c => c[1])).toEqual(["GET", "GET", "POST", "GET"]);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });

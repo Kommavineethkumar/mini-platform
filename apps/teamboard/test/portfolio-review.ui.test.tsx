@@ -159,7 +159,7 @@ it("allows reviewing a different portfolio while the first portfolio confirmatio
   const root = document.body.appendChild(document.createElement("div"));
   const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Mark reviewed");
   const select = async (id: string) => {
-    const picker = root.querySelector<HTMLSelectElement>('select[aria-label="Portfolio"]')!;
+    const picker = root.querySelector('select[aria-label="Portfolio"]') as HTMLSelectElement;
     await act(() => { picker.value = id; picker.dispatchEvent(new Event("change", { bubbles: true })); });
   };
   try {
