@@ -1471,7 +1471,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // Hand-offs to bots: from a top-level run or a run that is itself a hand-off, while the chain is short, when there is
   // another bot to hand to.
   const handoffDepth = opts.handoffDepth ?? 0;
-  const canHandOff = sameWorkspace && (!isSub || opts.handoffDepth !== undefined) && handoffDepth < MAX_HANDOFF_DEPTH;
+  const canHandOff = !opts.restrictedRecipient && sameWorkspace && (!isSub || opts.handoffDepth !== undefined) && handoffDepth < MAX_HANDOFF_DEPTH;
   const directory = canHandOff && !conv.bot ? await store.listConversations().catch(() => []) : [];
   const handoffAllowed = canHandOff && (!!conv.bot || directory.some(c => c.bot && c.id !== conv.id));
   const requestedBotId = !isSub && !conv.bot && opts.typed && !opts.triggerSource
@@ -1504,7 +1504,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   const reportScope = isSub || dryRun || ephemeral ? "off" : await readScope();
   const reportOffered = reportScope === "all" || (reportScope === "bots" && !!conv.bot);
-  const virtualBase = { surface: surfaceUi, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
+  const virtualBase = { surface: surfaceUi, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, the ones earlier turns of the chat showed it, and
@@ -2331,9 +2331,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   /** This run's token budget, shared by the sub-agents it runs at once (see `BudgetPool`). */
   const budgetPool = new BudgetPool(() => run.budget ?? 0, () => tokensUsed());
   /** What a child borrows from this run: platform, options, guard, snapshot recorder, signal and rules. */
-  const childHost = (): ChildRunHost => ({
+  const childHost = (botId?: string): ChildRunHost => ({
     platform: p, runTurn: (platform, child) => runLinkedTurn(platform, child, providerLoss),
-    options: { ...opts, outputRefs: [...knownOutputRefs], spilledCalls, hooks: { ...opts.hooks, inheritedProjectInstructions: projectInfo } },
+    options: { ...opts, restrictedRecipient: opts.restrictedRecipient || (!!botId && hasSharingLimit(run.prompt)),
+      outputRefs: [...knownOutputRefs], spilledCalls, hooks: { ...opts.hooks, inheritedProjectInstructions: projectInfo } },
     parentRunId: runId, guard, recorder, signal, scope: runContext, permissionRules, rootConversationId: run.rootConversationId ?? conv?.id,
   });
   /** Record a sub-agent's report as delivered to this run. */
@@ -2386,7 +2387,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       return { type: "tool_result", toolUseId: tu.id, content, isError: true };
     };
     try {
-      const sub = await runChildTurn(childHost(), spec, step.id, {
+      const sub = await runChildTurn(childHost(spec.botId), spec, step.id, {
         onControl: (control) => lifetime?.own(() => {
           control.cancel();
           if (step.status === "running") { step.status = "stopped"; step.endedAt = now(); }

@@ -1766,6 +1766,8 @@ export interface ChildJob {
 }
 export interface Run { childJobs?: ChildJob[] }
 export interface RunOptions {
+  /** This recipient may use its own tools but may not pass a restricted task on. */
+  restrictedRecipient?: boolean;
   childDepth?: number;
   childRootRunId?: string;
   /** Shortened outputs of the parent run that this sub-agent's task names, which it may read back with read_output. */
