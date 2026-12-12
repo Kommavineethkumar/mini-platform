@@ -620,6 +620,33 @@ describe("brief screen", () => {
     expect(host.querySelector(".brief-editor")).toBeNull();
   });
 
+  it("keeps a replacement share review open after an earlier Notes brief share finishes", async () => {
+    const portal = briefPortal(), ada = portal.user("usr_ada", "Ada", "member");
+    const peer = await mount(portal.user("usr_ben", "Ben", "member"));
+    const host = document.createElement("div");
+    document.body.append(host); hosts.push(host);
+    const open = () => ada.open();
+    const completed = vi.fn();
+    const show = (share: { title: string; text: string }) => act(async () => {
+      render(<BriefPanel open={open} kv={ada.kv} share={share} onShareDone={completed} />, host);
+    });
+    await show({ title: "Original personal note", text: "# Goal\nShare this only." });
+    await settle();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    ada.holdNextSend(held);
+    try {
+      await act(() => button(host, "Share with Launch").click());
+      await show({ title: "Replacement private note", text: "Never sent." });
+      await act(async () => { release(); await held; });
+      await vi.waitFor(() => expect(orderedSections(peer.room())[0]?.body).toBe("Share this only."));
+      await settle();
+      expect(completed).not.toHaveBeenCalled();
+      expect(host.textContent).toContain("Replacement private note");
+      expect(orderedSections(peer.room()).map(section => section.body)).toEqual(["Share this only."]);
+    } finally { release(); }
+  });
+
   it("does not imply a dispatched personal-note share can still be cancelled", async () => {
     const portal = briefPortal();
     const ada = portal.user("usr_ada", "Ada", "member");
