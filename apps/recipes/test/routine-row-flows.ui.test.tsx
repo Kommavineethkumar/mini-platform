@@ -260,3 +260,20 @@ it("does not delete or save a routine twice while a pause write is in flight", a
     expect(del).toHaveBeenCalledTimes(1);
   } finally { finish(); await v.close(); }
 });
+
+it("does not switch away from the routine history picked during another run", async () => {
+  let finish!: (out: Awaited<ReturnType<typeof api.runNow>>) => void;
+  const pending = new Promise<Awaited<ReturnType<typeof api.runNow>>>(resolve => { finish = resolve; });
+  vi.spyOn(api, "runNow").mockReturnValue(pending);
+  const v = await open([row("rt_a", "Daily build"), row("rt_b", "Weekly notes")]);
+  try {
+    await click(byLabel("Run now: Daily build", v.root));
+    await click(byLabel("Show history of Weekly notes", v.root));
+    expect(v.root.querySelector('[aria-label="History of Weekly notes"]')).not.toBeNull();
+    await act(async () => { finish({ started: true, record: rec({ summary: "Fixture complete" }) }); await pending; });
+    expect(v.toast).toHaveBeenCalledWith("Daily build: Fixture complete");
+    expect(data.refresh).toHaveBeenCalled();
+    expect(v.root.querySelector('[aria-label="History of Weekly notes"]')).not.toBeNull();
+    expect(v.root.querySelector('[aria-label="History of Daily build"]')).toBeNull();
+  } finally { finish({ started: true, record: rec() }); await v.close(); }
+});

@@ -314,6 +314,25 @@ it("requires explicit lead publication after audience selection", async () => {
   }]]);
 });
 
+it("publishes a service only to the latest audience when checkboxes change before repaint", async () => {
+  fx.request.mockImplementation(async (_account, method) => method === "GET"
+    ? { offered: [], managed: [], canManage: true, requesterTeams: [{ id: "support", name: "Support" }, { id: "design", name: "Design" }] }
+    : { listing: { ...listing, name: "Design review" } });
+  await show("eng");
+  await newListing();
+  const checkbox = (name: string) => [...root.querySelectorAll("label")]
+    .find(label => label.textContent?.trim() === name)?.querySelector("input");
+  const publish = button("Publish listing");
+  if (!publish || publish.disabled) throw new Error("Missing enabled publish control");
+  await act(async () => {
+    checkbox("Support")?.click();
+    checkbox("Design")?.click();
+    publish.click();
+  });
+  expect(sent()).toHaveLength(1);
+  expect(sent()[0]?.[3]).toMatchObject({ requesterWorkspaceIds: ["design"] });
+});
+
 it("requires reloading a stale edit instead of retrying it", async () => {
   fx.request.mockImplementation(async (_account, method) => {
     if (method === "GET") return { offered: [], managed: [{ ...listing, canRevise: true, requesterWorkspaceIds: ["support"] }],

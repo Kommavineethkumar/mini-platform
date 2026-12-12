@@ -1,6 +1,6 @@
 // Files tab of the inspector: the workspace's folders and files, read through the Files app's listing action (so the
 // person's agent mode and rules apply, as for any action the Agent calls). A folder opens in place; a file opens in Editor.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { openInEditor } from "./common";
 import type { Controller } from "./controller";
@@ -32,21 +32,21 @@ async function list(c: Lister, path: string): Promise<Listing> {
   }
 }
 
-function Folder({ c, path, depth }: { c: Lister; path: string; depth: number }) {
+function Folder({ c, path, depth, current }: { c: Lister; path: string; depth: number; current: () => boolean }) {
   const [listing, setListing] = useState<Listing>({ state: "loading" });
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [again, setAgain] = useState(0);
   useEffect(() => {
     let live = true;
     setListing({ state: "loading" });
-    void list(c, path).then((l) => { if (live) setListing(l); });
+    void list(c, path).then((l) => { if (live && current()) setListing(l); });
     return () => { live = false; };
   }, [c, path, again]);
   const pad = { paddingLeft: `calc(var(--sp-2) + ${depth} * var(--sp-3))` };
   if (listing.state === "loading") return <div class="ag-tree-note muted" style={pad}>Loading…</div>;
   if (listing.state === "error") return (
     <div class="ag-tree-note" style={pad} role="alert">
-      {listing.error} <button type="button" class="ag-look-reset" onClick={() => setAgain((n) => n + 1)}>Retry</button>
+      {listing.error} <button type="button" class="ag-look-reset" onClick={() => { if (current()) setAgain((n) => n + 1); }}>Retry</button>
     </div>
   );
   if (!listing.entries.length) return <div class="ag-tree-note muted" style={pad}>Empty folder.</div>;
@@ -56,13 +56,13 @@ function Folder({ c, path, depth }: { c: Lister; path: string; depth: number }) 
         const full = path ? `${path}/${e.name}` : e.name;
         return e.dir ? (
           <div key={full}>
-            <button type="button" class="ag-tree-row" style={pad} aria-expanded={!!open[e.name]} onClick={() => setOpen((o) => ({ ...o, [e.name]: !o[e.name] }))}>
+            <button type="button" class="ag-tree-row" style={pad} aria-expanded={!!open[e.name]} onClick={() => { if (current()) setOpen((o) => ({ ...o, [e.name]: !o[e.name] })); }}>
               <Icon name={open[e.name] ? "down" : "right"} size={12} /><span class="ag-tree-name">{e.name}</span>
             </button>
-            {open[e.name] && <Folder c={c} path={full} depth={depth + 1} />}
+            {open[e.name] && <Folder c={c} path={full} depth={depth + 1} current={current} />}
           </div>
         ) : (
-          <button key={full} type="button" class="ag-tree-row ag-tree-file" style={pad} title={`Open ${full} in Editor`} onClick={() => openInEditor(c, full)}>
+          <button key={full} type="button" class="ag-tree-row ag-tree-file" style={pad} title={`Open ${full} in Editor`} onClick={() => { if (current()) openInEditor(c, full); }}>
             <span class="ag-tree-name">{e.name}</span>
           </button>
         );
@@ -71,7 +71,28 @@ function Folder({ c, path, depth }: { c: Lister; path: string; depth: number }) 
   );
 }
 
+const scopeOf = (c: Lister) => {
+  const ctx = c.mini.context;
+  return JSON.stringify([ctx?.account, ctx?.org, ctx?.workspace, ctx?.project]);
+};
+
 export function FilesTree({ c }: { c: Lister }) {
+  const [, repaint] = useState(0);
+  const generation = useRef(0);
+  const controllerGeneration = useRef(0);
+  const owner = useMemo(() => ({ active: false, id: ++controllerGeneration.current }), [c]);
+  const scope = scopeOf(c);
+  const stamp = generation.current;
+  useLayoutEffect(() => {
+    owner.active = true;
+    let seen = scopeOf(c);
+    const off = c.mini.on?.("context", () => {
+      const next = scopeOf(c);
+      if (owner.active && seen !== next) { seen = next; repaint(++generation.current); }
+    });
+    return () => { owner.active = false; off?.(); };
+  }, [c, owner]);
+  const current = () => owner.active && generation.current === stamp && scopeOf(c) === scope;
   // biome-ignore lint/a11y/useSemanticElements: a list of folder and file buttons, not a form; a fieldset brings a form's box and disabled semantics
-  return <div class="ag-tree" role="group" aria-label="Workspace files"><Folder c={c} path="" depth={0} /></div>;
+  return <div class="ag-tree" role="group" aria-label="Workspace files"><Folder key={JSON.stringify([owner.id, scope, stamp])} c={c} path="" depth={0} current={current} /></div>;
 }

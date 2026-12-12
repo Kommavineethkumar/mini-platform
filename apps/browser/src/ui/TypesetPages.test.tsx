@@ -347,6 +347,18 @@ describe("find in page", () => {
     expect(r).toEqual({ found: false, count: 0 });
   });
 
+  it("recounts the same query when article text is replaced at the same address", async () => {
+    await show();
+    const find = must(readerFinder.value, "finder");
+    let r!: ReturnType<typeof find>;
+    await act(() => { r = find("marker25", false); });
+    expect(r).toMatchObject({ found: true, count: 1 });
+    const blocks = article.blocks.map((b) => ({ ...b, text: b.text.replace("marker25", "revised") }));
+    await show({ article: { ...article, blocks } });
+    await act(() => { r = find("marker25", false); });
+    expect(r).toEqual({ found: false, count: 0 });
+  });
+
   it("steps through matches from where the reader is, and lands in the spread that holds each", async () => {
     await show({}, 1400);
     const find = must(readerFinder.value, "finder");

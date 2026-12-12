@@ -43,7 +43,12 @@ export function AgentServiceManagement({ account, person, workspace, rows, teams
   const [prepare, setPrepare] = useState<{ id: string; revision: number }>();
   const prepareRow = rows.find(row => row.id === prepare?.id && row.revision === prepare?.revision && row.canRevise && !row.retired);
   const [retiring, setRetiring] = useState<ManagedAgentService>();
-  const [draft, setDraft] = useState<Form>(empty);
+  const [draft, paintDraft] = useState<Form>(empty);
+  const latestDraft = useRef(draft);
+  const updateDraft = (edit: (draft: Form) => Form) => {
+    latestDraft.current = edit(latestDraft.current);
+    paintDraft(latestDraft.current);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -89,20 +94,23 @@ export function AgentServiceManagement({ account, person, workspace, rows, teams
   };
   const edit = (which: "new" | ManagedAgentService) => {
     setEditor(which); setRetiring(undefined); setError(""); setNotice("");
-    setDraft(which === "new" ? empty() : from(which));
+    updateDraft(() => which === "new" ? empty() : from(which));
   };
-  const set = <K extends keyof Form>(key: K, value: Form[K]) => setDraft(d => ({ ...d, [key]: value }));
+  const set = <K extends keyof Form>(key: K, value: Form[K]) => updateDraft(d => ({ ...d, [key]: value }));
   const value = (s: string, cap: number) => s.trim().length > 0 && Array.from(s.trim()).length <= cap;
-  const days = /^\d+$/.test(draft.leadTime) ? Number(draft.leadTime) : 0;
   const known = new Set(teams.map(t => t.id));
-  const valid = value(draft.name, 120) && value(draft.requiredInputs, 2000) && value(draft.output, 2000) &&
-    value(draft.excludes, 2000) && days >= 1 && days <= 90 &&
-    draft.requesterWorkspaceIds.length > 0 && draft.requesterWorkspaceIds.length <= 12 &&
-    draft.requesterWorkspaceIds.every(id => known.has(id));
+  const listingFrom = (form: Form) => {
+    const { leadTime, ...rest } = form;
+    const leadTimeDays = /^\d+$/.test(leadTime) ? Number(leadTime) : 0;
+    return value(rest.name, 120) && value(rest.requiredInputs, 2000) && value(rest.output, 2000) &&
+      value(rest.excludes, 2000) && leadTimeDays >= 1 && leadTimeDays <= 90 &&
+      rest.requesterWorkspaceIds.length > 0 && rest.requesterWorkspaceIds.length <= 12 &&
+      rest.requesterWorkspaceIds.every(id => known.has(id)) ? { ...rest, leadTimeDays } : undefined;
+  };
+  const valid = !!listingFrom(draft);
   const publish = () => run(async () => {
-    if (!editor || !valid || needsReload) return;
-    const { leadTime: _, ...rest } = draft;
-    const listing = { ...rest, leadTimeDays: days };
+    const listing = listingFrom(latestDraft.current);
+    if (!editor || !listing || needsReload) return;
     const result = editor === "new"
       ? await agentServices.publish(account, workspace, listing)
       : await agentServices.revise(account, workspace, editor.id, editor.revision, listing);
@@ -313,12 +321,12 @@ export function AgentServiceManagement({ account, person, workspace, rows, teams
         {teams.map(team => <label key={team.id} style={{ display: "block" }}>
           <input type="checkbox" checked={draft.requesterWorkspaceIds.includes(team.id)} onChange={e => {
             const choosing = e.currentTarget.checked;
-            setDraft(d => ({ ...d, requesterWorkspaceIds: choosing
+            updateDraft(d => ({ ...d, requesterWorkspaceIds: choosing
               ? [...d.requesterWorkspaceIds, team.id] : d.requesterWorkspaceIds.filter(id => id !== team.id) }));
           }} /> {team.name}
         </label>)}
         {draft.requesterWorkspaceIds.filter(id => !known.has(id)).map(id => <label key={id} style={{ display: "block" }}>
-          <input type="checkbox" checked onChange={() => set("requesterWorkspaceIds", draft.requesterWorkspaceIds.filter(x => x !== id))} /> Unavailable team (uncheck to remove)
+          <input type="checkbox" checked onChange={() => updateDraft(d => ({ ...d, requesterWorkspaceIds: d.requesterWorkspaceIds.filter(x => x !== id) }))} /> Unavailable team (uncheck to remove)
         </label>)}
       </fieldset>
       <p>Only selected teams see this listing. Publishing does not submit a request or start an Agent.</p>

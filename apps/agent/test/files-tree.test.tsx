@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FilesTree, treeEntries } from "../src/ui/FilesTree";
 
 let root: HTMLElement;
@@ -47,6 +47,55 @@ describe("the inspector's Files tab", () => {
     await act(() => { [...root.querySelectorAll<HTMLButtonElement>(".ag-tree-file")].find((b) => b.textContent === "main.ts")?.click(); });
     expect(f.opened).toHaveLength(1);
     expect(f.opened[0]).toMatchObject({ view: "main", params: { path: "src/main.ts" } });
+  });
+
+  it("reloads the Inspector's files and cannot open an old row after a workspace switch", async () => {
+    const opened = vi.fn();
+    const listeners = new Set<() => void>();
+    const context = { workspace: "local:one" };
+    const list = vi.fn(async () => ok([{ name: context.workspace === "local:one" ? "first.txt" : "second.txt", kind: "file" }]));
+    const c = { mini: { context, invoke: list, ui: { openView: opened }, on: (_event: string, fn: () => void) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    } } } as never;
+    await act(() => render(<FilesTree c={c} />, root));
+    await settle();
+    const old = root.querySelector<HTMLButtonElement>(".ag-tree-file");
+    if (!old) throw new Error("Missing initial workspace row");
+    await act(() => {
+      context.workspace = "local:two";
+      for (const tell of listeners) tell();
+      old.click();
+    });
+    expect(opened).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(rows()).toEqual(["second.txt"]));
+    expect(list).toHaveBeenCalledTimes(2);
+    const current = root.querySelector<HTMLButtonElement>(".ag-tree-file");
+    await act(() => { current?.click(); });
+    expect(opened).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ params: { path: "second.txt" } }));
+  });
+
+  it("cannot open a retained row after the Inspector closes or swaps controllers", async () => {
+    const first = fake({ "": ok([{ name: "first.txt", kind: "file" }]) });
+    const next = fake({ "": ok([{ name: "replacement.txt", kind: "file" }]) });
+    await act(() => render(<FilesTree c={first.c} />, root));
+    await settle();
+    const old = root.querySelector<HTMLButtonElement>(".ag-tree-file");
+    if (!old) throw new Error("Missing initial Inspector row");
+    await act(() => {
+      render(<FilesTree c={next.c} />, root);
+      old.click();
+    });
+    expect(first.opened).toEqual([]);
+    expect(next.opened).toEqual([]);
+    await settle();
+    const current = root.querySelector<HTMLButtonElement>(".ag-tree-file");
+    if (!current || current.textContent !== "replacement.txt") throw new Error("Missing replacement row");
+    await act(() => {
+      render(null, root);
+      current.click();
+    });
+    expect(next.opened).toEqual([]);
   });
 
   it("says why when the listing is refused, and asks again on Retry", async () => {
