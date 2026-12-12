@@ -237,6 +237,10 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .ask-where.at-page::before { top: auto; bottom: calc(var(--sp-15) * -1); left: calc(var(--ask-tip) - var(--sp-25) / 2); }
 .ask-from { position: relative; display: flex; align-items: flex-start; gap: var(--sp-15); margin-top: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--info-wash); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .ask-cell .ask-frame, .ask-cell .ask-from { margin-top: 0; }
+/* Round seventy-two: a page dialog on the agent's tab says which control the agent used just before it. */
+.br-dialog-from { display: flex; align-items: flex-start; gap: var(--sp-15); margin-bottom: var(--sp-2); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--info-wash); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.br-dialog-from-ic { flex: none; display: inline-flex; margin-top: var(--sp-05); color: var(--muted); }
+.br-dialog-from[data-known="no"] { background: none; padding: 0; color: var(--muted); }
 /* Round twenty-nine: the page is held while the request waits; one quiet line under where it asked from says so. */
 .ask-held { margin-top: var(--sp-1); font-size: var(--fs-sm); }
 /* Round seventy: on a Mac, a quiet line under the cells says macOS may ask once more after a yes. */
@@ -556,6 +560,13 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .la-done { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; flex: 0 1 auto; font-size: var(--fs-sm); color: var(--muted); }
 .la-done-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .la-never-list { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+/* Look again in the site panel: what Mini kept of this page, Forget this page. */
+.la-page { border-top: 1px solid var(--hair); padding: 0 var(--sp-2) var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); }
+.la-page-title { padding-left: 0; padding-right: 0; }
+.la-page-t, .la-page-q { color: var(--muted); line-height: var(--lh); }
+.la-page-ask { display: flex; flex-direction: column; gap: var(--sp-1); border: 0; margin: 0; padding: 0; min-width: 0; }
+.la-page-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.la-page-note { color: var(--ink); line-height: var(--lh); }
 /* Look again, marks in the page: the step controls (in the panel, or beside the chip) and the current change in the list. */
 .la-chip-wrap { align-items: center; gap: var(--sp-1); }
 .la-show { flex: none; display: inline-flex; }
