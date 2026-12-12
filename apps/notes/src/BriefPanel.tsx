@@ -215,9 +215,10 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   }
 
   const activeShare = useRef(share);
+  const shareReviewGeneration = useRef(0);
   useLayoutEffect(() => {
     activeShare.current = share;
-    return () => { activeShare.current = null; };
+    return () => { activeShare.current = null; shareReviewGeneration.current++; };
   }, [share, open]);
   const keepPersonal = () => {
     if (!share || activeShare.current !== share || sharing.current) return;
@@ -226,6 +227,8 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   };
   async function confirmShare() {
     if (closed.current || !room || !share || activeShare.current !== share || busy || sharing.current) return;
+    const generation = shareReviewGeneration.current;
+    const reviewedHere = () => !closed.current && activeShare.current === share && shareReviewGeneration.current === generation;
     sharing.current = true;
     setBusy(true);
     setError(null);
@@ -233,14 +236,16 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
     announce("");
     try {
       const { count, confirmed } = await shareAsBrief(room, share.text);
+      if (!reviewedHere()) return;
       if (confirmed) announce(`Shared as the project brief: ${count} section${count === 1 ? "" : "s"}.`);
       else setSharePending(true);
       onShareDone?.(confirmed ? "shared" : "pending");
     } catch (e) {
+      if (!reviewedHere()) return;
       setError(`Could not confirm sharing. Check the project brief before trying again. ${msg(e)}`);
       onShareDone?.("unconfirmed");
     }
-    finally { sharing.current = false; setBusy(false); }
+    finally { sharing.current = false; if (!closed.current) setBusy(false); }
   }
 
   function onListKey(e: KeyboardEvent) {
