@@ -294,8 +294,7 @@ export function readTimeline(raw: readonly { id: string; value: unknown; seq?: n
     }
     if (chain.length > 0) {
       const next = new Map(doc);
-      for (let i = chain.length - 1; i >= 0; i--) {
-        const d = chain[i]!.value;
+      for (const { value: d } of chain.reverse()) {
         for (const sid of d.del) next.delete(sid);
         for (const [sid, s] of Object.entries(d.set)) next.set(sid as ShapeId, s);
       }
