@@ -37,7 +37,7 @@ import { RelayPanel } from "../relay";
 import { ChannelsPanel } from "../channels";
 import { searchSettings, stepIndex, type SettingsHit } from "./search";
 import { currentPartRow, partFilterFrom, type PartFilter } from "./partFilter";
-import { PartFilterList } from "./PartFilterList";
+import { PartFilterList, PartMarks } from "./PartFilterList";
 
 type NavItem = { group: string } | { value: string; label: string; icon: string };
 
@@ -254,6 +254,7 @@ export function SettingsPage(props: PageProps) {
               {warnings.map((w) => (
                 <Banner role="status" icon="org">{w.message}</Banner>
               ))}
+              {partF && !picked && <PartMarks f={partF} section={section} root={body} />}
               {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: "var(--fs-body)" }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <View key={section} {...props} />}
             </Body>
           </div>
