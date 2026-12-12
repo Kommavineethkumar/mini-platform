@@ -72,7 +72,10 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
   const { published, draft } = splitPolicyRows(rows);
   const startJson = draft?.json ?? published?.json;
   const initial = useMemo(() => jsonToForm(area, startJson), [area, startJson]);
-  const [values, setValues] = useState<Values>(initial.values);
+  const [values, paintValues] = useState<Values>(initial.values);
+  const currentValues = useRef(values);
+  const savingDraft = useRef(false);
+  const setValues = (next: Values) => { currentValues.current = next; paintValues(next); };
   const [showErrors, setShowErrors] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [impact, setImpact] = useState(false);
@@ -85,7 +88,9 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
   const baseline = formToJson(area, initial.values, initial.extra);
   const dirty = JSON.stringify(current) !== JSON.stringify(baseline);
   const changes = diffPolicy(area, published?.json, current);
-  const set = (key: string, v: Values[string]) => setValues((x) => ({ ...x, [key]: v }));
+  const set = (key: string, v: Values[string]) => {
+    if (!savingDraft.current) setValues({ ...currentValues.current, [key]: v });
+  };
   const nextVersion = (published?.version ?? 0) + 1;
   // A saved draft that differs from what is in force can be rolled back to the published version in one step (PO6).
   const draftDiffers = !!published && !!draft && diffPolicy(area, published.json, draft.json).length > 0;
@@ -101,10 +106,17 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
     await wrap(() => run({ done: `Draft reset to published v${published.version}` }, () => api.saveDraftPolicy(org, area, published.json), async () => { setValues(jsonToForm(area, published.json).values); setShowErrors(false); await onChanged(); }));
   };
 
-  const saveDraft = async (): Promise<boolean> => {
+  const saveDraft = async () => {
+    if (savingDraft.current) return;
+    const latest = currentValues.current;
     setShowErrors(true);
-    if (Object.keys(errors).length) { toast("Fix the highlighted fields first.", "error"); return false; }
-    return run({ done: "Draft saved" }, () => api.saveDraftPolicy(org, area, current), onChanged);
+    if (Object.keys(validate(area, latest)).length) { toast("Fix the highlighted fields first.", "error"); return; }
+    const json = formToJson(area, latest, initial.extra);
+    if (JSON.stringify(json) === JSON.stringify(baseline)) return;
+    savingDraft.current = true;
+    try {
+      await wrap(() => run({ done: "Draft saved" }, () => api.saveDraftPolicy(org, area, json), onChanged));
+    } finally { savingDraft.current = false; }
   };
 
   return (
@@ -117,7 +129,7 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
         {editable && <>
           <Button disabled={busy || !dirty} onClick={() => { setValues(initial.values); setShowErrors(false); }} title="Undo edits you have not saved">Discard changes</Button>
           {(draftDiffers || (dirty && !!published)) && <Button icon="history" disabled={busy} onClick={restorePublished}>Restore published to draft</Button>}
-          <Button disabled={busy || !dirty} onClick={() => wrap(saveDraft)}>Save draft</Button>
+          <Button disabled={busy || !dirty} onClick={saveDraft}>Save draft</Button>
           {area === "agent" && <Button icon="eye" disabled={busy || dirty || !draft} onClick={() => setImpact(true)} title={dirty ? "Save the draft first" : !draft ? "Save a draft first" : "See what this draft would change for teams"}>Preview impact…</Button>}
           <Button kind="primary" disabled={busy || (!!published && changes.length === 0)} onClick={() => { setShowErrors(true); if (Object.keys(errors).length) { toast("Fix the highlighted fields first.", "error"); return; } setPublishing(true); }}>Publish…</Button>
         </>}
@@ -127,7 +139,7 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
       {readable && <PolicyReadsAs area={area} publishedJson={published?.json} published={!!published} values={values} orgName={s.org.name} />}
 
       <div style={{ display: "flex", flexDirection: "column" }}>
-        {FIELDS[area].map((f, i) => <FieldRow key={f.key} area={area} f={f} first={i === 0} value={values[f.key]} onChange={(v) => set(f.key, v)} error={showErrors ? errors[f.key] : undefined} disabled={!editable} />)}
+        {FIELDS[area].map((f, i) => <FieldRow key={f.key} area={area} f={f} first={i === 0} value={values[f.key]} onChange={(v) => set(f.key, v)} error={showErrors ? errors[f.key] : undefined} disabled={!editable || busy} />)}
       </div>
 
       {impact && draft && <PolicyImpact account={s.account} person={s.me.user.id} org={org} draftKey={JSON.stringify(draft.json)} onClose={() => setImpact(false)} onPublished={onChanged} />}
