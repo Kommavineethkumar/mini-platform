@@ -59,6 +59,23 @@ pub struct OpsIn {
     pub session: Option<String>,
 }
 
+/// An explicit, online copy into an empty Notes brief. IDs let the client check the exact outcome without resending.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotesBriefInitializeIn {
+    pub sections: Vec<NotesBriefSectionIn>,
+    #[serde(default)]
+    pub session: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotesBriefSectionIn {
+    pub id: String,
+    pub heading: String,
+    pub body: String,
+}
+
 /// One deliberate End from a resumed Browser presenter. Older Portals must reject the distinct route.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -311,6 +328,70 @@ pub fn send(tx: &mut dyn Tx, user: &User, p: &RoomPath, input: OpsIn) -> MiniRes
 }
 
 fn send_inner(tx: &mut dyn Tx, user: &User, p: &RoomPath, input: OpsIn, closing_workshop: bool) -> MiniResult<(Value, Option<CollabDraft>)> {
+    send_with_limit(tx, user, p, input, closing_workshop, MAX_OPS_PER_REQUEST)
+}
+
+/// Check and write the initial brief under one store write transaction. Do not use this endpoint for ordinary edits.
+pub fn initialize_notes_brief(
+    tx: &mut dyn Tx,
+    user: &User,
+    p: &RoomPath,
+    input: NotesBriefInitializeIn,
+) -> MiniResult<(Value, Option<CollabDraft>)> {
+    if p.app_id != "dev.mini.notes" || p.room != "notes.brief" || !matches!(p.scope_kind.as_str(), "project" | "workspace") {
+        return Err(MiniError::not_found("Notes brief route not found."));
+    }
+    let (room, roles) = open(tx, user, p)?;
+    if !perm::allowed(&roles, Perm::WriteCollab) {
+        return Err(MiniError::forbidden("You have read-only access to this brief."));
+    }
+    if tx.collab_room_head(&room.key)?.unwrap_or(0) != 0 {
+        return Err(super::conflict("This brief already exists. Open it before sharing any text.")
+            .with_detail(json!({"code": "notes_brief_initialized"})));
+    }
+
+    const MAX_SECTIONS: usize = 100;
+    if input.sections.is_empty() || input.sections.len() > MAX_SECTIONS {
+        return Err(MiniError::invalid("A brief must have between 1 and 100 sections."));
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    let mut order = Vec::with_capacity(input.sections.len());
+    let mut ops = Vec::with_capacity(input.sections.len() + 1);
+    for section in input.sections {
+        if !valid_id(&section.id) || !ids.insert(section.id.clone()) {
+            return Err(MiniError::invalid("Brief section IDs must be valid and distinct."));
+        }
+        if section.heading.encode_utf16().count() > 200 || section.body.encode_utf16().count() > 200_000
+            || (section.heading.trim().is_empty() && section.body.trim().is_empty())
+        {
+            return Err(MiniError::invalid("One of the brief sections is empty or exceeds the Notes limits."));
+        }
+        order.push(section.id.clone());
+        ops.push(json!({
+            "op": "set", "id": section.id, "ifSeq": 0,
+            "value": {"id": section.id, "heading": section.heading, "body": section.body}
+        }));
+    }
+    if perm::allowed(&roles, Perm::ArrangeCollab) {
+        ops.push(json!({"op": "arr", "key": "order", "value": order}));
+    }
+    let count = ops.len();
+    let (answer, event) = send_with_limit(tx, user, p, OpsIn { ops, session: input.session }, false, MAX_SECTIONS + 1)?;
+    if answer["applied"].as_array().map(Vec::len) != Some(count) {
+        // An error rolls back the complete transaction, including any applied prefix.
+        return Err(super::conflict("The first brief could not be recorded. No sections were added."));
+    }
+    Ok((answer, event))
+}
+
+fn send_with_limit(
+    tx: &mut dyn Tx,
+    user: &User,
+    p: &RoomPath,
+    input: OpsIn,
+    closing_workshop: bool,
+    max_ops: usize,
+) -> MiniResult<(Value, Option<CollabDraft>)> {
     let (room, roles) = open(tx, user, p)?;
     let ops: Vec<Option<Op>> = input.ops.iter().map(parse_op).collect();
     let arranges = ops.iter().flatten().any(|o| matches!(o, Op::Arr { .. }));
@@ -320,10 +401,10 @@ fn send_inner(tx: &mut dyn Tx, user: &User, p: &RoomPath, input: OpsIn, closing_
         return Err(MiniError::forbidden("You have read-only access to this room.")
             .with_detail(json!({"code": "collab_forbidden", "role": perm::collab_role(&roles)})));
     }
-    if ops.len() > MAX_OPS_PER_REQUEST {
+    if ops.len() > max_ops {
         return Err(too_large(
-            format!("Send at most {MAX_OPS_PER_REQUEST} changes at a time."),
-            json!({"ops": ops.len(), "maxOps": MAX_OPS_PER_REQUEST}),
+            format!("Send at most {max_ops} changes at a time."),
+            json!({"ops": ops.len(), "maxOps": max_ops}),
         ));
     }
     for (i, op) in ops.iter().enumerate() {
