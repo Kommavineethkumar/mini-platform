@@ -17392,3 +17392,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the selection is ready, focus the dialog if the picker still owns focus. Do not move focus away from a control the user already selected.
 
 **Verification:** 44de0d2b3; reproduced focus staying on the underlying picker, then seven rendered tests and full Browser TypeScript passed. No native crop or clipboard.
+
+## Prompt 2026: Portal Floor Tray ignores previews for teams removed from the plan
+
+**Status:** Verified on main (bd8b0fcd5). Not deployed.
+
+**Prompt:** If a preview returns after its team leaves the available plan, discard the stale result and keep the current team picker selected.
+
+**Verification:** bd8b0fcd5; reproduced the obsolete counted preview, then 11 mock tests and exact strict Portal TypeScript passed. No policy changes or live calls.
