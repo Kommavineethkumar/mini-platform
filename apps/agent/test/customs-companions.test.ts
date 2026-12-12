@@ -17,16 +17,28 @@ const ATLAS = { id: "rm_atlas001", name: "Client Atlas" };
 const ATLAS_NOTE = "Atlas pricing: 400 seats at 12% off, renewal 1 June";
 const say = (t: string) => [{ type: "text", text: t }, { type: "done", stopReason: "end_turn", usage: { inputTokens: 5, outputTokens: 2 } }];
 
+/** The fields of a cap call's arguments that the fake reads. */
+type CapArgs = {
+  key: string;
+  prefix?: string;
+  value?: unknown;
+  expected: { present: boolean; value?: unknown };
+  replacement: { present: boolean; value?: unknown };
+  system?: unknown;
+  messages?: unknown;
+  action?: string;
+};
+
 function fakeCtx(o: { notes?: () => unknown[]; roomsUnreadable?: () => boolean } = {}) {
   const kv = new Map<string, unknown>();
   const prompts: string[] = [];
-  const ctx: Record<string, any> = {
+  const ctx: Record<string, unknown> = {
     actor: { kind: "user" },
     context: { workspace: "local:ws_1" },
     settings: { defaultMode: "full", maxSteps: 25, memory: false, labsStream: true },
     log() {},
     async invoke() { throw new Error("use actions.invoke cap"); },
-    async cap(cap: string, op: string, args: any = {}) {
+    async cap(cap: string, op: string, args: CapArgs = {} as CapArgs) {
       const copy = (v: unknown) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
       if (cap === "storage.kv" && o.roomsUnreadable?.() && args.key === ROOMS_KEY && op === "get") throw new Error("storage is down");
       if (cap === "storage.kv" && op === "compareExchange") {
@@ -58,8 +70,8 @@ function fakeCtx(o: { notes?: () => unknown[]; roomsUnreadable?: () => boolean }
   return { ctx, kv, prompts };
 }
 
-const as = (ctx: Record<string, any>, actor: unknown) => ({ ...ctx, actor }) as never;
-const trigger = (ctx: Record<string, any>, input: Record<string, unknown>, actor: unknown = AGENT) => worker["agent.bot.trigger.v1"](input as never, as(ctx, actor)) as Promise<Record<string, any>>;
+const as = (ctx: Record<string, unknown>, actor: unknown) => ({ ...ctx, actor }) as never;
+const trigger = (ctx: Record<string, unknown>, input: Record<string, unknown>, actor: unknown = AGENT) => worker["agent.bot.trigger.v1"](input as never, as(ctx, actor));
 
 async function makeCompanion(f: ReturnType<typeof fakeCtx>): Promise<string> {
   const out = (await worker["agent.bot.create.v1"](companionCreateInput("Scout", "spots risks") as never, as(f.ctx, AGENT))) as { conversationId: string };
@@ -78,7 +90,8 @@ function twoNotes(f: { kv: Map<string, unknown> }, lab: boolean) {
 }
 
 const runOf = (kv: Map<string, unknown>, noteId: string) => {
-  const reply = (kv.get(REPLIES_KEY) as { noteId: string; runId: string }[]).find((r) => r.noteId === noteId)!;
+  const reply = (kv.get(REPLIES_KEY) as { noteId: string; runId: string }[]).find((r) => r.noteId === noteId);
+  if (!reply) throw new Error(`no reply for ${noteId}`);
   return kv.get(`run:${reply.runId}`) as { context?: Record<string, unknown> };
 };
 
@@ -126,7 +139,7 @@ describe("Stream companions and the wall", () => {
     await trigger(f.ctx, { event: STREAM_SWEEP_EVENT });
     const deskRuns = [...f.kv.entries()].filter(([k, v]) => k.startsWith("run:") && (v as { conversationId?: string }).conversationId === desk).map(([, v]) => v as { context?: Record<string, unknown> });
     expect(deskRuns).toHaveLength(1);
-    expect(deskRuns[0]!.context).toMatchObject({ room: ATLAS.id, roomName: ATLAS.name });
+    expect(deskRuns[0]?.context).toMatchObject({ room: ATLAS.id, roomName: ATLAS.name });
     expect(JSON.stringify((f.kv.get(`conv:${desk}`) as Conversation).history)).toContain(ATLAS.id);
   });
 
@@ -135,7 +148,9 @@ describe("Stream companions and the wall", () => {
     const bot = await makeCompanion(f);
     twoNotes(f, true);
     const c = f.kv.get(`conv:${bot}`) as Conversation;
-    const out = await trigger(f.ctx, { conversationId: bot, triggerId: c.botTriggers![0]!.id, event: "stream.entry", payload: { noteId: "n_atlas", text: "What else is in this room?", createdAt: 5 } }, { kind: "app", appId: "dev.mini.board" });
+    const triggerId = c.botTriggers?.[0]?.id;
+    if (!triggerId) throw new Error("the companion has no trigger");
+    const out = await trigger(f.ctx, { conversationId: bot, triggerId, event: "stream.entry", payload: { noteId: "n_atlas", text: "What else is in this room?", createdAt: 5 } }, { kind: "app", appId: "dev.mini.board" });
     if (out.runId) expect((f.kv.get(`run:${out.runId}`) as { context?: Record<string, unknown> }).context).not.toMatchObject({ room: ATLAS.id });
     else expect(out.fired).toBe(false);
     expect(f.prompts.join("\n")).not.toContain(ATLAS.id);

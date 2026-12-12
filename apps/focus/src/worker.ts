@@ -128,7 +128,7 @@ async function restore(i: Input, c: WorkerCtx) {
  guard(i,c);
  const target = { ...i, expectedWorkspace: c.context.workspace };
  const s = await get<Session>(c,"focus.session");
- if (!s || s.status !== "cancelled") throw Object.assign(new Error("There is no cancelled focus block to bring back."), { code: "conflict" });
+ if (s?.status !== "cancelled") throw Object.assign(new Error("There is no cancelled focus block to bring back."), { code: "conflict" });
  if (i.expectedTimer !== undefined) {
   const e = i.expectedTimer as Partial<Session> | null;
   if (!e || typeof e !== "object" || e.startedAt !== s.startedAt || e.endsAt !== s.endsAt || e.status !== "cancelled" || e.remainingMs !== s.remainingMs) {

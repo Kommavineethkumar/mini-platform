@@ -7,12 +7,15 @@ import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { blockName, restoreProblem, stateBefore, undoStart, type FocusUndo } from "../src/undo";
 
+/** The fields of a cap call's arguments that the fake reads. */
+type CapArgs = { key: string; value?: unknown; expected: { value?: unknown }; replacement: { value?: unknown } };
+
 function fake() {
   const store = new Map<string, unknown>();
   const notifications: unknown[] = [];
   const ctx: WorkerCtx = {
     actor: { kind: "user" }, context: { workspace: "local:one" }, settings: {}, log() {}, invoke: async () => { throw new Error("unexpected"); },
-    async cap(cap, op, args: any): Promise<any> {
+    cap: <T,>(cap: string, op: string, raw?: unknown) => (async (args: CapArgs): Promise<unknown> => {
       if (cap === "notify") { notifications.push(args); return {}; }
       if (cap === "schedule") return {};
       if (op === "compareExchange") {
@@ -23,13 +26,13 @@ function fake() {
       if (op === "get") return { value: store.get(args.key) };
       if (op === "set" || op === "setGuarded") { store.set(args.key, JSON.parse(JSON.stringify(args.value))); return {}; }
       throw new Error("unexpected");
-    },
+    })(raw as CapArgs) as Promise<T>,
   };
   return Object.assign(ctx, { store, notifications });
 }
 type Out = { session: Record<string, unknown>; undo?: FocusUndo };
 const run = (c: WorkerCtx, id: string, input: Record<string, unknown> = {}) =>
-  (worker as unknown as Record<string, (i: Record<string, unknown>, c: WorkerCtx) => Promise<Out>>)[id]!(input, c);
+  must((worker as unknown as Record<string, (i: Record<string, unknown>, c: WorkerCtx) => Promise<Out>>)[id])(input, c);
 /** Run an undo the way the shell does: its own action, with its input as JSON (what the host passes on). */
 const undo = (c: WorkerCtx, u: FocusUndo | undefined) => run(c, must(u).action, JSON.parse(JSON.stringify(must(u).input)));
 function must<T>(v: T | null | undefined): T { if (v == null) throw new Error("missing"); return v; }

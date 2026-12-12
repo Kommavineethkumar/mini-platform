@@ -73,19 +73,20 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
     if (!onPage) return;
     return () => { if (tabId && xrayKept.peek().has(tabId)) return; void wv.overlay(wvId, { xray: false }).catch(() => {}); };
   }, [wvId, onPage, tabId]);
-  const canKeep = !!tabId && !agentTab;
-  const kept = canKeep && xrayKept.value.has(tabId!);
+  const keepTab = agentTab ? undefined : tabId;
+  const canKeep = !!keepTab;
+  const kept = !!keepTab && xrayKept.value.has(keepTab);
   const shownOnPage = onPage || kept;
   const toggleOnPage = () => {
     const next = !shownOnPage;
     // Taking the outlines away here also stops keeping them: one press, one state.
-    if (!next && kept) keepXray(tabId!, false);
+    if (!next && kept && keepTab) keepXray(keepTab, false);
     wv.overlay(wvId, { xray: next }).then(() => { setDrawFailed(false); setOnPage(next); }, () => { setDrawFailed(true); setOnPage(false); });
   };
   const toggleKeep = (on: boolean) => {
-    if (!canKeep) return;
-    if (!on) { keepXray(tabId!, false); setOnPage(false); void wv.overlay(wvId, { xray: false }).catch(() => {}); return; }
-    wv.overlay(wvId, { xray: true }).then(() => { setDrawFailed(false); setOnPage(true); keepXray(tabId!, true); }, () => { setDrawFailed(true); setOnPage(false); });
+    if (!keepTab) return;
+    if (!on) { keepXray(keepTab, false); setOnPage(false); void wv.overlay(wvId, { xray: false }).catch(() => {}); return; }
+    wv.overlay(wvId, { xray: true }).then(() => { setDrawFailed(false); setOnPage(true); keepXray(keepTab, true); }, () => { setDrawFailed(true); setOnPage(false); });
   };
   // Read so the panel follows cuts made here or in another view.
   void cuts.value; void privateCuts.value; void paused.value; void privatePaused.value; void everywhere.value; void privateEverywhere.value; void letThrough.value; void privateLetThrough.value;

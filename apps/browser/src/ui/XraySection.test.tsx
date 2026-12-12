@@ -42,6 +42,8 @@ const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => {
 const show = async () => { await act(async () => { render(h(XraySection, { wvId: "wv_1" }), root); }); await settle(); };
 const rows = () => [...root.querySelectorAll(".xray-list li")].map((li) => li.textContent);
 const o = (origin: string, count: number, kinds = ["script"]) => ({ origin, count, failed: 0, kinds });
+/** The element, or a failure that says it wasn't there. */
+function found<T>(el: T | null | undefined): T { if (el == null) throw new Error("element not found"); return el; }
 
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); origins.mockReset(); overlay.mockReset().mockResolvedValue({}); stored.mockReset().mockResolvedValue({ top: null, cookies: null, local: null, session: null }); network.mockReset().mockRejectedValue({ code: "unsupported" }); });
 afterEach(() => { render(null, root); root.remove(); });
@@ -110,8 +112,8 @@ describe("X-ray in site information", () => {
     origins.mockResolvedValue({ top: "https://news.test", origins: [o("https://cdn.example", 3)], other: 0, since: 1, complete: true });
     xrayKept.value = new Set();
     await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1" }), root); }); await settle();
-    const box = () => root.querySelector<HTMLInputElement>(".xray-keep input[type=checkbox]")!;
-    const btn = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Show on the page")!;
+    const box = () => found(root.querySelector<HTMLInputElement>(".xray-keep input[type=checkbox]"));
+    const btn = () => found([...root.querySelectorAll("button")].find((b) => b.textContent === "Show on the page"));
     expect(root.textContent).toContain("Keep on in this tab");
     expect(box().checked).toBe(false);
     expect(overlay, "nothing drawn until a press").not.toHaveBeenCalled();
@@ -135,11 +137,11 @@ describe("X-ray in site information", () => {
     origins.mockResolvedValue({ top: "https://news.test", origins: [o("https://cdn.example", 3)], other: 0, since: 1, complete: true });
     xrayKept.value = new Set(["t1"]);
     await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1" }), root); }); await settle();
-    await act(async () => { [...root.querySelectorAll("button")].find((b) => b.textContent === "Show on the page")!.click(); }); await settle();
+    await act(async () => { found([...root.querySelectorAll("button")].find((b) => b.textContent === "Show on the page")).click(); }); await settle();
     expect(overlay).toHaveBeenLastCalledWith("wv_1", { xray: false });
     expect(xrayKept.value.has("t1")).toBe(false);
     overlay.mockRejectedValue({ code: "unsupported" });
-    await act(async () => { root.querySelector<HTMLInputElement>(".xray-keep input[type=checkbox]")!.click(); }); await settle();
+    await act(async () => { found(root.querySelector<HTMLInputElement>(".xray-keep input[type=checkbox]")).click(); }); await settle();
     expect(xrayKept.value.has("t1")).toBe(false);
     expect(root.textContent).toContain("can't show outlines");
   });
