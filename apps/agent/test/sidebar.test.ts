@@ -62,6 +62,18 @@ describe("sidebar entries", () => {
     expect([e[1]!.subtitle, e[4]!.subtitle]).toEqual(["Summarise PRs", "New chat"]);
     expect(e[0]!.actions?.map((action) => action.id)).not.toContain("delete");
   });
+  it("shows a persisted pause without a spinner after reconnect, without replacing approval or interrupted status", () => {
+    const chat = { id: "c", title: "Chat", updatedAt: 1, lastRunId: "r" };
+    const disk = { id: "r", conversationId: "c", status: "running", paused: true, steps: [] };
+    const row = (status: string, record = disk) => must(chatEntries(
+      [{ ...chat, lastStatus: status }] as never,
+      undefined, undefined, undefined, { r: record } as never,
+    ).find((entry) => entry.kind === "run"), "run");
+    expect(row("running")).toMatchObject({ title: "Paused", state: { loading: false } });
+    expect(row("running", { ...disk, conversationId: "other" })).toMatchObject({ title: "Working…", state: { loading: true } });
+    expect(row("waiting")).toMatchObject({ title: "Needs your approval", state: { loading: false } });
+    expect(row("interrupted")).toMatchObject({ title: "Interrupted", state: { loading: false, unread: true } });
+  });
   it("rejects stale shell delete actions without deleting the chat", async () => {
     let action: ((event: { id: string; action: string }) => Promise<unknown>) | undefined;
     let removed = false;
