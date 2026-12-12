@@ -147,7 +147,11 @@ export class InputQueue {
   constructor(private send: Send, private max = 256, private delayMs = 4) {}
 
   push(ev: InputEvent) {
-    if (ev.type === "wheel" && this.gesture.step()) this.startPending = true;
+    if (ev.type === "wheel" && this.gesture.step()) {
+      // The engine is still scrolling if its previous End has not been sent.
+      if (this.endPending) this.endPending = false;
+      else this.startPending = true;
+    }
     const last = this.q[this.q.length - 1];
     if (last && ev.type === "mouse" && ev.action === "move" && last.type === "mouse" && last.action === "move") this.q[this.q.length - 1] = ev;
     else if (last && ev.type === "wheel" && last.type === "wheel" && last.x === ev.x && last.y === ev.y && last.modifiers === ev.modifiers) {
@@ -192,14 +196,16 @@ export class InputQueue {
   get pending() { return this.q.length; }
 
   /**
-   * Drops what is queued. With `endScroll`, a scroll gesture whose start went out is ended at once (the canvas is
+   * Drops what is queued. With `endScroll`, a scroll gesture whose start went out is ended in order (the canvas is
    * detached but the page may still stream); otherwise it is forgotten and the host's lease ends it.
    */
   clear(endScroll = false) {
-    if (endScroll && this.gesture.active && !this.startPending) void this.send([], "end").catch(() => {});
+    const finishScroll = endScroll && (this.gesture.active || this.endPending) && !this.startPending;
     this.q = [];
-    this.startPending = this.endPending = false;
+    this.startPending = false;
+    this.endPending = finishScroll;
     this.gesture.cancel();
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    if (finishScroll) void this.flush();
   }
 }
