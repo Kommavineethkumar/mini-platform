@@ -186,12 +186,12 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
         return;
       }
     }
-    if (!open.current) return;
     const current = sendScope.current;
-    if (!current.canSend || current.recipientId !== body.toUserId || current.receiptStore !== receiptStore) {
+    if (!open.current || !current.canSend || current.recipientId !== body.toUserId || current.receiptStore !== receiptStore) {
+      // The POST has not started. Clear only the unused reservation, even if the sheet has already closed.
       let pendingCheck: CoverageSubmission | undefined;
       try {
-        if (receiptStore && !await receiptStore.clear(body)) pendingCheck = await receiptStore.read();
+        if (receiptStore && !await receiptStore.clear(body) && open.current) pendingCheck = await receiptStore.read();
       } catch { pendingCheck = body; }
       if (open.current) {
         if (sendScope.current.receiptStore === receiptStore) setUncertainSend(pendingCheck);
