@@ -73,7 +73,7 @@ export const REFRESH_MAX_MS = 60_000;
 export const UNSENT_EVENT = "agent.unsent";
 
 /** What a record holds, as its owner sees it now. Empty (no words, no chips, no lost-image notice) means it is dropped. */
-export type UnsentContent = Pick<RecoveredDraft, "kind" | "text" | "attachments"> & { convId?: string; fromConv?: string; lostImages?: number };
+export type UnsentContent = Pick<RecoveredDraft, "kind" | "text" | "attachments" | "reviewedModelRoute"> & { convId?: string; fromConv?: string; lostImages?: number };
 
 /** How views tell each other the shared list changed: through the host across sandboxed frames (`hostSignal`), and a
  *  BroadcastChannel where views share an origin (`broadcastSignal`), together (`bothSignals`). */
@@ -1110,7 +1110,7 @@ export class UnsentStore {
       const recOf = (id: string, c: UnsentContent, cur: RecoveredDraft | undefined, gen: number, owner: boolean): RecoveredDraft => ({
         id, kind: c.kind, text: c.text, attachments: c.attachments, at: cur?.at ?? at, gen,
         ...(c.convId ? { convId: c.convId } : {}), ...(c.fromConv ? { fromConv: c.fromConv } : {}), ...(c.lostImages ? { lostImages: c.lostImages } : {}),
-        ...(c.kind !== "draft" ? reviewedRoute(cur?.reviewedModelRoute) : {}),
+        ...reviewedRoute(c.reviewedModelRoute ?? (c.kind !== "draft" ? cur?.reviewedModelRoute : undefined)),
         ...(owner ? { owner: this.me, leaseUntil: lease } : {}),
         // An admitted attempt stays marked as on its way through every later write of it (renewed or let go of) while
         // its outcome is unknown (`sending`). Only the view that still holds it (`put` writes nothing it lost) can say
@@ -1164,7 +1164,7 @@ export class UnsentStore {
       // are offered from here), and the person is told it will not survive this view.
       for (const [id, c] of [...owned, ...free]) {
         if (isEmpty(c)) { this.memory.delete(id); continue; }
-        this.memory.set(id, { id, kind: c.kind, text: c.text, attachments: c.attachments, at, ...(c.convId ? { convId: c.convId } : {}), ...(c.fromConv ? { fromConv: c.fromConv } : {}), ...(c.lostImages ? { lostImages: c.lostImages } : {}), ...(owned.has(id) ? { owner: this.me } : {}) });
+        this.memory.set(id, { id, kind: c.kind, text: c.text, attachments: c.attachments, at, ...(c.convId ? { convId: c.convId } : {}), ...(c.fromConv ? { fromConv: c.fromConv } : {}), ...(c.lostImages ? { lostImages: c.lostImages } : {}), ...reviewedRoute(c.reviewedModelRoute), ...(owned.has(id) ? { owner: this.me } : {}) });
       }
       for (const id of drops) this.memory.delete(id);
       // Still show what other views kept, if it can be read.

@@ -187,10 +187,11 @@ function recoveredModelStatus(s: UiState, key: string): string {
 /** Model and reasoning effort in one place: the kit's selector (model chips, effort detents) plus a way to Settings › Models. */
 function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean }) {
   const [open, setOpen] = useState(false);
-  const cur = s.models.find((m) => modelKey(m) === s.model);
-  const unavailable = !!s.model && s.modelsLoaded && !s.modelsError &&
+  const picked = s.recoveredDraftModel?.chosen ?? s.recoveredDraftModel?.original ?? s.model;
+  const cur = s.models.find((m) => modelKey(m) === picked);
+  const unavailable = !!picked && s.modelsLoaded && !s.modelsError &&
     (!cur || s.modelProviders?.some(provider => provider.id === cur.provider && !provider.available));
-  const label = unavailable ? `${cur ? modelLabel(cur) : s.model} · unavailable`
+  const label = unavailable ? `${cur ? modelLabel(cur) : picked} · unavailable`
     : cur ? modelLabel(cur) : s.modelsError ? "Models unavailable" : s.models.length ? "Model" : "No model";
   // Older states (and tests) may carry only `thinking`; the effort shown follows it.
   const effort: EffortLevel = s.effort ?? effortFor(s.thinking);
@@ -206,7 +207,7 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
       </button>
       {open && (
         <Pop label="Model and effort" onClose={() => setOpen(false)} width={300}>
-          <ModelEffortSelector models={options} model={s.model} onModelChange={(id) => c.setModel(id)} effort={effort} onEffortChange={(e) => c.setEffort(e)} label="Model and effort" />
+          <ModelEffortSelector models={options} model={picked} onModelChange={(id) => s.recoveredDraftModel ? c.chooseRecoveredDraftModel(id, s.recoveredDraftModel) : c.setModel(id)} effort={effort} onEffortChange={(e) => c.setEffort(e)} label="Model and effort" />
           {!s.models.length && <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-05) var(--sp-1)" }}>
             {s.modelsError ? "Could not check available models." : "No models yet. Effort applies once you add one."}
           </div>}
@@ -842,7 +843,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     setAsking(undefined);
     const how = running ? (chosen ?? (pending === "ask" ? "queue" : pending)) : undefined;
     const submitted = value;
-    const cmd = typeof c.setInteractionMode === "function" ? SLASH_LINE.exec(submitted.trim()) : null;
+    const cmd = !s.recoveredDraftModel && typeof c.setInteractionMode === "function" ? SLASH_LINE.exec(submitted.trim()) : null;
     if (cmd) {
       const name = cmd[1]!.toLowerCase();
       const arg = (cmd[2] ?? "").trim();

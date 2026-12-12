@@ -370,6 +370,28 @@ describe("an unsent message whose outcome is unknown", () => {
     expect(text()).not.toContain("Originally queued with");
   });
 
+  it("chooses a replacement on the recovered draft without changing the ordinary model", async () => {
+    const review = { original:"first::old" };
+    const c = {
+      followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+      loadSkills: async () => {}, draftOf: async () => "", saveDraft: () => {},
+      setModel: vi.fn(), chooseRecoveredDraftModel: vi.fn(), send: vi.fn(),
+    };
+    const s = { session: { running: false, queue: [] }, skills: [], models: [{ id:"new", provider:"second", name:"Replacement" }],
+      model:"second::new", modelsLoaded:true, attachments: [], mode:"ask", thinking:"off", convs:[], recovered:[],
+      recoveredDraftModel: review };
+    await act(async () => { render(<Composer c={c as never} s={s as never} />, root); });
+    const pick = root.querySelector<HTMLButtonElement>('button[aria-label^="Model: first::old"]');
+    expect(pick?.textContent).toContain("unavailable");
+    await act(() => pick!.click());
+    const replacement = [...root.querySelectorAll("button")].find(b => b.textContent?.includes("Replacement"));
+    expect(replacement).toBeTruthy();
+    await act(() => replacement!.click());
+    expect(c.chooseRecoveredDraftModel).toHaveBeenCalledWith("second::new",review);
+    expect(c.setModel).not.toHaveBeenCalled();
+    expect(c.send).not.toHaveBeenCalled();
+  });
+
   it("left by a view that let it go: the person resolves it with a plain choice", async () => {
     const { c, button } = await show(base);
     expect(root.querySelector('[aria-label="Unsent messages"] [role="alert"]')).toBeNull();

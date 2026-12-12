@@ -354,6 +354,7 @@ export interface UiState {
   /** Images the draft on screen lost when it was restored (storage could not keep their data, so their chips were taken
    *  out): said with the composer until dismissed or the draft is sent, across reloads (it is saved with the draft). */
   imageLoss?: number;
+  recoveredDraftModel?: { original: string; chosen?: string };
   attaching?: string;
   error?: string;
   /** A short result line ("Summarized 12 earlier messages."), cleared by the next send. */

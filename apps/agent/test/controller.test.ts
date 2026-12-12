@@ -11,8 +11,7 @@ import { AgentSession } from "../src/core/loop";
 import { Controller } from "../src/ui/controller";
 import { LEASE_MS, UNSENT_KEY, UnsentStore, type UnsentContent } from "../src/ui/unsent";
 
-function stub(opts: { models?: boolean } = {}) {
-  const kv = new Map<string, unknown>();
+function stub(opts: { models?: boolean } = {}, kv = new Map<string, unknown>()) {
   const listeners = new Map<string, Set<(v: any) => void>>();
   const requests: CompleteRequest[] = [];
   const mini = {
@@ -55,8 +54,8 @@ function stub(opts: { models?: boolean } = {}) {
 }
 
 /** A view that has not loaded its chats yet. */
-function fresh(opts?: { models?: boolean }) {
-  const s = stub(opts);
+function fresh(opts?: { models?: boolean }, data?: Map<string, unknown>) {
+  const s = stub(opts,data);
   const c = new Controller(s.mini as never, { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "local:w" }, theme: "light" } as never);
   return { c, ...s };
 }
@@ -2919,17 +2918,68 @@ describe("Sending before the model list arrives", () => {
           const saved = reopened.c.state.recovered.find(r => r.id === kept()!.id);
           expect(saved).toMatchObject({ kind:"failed", reviewedModelRoute:"fixture-a::first", attachments:[attachment] });
           expect(reopened.requests).toEqual([]);
+          await reopened.c.restoreRecovered(saved!.id);
+          expect(reopened.c.state.prefill?.text).toBe("Queued with provider A");
+          expect(reopened.c.state.attachments).toEqual([attachment]);
+          expect(reopened.requests).toEqual([]);
+          expect(await reopened.c.send("Queued with provider A",{ fromDraft:true })).toBe(false);
+          await reopened.c.session.idle();
+          expect(reopened.requests).toEqual([]);
+          reopened.c.chooseRecoveredDraftModel("fixture-b::second", reopened.c.state.recoveredDraftModel);
+          expect(await reopened.c.send("Queued with provider A",{ fromDraft:true })).toBe(true);
+          await reopened.c.session.idle();
+          expect(reopened.requests.map(r => r.provider)).toEqual(["fixture-b"]);
         } finally { await reopened.c.dispose(); }
         await c.restoreRecovered(kept()!.id);
         expect(c.state.prefill?.text).toBe("Queued with provider A");
         expect(c.state.attachments).toEqual([attachment]);
         expect(requests).toHaveLength(1);
+        c.chooseRecoveredDraftModel("fixture-b::second", c.state.recoveredDraftModel);
         expect(await c.send("Queued with provider A",{ fromDraft:true })).toBe(true);
         await c.session.idle();
         expect(requests).toHaveLength(2);
         expect(requests[1]?.provider).toBe("fixture-b");
       }
     } finally { release(); await c.session.idle(); await c.dispose(); }
+  });
+
+  it("keeps a restored text-only draft private to the claiming view and guarded after it closes", async () => {
+    const owner = fresh();
+    const peer = fresh(undefined,owner.data);
+    const successor = fresh(undefined,owner.data);
+    try {
+      for (const v of [owner,peer,successor]) v.mini.model.models = async () => [{ id:"new",provider:"fixture-b",default:true }];
+      await owner.c.load({ openLast:false });
+      await owner.c.send("Start a conversation");
+      await owner.c.session.idle();
+      const chat = owner.c.state.conv!.id;
+      const recovered = { id:"protected-queued", kind:"failed", fromConv:chat, at:Date.now(), text:"Private restored words",
+        attachments:[], reviewedModelRoute:"fixture-a::old" };
+      owner.data.set(UNSENT_KEY,[recovered]);
+      await owner.c.refreshUnsent();
+      await owner.c.restoreRecovered(recovered.id);
+      await owner.c.flushDrafts();
+      expect(await owner.c.draftOf(chat)).toBe(recovered.text);
+      expect(await owner.c.send(recovered.text,{ fromDraft:true })).toBe(false);
+      await peer.c.load({ openLast:false });
+      await peer.c.open(chat);
+      expect(await peer.c.draftOf(chat)).toBe("");
+      expect(peer.c.state.recoveredDraftModel).toBeUndefined();
+      await owner.c.dispose();
+      await successor.c.load({ openLast:false });
+      await successor.c.open(chat);
+      expect(await successor.c.draftOf(chat)).toBe(recovered.text);
+      expect(successor.c.state.recoveredDraftModel?.original).toBe(recovered.reviewedModelRoute);
+      expect(await successor.c.send(recovered.text,{ fromDraft:true })).toBe(false);
+      successor.c.chooseRecoveredDraftModel("fixture-b::new",successor.c.state.recoveredDraftModel);
+      expect(await successor.c.send(recovered.text,{ fromDraft:true })).toBe(true);
+      await successor.c.session.idle();
+      expect(successor.requests.map(r => r.provider)).toEqual(["fixture-b"]);
+      expect(successor.c.state.recoveredDraftModel).toBeUndefined();
+      expect(peer.requests).toEqual([]);
+    } finally {
+      for (const v of [owner,peer,successor]) { await v.c.session.idle(); await v.c.dispose(); }
+    }
   });
 
   it("still says so when the list arrives empty", async () => {
