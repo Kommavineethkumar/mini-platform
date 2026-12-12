@@ -371,6 +371,34 @@ it("refuses a reviewed Files save if the text has changed or the file is missing
   expect(calls.filter(c => c.op === "write")).toHaveLength(1);
 });
 
+it("refuses a guarded save with the code conflict, and answers the new revision with no checkpoint when asked (Stain)", async () => {
+  const path = "notes.txt";
+  const { ctx, files, calls } = fakeCtx({ [path]: "version A" });
+  const read = await worker["files.read.v1"]({ path }, ctx);
+  files.set(path, { kind: "file", mtime: 100, content: "version B" });
+  await expect(worker["files.write.v1"]({ path, content: "swapped", expectedRevision: read.revision, checkpoint: false }, ctx))
+    .rejects.toMatchObject({ code: "conflict", message: "The file changed since you opened it. Review the current file before saving again." });
+  expect(files.get(path)?.content).toBe("version B");
+  await expect(worker["files.write.v1"]({ path: "gone.txt", content: "x", expectedRevision: read.revision }, ctx)).rejects.toMatchObject({ code: "conflict" });
+  expect(files.has("gone.txt")).toBe(false);
+
+  calls.length = 0;
+  const now = await worker["files.read.v1"]({ path }, ctx);
+  const saved = await worker["files.write.v1"]({ path, content: "swapped", expectedRevision: now.revision, checkpoint: false }, ctx);
+  expect(saved).toEqual({ path, bytes: 7, revision: contentHash("swapped") });
+  expect(files.get(path)?.content).toBe("swapped");
+  expect(calls.some(c => c.capability === "storage.kv" && c.op === "set" && String(c.args?.key ?? "").startsWith(SNAPSHOT_PREFIX))).toBe(false);
+  // Its Undo: the earlier text back, guarded by the revision the write answered.
+  const back = await worker["files.write.v1"]({ path, content: "version B", expectedRevision: saved.revision, checkpoint: false }, ctx);
+  expect(back.revision).toBe(contentHash("version B"));
+  expect(files.get(path)?.content).toBe("version B");
+});
+
+it("keeps an unguarded save's failures as they were, with no conflict code", async () => {
+  const { ctx } = fakeCtx({ "dir/a.txt": "x" });
+  await expect(worker["files.write.v1"]({ path: "dir", content: "x" }, ctx)).rejects.not.toMatchObject({ code: "conflict" });
+});
+
 it("rechecks a reviewed Files save after the safety checkpoint", async () => {
   const path = "notes.txt";
   const checkpointing = deferred(), release = deferred();

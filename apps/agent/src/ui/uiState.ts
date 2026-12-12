@@ -18,6 +18,13 @@ import type { BotRoutine, BotStatus } from "./bot";
 export type { FollowUp, Queued, SessionState };
 
 /** One bot in the Mail view. `records` newest first; `unread` is what the portal still holds for it. */
+/**
+ * Stain (labs): a swap the person made in a workspace file from a request card: what the file held before, and the guard
+ * its Undo writes under: the SHA-256 of what the swap wrote for an Editor file (round seventy), or, for a file written by
+ * Files' own calls (`app: "files"`, round seventy-one), the revision Files answered for that write (none when it answered
+ * none, and then Undo leaves the file as it is). Memory only.
+ */
+export interface StainFileSwap { path: string; from: string; to: string; before: string; writtenSha256?: string; app?: "files"; writtenRevision?: string; at: number }
 export interface MailBotView { id: string; title: string; address?: string; reason?: MailOffReason; records: BotMailRecord[]; unread: number }
 export interface MailViewState { loading: boolean; bots: MailBotView[] }
 
@@ -427,9 +434,10 @@ export interface UiState {
    * Stain (labs, round seventy): the workspace files the person swapped a page's address in from a request card ("Swap in
    * the file too"), keyed by path and the page's address: what the file held before, the SHA-256 of what the swap wrote
    * (its Undo writes only while the file still holds exactly that), and when it was pressed (Undo stays 10 seconds).
-   * Memory only.
+   * Round seventy-one: a file written by Files' own calls is marked `app: "files"` and keeps the revision Files answered
+   * for the swap's write instead (`writtenRevision`). Memory only.
    */
-  stainFileSwaps?: Record<string, { path: string; from: string; to: string; before: string; writtenSha256: string; at: number }>;
+  stainFileSwaps?: Record<string, StainFileSwap>;
   /**
    * Stain (labs): the person's one press of "Swap in every place" on a request card, keyed by the card's request and the
    * page's address: the other waiting sends, the notes and the Editor files (by path) that press swapped, and when (Undo

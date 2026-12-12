@@ -11,6 +11,8 @@ const card = (error: unknown, checkpoint = false) => filesSaveFailureCard({ name
 describe("which kind of failed save", () => {
   it.each([
     [worker("The file changed since you opened it. Review the current file before saving again."), "changed"],
+    // A guarded save's refusal now carries `conflict` (Stain, round seventy-one); the card reads it the same.
+    [host("conflict", "The file changed since you opened it. Review the current file before saving again."), "changed"],
     [new Error(UNVERIFIED_SAVE), "unverified"],
     [worker("Writes are limited to 1.9 MB."), "tooBig"],
     [worker("This file is too large to checkpoint. The 1 MiB storage limit includes JSON quotes and escapes."), "checkpointTooBig"],
