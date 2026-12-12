@@ -72,7 +72,7 @@ export async function canvasFrameRead({ address, setupCode, call, canvas, checkC
   markStage("Author commits exactly one synthetic frame through ordinary Canvas ops");
   const key = "fixture:1";
   const frame = { kind: "frame", parent: { id: "root", pos: "V" }, x: 19, y: 37, w: 240, h: 160, rot: 0, fill: "none", stroke: "neutral", text: "Synthetic review frame" };
-  const seed = await aa.authority.request("POST", aa.path + "/ops" + aa.q, { session: "fixture_author", ops: [{ op: "set", id: key, ifSeq: 0, value: frame }] });
+  const seed = await aa.authority.request("POST", `${aa.path}/ops${aa.q}`, { session: "fixture_author", ops: [{ op: "set", id: key, ifSeq: 0, value: frame }] });
   assert.equal(seed.applied.length, 1);
   assert.equal(seed.rejected.length, 0);
   const seq = seed.applied[0].seq;
