@@ -221,6 +221,30 @@ describe("One surface on the Team board", () => {
     expect(sent("surface.edit")).toEqual([]);
   });
 
+  it("does not overwrite a linked note with stale card text when following a revision fails", async () => {
+    await open();
+    await state(linked("Plan\nfirst line"));
+    const set = need(sdk.mini.kv.set.getMockImplementation(), "fixture storage");
+    sdk.mini.kv.set.mockImplementation(async (key, value, ws) => {
+      if (key === KEY) throw new Error("Fixture storage refused the card update");
+      return set(key, value, ws);
+    });
+    const remote = "Plan from Notes\nnewer shared text";
+    try {
+      await state(linked(remote, 2, 1));
+      expect(saved().tasks[0]).toMatchObject({ title: "Plan", notes: "first line" });
+      expect(sent("surface.seen")).toEqual([]);
+      expect(sent("surface.edit")).toEqual([]);
+    } finally {
+      sdk.mini.kv.set.mockImplementation(set);
+    }
+    // The shell may deliver its still-unacknowledged revision again once the card can be written.
+    await state(linked(remote, 2, 1));
+    expect(sent("surface.edit")).toEqual([]);
+    expect(saved().tasks[0]).toMatchObject({ title: "Plan from Notes", notes: "newer shared text" });
+    expect(sent("surface.seen")).toEqual([{ id: "obj_abcd1", rev: 2 }]);
+  });
+
   it("sends its own edit back once the sheet is saved, never while it is open", async () => {
     await open();
     await state(linked("Plan\nfirst line"));
